@@ -1,0 +1,65 @@
+### Backend
+fastapi
+
+### Development and Production Server (ASGI and Process Manager)
+uvicorn
+gunicorn
+
+### Database & ORM
+sqlalchemy
+aiomysql
+alembic
+pymysql # Only utilized for Alembic Migrations; not the main ORM driver
+
+### Data Validation & Serialization
+pydantic
+pydantic-settings
+
+### Caching & Async Tasks
+redis
+rq
+
+### Rate Limiting
+slowapi
+
+### Authentication & Authorization
+fastapi-users[sqlalchemy]
+
+### Email Integration, Validation & Notification
+email-validator
+fastapi-mail
+
+### Imaging or Image Processing
+Pillow
+
+### File Import/Export
+pypdf
+weasyprint
+jinja2
+openpyxl
+pandas
+python-multipart
+
+### Local AI/ML & NLP (Sentiment Analysis and Keyword Extraction)
+transformers
+sentencepiece
+sentence-transformers
+keybert
+torch
+numpy
+
+### ONNX export & optimization (to ensure CPU Support and Performance/Resource Constraints)
+onnx
+onnxruntime
+onnxruntime-tools
+optimum[onnxruntime]
+
+### Fine-tuning
+datasets
+accelerate
+evaluate
+peft
+tensorboard
+
+### External AI/ML (AI Suggestion Feature)
+google-genai

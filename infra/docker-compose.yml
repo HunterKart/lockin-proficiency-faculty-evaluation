@@ -1,0 +1,68 @@
+services:
+  db:
+    image: mysql:8.4.6
+    command: ["mysqld", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: proficiency
+      MYSQL_USER: app
+      MYSQL_PASSWORD: app
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-u', 'app', '--password=app']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4.2
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: mysql+aiomysql://app:app@db:3306/proficiency?charset=utf8mb4
+      ALEMBIC_DATABASE_URL: mysql+pymysql://app:app@db:3306/proficiency?charset=utf8mb4
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: change-me
+      CORS_ORIGINS: '["https://your-domain","http://localhost:5173"]'
+      FRONTEND_BASE_URL: https://your-domain
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    depends_on:
+      backend:
+        condition: service_started
+
+  reverse-proxy:
+    image: caddy:2.8
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - '80:80'
+      - '443:443'
+    depends_on:
+      backend:
+        condition: service_started
+      frontend:
+        condition: service_started
+
+volumes:
+  mysql_data:
+  redis_data:
+  caddy_data:
+  caddy_config:

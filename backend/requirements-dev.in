@@ -1,0 +1,15 @@
+-r requirements-prod.in
+
+### Environment & Configuration
+python-dotenv
+
+#### Testing & Development Tools
+pytest
+pytest-cov
+pytest-asyncio
+httpx
+respx
+factory_boy
+
+#### Linting
+ruff
