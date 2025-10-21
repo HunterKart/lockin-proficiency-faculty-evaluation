@@ -361,3 +361,4 @@ volumes: { db: {}, redis: {} }
 
 -   Wire Docker services to load environment values from the existing gitignored `.env` files (frontend and backend) instead of relying on hard-coded `environment:` blocks, mirroring production practices.
 -   Adjust backend Docker workflow to create and activate a dedicated virtual environment inside the container instead of installing into the global Python path, keeping parity with local venv usage.
+-   Expand CI to include lint/format checks (ESLint, Prettier, Ruff) alongside the existing unit tests and type checks.
