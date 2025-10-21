@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from typing import Any
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file='.env',
+        env_file_encoding='utf-8',
+        extra='ignore',
+        frozen=True,
+    )
+
+    app_name: str = 'Proficiency API'
+    api_v1_prefix: str = '/api/v1'
+    cors_origins: list[str] = Field(default_factory=lambda: ['http://localhost:5173'])
+
+    database_url: str = 'mysql+aiomysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
+    alembic_database_url: str = 'mysql+pymysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
+
+    redis_url: str = 'redis://localhost:6379/0'
+    secret_key: str = 'change-me'
+    access_token_expire_minutes: int = 60
+    rate_limit: str = '100/minute'
+
+    frontend_base_url: str | None = 'http://localhost:5173'
+
+    mail_server: str | None = None
+    mail_port: int | None = None
+    mail_username: str | None = None
+    mail_password: str | None = None
+    mail_from: str | None = None
+    mail_from_name: str | None = None
+
+    google_genai_api_key: str | None = None
+    gemini_default_model: str | None = 'gemini-2.5-flash-lite'
+
+    @field_validator('cors_origins', mode='before')
+    @classmethod
+    def parse_cors_origins(cls, value: Any) -> list[str]:
+        if isinstance(value, str):
+            candidate = value.strip()
+            if not candidate:
+                return []
+            if candidate.startswith('['):
+                try:
+                    parsed = json.loads(candidate)
+                    if isinstance(parsed, list):
+                        return [str(origin) for origin in parsed]
+                except json.JSONDecodeError:
+                    pass
+            return [
+                origin.strip().strip('"').strip("'")
+                for origin in candidate.split(',')
+                if origin.strip()
+            ]
+        if isinstance(value, (list, tuple, set)):
+            return [str(origin) for origin in value]
+        return []
+
+
+@lru_cache(1)
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

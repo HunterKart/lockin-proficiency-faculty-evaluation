@@ -204,3 +204,17 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Node / Frontend artifacts
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vite/
+coverage/
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+.DS_Store
+.parcel-cache/
+.turbo/

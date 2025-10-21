@@ -18,6 +18,7 @@ The following below exhaustively presents the core tech stack along with the uti
 
     -   Core: React (Vite), TypeScript
     -   Styling/UI: Tailwind CSS (v4), shadcn/ui
+    -   Fonts: Inter (sans), Fira Code (mono) loaded via Google Fonts with fallbacks
     -   HTTP: Axios
     -   Data/Router: TanStack React Query, TanStack React Router
     -   Forms/Validation: React Hook Form, Zod
@@ -51,10 +52,35 @@ The following below exhaustively presents the core tech stack along with the uti
 
 ```
 root/
-  frontend/          # Vite React app (src/, tests/)
-  backend/           # FastAPI app (app/, alembic/, tests/)
-  infra/             # docker-compose, Caddy/Nginx, deployment scripts
-  README.md          # main project README (replace later)
+  frontend/
+    src/
+      api/
+      components/
+      providers/
+      routes/
+      styles/globals.css
+      test/setup.ts
+    package.json
+    vitest.config.ts
+  backend/
+    app/
+      api/v1/endpoints/
+      core/config.py
+      db/
+      main.py
+    alembic/
+      env.py
+      versions/0001_baseline.py
+    tests/
+    requirements.txt
+    requirements-dev.txt
+  infra/
+    docker-compose.dev.yml
+    docker-compose.yml
+    caddy/Caddyfile
+    nginx/default.conf
+  .github/workflows/ci.yml
+  README.md
 ```
 
 Adjust once directories are finalized.
@@ -63,8 +89,8 @@ Adjust once directories are finalized.
 
 -   Node 22.20.0
 -   Python 3.12.10
--   MySQL (latest)
--   Redis (latest)
+-   MySQL 8.4.6 (LTS)
+-   Redis 7.4.2 (latest LTS; Redis 6.4.0 for dependency in requirements.txt)
 -   Docker + Docker Compose (for deployment)
 -   OS: Ubuntu 22.04 LTS (for VPS; Hostinger's KVM 4 or KVM 8)
 
@@ -78,13 +104,13 @@ cd <repo>
 
 # Frontend
 cd frontend
-npm install
+npm ci
 
 # Backend
 cd ../backend
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-(optional yet recommended; requires pip-tools installed) pip-sync requirements.txt
+python -m pip install --upgrade pip pip-tools
+pip-sync requirements-dev.txt
 ```
 
 2. Configure environment
@@ -106,8 +132,28 @@ alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 
 # Frontend (Vite)
-pnpm dev  # or npm run dev
+npm run dev
 ```
+
+5. Run project checks
+
+-   Frontend: `npm run lint`, `npm run typecheck`, `npm run test -- --run`, `npm run build`
+-   Backend: `ruff check backend`, `pytest -q backend/tests`
+
+## Docker (Local Development)
+
+You can run the entire stack with Docker once environment files are prepared:
+
+```
+docker compose -f infra/docker-compose.dev.yml up --build
+```
+
+-   Backend: http://localhost:8000 (FastAPI + automatic reload)
+-   Frontend: http://localhost:5173 (Vite dev server proxied to the backend service)
+-   MySQL and Redis data persist in named Docker volumes (`mysql_data`, `redis_data`).
+-   First boot downloads the full ML stack (torch, transformers, etc.); the `pip_cache` volume avoids re-downloading on subsequent runs.
+
+Press `Ctrl+C` to stop. Use `docker compose -f infra/docker-compose.dev.yml down --volumes` to remove containers and volumes when finished (drop `--volumes` if you want to keep the cached dependencies).
 
 ## Configuration (Environment)
 
@@ -127,7 +173,7 @@ Backend (`backend/.env`):
 
 -   CORS / URLs
 
-    -   `CORS_ORIGINS` = `["http://localhost:5173","http://localhost:3000"]`
+    -   `CORS_ORIGINS` = `["http://localhost:5173","http://frontend:5173"]`
     -   (optional) `FRONTEND_BASE_URL` = `http://localhost:5173`
 
 -   Mail (fastapi-mail)
@@ -174,16 +220,19 @@ Secrets shown in examples are placeholders. Do not commit real credentials.
 
 Frontend:
 
--   `npm dev` — run dev server
--   `npm build` — build assets
--   `npm test` — run tests (vitest)
--   `npm lint` — eslint
--   `npm format` — prettier
+-   `npm run dev` — start Vite dev server
+-   `npm run build` — production build (`tsc -b` + `vite build`)
+-   `npm run test -- --run` — run unit tests once (Vitest)
+-   `npm run lint` — ESLint
+-   `npm run typecheck` — TypeScript project references check
+-   `npm run format` — Prettier check (read-only)
+-   `npm run format:write` — Prettier write mode
 
 Backend:
 
--   `pytest -q` — run tests
--   `ruff check .` — lint
+-   `pip-sync backend/requirements-dev.txt` — install pinned dev deps
+-   `ruff check backend` — lint
+-   `pytest -q backend/tests` — run tests
 -   `alembic upgrade head` — migrate DB
 -   `uvicorn app.main:app --reload` — dev server
 
@@ -202,7 +251,7 @@ Intent: fast, minimal, actionable checks on PRs to `main` and pushes to `main`.
 Jobs (suggested):
 
 -   Frontend: install deps (cache), lint, typecheck, test, build
--   Backend: install deps (cache), ruff, mypy, pytest, Alembic migration check against ephemeral MySQL
+-   Backend: install deps (cache), ruff, pytest, Alembic migration check against ephemeral MySQL
 -   Artifacts: frontend build output (if needed)
 
 Example (GitHub Actions skeleton/sketch/example; not final):
@@ -218,8 +267,8 @@ jobs:
             - uses: actions/setup-node@v4
               with: { node-version: 20 }
             - run: corepack enable
-            - run: pnpm -C frontend install --frozen-lockfile
-            - run: pnpm -C frontend lint && pnpm -C frontend test && pnpm -C frontend build
+            - run: npm -C frontend install --frozen-lockfile
+            - run: npm -C frontend lint && npm -C frontend test && npm -C frontend build
     backend:
         runs-on: ubuntu-latest
         services:
@@ -237,7 +286,6 @@ jobs:
               with: { python-version: "3.11" }
             - run: pip install -r backend/requirements.txt
             - run: ruff check backend
-            - run: mypy backend/app
             - run: alembic -c backend/alembic.ini upgrade head
             - run: pytest -q backend/tests
 ```
@@ -308,4 +356,8 @@ volumes: { db: {}, redis: {} }
 ## Observability
 
 -   Structured logs (backend) at INFO; error-level alerts
--   Optional: Sentry or similar for error tracking; basic metrics via Prometheus later
+
+## To Do
+
+-   Wire Docker services to load environment values from the existing gitignored `.env` files (frontend and backend) instead of relying on hard-coded `environment:` blocks, mirroring production practices.
+-   Adjust backend Docker workflow to create and activate a dedicated virtual environment inside the container instead of installing into the global Python path, keeping parity with local venv usage.
