@@ -1,8 +1,18 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+import logging
+from uuid import uuid4
 
+from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+
+from app.api.responses import error_response
 from app.api.v1.router import api_router
 from app.core.config import settings
+from app.core.rate_limiter import limiter
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title=settings.app_name, version='0.1.0')
 
@@ -13,6 +23,9 @@ app.add_middleware(
     allow_methods=['*'],
     allow_headers=['*'],
 )
+
+app.state.limiter = limiter
+app.add_middleware(SlowAPIMiddleware)
 
 
 @app.get('/', tags=['Root'], summary='API metadata')
@@ -26,3 +39,18 @@ async def service_health() -> dict[str, str]:
 
 
 app.include_router(api_router, prefix=settings.api_v1_prefix)
+
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_exception_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    request_id = str(uuid4())
+    logger.warning(
+        'rate_limit_exceeded',
+        extra={'request_id': request_id, 'path': str(request.url.path)},
+    )
+    return error_response(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        code='RATE_LIMIT_EXCEEDED',
+        message='Please wait a moment before trying again.',
+        request_id=request_id,
+    )

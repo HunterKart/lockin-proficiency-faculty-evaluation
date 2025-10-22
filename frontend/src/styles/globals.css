@@ -186,3 +186,19 @@ code,
 pre {
   font-family: var(--font-mono);
 }
+
+.page-transition {
+  animation: page-fade-in 220ms ease-in-out;
+}
+
+@keyframes page-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
