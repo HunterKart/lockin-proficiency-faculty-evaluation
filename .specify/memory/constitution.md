@@ -1,50 +1,55 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+Sync Impact Report:
+- Version change: 1.0.0 → 1.1.0 (minor: expanded governance/testing/security + workflow env/docs)
+- Modified principles: III. Rigorous Testing and Quality Assurance; IV. Secure and Configuration-Driven Development
+- Added sections: N/A
+- Removed sections: N/A
+- Templates requiring updates:
+  - ✅ .specify/templates/plan-template.md (no changes needed)
+  - ✅ .specify/templates/spec-template.md (no changes needed)
+  - ✅ .specify/templates/tasks-template.md (no changes needed)
+- Follow-up TODOs: None
+-->
+# Proficiency Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Simplicity and Maintainability
+Every feature and implementation must prioritize simplicity and maintainability. We favor lean, clear, and direct solutions over complex or over-engineered alternatives. Adherence to existing patterns, as found in `backend/app/*` and `frontend/src/*`, is mandatory to ensure consistency.
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+### II. Consistent and High-Quality User Experience
+The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### III. Rigorous Testing and Quality Assurance
+All new code and bug fixes must be accompanied by tests. The project enforces a strict quality gate through `make ci`, which includes formatting, linting, type-checking, and running the test suites for both frontend and backend. Backend testing uses `pytest` with `pytest-asyncio`, and frontend testing uses `Vitest` with `Testing Library`. Follow `helpful-standards/testing-guidelines.md`; prefer `httpx.ASGITransport` and `respx` for backend external HTTP, and MSW for frontend API mocks.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### IV. Secure and Configuration-Driven Development
+Follow the 12-factor app methodology. Manage configuration via `.env` (never commit real secrets). Enforce rate limiting with `slowapi`. Validate inputs and use parameterized SQLAlchemy queries. Include a `requestId` in error responses and logs, and never log secrets or PII.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### V. Asynchronous and Performant Backend
+The backend is built on FastAPI and must remain highly performant. All I/O-bound operations, especially database access and external API calls, must be asynchronous to avoid blocking the event loop. Long-running or computationally expensive tasks should be offloaded to background workers using RQ.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+## Technology Stack
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+This project has a defined technology stack that must be adhered to. Additions or changes require justification and approval.
+- **Backend:** FastAPI (async), SQLAlchemy (asyncio), MySQL 8, Alembic, Redis, RQ, Pydantic v2.
+- **Frontend:** React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, TanStack Router, TanStack Query, ECharts.
+- **Infrastructure:** Docker Compose, Nginx, Caddy.
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+## Development Workflow
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+Development must follow the established workflows to ensure consistency and quality.
+- **Commands:** Use `Makefile` targets (`make setup`, `make dev-backend`, `make ci`, etc.) for all common development tasks.
+- **Frontend Components:** Use the `shadcn/ui` CLI to add new UI components. Do not manually copy or fork components.
+- **API Development:** Backend endpoints are added under `backend/app/api/v1/endpoints/` and mounted in the main router. The frontend interacts with the API via the pre-configured Axios client in `frontend/src/api/client.ts`.
+- **Database Migrations:** All schema changes must be managed through Alembic migrations.
+- **Environment and Docs:** Configure `VITE_API_BASE_URL`. Fetch dependency docs via Context7 and align with pinned versions.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This Constitution is the authoritative guide for the project. All development, reviews, and contributions must align with these principles.
+- **Compliance:** All pull requests must be reviewed for compliance with this constitution.
+- **Amendments:** Changes to this constitution require a pull request, discussion, and approval. Approved changes must be reflected in a version bump.
+- **Versioning:** MAJOR for incompatible governance/principle removals or redefinitions; MINOR for new sections or materially expanded guidance; PATCH for clarifications, wording, and non-semantic refinements.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.1.0 | **Ratified**: 2025-10-23 | **Last Amended**: 2025-10-23
