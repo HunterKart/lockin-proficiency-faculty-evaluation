@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     secret_key: str = 'change-me'
     access_token_expire_minutes: int = 60
     rate_limit: str = '100/minute'
+    public_contact_rate_limit: str = '5/minute'
 
     frontend_base_url: str | None = 'http://localhost:5173'
 

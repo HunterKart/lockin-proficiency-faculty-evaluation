@@ -117,3 +117,11 @@ Don’t
 
 -   Use Context7 to pull the latest docs for a dependency, then align with our existing patterns and pinned versions.
 -   Ask for clarification via plan updates and keep changes small, reviewed, and tested.
+
+## Recent Changes
+- 001-add-public-landing: Documented stack details (Python 3.12.10 backend, Node.js 22.20+ frontend) and associated frameworks/components.
+- 001-add-public-landing: Noted MySQL 8 usage for storing public contact inquiries.
+
+## Active Technologies
+- Python 3.12.10 (backend), Node.js 22.20+ / TypeScript (frontend) + FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod (001-add-public-landing)
+- MySQL 8 for Contact Inquiry persistence (001-add-public-landing)

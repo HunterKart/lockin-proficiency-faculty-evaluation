@@ -213,7 +213,6 @@ dist/
 .vite/
 coverage/
 npm-debug.log*
-pnpm-debug.log*
 yarn-error.log*
 .DS_Store
 .parcel-cache/
