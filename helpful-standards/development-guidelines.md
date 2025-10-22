@@ -1,0 +1,87 @@
+---
+description: Project-specific development guidelines for Proficiency covering backend, frontend, infra, and contribution practices.
+---
+
+## Scope
+
+- This document sets project-aligned, enforceable practices for day-to-day development.
+- Complements, not duplicates: see also `helpful-standards/general-coding-rules.md`, `helpful-standards/error-handling-guidelines.md`, and `helpful-standards/ui-ux-principles.md`.
+
+## Toolchain & Commands
+
+- Python: 3.12.x (image `python:3.12.10-slim`, see `backend/Dockerfile`).
+- Node: `>=22.20.0` (see `frontend/package.json` engines).
+- Prefer `Makefile` tasks:
+  - Format/lint/test/typecheck: `make fmt-check`, `make lint`, `make test`, `make typecheck`, or `make ci`.
+  - Dev servers: `make dev-backend`, `make dev-frontend`.
+  - Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`.
+
+## Configuration & Environments
+
+- .env files are mandatory; never commit secrets.
+- Backend env keys align with `app/core/config.py` (e.g., `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `REDIS_*`, `CORS_ORIGINS`, `FRONTEND_BASE_URL`).
+- Frontend reads `VITE_API_BASE_URL` (defaults to `http://localhost:8000`).
+- Keep `REDIS_PASSWORD` consistent across `infra/.env`, `backend/.env(.docker)`, and Compose files; Compose derives `REDIS_URL`.
+- CORS: define explicit origins in `CORS_ORIGINS` (JSON list or comma-separated) for non-local hosts.
+
+## Backend (FastAPI, SQLAlchemy, Redis/RQ)
+
+- API structure
+  - Entrypoint: `backend/app/main.py`; versioned router prefix from `settings.api_v1_prefix` (default `/api/v1`).
+  - Add routes under `backend/app/api/v1/endpoints/` and mount in `backend/app/api/v1/router.py`.
+- Database & Migrations
+  - Async SQLAlchemy engine/session in `backend/app/db/session.py`. Inject sessions via dependency (`get_session`).
+  - Use Alembic with `settings.alembic_database_url`. Generate revisions with descriptive names; run `make migrate` locally or `make migrate-dc` in Docker.
+  - Prefer migrations over ad-hoc DDL; never modify live schemas without Alembic.
+- Tasks & Caching
+  - Redis DSN comes from `settings.redis_dsn`; RQ workers consume the `default` queue. Keep job payloads small and serializable.
+  - For long or heavy AI/ML tasks, enqueue via RQ and expose job status endpoints.
+- Error Handling & Logging
+  - Follow `helpful-standards/error-handling-guidelines.md`: never leak internals; return user-safe messages.
+  - Include and log a `requestId` per request; surface the same id in error responses.
+  - Map common errors to consistent HTTP codes (validation 422, auth 401/403, not found 404, server 500).
+- Performance & Limits
+  - Apply `slowapi` rate limits to public endpoints.
+  - For AI/ML (`transformers`, `sentence-transformers`, `onnxruntime`, etc. present in `backend/requirements-dev.txt`), default to CPU-friendly models; lazy-load and cache.
+  - Use pagination and selective fields for list endpoints.
+
+## Frontend (React, TanStack, Tailwind, shadcn/ui)
+
+- Components & Styling
+  - Use shadcn/ui primitives and Tailwind utilities; only create custom components when strictly necessary (see `helpful-standards/ui-ux-principles.md`).
+  - Extend via composition/CVA and Tailwind overrides; do not fork or modify shadcn/ui source.
+  - Add new components via the shadcn/ui CLI; avoid manual copy/paste.
+    - Initialize if needed: `npx shadcn@latest init`
+    - Add components: `npx shadcn@latest add button input dialog ...`
+    - Docs: https://ui.shadcn.com/docs/cli
+    - The CLI reads `frontend/components.json`; keep aliases/paths accurate.
+  - Reuse tokens and variables defined in `frontend/src/styles/globals.css`.
+  - Imports: use the `@` path alias configured in `frontend/vite.config.ts`.
+- Data & Routing
+  - Use `src/api/client.ts` (Axios) for requests; avoid direct `fetch`.
+  - Centralize base URL via `VITE_API_BASE_URL`; do not hardcode hostnames.
+  - Use TanStack Router for navigation and TanStack Query for data fetching, caching, and mutations.
+  - Charts: standardize on ECharts and `echarts-wordcloud` for all visualizations.
+- Accessibility & UX
+  - Prefer accessible patterns (labels, roles, keyboard nav). Test with Testing Library role/name queries.
+  - Dashboards prioritize clarity and key actions per role (students, faculty, heads, admins, super-admins).
+
+## Infrastructure & Local Dev
+
+- Start dev stack with `make up`; run `make migrate-dc` after backend reports ready.
+- Tail logs with `make logs-*` targets. Scale workers via Compose when needed.
+- Use `infra/docker-compose.yml` for production-like composition; configure Caddy and Nginx appropriately.
+- MySQL timezone tables: populate once with `make db-tz-load` and verify with `make db-tz-check`.
+
+## Contribution Workflow
+
+- Keep PRs focused and small. Include tests and docs updates when adding features.
+- Run `make ci` before pushing. Fix formatting with `make fmt` where needed.
+- Prefer clear names, explicit types, and async correctness. Follow Ruff and ESLint rules (configs in `pyproject.toml` and `frontend/eslint.config.js`).
+
+## References
+
+- Backend deps (dev): `backend/requirements-dev.txt`
+- Frontend scripts & engines: `frontend/package.json`
+- Make targets: `Makefile`
+---

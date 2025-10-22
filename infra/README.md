@@ -11,6 +11,9 @@ These values are read automatically by both compose files. Never commit the real
 
 ## Services
 
+- Build images whenever dependencies change: `make build` (dev) / `make prod-build` (prod).
+- Start the stack using the existing images: `make up` (dev) / `make prod-up` (prod).
+
 - `db`: custom MySQL 8.4.6 image that installs `tzdata` and preloads timezone tables.
 - `redis`: Redis 7.4.2 with append-only persistence and `requirepass` enforced.
 - `backend`: FastAPI app running via Uvicorn (dev) / Gunicorn (prod).
@@ -27,7 +30,7 @@ docker compose -f infra/docker-compose.dev.yml exec redis \
   redis-cli -a "$REDIS_PASSWORD"
 ```
 
-Update backend `.env` / `.env.docker` to keep `REDIS_PASSWORD` in sync, or set `REDIS_URL` directly.
+Keep the same `REDIS_PASSWORD` in `backend/.env` / `.env.docker`. Docker Compose now derives a full `REDIS_URL` for the backend and worker services (`redis://:password@redis:6379/db`); if you run either service outside Compose, set the matching DSN manually.
 
 ## Workers
 
