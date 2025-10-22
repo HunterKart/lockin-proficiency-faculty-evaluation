@@ -7,7 +7,7 @@ BACKEND_VENV_BIN := backend/.venv/bin
 FRONTEND_DIR := frontend
 MYSQL_ROOT_PASSWORD ?= root
 
-.PHONY: help setup dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc up down clean logs logs-backend logs-db logs-worker prod-up prod-down db-tz-load db-tz-check ci
+.PHONY: help setup dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -49,8 +49,11 @@ migrate: ## Run Alembic migrations locally
 
 ci: fmt-check lint typecheck test ## Run the CI suite locally
 
-up: ## Start Docker dev stack (detached, build images)
-	docker compose -f $(COMPOSE_DEV) up -d --build
+build: ## Build/update Docker dev images
+	docker compose -f $(COMPOSE_DEV) build
+
+up: ## Start Docker dev stack (detached; assumes images are built)
+	docker compose -f $(COMPOSE_DEV) up -d
 
 down: ## Stop Docker dev stack
 	docker compose -f $(COMPOSE_DEV) down
@@ -73,8 +76,11 @@ logs-worker: ## Tail RQ worker logs from Docker dev stack
 migrate-dc: ## Run Alembic migrations inside Docker dev backend
 	docker compose -f $(COMPOSE_DEV) exec backend /opt/venv/bin/alembic -c alembic.ini upgrade head
 
-prod-up: ## Start production compose stack (detached, build images)
-	docker compose -f $(COMPOSE_PROD) up -d --build
+prod-build: ## Build/update Docker prod images
+	docker compose -f $(COMPOSE_PROD) build
+
+prod-up: ## Start production compose stack (detached; assumes images are built)
+	docker compose -f $(COMPOSE_PROD) up -d
 
 prod-down: ## Stop production compose stack
 	docker compose -f $(COMPOSE_PROD) down

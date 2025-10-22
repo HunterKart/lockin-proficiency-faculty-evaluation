@@ -56,20 +56,32 @@ The following below exhaustively presents the core tech stack along with the uti
 
 ---
 
+## **Helpful Standards & Guidelines**
+
+-   General coding rules: `helpful-standards/general-coding-rules.md`
+-   Error handling: `helpful-standards/error-handling-guidelines.md`
+-   UI/UX principles: `helpful-standards/ui-ux-principles.md`
+-   Development guidelines: `helpful-standards/development-guidelines.md`
+-   Testing guidelines: `helpful-standards/testing-guidelines.md`
+
+These documents are project-specific and reference `frontend/package.json` and `backend/requirements-dev.txt` to align practices with the actual toolchain and scripts used here. Follow them when implementing features, reviews, and tests.
+
+---
+
 ## Quick Commands
 
 Run `make help` for the full list; the most common shortcuts are:
 
-| Command                                               | Purpose                                                                            |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `make setup`                                          | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
-| `make dev-backend` / `make dev-frontend`              | Start FastAPI and Vite dev servers for local development.                          |
-| `make up` / `make down` / `make clean`                | Manage the Docker dev stack (clean also drops volumes).                            |
-| `make migrate` / `make migrate-dc`                    | Apply Alembic migrations locally or inside the Docker backend.                     |
-| `make fmt` / `make fmt-check`                         | Apply or check formatting (Ruff + Prettier).                                       |
-| `make lint`, `make typecheck`, `make test`, `make ci` | Run the quality gates individually or together.                                    |
-| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services (worker covers RQ jobs). |
-| `make db-tz-load` / `make db-tz-check`                | Populate and verify MySQL timezone tables in Docker.                               |
+| Command                                                                 | Purpose                                                                            |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `make setup`                                                            | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
+| `make dev-backend` / `make dev-frontend`                                | Start FastAPI and Vite dev servers for local development.                          |
+| `make up` / `make down` / `make clean`                                  | Manage the Docker dev stack (clean also drops volumes).                            |
+| `make migrate` / `make migrate-dc`                                      | Apply Alembic migrations locally or inside the Docker backend.                     |
+| `make fmt` / `make fmt-check`                                           | Apply or check formatting (Ruff + Prettier).                                       |
+| `make lint`, `make typecheck`, `make test`, `make ci`                   | Run the quality gates individually or together.                                    |
+| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services (worker covers RQ jobs).                            |
+| `make db-tz-load` / `make db-tz-check`                                  | Populate and verify MySQL timezone tables in Docker.                               |
 
 ---
 
@@ -177,7 +189,7 @@ make setup
 
 1. Prepare env files: backend/frontend `.env`, backend/frontend `.env.docker`, and `infra/.env` (keep the Redis password identical across them).
 2. Start the stack with `make up`.
-3. Wait for the backend container to finish its first `pip-sync` (look for `Application startup complete` in `make logs-backend`), then run migrations with `make migrate-dc`.
+3. The initial build pulls and installs the full Python stack inside the image; watch `make logs-backend` for `Application startup complete`, then run `make migrate-dc`.
 4. Tail logs with `make logs` (or `make logs-backend` / `make logs-db` / `make logs-worker`).
 5. Stop the stack with `make down` (or `make clean` to reset volumes).
 
@@ -186,7 +198,7 @@ make setup
 Use these quick checks whenever you set up a new machine or refresh the stack:
 
 1. `make fmt-check`, `make lint`, `make typecheck`, `make test` — confirms toolchains work locally.
-2. `make up` then `make logs-backend` — wait for `Application startup complete` (first boot downloads Python deps; this can take several minutes).
+2. `make build` (first time, or whenever dependencies change) then `make up` → `make logs-backend` — wait for `Application startup complete`.
 3. `make migrate-dc` once the backend is ready — applies database migrations inside the container.
 4. `make db-tz-check` — verifies timezone tables were loaded (`timezones` should be > 0).
 5. `docker compose -f infra/docker-compose.dev.yml exec redis redis-cli -a "$REDIS_PASSWORD" ping` — ensures Redis auth is enforced.
@@ -196,7 +208,9 @@ Use these quick checks whenever you set up a new machine or refresh the stack:
 
 You can run the entire stack with Docker once environment files are prepared:
 
--   `make up` — build/start backend, frontend, MySQL (with timezone tables preloaded), and Redis
+    -   `make build` — build/update the backend/worker image (run again after changing requirements or Dockerfiles)
+    -   `make up` — start backend, frontend, MySQL (with timezone tables preloaded), and Redis (uses existing image; no rebuild)
+
 -   `make down` — stop the stack (`make clean` also drops volumes and cached dependencies)
 
 Under the hood this wraps `docker compose -f infra/docker-compose.dev.yml up --build`, so feel free to call it directly if you prefer.
@@ -204,7 +218,7 @@ Under the hood this wraps `docker compose -f infra/docker-compose.dev.yml up --b
 -   Backend: http://localhost:8000 (FastAPI + automatic reload)
 -   Frontend: http://localhost:5173 (Vite dev server proxied to the backend service)
 -   MySQL and Redis data persist in named Docker volumes (`mysql_data`, `redis_data`).
--   First boot downloads the full ML stack (torch, transformers, etc.); the `pip_cache` volume avoids re-downloading on subsequent runs.
+-   First build may take several minutes because the image installs the full ML stack (torch, transformers, etc.); subsequent `make up` runs reuse the cached image unless requirements change.
 -   An RQ worker is launched alongside the API to process background jobs (`make logs-worker` to observe activity).
 
 ## Configuration (Environment)
@@ -230,7 +244,7 @@ Backend (`backend/.env`):
 -   Redis / Secrets / Auth
 
     -   `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_PASSWORD`
-    -   `REDIS_URL` (optional override; if blank, the host/port/password/db values are used)
+    -   `REDIS_URL` = full DSN (`redis://:password@host:port/db`). Docker Compose injects this for containers; set it explicitly for local runs that need Redis auth.
     -   `SECRET_KEY` = long random string
     -   `ACCESS_TOKEN_EXPIRE_MINUTES` = e.g., `60`
 
@@ -284,6 +298,7 @@ Database timezones (Docker MySQL):
 RQ worker & Redis security
 
 -   Redis now requires authentication; set a strong `REDIS_PASSWORD` in `infra/.env` and mirror it in `backend/.env`/`.env.docker`.
+-   Docker Compose injects a `REDIS_URL` built from those credentials so the API and worker containers connect successfully; if you run services outside Compose, set the same DSN manually.
 -   The `worker` service (added via Compose) consumes the same env files as the API; scale it with `docker compose ... up --scale worker=2` as needed.
 -   To inspect Redis, use `docker compose ... exec db redis-cli -a $REDIS_PASSWORD` or a GUI pointing to `localhost:6379` with password auth.
 
@@ -422,5 +437,9 @@ volumes: { db: {}, redis: {} }
 
 ## To Do
 
--   Do a final verification if backend, frontend, infra, CI and docker is properly setup now to truly say that the project is now ready for development and active testing alongside it, and is also made to be "production-ready" or not have blockers that may pile up problems later on.
--   After final review and improvements if necessary (e.g. gaps were found, etc.), properly document it into readme; optionally create a dedicated docs directory that will properly shard the information found within readme and expands the information further (not higher-level summaries anymore but still concise but more thorough and detailed).
+-   Create a proper landing page which should look like the mockup image of it on temp/landing-page-mockup-1.PNG. Ensure proper reliance on the stack and of utilized dependencies/libraries/components (look into requirements-dev.txt for backend; look into package.json for frontend; make sure to look as well properly in the README.md to gain more crucial context and of the recently made AGENTS.md). This landing page should be minimal in terms of its content yet still delivers information on what the project is all about; enticing potential consumers/universities.
+-   Create and complete the login/signup page (authentication and proper authorization) page. Ensure proper utilization of the frontend stack, especially that of TailwindCSSv4 + shadcn/ui components; also properly utilized the sample template for the login page found in temp/login2.tsx. This page's design will look like the one found within temp/sign-up-page-mockup-1.PNG for the sign up page; however it will have differences of course where the "Sign up with Google" will be changed into "Register University" and the "Sign up with email" will be changed into "Manual Sign-Up into your University". Additionally, it will have another link or button (whatever looks more proper and logical in terms of proper UI/UX principles) below that which will be saying: "Already have an account? Click Here to Login"
+    -   If a user clicks Register University, they will be taken to a placeholder or blank university registration page; we will tackle and complete this later.
+    -   If a user clicks Manual Sign-Up into your University, they will be taken to another placeholder or blank manual-sign up page; we will tackle and complete thi slater.
+    -   If they instead choose Already have an account? Click Here to Login, they will be redirected to the login page that should be designed looking like the one found in temp/login-page-mockup-1.PNG, however it is missing a proper link that will be designated for "Forgot Password". Also, instead of just "Email" it will be "Email/Username".
+    -   This should include properly creating placeholder dashboards/homes for each individual user entities upon successful login: (1) Student, (2) Faculty, (3) Department Head, (4) Admin, and (5) Super Admin. There is a crucial unique step only for admins and super admins, wherein: (1) if upon proper submission of their username/email and of password (meaning valid and does exist in the database, not blank username/email and password, not incorrect credentials, etc.) it will have a check on what role does the user have, if it detects thats it is an admin or a super admin, this will have a pop-up modal, that can be easily exited as well and well visible, that tells the admin or super admin logging in to provide their six-digit PIN Code. Then (2) upon valid provision of their PIN Code, this will then allow them to arrive at the proper dashboard or home. We need to ensure proper separation and to avoid any leaks (e.g., student1 seems to be seeing student2, a student gets sent into the admin dashboard, etc.)
