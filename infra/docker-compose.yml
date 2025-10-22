@@ -24,6 +24,13 @@ services:
       - ./.env
     command: >-
       sh -c "redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "$$REDIS_PASSWORD", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
     volumes:
       - redis_data:/data
 
@@ -41,7 +48,7 @@ services:
       db:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
 
   frontend:
     build:
@@ -64,10 +71,12 @@ services:
       - ../backend/.env.docker
     environment:
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
+    restart: unless-stopped
+    stop_grace_period: 1m
     command: rq worker default
     depends_on:
       redis:
-        condition: service_started
+        condition: service_healthy
 
   reverse-proxy:
     image: caddy:2.8
