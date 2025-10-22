@@ -77,40 +77,46 @@ Run `make help` for the full list; the most common shortcuts are:
 
 ```
 root/
-  frontend/
-    src/
-      api/
-      components/
-      providers/
-      routes/
-      styles/globals.css
-      test/setup.ts
-    package.json
-    vitest.config.ts
-  backend/
-    app/
-      api/v1/endpoints/
-      core/config.py
-      db/
-      main.py
-    alembic/
-      env.py
-      versions/0001_baseline.py
-    tests/
-    requirements.txt
-    requirements-dev.txt
-  infra/
-    docker-compose.dev.yml
-    docker-compose.yml
-    caddy/Caddyfile
-    nginx/default.conf
-  .github/workflows/ci.yml
-  README.md
+├── README.md                         # Main project overview and setup guide
+├── Makefile                          # Shared commands (setup, lint, tests, compose helpers)
+├── pyproject.toml                    # Tooling configuration (ruff & pytest)
+├── backend/
+│   ├── Dockerfile                    # Gunicorn production image with virtualenv bootstrap
+│   ├── requirements*.txt|in          # Pinned/projection dependency sets (prod + dev)
+│   ├── .env.docker                   # Compose overrides (hostnames, Redis auth)
+│   ├── app/
+│   │   ├── main.py                   # FastAPI entry point
+│   │   ├── core/config.py            # Settings (env parsing, Redis DSN builder)
+│   │   ├── api/                      # Route registration, v1 endpoints
+│   │   ├── db/                       # Session/base helpers for SQLAlchemy
+│   │   ├── models|schemas|services   # Domain primitives (placeholders until fleshed out)
+│   │   └── utils/                    # Shared backend utilities
+│   ├── alembic/                      # Migration environment (env.py + versions/*)
+│   └── tests/                        # Pytest suite (health checks, fixtures)
+├── frontend/
+│   ├── Dockerfile                    # Vite build → Nginx runtime image
+│   ├── package.json / package-lock   # React + tooling dependencies
+│   ├── src/
+│   │   ├── api/client.ts             # Axios instance (reads Vite env)
+│   │   ├── components/               # UI building blocks (shadcn, etc.)
+│   │   ├── providers/                # React Query + Router dev tools wiring
+│   │   ├── routes/                   # Route definitions + loaders
+│   │   ├── styles/globals.css        # Tailwind base stylesheet
+│   │   └── test/                     # Vitest examples & setup
+│   └── vitest.config.ts              # Unit-test configuration
+├── infra/
+│   ├── README.md                     # Operational notes (Redis auth, worker scaling, deploy tips)
+│   ├── .env.example                  # Compose secrets template (MySQL/Redis)
+│   ├── docker-compose.dev.yml        # Dev stack (MySQL, Redis, backend, worker, frontend)
+│   ├── docker-compose.yml            # Production-oriented stack + Caddy proxy
+│   ├── db/Dockerfile                 # MySQL base with tzdata + timezone preload
+│   ├── caddy/Caddyfile               # HTTPS reverse-proxy skeleton
+│   └── nginx/default.conf            # Frontend Nginx config for static serve
+├── .github/workflows/ci.yml          # Lint/type/test/build pipeline for both apps
+└── infra/scripts/                    # Reserved for future automation hooks
 ```
 
-Adjust once directories are finalized.
-
-Additional infra notes live in `infra/README.md` (Redis auth, worker scaling, deployment tips).
+Additional layout or infra clarifications live in `infra/README.md` (Redis auth, worker scaling, deployment tips).
 
 ## Prerequisites
 
@@ -174,6 +180,17 @@ make setup
 3. Wait for the backend container to finish its first `pip-sync` (look for `Application startup complete` in `make logs-backend`), then run migrations with `make migrate-dc`.
 4. Tail logs with `make logs` (or `make logs-backend` / `make logs-db` / `make logs-worker`).
 5. Stop the stack with `make down` (or `make clean` to reset volumes).
+
+### Verification checklist
+
+Use these quick checks whenever you set up a new machine or refresh the stack:
+
+1. `make fmt-check`, `make lint`, `make typecheck`, `make test` — confirms toolchains work locally.
+2. `make up` then `make logs-backend` — wait for `Application startup complete` (first boot downloads Python deps; this can take several minutes).
+3. `make migrate-dc` once the backend is ready — applies database migrations inside the container.
+4. `make db-tz-check` — verifies timezone tables were loaded (`timezones` should be > 0).
+5. `docker compose -f infra/docker-compose.dev.yml exec redis redis-cli -a "$REDIS_PASSWORD" ping` — ensures Redis auth is enforced.
+6. (Optional) `make logs-worker` and enqueue a sample job to confirm the RQ worker consumes queue items (`infra/README.md` shows sample commands).
 
 ## Docker (Local Development)
 

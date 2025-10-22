@@ -37,6 +37,15 @@ Update backend `.env` / `.env.docker` to keep `REDIS_PASSWORD` in sync, or set `
 
 Define queues in application code (defaults to `default`).
 
+Quick smoke test:
+
+```bash
+docker compose -f infra/docker-compose.dev.yml exec backend \
+  bash -lc 'python - <<"PY"\nfrom rq import Queue\nfrom redis import Redis\nfrom app.core.config import settings\n\nredis = Redis.from_url(settings.redis_dsn)\nQueue().enqueue(lambda: "worker ok")\nprint("Enqueued job")\nPY'
+```
+
+Then watch `make logs-worker` for the job completion message.
+
 ## Deployment tips
 
 - Use a separate `.env.prod` or secrets manager for production credentials.
