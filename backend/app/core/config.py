@@ -27,7 +27,11 @@ class Settings(BaseSettings):
         'mysql+pymysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
     )
 
-    redis_url: str = 'redis://localhost:6379/0'
+    redis_host: str = 'localhost'
+    redis_port: int = 6379
+    redis_password: str | None = None
+    redis_db: int = 0
+    redis_url: str | None = 'redis://localhost:6379/0'
     secret_key: str = 'change-me'
     access_token_expire_minutes: int = 60
     rate_limit: str = '100/minute'
@@ -66,6 +70,13 @@ class Settings(BaseSettings):
         if isinstance(value, (list, tuple, set)):
             return [str(origin) for origin in value]
         return []
+
+    @property
+    def redis_dsn(self) -> str:
+        if self.redis_url:
+            return self.redis_url
+        password_part = f':{self.redis_password}@' if self.redis_password else ''
+        return f'redis://{password_part}{self.redis_host}:{self.redis_port}/{self.redis_db}'
 
 
 @lru_cache(1)

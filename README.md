@@ -60,16 +60,16 @@ The following below exhaustively presents the core tech stack along with the uti
 
 Run `make help` for the full list; the most common shortcuts are:
 
-| Command | Purpose |
-| --- | --- |
-| `make setup` | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
-| `make dev-backend` / `make dev-frontend` | Start FastAPI and Vite dev servers for local development. |
-| `make up` / `make down` / `make clean` | Manage the Docker dev stack (clean also drops volumes). |
-| `make migrate` / `make migrate-dc` | Apply Alembic migrations locally or inside the Docker backend. |
-| `make fmt` / `make fmt-check` | Apply or check formatting (Ruff + Prettier). |
-| `make lint`, `make typecheck`, `make test`, `make ci` | Run the quality gates individually or together. |
-| `make logs` / `make logs-backend` / `make logs-db` | Tail logs from Docker services. |
-| `make db-tz-load` / `make db-tz-check` | Populate and verify MySQL timezone tables in Docker. |
+| Command                                               | Purpose                                                                            |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `make setup`                                          | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
+| `make dev-backend` / `make dev-frontend`              | Start FastAPI and Vite dev servers for local development.                          |
+| `make up` / `make down` / `make clean`                | Manage the Docker dev stack (clean also drops volumes).                            |
+| `make migrate` / `make migrate-dc`                    | Apply Alembic migrations locally or inside the Docker backend.                     |
+| `make fmt` / `make fmt-check`                         | Apply or check formatting (Ruff + Prettier).                                       |
+| `make lint`, `make typecheck`, `make test`, `make ci` | Run the quality gates individually or together.                                    |
+| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services (worker covers RQ jobs). |
+| `make db-tz-load` / `make db-tz-check`                | Populate and verify MySQL timezone tables in Docker.                               |
 
 ---
 
@@ -109,6 +109,8 @@ root/
 ```
 
 Adjust once directories are finalized.
+
+Additional infra notes live in `infra/README.md` (Redis auth, worker scaling, deployment tips).
 
 ## Prerequisites
 
@@ -154,17 +156,23 @@ make setup
 ### Local-only workflow (no Docker)
 
 1. `make setup` (first time) to install Python and Node dependencies.
-2. Ensure your local MySQL and Redis match the values in `backend/.env`.
+2. Ensure your local MySQL and Redis match the values in `backend/.env` (set `REDIS_PASSWORD` to blank if your local Redis instance does not require auth).
 3. `make migrate` to apply Alembic migrations.
 4. In two terminals run `make dev-backend` and `make dev-frontend`.
-5. Use `make fmt-check`, `make lint`, `make typecheck`, and `make test` before pushing.
+5. (Optional but recommended) Start an RQ worker in a third terminal:
+    ```
+    cd backend
+    source .venv/bin/activate
+    rq worker default
+    ```
+6. Use `make fmt-check`, `make lint`, `make typecheck`, and `make test` before pushing.
 
 ### Docker-based workflow
 
-1. Prepare env files: backend/fronted `.env`, backend/frontend `.env.docker`, and `infra/.env`.
+1. Prepare env files: backend/frontend `.env`, backend/frontend `.env.docker`, and `infra/.env` (keep the Redis password identical across them).
 2. Start the stack with `make up`.
-3. Run database migrations in the container with `make migrate-dc`.
-4. Tail logs with `make logs` (or `make logs-backend` / `make logs-db`).
+3. Wait for the backend container to finish its first `pip-sync` (look for `Application startup complete` in `make logs-backend`), then run migrations with `make migrate-dc`.
+4. Tail logs with `make logs` (or `make logs-backend` / `make logs-db` / `make logs-worker`).
 5. Stop the stack with `make down` (or `make clean` to reset volumes).
 
 ## Docker (Local Development)
@@ -180,6 +188,7 @@ Under the hood this wraps `docker compose -f infra/docker-compose.dev.yml up --b
 -   Frontend: http://localhost:5173 (Vite dev server proxied to the backend service)
 -   MySQL and Redis data persist in named Docker volumes (`mysql_data`, `redis_data`).
 -   First boot downloads the full ML stack (torch, transformers, etc.); the `pip_cache` volume avoids re-downloading on subsequent runs.
+-   An RQ worker is launched alongside the API to process background jobs (`make logs-worker` to observe activity).
 
 ## Configuration (Environment)
 
@@ -203,7 +212,8 @@ Backend (`backend/.env`):
 
 -   Redis / Secrets / Auth
 
-    -   `REDIS_URL` = `redis://localhost:6379/0`
+    -   `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_PASSWORD`
+    -   `REDIS_URL` (optional override; if blank, the host/port/password/db values are used)
     -   `SECRET_KEY` = long random string
     -   `ACCESS_TOKEN_EXPIRE_MINUTES` = e.g., `60`
 
@@ -247,11 +257,18 @@ Frontend (`frontend/.env`):
 -   `VITE_APP_NAME` = `Proficiency`
 -   (optional) `VITE_ENABLE_QUERY_DEVTOOLS` = `true|false`
 -   (optional) `VITE_ENABLE_ROUTER_DEVTOOLS` = `true|false`
+-   (optional) `VITE_REDIS_ENABLED` = `true|false` (toggle UI that depends on background jobs)
 
 Database timezones (Docker MySQL):
 
 -   Time zone tables are preloaded on first boot of the container image shipped in `infra/db`.
 -   If you reuse an older volume or need to refresh the data, run `make db-tz-load` and confirm with `make db-tz-check` (override the root password via `MYSQL_ROOT_PASSWORD=... make db-tz-load` / `make db-tz-check` if you changed it).
+
+RQ worker & Redis security
+
+-   Redis now requires authentication; set a strong `REDIS_PASSWORD` in `infra/.env` and mirror it in `backend/.env`/`.env.docker`.
+-   The `worker` service (added via Compose) consumes the same env files as the API; scale it with `docker compose ... up --scale worker=2` as needed.
+-   To inspect Redis, use `docker compose ... exec db redis-cli -a $REDIS_PASSWORD` or a GUI pointing to `localhost:6379` with password auth.
 
 Secrets shown in examples are placeholders. Do not commit real credentials.
 
@@ -388,8 +405,5 @@ volumes: { db: {}, redis: {} }
 
 ## To Do
 
--   Wire Docker services to load environment values from the existing gitignored `.env` files (frontend and backend) instead of relying on hard-coded `environment:` blocks, mirroring production practices.
--   Adjust backend Docker workflow to create and activate a dedicated virtual environment inside the container instead of installing into the global Python path, keeping parity with local venv usage.
--   Expand CI to include lint/format checks (ESLint, Prettier, Ruff), if not yet applied otherwise abandon this task and give me an explanation if it does exist, alongside the existing unit tests and type checks.
 -   Do a final verification if backend, frontend, infra, CI and docker is properly setup now to truly say that the project is now ready for development and active testing alongside it, and is also made to be "production-ready" or not have blockers that may pile up problems later on.
 -   After final review and improvements if necessary (e.g. gaps were found, etc.), properly document it into readme; optionally create a dedicated docs directory that will properly shard the information found within readme and expands the information further (not higher-level summaries anymore but still concise but more thorough and detailed).

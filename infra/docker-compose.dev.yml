@@ -20,16 +20,42 @@ services:
 
   redis:
     image: redis:7.4.2
-    command: redis-server --appendonly yes
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-change-me}
+    env_file:
+      - ./.env
+    command: >-
+      sh -c "redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}"
     ports:
       - '6379:6379'
     volumes:
       - redis_data:/data
 
+  worker:
+    image: python:3.12.10-slim
+    working_dir: /app
+    env_file:
+      - ./.env
+      - ../backend/.env
+      - ../backend/.env.docker
+    command: >-
+      bash -lc "if [ ! -d /opt/venv ]; then python -m venv /opt/venv; fi &&
+      . /opt/venv/bin/activate &&
+      pip install --upgrade pip pip-tools &&
+      pip-sync requirements-dev.txt &&
+      exec rq worker default"
+    volumes:
+      - ../backend:/app
+      - pip_cache:/root/.cache/pip
+    depends_on:
+      redis:
+        condition: service_started
+
   backend:
     image: python:3.12.10-slim
     working_dir: /app
     env_file:
+      - ./.env
       - ../backend/.env
       - ../backend/.env.docker
     command: >-
