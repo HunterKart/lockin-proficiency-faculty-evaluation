@@ -3,112 +3,117 @@
 This file provides concise, project-specific guidance for AI Agentic Coding Tools and human developers working in this repository. It is repo‑wide and authoritative for style and workflow, but not exclusive: agents must still explore the repository as needed to complete tasks correctly.
 
 Key references in this repo:
-- Helpful standards (authoritative):
-  - `helpful-standards/general-coding-rules.md`
-  - `helpful-standards/development-guidelines.md`
-  - `helpful-standards/testing-guidelines.md`
-  - `helpful-standards/error-handling-guidelines.md`
-  - `helpful-standards/ui-ux-principles.md`
-- Entrypoints and configs:
-  - Backend app: `backend/app/main.py`, settings: `backend/app/core/config.py`
-  - Routers: `backend/app/api/v1/router.py`, endpoints: `backend/app/api/v1/endpoints/`
-  - DB base/session: `backend/app/db/base.py`, `backend/app/db/session.py`
-  - Frontend: `frontend/src`, API client: `frontend/src/api/client.ts`, styles: `frontend/src/styles/globals.css`
-  - Tooling: `Makefile`, `pyproject.toml`, `frontend/package.json`, `frontend/vite.config.ts`, `frontend/vitest.config.ts`
-  - Infra: `infra/docker-compose.dev.yml`, `infra/docker-compose.yml`, `infra/db/Dockerfile`
+
+-   Helpful standards (authoritative):
+    -   `helpful-standards/general-coding-rules.md`
+    -   `helpful-standards/development-guidelines.md`
+    -   `helpful-standards/testing-guidelines.md`
+    -   `helpful-standards/error-handling-guidelines.md`
+    -   `helpful-standards/ui-ux-principles.md`
+-   Entrypoints and configs:
+    -   Backend app: `backend/app/main.py`, settings: `backend/app/core/config.py`
+    -   Routers: `backend/app/api/v1/router.py`, endpoints: `backend/app/api/v1/endpoints/`
+    -   DB base/session: `backend/app/db/base.py`, `backend/app/db/session.py`
+    -   Frontend: `frontend/src`, API client: `frontend/src/api/client.ts`, styles: `frontend/src/styles/globals.css`
+    -   Tooling: `Makefile`, `pyproject.toml`, `frontend/package.json`, `frontend/vite.config.ts`, `frontend/vitest.config.ts`
+    -   Infra: `infra/docker-compose.dev.yml`, `infra/docker-compose.yml`, `infra/db/Dockerfile`
 
 ## Use Context7 for Up‑to‑Date Library Docs
 
-When adding features or integrating libraries/frameworks/components, use Context7 to fetch current documentation for the project’s dependencies.
+When adding features or integrating libraries/frameworks/components, use context7 to fetch current documentation for the project’s dependencies.
 
 Procedure:
-1) Resolve the library ID: call “resolve-library-id” with the package name (e.g., `fastapi`, `sqlalchemy`, `alembic`, `redis`, `rq`, `fastapi-users`, `pydantic`, `pydantic-settings`, `react`, `@tanstack/react-query`, `@tanstack/react-router`, `tailwindcss`, `shadcn/ui`, `echarts`, `vitest`, `@testing-library/react`).
-2) Fetch docs: call “get-library-docs” with the resolved ID; optionally provide a topic (e.g., `hooks`, `routing`, `forms`, `migrations`, `asyncio`, `cli`). Keep tokens focused.
-3) Apply guidance that is compatible with our pinned versions and existing patterns in this repo.
+
+1. Resolve the library ID: call “resolve-library-id” with the package name (e.g., `fastapi`, `sqlalchemy`, `alembic`, `redis`, `rq`, `fastapi-users`, `pydantic`, `pydantic-settings`, `react`, `@tanstack/react-query`, `@tanstack/react-router`, `tailwindcss`, `shadcn/ui`, `echarts`, `vitest`, `@testing-library/react`).
+2. Fetch docs: call “get-library-docs” with the resolved ID; optionally provide a topic (e.g., `hooks`, `routing`, `forms`, `migrations`, `asyncio`, `cli`). Keep tokens focused.
+3. Apply guidance that is compatible with our pinned versions and existing patterns in this repo.
 
 Notes:
-- Prefer Context7 docs over general web search when possible.
-- Always cross‑check with repository code and helpful‑standards to keep behavior consistent here.
-- For shadcn/ui CLI usage, see the official docs: https://ui.shadcn.com/docs/cli
+
+-   Prefer Context7 docs over general web search when possible.
+-   Always cross‑check with repository code and helpful‑standards to keep behavior consistent here.
+-   For shadcn/ui CLI usage, see the official docs: https://ui.shadcn.com/docs/cli
 
 ## Golden Commands
 
-- Setup: `make setup`
-- Dev servers: `make dev-backend`, `make dev-frontend`
-- Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`
-- Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
-- DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
+-   Setup: `make setup`
+-   Dev servers: `make dev-backend`, `make dev-frontend`
+-   Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`
+-   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
+-   DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
 
 ## Tech Stack Snapshot (align work to these)
 
-- Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic (PyMySQL for migrations), Redis, RQ, slowapi, fastapi-users, fastapi-mail, Pydantic v2, pydantic-settings; AI/ML (transformers, sentence-transformers, onnxruntime, keybert, torch). See `backend/requirements-dev.txt` and `backend/requirements-prod.in`.
-- Frontend: React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, Axios, Zod, TanStack Router/Query, ECharts & echarts-wordcloud. See `frontend/package.json`.
-- Infra: Docker Compose, Nginx (frontend runtime), Caddy (reverse proxy), custom MySQL image with timezone tables.
+-   Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic (PyMySQL for migrations), Redis, RQ, slowapi, fastapi-users, fastapi-mail, Pydantic v2, pydantic-settings; AI/ML (transformers, sentence-transformers, onnxruntime, keybert, torch). See `backend/requirements-dev.txt` and `backend/requirements-prod.in`.
+-   Frontend: React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, Axios, Zod, TanStack Router/Query, ECharts & echarts-wordcloud. See `frontend/package.json`.
+-   Infra: Docker Compose, Nginx (frontend runtime), Caddy (reverse proxy), custom MySQL image with timezone tables.
 
 ## Do / Don’t (High‑Value Rules)
 
 Do
-- Follow `helpful-standards/*` for behavior, style, testing, UX, and error handling.
-- Use shadcn/ui CLI to add UI components; extend via composition/CVA and Tailwind utilities. Keep `frontend/components.json` accurate.
-- Use `frontend/src/api/client.ts` for HTTP; configure `VITE_API_BASE_URL`.
-- Add backend endpoints under `backend/app/api/v1/endpoints/` and mount in `router.py`.
-- Create Alembic migrations for schema changes (autogenerate then review), then run `make migrate` or `make migrate-dc`.
-- Include a `requestId` in error responses and logs; return user‑safe messages.
-- Use TanStack Query for data fetching/caching and Router for navigation.
-- Write tests for new code and fixes (pytest on backend; Vitest + Testing Library + MSW on frontend).
+
+-   Follow `helpful-standards/*` for behavior, style, testing, UX, and error handling.
+-   Use shadcn/ui CLI to add UI components; extend via composition/CVA and Tailwind utilities. Keep `frontend/components.json` accurate.
+-   Use `frontend/src/api/client.ts` for HTTP; configure `VITE_API_BASE_URL`.
+-   Add backend endpoints under `backend/app/api/v1/endpoints/` and mount in `router.py`.
+-   Create Alembic migrations for schema changes (autogenerate then review), then run `make migrate` or `make migrate-dc`.
+-   Include a `requestId` in error responses and logs; return user‑safe messages.
+-   Use TanStack Query for data fetching/caching and Router for navigation.
+-   Write tests for new code and fixes (pytest on backend; Vitest + Testing Library + MSW on frontend).
 
 Don’t
-- Don’t leak stack traces or secrets in responses or logs.
-- Don’t fork or modify shadcn/ui source; don’t manually copy/paste components.
-- Don’t hardcode URLs, tokens, or credentials; use env variables and `.env` files (never commit real `.env`).
-- Don’t block event loop in FastAPI; keep handlers async.
-- Don’t introduce a second charting library; standardize on ECharts.
+
+-   Don’t leak stack traces or secrets in responses or logs.
+-   Don’t fork or modify shadcn/ui source; don’t manually copy/paste components.
+-   Don’t hardcode URLs, tokens, or credentials; use env variables and `.env` files (never commit real `.env`).
+-   Don’t block event loop in FastAPI; keep handlers async.
+-   Don’t introduce a second charting library; standardize on ECharts.
 
 ## Testing Expectations (Concise)
 
-- Backend: pytest + pytest‑asyncio; exercise routes with `httpx.ASGITransport`; mock external HTTP with `respx`; prefer isolated test DB and mock Redis/RQ when unit testing.
-- Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components.
-- Keep tests deterministic and fast. Add regression tests for bugs. Run `make ci` before pushing.
+-   Backend: pytest + pytest‑asyncio; exercise routes with `httpx.ASGITransport`; mock external HTTP with `respx`; prefer isolated test DB and mock Redis/RQ when unit testing.
+-   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components.
+-   Keep tests deterministic and fast. Add regression tests for bugs. Run `make ci` before pushing.
 
 ## UX Expectations (Concise)
 
-- Mobile‑first using Tailwind responsive modifiers; collapse sidebar to Drawer/Sheet on small screens.
-- Use tokens in `frontend/src/styles/globals.css`; support light/dark modes.
-- ECharts for data viz; prioritize clarity and legibility.
-- Provide loading/empty/error/success states; accessible labels/roles/keyboard nav.
+-   Mobile‑first using Tailwind responsive modifiers; collapse sidebar to Drawer/Sheet on small screens.
+-   Use tokens in `frontend/src/styles/globals.css`; support light/dark modes.
+-   ECharts for data viz; prioritize clarity and legibility.
+-   Provide loading/empty/error/success states; accessible labels/roles/keyboard nav.
 
 ## Configuration & Security
 
-- Backend settings live in `backend/app/core/config.py`; use env vars and `.env` files; never commit real secrets.
-- Enforce rate limiting (`slowapi`) on public endpoints.
-- Use parameterized DB access via SQLAlchemy; avoid raw SQL strings.
-- Keep logging simple: log errors with a `requestId`; do not log secrets or PII. No complex tracing required.
+-   Backend settings live in `backend/app/core/config.py`; use env vars and `.env` files; never commit real secrets.
+-   Enforce rate limiting (`slowapi`) on public endpoints.
+-   Use parameterized DB access via SQLAlchemy; avoid raw SQL strings.
+-   Keep logging simple: log errors with a `requestId`; do not log secrets or PII. No complex tracing required.
 
 ## Repository Awareness
 
-- This AGENTS.md is a starting point, not a constraint. Agents should:
-  - Search the repository as needed (use fast file search and code navigation) and read relevant code before changing it.
-  - Prefer local patterns already in `backend/app/*` and `frontend/src/*` over introducing new ones.
-  - Keep changes focused and minimal; run `make ci` locally.
+-   This AGENTS.md is a starting point, not a constraint. Agents should:
+    -   Search the repository as needed (use fast file search and code navigation) and read relevant code before changing it.
+    -   Prefer local patterns already in `backend/app/*` and `frontend/src/*` over introducing new ones.
+    -   Keep changes focused and minimal; run `make ci` locally.
 
 ## Quick File Map
 
-- Backend
-  - App: `backend/app/main.py`
-  - Settings: `backend/app/core/config.py`
-  - Routers: `backend/app/api/v1/router.py`, endpoints in `backend/app/api/v1/endpoints/`
-  - DB: `backend/app/db/base.py`, `backend/app/db/session.py`
-  - Tests: `backend/tests`
-- Frontend
-  - API client: `frontend/src/api/client.ts`
-  - Styles/tokens: `frontend/src/styles/globals.css`
-  - Tests: `frontend/src/test`, config in `frontend/vitest.config.ts`
-- Infra
-  - Dev compose: `infra/docker-compose.dev.yml`
-  - Prod compose: `infra/docker-compose.yml`
-  - MySQL image with tz: `infra/db/Dockerfile`
+-   Backend
+    -   App: `backend/app/main.py`
+    -   Settings: `backend/app/core/config.py`
+    -   Routers: `backend/app/api/v1/router.py`, endpoints in `backend/app/api/v1/endpoints/`
+    -   DB: `backend/app/db/base.py`, `backend/app/db/session.py`
+    -   Tests: `backend/tests`
+-   Frontend
+    -   API client: `frontend/src/api/client.ts`
+    -   Styles/tokens: `frontend/src/styles/globals.css`
+    -   Tests: `frontend/src/test`, config in `frontend/vitest.config.ts`
+-   Infra
+    -   Dev compose: `infra/docker-compose.dev.yml`
+    -   Prod compose: `infra/docker-compose.yml`
+    -   MySQL image with tz: `infra/db/Dockerfile`
 
 ## When in Doubt
 
-- Use Context7 to pull the latest docs for a dependency, then align with our existing patterns and pinned versions.
-- Ask for clarification via plan updates and keep changes small, reviewed, and tested.
+-   Use Context7 to pull the latest docs for a dependency, then align with our existing patterns and pinned versions.
+-   Ask for clarification via plan updates and keep changes small, reviewed, and tested.
