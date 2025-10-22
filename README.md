@@ -132,6 +132,7 @@ make setup
 2. Configure environment
 
 -   Copy `.env.example` to `.env` in both `frontend/` and `backend/` (update secrets locally).
+-   Copy `infra/.env.example` to `infra/.env` and revise the MySQL credentials; Compose picks them up automatically.
 -   Adjust `.env.docker` files only if container networking or defaults need to change; they override the base `.env` during Compose runs.
 -   Set DB, Redis, mail, auth secrets (see next section).
 
@@ -149,6 +150,22 @@ make setup
 
 -   `make fmt-check`, `make lint`, `make typecheck`, `make test` (or `make ci` for all)
 -   Auto-fix formatting with `make fmt` when needed
+
+### Local-only workflow (no Docker)
+
+1. `make setup` (first time) to install Python and Node dependencies.
+2. Ensure your local MySQL and Redis match the values in `backend/.env`.
+3. `make migrate` to apply Alembic migrations.
+4. In two terminals run `make dev-backend` and `make dev-frontend`.
+5. Use `make fmt-check`, `make lint`, `make typecheck`, and `make test` before pushing.
+
+### Docker-based workflow
+
+1. Prepare env files: backend/fronted `.env`, backend/frontend `.env.docker`, and `infra/.env`.
+2. Start the stack with `make up`.
+3. Run database migrations in the container with `make migrate-dc`.
+4. Tail logs with `make logs` (or `make logs-backend` / `make logs-db`).
+5. Stop the stack with `make down` (or `make clean` to reset volumes).
 
 ## Docker (Local Development)
 
@@ -172,6 +189,7 @@ Environment files follow a layered convention:
 -   `.env` — developer-local defaults. Keep this gitignored and tailored to your workstation (e.g., localhost DB).
 -   `.env.docker` — overrides consumed by `infra/docker-compose*.yml` to swap hosts (e.g., `db`, `redis`) while reusing the same base values from `.env`.
 -   (optional) `.env.prod` — deploy-time secrets for VPS or CI/CD; reference it in Compose or secret stores.
+-   `infra/.env` — compose-level secrets for the MySQL container (`MYSQL_*` variables). An example is provided in `infra/.env.example`; copy and adjust per environment.
 
 Docker Compose loads both `.env` and `.env.docker` (in that order) for the backend and frontend, so containerized runs stay aligned with local defaults while swapping only the values that differ in-network.
 
@@ -233,7 +251,7 @@ Frontend (`frontend/.env`):
 Database timezones (Docker MySQL):
 
 -   Time zone tables are preloaded on first boot of the container image shipped in `infra/db`.
--   If you reuse an older volume or need to refresh the data, run `make db-tz-load` and confirm with `make db-tz-check` (override the root password via `MYSQL_ROOT_PASSWORD=... make db-tz-load` if you changed it).
+-   If you reuse an older volume or need to refresh the data, run `make db-tz-load` and confirm with `make db-tz-check` (override the root password via `MYSQL_ROOT_PASSWORD=... make db-tz-load` / `make db-tz-check` if you changed it).
 
 Secrets shown in examples are placeholders. Do not commit real credentials.
 
