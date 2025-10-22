@@ -1,3 +1,5 @@
+import type { JSX } from 'react'
+
 import { Link } from '@tanstack/react-router'
 
 const navLinkClass = 'transition hover:text-foreground/80'
@@ -44,12 +46,12 @@ export default function PublicHeader(): JSX.Element {
             </Link>
           </div>
           <div className="flex items-center gap-2 text-sm font-medium sm:gap-3">
-            <Link to="/login" className={loginClass}>
+            <a href="/login" className={loginClass}>
               Login
-            </Link>
-            <Link to="/signup" className={signUpClass}>
+            </a>
+            <a href="/signup" className={signUpClass}>
               Sign Up
-            </Link>
+            </a>
           </div>
         </div>
       </div>

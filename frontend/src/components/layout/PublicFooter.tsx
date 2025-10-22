@@ -1,3 +1,5 @@
+import type { JSX } from 'react'
+
 import { Link } from '@tanstack/react-router'
 
 type PublicFooterProps = {

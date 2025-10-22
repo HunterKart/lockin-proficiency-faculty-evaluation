@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import type { JSX } from 'react'
 
 const ctaBaseClass =
   'inline-flex items-center justify-center rounded-md text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
@@ -48,12 +48,12 @@ export default function PublicHomeRoute(): JSX.Element {
             ))}
           </ul>
           <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
-            <Link to="/signup" className={primaryCtaClass}>
+            <a href="/signup" className={primaryCtaClass}>
               Sign Up
-            </Link>
-            <Link to="/login" className={secondaryCtaClass}>
+            </a>
+            <a href="/login" className={secondaryCtaClass}>
               Login
-            </Link>
+            </a>
           </div>
         </div>
 

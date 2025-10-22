@@ -1,4 +1,5 @@
-import { ChangeEvent, FormEvent, useState } from 'react'
+import { useState } from 'react'
+import type { ChangeEvent, FormEvent, JSX } from 'react'
 
 import { useMutation } from '@tanstack/react-query'
 import type { AxiosError } from 'axios'
