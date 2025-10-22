@@ -7,7 +7,7 @@ BACKEND_VENV_BIN := backend/.venv/bin
 FRONTEND_DIR := frontend
 MYSQL_ROOT_PASSWORD ?= root
 
-.PHONY: help setup dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc up down clean logs logs-backend logs-db prod-up prod-down db-tz-load db-tz-check ci
+.PHONY: help setup dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc up down clean logs logs-backend logs-db logs-worker prod-up prod-down db-tz-load db-tz-check ci
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -66,6 +66,9 @@ logs-backend: ## Tail backend logs from Docker dev stack
 
 logs-db: ## Tail database logs from Docker dev stack
 	docker compose -f $(COMPOSE_DEV) logs -f db
+
+logs-worker: ## Tail RQ worker logs from Docker dev stack
+	docker compose -f $(COMPOSE_DEV) logs -f worker
 
 migrate-dc: ## Run Alembic migrations inside Docker dev backend
 	docker compose -f $(COMPOSE_DEV) exec backend /opt/venv/bin/alembic -c alembic.ini upgrade head
