@@ -32,6 +32,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Format (Prettier)
+        run: npm run format
+
       - name: Unit tests
         run: npm run test -- --run
 
@@ -74,6 +77,9 @@ jobs:
 
       - name: Ruff
         run: ruff check backend
+
+      - name: Ruff Format
+        run: ruff format --check backend
 
       - name: Run Alembic migrations
         env:

@@ -20,8 +20,12 @@ class Settings(BaseSettings):
     api_v1_prefix: str = '/api/v1'
     cors_origins: list[str] = Field(default_factory=lambda: ['http://localhost:5173'])
 
-    database_url: str = 'mysql+aiomysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
-    alembic_database_url: str = 'mysql+pymysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
+    database_url: str = (
+        'mysql+aiomysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
+    )
+    alembic_database_url: str = (
+        'mysql+pymysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
+    )
 
     redis_url: str = 'redis://localhost:6379/0'
     secret_key: str = 'change-me'
