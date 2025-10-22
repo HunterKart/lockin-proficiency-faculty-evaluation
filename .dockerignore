@@ -1,0 +1,48 @@
+# General ignores
+.git
+.gitignore
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.*
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+
+# Node/Frontend artifacts
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+**/build/
+.turbo/
+.parcel-cache/
+.vite/
+coverage/
+*.log
+*.log*
+
+# Docker files
+Dockerfile*
+docker-compose*.yml
+
+# Testing/coverage
+.pytest_cache/
+.ruff_cache/
+coverage.xml
+*.coverage
+
+# Misc
+.idea/
+.vscode/
+tmp/
+temp/

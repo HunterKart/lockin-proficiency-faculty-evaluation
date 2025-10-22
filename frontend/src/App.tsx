@@ -1,37 +1,26 @@
-import { Link, Outlet } from '@tanstack/react-router'
+import { Outlet, useRouterState } from '@tanstack/react-router'
+import { useState } from 'react'
 
-const appName = import.meta.env.VITE_APP_NAME ?? 'Proficiency'
+import PublicFooter from '@/components/layout/PublicFooter'
+import PublicHeader from '@/components/layout/PublicHeader'
+import TermsModal from '@/components/legal/TermsModal'
 
 export default function AppShell() {
-  const currentYear = new Date().getFullYear()
+  const [termsOpen, setTermsOpen] = useState(false)
+  const { location } = useRouterState()
+
+  const openTerms = () => setTermsOpen(true)
 
   return (
     <div className="flex min-h-screen flex-col bg-background font-sans text-foreground">
-      <header className="border-b border-border bg-sidebar text-sidebar-foreground">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link to="/" className="text-lg font-semibold tracking-tight">
-            {appName}
-          </Link>
-          <nav className="flex items-center gap-4 text-sm font-medium">
-            <Link to="/" preload="intent" className="transition hover:text-sidebar-foreground/80">
-              Overview
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <PublicHeader />
       <main className="flex-1">
-        <Outlet />
-      </main>
-      <footer className="border-t border-border bg-muted text-muted-foreground">
-        <div className="mx-auto flex w-full max-w-6xl flex-col justify-between gap-2 px-4 py-6 text-xs sm:flex-row sm:items-center sm:px-6 lg:px-8">
-          <p>
-            &copy; {currentYear} {appName}. All rights reserved.
-          </p>
-          <Link to="/" className="font-medium transition hover:text-foreground/80">
-            System status
-          </Link>
+        <div key={location.pathname} className="page-transition">
+          <Outlet />
         </div>
-      </footer>
+      </main>
+      <PublicFooter termsOpen={termsOpen} onOpenTerms={openTerms} />
+      <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />
     </div>
   )
 }
