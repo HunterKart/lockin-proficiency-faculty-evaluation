@@ -1,12 +1,13 @@
 services:
   db:
-    image: mysql:8.4.6
+    build:
+      context: ./db
     command: ["mysqld", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     environment:
       MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: proficiency
-      MYSQL_USER: app
-      MYSQL_PASSWORD: app
+      MYSQL_DATABASE: proficiency_database
+      MYSQL_USER: proficiency
+      MYSQL_PASSWORD: proficiency
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -25,13 +26,9 @@ services:
     build:
       context: ../backend
       dockerfile: Dockerfile
-    environment:
-      DATABASE_URL: mysql+aiomysql://app:app@db:3306/proficiency?charset=utf8mb4
-      ALEMBIC_DATABASE_URL: mysql+pymysql://app:app@db:3306/proficiency?charset=utf8mb4
-      REDIS_URL: redis://redis:6379/0
-      SECRET_KEY: change-me
-      CORS_ORIGINS: '["https://your-domain","http://localhost:5173"]'
-      FRONTEND_BASE_URL: https://your-domain
+    env_file:
+      - ../backend/.env
+      - ../backend/.env.docker
     depends_on:
       db:
         condition: service_healthy
@@ -42,6 +39,9 @@ services:
     build:
       context: ../frontend
       dockerfile: Dockerfile
+    env_file:
+      - ../frontend/.env
+      - ../frontend/.env.docker
     depends_on:
       backend:
         condition: service_started

@@ -1,0 +1,83 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+COMPOSE_DEV := infra/docker-compose.dev.yml
+COMPOSE_PROD := infra/docker-compose.yml
+BACKEND_VENV_BIN := backend/.venv/bin
+FRONTEND_DIR := frontend
+MYSQL_ROOT_PASSWORD ?= root
+
+.PHONY: help setup dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc up down clean logs logs-backend logs-db prod-up prod-down db-tz-load db-tz-check ci
+
+help: ## Show common commands
+	@echo "Available targets:"
+	@grep -E '^[a-zA-Z0-9_-]+:.*?##' $(MAKEFILE_LIST) | sort | awk -F':|##' '{printf "  \033[1m%-15s\033[0m %s\n", $$1, $$3}'
+
+setup: ## Install backend and frontend dependencies
+	python3 -m venv backend/.venv
+	$(BACKEND_VENV_BIN)/python -m pip install --upgrade pip pip-tools
+	$(BACKEND_VENV_BIN)/pip-sync backend/requirements-dev.txt
+	npm --prefix $(FRONTEND_DIR) ci
+
+dev-backend: ## Start FastAPI dev server (requires make setup)
+	cd backend && source .venv/bin/activate && uvicorn app.main:app --reload --port 8000
+
+dev-frontend: ## Start Vite dev server
+	npm --prefix $(FRONTEND_DIR) run dev
+
+lint: ## Run Ruff and ESLint
+	$(BACKEND_VENV_BIN)/ruff check backend
+	npm --prefix $(FRONTEND_DIR) run lint
+
+typecheck: ## Type-check frontend
+	npm --prefix $(FRONTEND_DIR) run typecheck
+
+test: ## Run backend pytest and frontend vitest suites
+	$(BACKEND_VENV_BIN)/pytest -q backend/tests
+	npm --prefix $(FRONTEND_DIR) run test -- --run
+
+fmt: ## Apply formatters (Ruff + Prettier write mode)
+	$(BACKEND_VENV_BIN)/ruff format backend
+	npm --prefix $(FRONTEND_DIR) run format:write
+
+fmt-check: ## Check formatting without modifying files
+	$(BACKEND_VENV_BIN)/ruff format --check backend
+	npm --prefix $(FRONTEND_DIR) run format
+
+migrate: ## Run Alembic migrations locally
+	cd backend && source .venv/bin/activate && alembic upgrade head
+
+ci: fmt-check lint typecheck test ## Run the CI suite locally
+
+up: ## Start Docker dev stack (detached, build images)
+	docker compose -f $(COMPOSE_DEV) up -d --build
+
+down: ## Stop Docker dev stack
+	docker compose -f $(COMPOSE_DEV) down
+
+clean: ## Stop Docker dev stack and remove volumes
+	docker compose -f $(COMPOSE_DEV) down --volumes --remove-orphans
+
+logs: ## Tail logs for all Docker dev services
+	docker compose -f $(COMPOSE_DEV) logs -f
+
+logs-backend: ## Tail backend logs from Docker dev stack
+	docker compose -f $(COMPOSE_DEV) logs -f backend
+
+logs-db: ## Tail database logs from Docker dev stack
+	docker compose -f $(COMPOSE_DEV) logs -f db
+
+migrate-dc: ## Run Alembic migrations inside Docker dev backend
+	docker compose -f $(COMPOSE_DEV) exec backend /opt/venv/bin/alembic -c alembic.ini upgrade head
+
+prod-up: ## Start production compose stack (detached, build images)
+	docker compose -f $(COMPOSE_PROD) up -d --build
+
+prod-down: ## Stop production compose stack
+	docker compose -f $(COMPOSE_PROD) down
+
+db-tz-load: ## Load timezone data into the Docker MySQL instance
+	docker compose -f $(COMPOSE_DEV) exec db bash -lc "mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql -uroot -p'$(MYSQL_ROOT_PASSWORD)' mysql"
+
+db-tz-check: ## Verify timezone tables are populated in Docker MySQL
+	docker compose -f $(COMPOSE_DEV) exec db mysql -uroot -p'$(MYSQL_ROOT_PASSWORD)' -e "SELECT COUNT(*) AS timezones FROM mysql.time_zone;"

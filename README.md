@@ -48,6 +48,31 @@ The following below exhaustively presents the core tech stack along with the uti
 
 ---
 
+## Engineering Principles
+
+-   **Simplicity over complexity** — pick the leanest approach that satisfies requirements; avoid overengineering even when tooling makes it easy.
+-   **12-factor configuration** — keep secrets and per-environment values in `.env` files or secret managers, never in source control.
+-   **Dev ↔ prod parity** — local, Compose, and CI pipelines share the same commands and layout so features ship with minimal surprises.
+
+---
+
+## Quick Commands
+
+Run `make help` for the full list; the most common shortcuts are:
+
+| Command | Purpose |
+| --- | --- |
+| `make setup` | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
+| `make dev-backend` / `make dev-frontend` | Start FastAPI and Vite dev servers for local development. |
+| `make up` / `make down` / `make clean` | Manage the Docker dev stack (clean also drops volumes). |
+| `make migrate` / `make migrate-dc` | Apply Alembic migrations locally or inside the Docker backend. |
+| `make fmt` / `make fmt-check` | Apply or check formatting (Ruff + Prettier). |
+| `make lint`, `make typecheck`, `make test`, `make ci` | Run the quality gates individually or together. |
+| `make logs` / `make logs-backend` / `make logs-db` | Tail logs from Docker services. |
+| `make db-tz-load` / `make db-tz-check` | Populate and verify MySQL timezone tables in Docker. |
+
+---
+
 ## Repository Structure (High-Level and Summary)
 
 ```
@@ -101,61 +126,54 @@ Adjust once directories are finalized.
 ```
 git clone <repo-url>
 cd <repo>
-
-# Frontend
-cd frontend
-npm ci
-
-# Backend
-cd ../backend
-python -m venv .venv && source .venv/bin/activate
-python -m pip install --upgrade pip pip-tools
-pip-sync requirements-dev.txt
+make setup
 ```
 
 2. Configure environment
 
--   Copy `.env.example` to `.env` in both `frontend/` and `backend/`.
+-   Copy `.env.example` to `.env` in both `frontend/` and `backend/` (update secrets locally).
+-   Adjust `.env.docker` files only if container networking or defaults need to change; they override the base `.env` during Compose runs.
 -   Set DB, Redis, mail, auth secrets (see next section).
 
 3. Initialize database
 
-```
-# Ensure MySQL is running and DB/user exist
-alembic upgrade head
-```
+-   Local MySQL (outside Docker): `make migrate`
+-   Docker stack: `make up` (first terminal), then `make migrate-dc`
 
 4. Run dev servers
 
-```
-# Backend (FastAPI)
-uvicorn app.main:app --reload --port 8000
-
-# Frontend (Vite)
-npm run dev
-```
+-   Local: `make dev-backend` (FastAPI) and `make dev-frontend` (Vite)
+-   Docker: `make up` launches backend, frontend, MySQL, and Redis together
 
 5. Run project checks
 
--   Frontend: `npm run lint`, `npm run typecheck`, `npm run test -- --run`, `npm run build`
--   Backend: `ruff check backend`, `pytest -q backend/tests`
+-   `make fmt-check`, `make lint`, `make typecheck`, `make test` (or `make ci` for all)
+-   Auto-fix formatting with `make fmt` when needed
 
 ## Docker (Local Development)
 
 You can run the entire stack with Docker once environment files are prepared:
 
-```
-docker compose -f infra/docker-compose.dev.yml up --build
-```
+-   `make up` — build/start backend, frontend, MySQL (with timezone tables preloaded), and Redis
+-   `make down` — stop the stack (`make clean` also drops volumes and cached dependencies)
+
+Under the hood this wraps `docker compose -f infra/docker-compose.dev.yml up --build`, so feel free to call it directly if you prefer.
 
 -   Backend: http://localhost:8000 (FastAPI + automatic reload)
 -   Frontend: http://localhost:5173 (Vite dev server proxied to the backend service)
 -   MySQL and Redis data persist in named Docker volumes (`mysql_data`, `redis_data`).
 -   First boot downloads the full ML stack (torch, transformers, etc.); the `pip_cache` volume avoids re-downloading on subsequent runs.
 
-Press `Ctrl+C` to stop. Use `docker compose -f infra/docker-compose.dev.yml down --volumes` to remove containers and volumes when finished (drop `--volumes` if you want to keep the cached dependencies).
-
 ## Configuration (Environment)
+
+Environment files follow a layered convention:
+
+-   `.env.example` — committed template; copy to `.env` (local) or other targets and fill in real secrets.
+-   `.env` — developer-local defaults. Keep this gitignored and tailored to your workstation (e.g., localhost DB).
+-   `.env.docker` — overrides consumed by `infra/docker-compose*.yml` to swap hosts (e.g., `db`, `redis`) while reusing the same base values from `.env`.
+-   (optional) `.env.prod` — deploy-time secrets for VPS or CI/CD; reference it in Compose or secret stores.
+
+Docker Compose loads both `.env` and `.env.docker` (in that order) for the backend and frontend, so containerized runs stay aligned with local defaults while swapping only the values that differ in-network.
 
 Backend (`backend/.env`):
 
@@ -212,29 +230,22 @@ Frontend (`frontend/.env`):
 -   (optional) `VITE_ENABLE_QUERY_DEVTOOLS` = `true|false`
 -   (optional) `VITE_ENABLE_ROUTER_DEVTOOLS` = `true|false`
 
+Database timezones (Docker MySQL):
+
+-   Time zone tables are preloaded on first boot of the container image shipped in `infra/db`.
+-   If you reuse an older volume or need to refresh the data, run `make db-tz-load` and confirm with `make db-tz-check` (override the root password via `MYSQL_ROOT_PASSWORD=... make db-tz-load` if you changed it).
+
 Secrets shown in examples are placeholders. Do not commit real credentials.
 
 ---
 
 ## Common Commands
 
-Frontend:
+Prefer the `make` shortcuts above; they bundle the right flags and paths. For quick reference, the underlying scripts are:
 
--   `npm run dev` — start Vite dev server
--   `npm run build` — production build (`tsc -b` + `vite build`)
--   `npm run test -- --run` — run unit tests once (Vitest)
--   `npm run lint` — ESLint
--   `npm run typecheck` — TypeScript project references check
--   `npm run format` — Prettier check (read-only)
--   `npm run format:write` — Prettier write mode
+Frontend: `npm run dev` (Vite), `npm run build`, `npm run test -- --run`, `npm run lint`, `npm run typecheck`, `npm run format`, `npm run format:write`
 
-Backend:
-
--   `pip-sync backend/requirements-dev.txt` — install pinned dev deps
--   `ruff check backend` — lint
--   `pytest -q backend/tests` — run tests
--   `alembic upgrade head` — migrate DB
--   `uvicorn app.main:app --reload` — dev server
+Backend: `pip-sync backend/requirements-dev.txt`, `ruff check backend`, `ruff format backend`, `pytest -q backend/tests`, `alembic -c backend/alembic.ini upgrade head`, `uvicorn app.main:app --reload --port 8000`
 
 ---
 
@@ -361,6 +372,6 @@ volumes: { db: {}, redis: {} }
 
 -   Wire Docker services to load environment values from the existing gitignored `.env` files (frontend and backend) instead of relying on hard-coded `environment:` blocks, mirroring production practices.
 -   Adjust backend Docker workflow to create and activate a dedicated virtual environment inside the container instead of installing into the global Python path, keeping parity with local venv usage.
--   Expand CI to include lint/format checks (ESLint, Prettier, Ruff) alongside the existing unit tests and type checks.
+-   Expand CI to include lint/format checks (ESLint, Prettier, Ruff), if not yet applied otherwise abandon this task and give me an explanation if it does exist, alongside the existing unit tests and type checks.
 -   Do a final verification if backend, frontend, infra, CI and docker is properly setup now to truly say that the project is now ready for development and active testing alongside it, and is also made to be "production-ready" or not have blockers that may pile up problems later on.
 -   After final review and improvements if necessary (e.g. gaps were found, etc.), properly document it into readme; optionally create a dedicated docs directory that will properly shard the information found within readme and expands the information further (not higher-level summaries anymore but still concise but more thorough and detailed).
