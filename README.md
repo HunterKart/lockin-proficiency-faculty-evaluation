@@ -10,6 +10,52 @@
 
 ---
 
+## **Core Features**
+
+### **1. Dynamic Evaluation Forms & Templating**
+
+Inspired by the flexibility of tools like Google Forms, this feature provides University Admins (one of the core entities, canonically known simply as, Admins) with comprehensive control over the faculty evaluation forms used by students and department heads.
+
+-   **Template Creation & Management (CRUD):**
+
+    -   **Create:** Admins can build form templates from scratch, defining metadata such as the template name, a descriptive label for easy assignment, and the preferred Likert-scale (4-point, 5-point, or 7-point).
+    -   **Update:** Existing templates can be modified through the same intuitive form-building interface.
+    -   **Delete:** A soft-delete mechanism archives templates, with a hard deletion occurring after 30 days. Strict confirmation (e.g., typing to confirm) is required to prevent accidental deletion (similar to how Github does its confirmation when it comes to deletion of repositories/archiving).
+
+-   **Form Builder & Question Structure:**
+
+    -   **Weighted Criteria:** Define high-level evaluation criteria with specific decimal weights. A non-blocking validator assists admins by checking if the total weight adds up to 100%. If they try to proceed (which would lead them to the preview), this will not allow them and properly warn them if the criteria doesn't properly add up; this should add assistance but not something that is too strict and non-blocking.
+    -   **Quantitative Questions:** Add Likert-scale questions under each criterion. These are required by default.
+    -   **Qualitative Questions:** These questions are statically considered the final questions and are considered more of like general or follow-up questions; meaning they are not part of any criterion/criteria. Include up to three open-ended questions at the end of the form for written feedback. These are optional by default.
+    -   **Dynamic Requirements:** The "required" status of any question can be toggled. This can be through a proper checkbox.
+
+-   **Workflow & Safeguards:**
+    -   **Live Preview:** Before finalizing, admins can preview the form to see how it will appear to evaluators and can navigate back to make adjustments.
+    -   **Lifecycle Management:** Templates can only be edited or deleted if they are in a `draft` or `active` state. They are locked from modification or deletion once "assigned" to an active evaluation period/window, ensuring data integrity; there will be further specifications or steps however on editing an "assigned" form (which means its still allowed but follows a more strict and possibly destructive process; e.g., reassigning it and invalidates submissions if the evaluation period was ongoing and received evaluations and notify the evaluators, etc.).
+    -   **User-Friendly Confirmations:** The system provides clear feedback and confirmation messages throughout the creation, update, and deletion processes.
+
+### **2. Secure Submissions & Data Integrity**
+
+This feature focuses on creating a secure and user-friendly evaluation submission process, incorporating automated checks to enhance the quality and integrity of the feedback data.
+
+-   **Secure & Private by Design:**
+
+    -   The submission process is engineered to protect evaluator anonymity, addressing concerns about privacy and traceability.
+    -   **Role-Based Access:** Students can only evaluate their assigned faculty for the current term, and Department Heads can only evaluate faculty within their department, ensuring evaluations are relevant and contained.
+    -   **Evaluation History:** Evaluators can access a dedicated page to view their past submissions in a tabular format. They can expand each entry to see their historical data displayed in the context of the original evaluation form.
+
+-   **Real-time Quality Nudges (Client-Side):**
+
+    -   **Low-Effort Rating Nudge:** The system monitors for low-variance responses (e.g., all '5's or all '1's) in real-time. A gentle, dismissible toast notification nudges the evaluator to provide more thoughtful ratings, without blocking submission.
+    -   **Submission Speed Warning:** A timer tracks the completion duration. Unusually fast submissions are softly flagged (non-blocking) for potential administrative review.
+
+-   **Automated Integrity Checks (Server-Side):**
+    -   **Low-Confidence Flag:** After submission, an automated check flags evaluations for review if they meet a dual-criteria: (1) the variance of quantitative scores is zero, **AND** (2) no qualitative feedback is provided in any of the open-ended questions.
+    -   **Recycled Content Detection:** The system flags evaluations that appear to contain duplicated content across open-ended questions, helping to identify disengaged submissions.
+    -   **Tuned for Accuracy:** Both server-side checks are designed with adjustable thresholds to minimize false positives and ensure that only genuinely low-quality submissions are flagged.
+
+---
+
 ## **Core Tech Stack and Dependencies of Proficiency**
 
 The following below exhaustively presents the core tech stack along with the utilized dependencies to assist with the creation of the core functionalities within the project. _However, **some of these dependencies may change**, **removed**, or **potentially get added with more libraries**; it **depends on what is needed and what is going to be compromised during development, testing, and later for deployment**_

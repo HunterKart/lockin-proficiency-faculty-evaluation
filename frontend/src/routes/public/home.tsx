@@ -57,36 +57,36 @@ export default function PublicHomeRoute(): JSX.Element {
           </div>
         </div>
 
-        <div className="relative mx-auto flex max-w-xl justify-center sm:mx-0 sm:max-w-none">
-          <div className="flex w-full max-w-md justify-center gap-0 sm:max-w-none sm:gap-8">
+        <div className="relative mx-auto flex max-w-2xl justify-center sm:mx-0 sm:max-w-none">
+          <div className="flex w-full max-w-3xl justify-center gap-6 sm:max-w-none sm:gap-16">
             {heroImages.map(({ src, rotate, translate }) => (
               <div
                 key={src}
-                className={`relative hidden w-32 overflow-hidden rounded-[28px] border border-border bg-card shadow-lg sm:block lg:w-40 ${rotate} ${translate}`}
+                className={`group relative hidden w-[12.5rem] overflow-hidden rounded-[32px] border border-border bg-card shadow-lg transition-transform duration-300 ease-out sm:block sm:hover:scale-[1.06] sm:hover:shadow-xl motion-safe:transform-gpu lg:w-[15.5rem] ${rotate} ${translate}`}
               >
                 <div
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-b from-primary/15 via-transparent to-secondary/25"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-b from-primary/20 via-transparent to-secondary/30 transition-opacity duration-300 ease-out group-hover:from-primary/30 group-hover:to-secondary/40"
                   aria-hidden="true"
                 />
                 <img
                   src={src}
                   alt=""
                   aria-hidden="true"
-                  className="h-64 w-full object-cover lg:h-72"
+                  className="h-[22rem] w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.05] lg:h-[28rem]"
                 />
               </div>
             ))}
             <div className="sm:hidden">
-              <div className="relative h-60 w-44 overflow-hidden rounded-[28px] border border-border bg-card shadow-lg">
+              <div className="group relative h-[22rem] w-[14.5rem] overflow-hidden rounded-[32px] border border-border bg-card shadow-lg transition-transform duration-300 ease-out hover:scale-[1.06] hover:shadow-xl motion-safe:transform-gpu">
                 <div
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-b from-primary/15 via-transparent to-secondary/25"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-b from-primary/20 via-transparent to-secondary/30 transition-opacity duration-300 ease-out group-hover:from-primary/30 group-hover:to-secondary/40"
                   aria-hidden="true"
                 />
                 <img
                   src={heroImages[0].src}
                   alt=""
                   aria-hidden="true"
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.05]"
                 />
               </div>
             </div>

@@ -1,5 +1,38 @@
 import type { JSX } from 'react'
 
+const audiences = [
+  {
+    title: 'Students',
+    description:
+      'Guided surveys help students share meaningful feedback from any device in just a few moments.',
+    spanClass: 'lg:col-span-2',
+  },
+  {
+    title: 'Department Heads',
+    description:
+      'Department heads serve as secondary evaluators, reviewing instructor feedback and tapping into department-level insights alongside their own results.',
+    spanClass: 'lg:col-span-2',
+  },
+  {
+    title: 'Faculty mentors',
+    description:
+      'Coaching teams receive focused insights that celebrate strengths and shape ongoing professional development.',
+    spanClass: 'lg:col-span-2',
+  },
+  {
+    title: 'Student success teams',
+    description:
+      'Advising and retention leaders connect classroom experiences to downstream student outcomes.',
+    spanClass: 'sm:col-span-2 lg:col-span-3',
+  },
+  {
+    title: 'Institutional researchers & admins',
+    description:
+      'Admins manage evaluation cycles, onboard data, and maintain compliance with a single workflow. Super admins oversee multi-campus rollouts with confidence.',
+    spanClass: 'sm:col-span-2 lg:col-span-3',
+  },
+]
+
 export default function AboutRoute(): JSX.Element {
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
@@ -19,42 +52,16 @@ export default function AboutRoute(): JSX.Element {
         <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
           Who we serve
         </h2>
-        <ul className="grid gap-3 text-sm text-muted-foreground sm:grid-cols-2 sm:text-base">
-          <li className="rounded-lg border border-border bg-card p-4 shadow-sm">
-            <p className="font-medium text-foreground">Students</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Guided surveys help students share meaningful feedback from any device in just a few
-              moments.
-            </p>
-          </li>
-          <li className="rounded-lg border border-border bg-card p-4 shadow-sm">
-            <p className="font-medium text-foreground">Academic leadership</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Deans, provosts, and department chairs gain real-time visibility into instructional
-              quality trends.
-            </p>
-          </li>
-          <li className="rounded-lg border border-border bg-card p-4 shadow-sm">
-            <p className="font-medium text-foreground">Faculty mentors</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Coaching teams receive focused insights to celebrate strengths and shape professional
-              development.
-            </p>
-          </li>
-          <li className="rounded-lg border border-border bg-card p-4 shadow-sm">
-            <p className="font-medium text-foreground">Student success teams</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Advising and retention leaders connect classroom experiences to downstream student
-              outcomes.
-            </p>
-          </li>
-          <li className="rounded-lg border border-border bg-card p-4 shadow-sm">
-            <p className="font-medium text-foreground">Institutional researchers & admins</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Admins manage evaluation cycles, onboard data, and maintain compliance with a single
-              workflow. Super admins oversee multi-campus rollouts with confidence.
-            </p>
-          </li>
+        <ul className="grid gap-5 text-sm text-muted-foreground sm:grid-cols-2 sm:text-base lg:grid-cols-6 lg:gap-6">
+          {audiences.map(({ title, description, spanClass }) => (
+            <li
+              key={title}
+              className={`rounded-xl border border-border bg-card p-5 shadow-sm ${spanClass}`}
+            >
+              <p className="font-medium text-foreground">{title}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+            </li>
+          ))}
         </ul>
       </section>
 
