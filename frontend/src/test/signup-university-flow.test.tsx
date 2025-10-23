@@ -7,6 +7,7 @@ import { vi } from 'vitest'
 import SignUpUniversityRoute from '@/routes/public/signup/university'
 
 const navigateMock = vi.fn()
+const routerStateMock = { location: { state: undefined as { from?: string } | undefined } }
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -15,11 +16,13 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
   useNavigate: () => navigateMock,
+  useRouterState: () => routerStateMock,
 }))
 
 describe('Sign up with your University flow', () => {
   beforeEach(() => {
     navigateMock.mockClear()
+    routerStateMock.location.state = undefined
   })
 
   it('navigates to Step 2 when Continue is pressed', async () => {
@@ -28,7 +31,10 @@ describe('Sign up with your University flow', () => {
 
     await user.click(screen.getByRole('button', { name: /Continue/i }))
 
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university/register' })
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/signup/university/register',
+      state: { from: '/signup' },
+    })
   })
 
   it('routes to the explanation page from the missing link', async () => {
@@ -37,6 +43,16 @@ describe('Sign up with your University flow', () => {
 
     await user.click(screen.getByRole('button', { name: /Your university isn’t here/i }))
 
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university/missing' })
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/signup/university/missing',
+      state: { from: '/signup' },
+    })
+  })
+
+  it('labels the back link with the originating route when provided', () => {
+    routerStateMock.location.state = { from: '/login' }
+    render(<SignUpUniversityRoute />)
+
+    expect(screen.getByRole('button', { name: /Back to Log in/i })).toBeInTheDocument()
   })
 })

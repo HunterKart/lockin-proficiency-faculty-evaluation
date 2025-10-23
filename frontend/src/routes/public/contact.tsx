@@ -7,6 +7,7 @@ import type { AxiosError } from 'axios'
 import { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { submitContactInquiry, type ContactInquiryPayload } from '@/api/public'
 
 type ContactFormState = {
@@ -252,15 +253,16 @@ export default function ContactRoute(): JSX.Element {
           <label htmlFor="contact-name" className="text-sm font-medium text-foreground">
             Full name
           </label>
-          <input
+          <Input
             id="contact-name"
             name="name"
+            placeholder="e.g., Juan Pablo"
             autoComplete="name"
             required
             maxLength={100}
             value={form.name}
             onChange={handleChange('name')}
-            className="w-full rounded-lg border border-input bg-background px-4 py-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-invalid={errors.name != null}
           />
           {errors.name ? <p className="text-sm text-destructive">{errors.name}</p> : null}
         </div>
@@ -269,16 +271,17 @@ export default function ContactRoute(): JSX.Element {
           <label htmlFor="contact-email" className="text-sm font-medium text-foreground">
             Email
           </label>
-          <input
+          <Input
             id="contact-email"
             name="email"
+            placeholder="e.g., you@example.edu"
             type="email"
             autoComplete="email"
             required
             maxLength={254}
             value={form.email}
             onChange={handleChange('email')}
-            className="w-full rounded-lg border border-input bg-background px-4 py-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-invalid={errors.email != null}
           />
           {errors.email ? <p className="text-sm text-destructive">{errors.email}</p> : null}
         </div>
@@ -290,12 +293,14 @@ export default function ContactRoute(): JSX.Element {
           <textarea
             id="contact-message"
             name="message"
+            placeholder="Share a bit about your question or request..."
             required
             maxLength={2000}
             rows={6}
             value={form.message}
             onChange={handleChange('message')}
-            className="w-full resize-y rounded-lg border border-input bg-background px-4 py-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-invalid={errors.message != null}
+            className="w-full resize-y rounded-lg border border-input bg-background px-4 py-3 text-sm text-foreground shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <p className="text-xs text-muted-foreground">We reply within two business days.</p>
           {errors.message ? <p className="text-sm text-destructive">{errors.message}</p> : null}

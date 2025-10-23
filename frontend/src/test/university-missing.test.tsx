@@ -7,6 +7,7 @@ import { vi } from 'vitest'
 import UniversityMissingRoute from '@/routes/public/signup/university-missing'
 
 const navigateMock = vi.fn()
+const routerStateMock = { location: { state: undefined as { from?: string } | undefined } }
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -15,11 +16,13 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
   useNavigate: () => navigateMock,
+  useRouterState: () => routerStateMock,
 }))
 
 describe('Missing university explanation', () => {
   beforeEach(() => {
     navigateMock.mockClear()
+    routerStateMock.location.state = undefined
   })
 
   it('lists reasons why a university may be missing', () => {
@@ -40,6 +43,19 @@ describe('Missing university explanation', () => {
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/contact',
       search: { returnTo: '/signup/university' },
+    })
+  })
+
+  it('preserves the originating route when returning to Step 1', async () => {
+    routerStateMock.location.state = { from: '/login' }
+    const user = userEvent.setup()
+    render(<UniversityMissingRoute />)
+
+    await user.click(screen.getByRole('button', { name: /Return to Sign up/i }))
+
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/signup/university',
+      state: { from: '/login' },
     })
   })
 })

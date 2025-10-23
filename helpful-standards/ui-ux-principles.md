@@ -50,6 +50,7 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 -   Use shadcn/ui form primitives; align labels, help text, and errors consistently.
 -   Validate inputs with Zod on the client; mirror validation rules on the server.
 -   Provide inline, specific messages; do not display raw server errors.
+-   Render placeholder text with the muted palette (`placeholder:text-muted-foreground`) so hints remain secondary to labels.
 
 #### **Data Visualization (ECharts)**
 
