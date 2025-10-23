@@ -115,7 +115,12 @@ export default function LoginRoute(): JSX.Element {
             <label htmlFor="login-password" className="text-sm font-medium text-foreground">
               Password
             </label>
-            <Input id="login-password" type="password" autoComplete="current-password" />
+            <Input
+              id="login-password"
+              type="password"
+              autoComplete="current-password"
+              placeholder="Enter Password Here"
+            />
           </div>
           <div className="flex items-center justify-between gap-4">
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
