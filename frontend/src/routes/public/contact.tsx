@@ -28,7 +28,7 @@ type ApiErrorResponse = {
 type FeedbackState =
   | { status: 'idle' }
   | { status: 'success'; message: string }
-  | { status: 'error'; message: string; requestId?: string }
+  | { status: 'error'; message: string; requestId?: string; context?: 'validation' | 'submission' }
 
 const initialState: ContactFormState = {
   name: '',
@@ -83,6 +83,7 @@ export default function ContactRoute(): JSX.Element {
           data?.error.message ??
           'We ran into an issue sending your message. Please try again shortly.',
         requestId: data?.requestId,
+        context: 'submission',
       })
     },
   })
@@ -91,7 +92,14 @@ export default function ContactRoute(): JSX.Element {
     (field: keyof ContactFormState) =>
     (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setForm((prev) => ({ ...prev, [field]: event.target.value }))
-      setErrors((prev) => ({ ...prev, [field]: undefined }))
+      setErrors((prev) => {
+        if (prev[field] == null) {
+          return prev
+        }
+        const next = { ...prev }
+        delete next[field]
+        return next
+      })
       if (feedback.status !== 'idle') {
         setFeedback({ status: 'idle' })
       }
@@ -145,6 +153,7 @@ export default function ContactRoute(): JSX.Element {
         message: isSingleIssue
           ? `Please review the ${fieldList} you entered and try again.`
           : `Please review your ${fieldList} and try again.`,
+        context: 'validation',
       })
       return
     }
@@ -171,6 +180,16 @@ export default function ContactRoute(): JSX.Element {
     setIsSuccessVisible(false)
     return undefined
   }, [feedback.status])
+
+  useEffect(() => {
+    if (
+      feedback.status === 'error' &&
+      feedback.context === 'validation' &&
+      Object.values(errors).length === 0
+    ) {
+      setFeedback({ status: 'idle' })
+    }
+  }, [errors, feedback.status, feedback.context])
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-16 sm:px-6 lg:px-8">

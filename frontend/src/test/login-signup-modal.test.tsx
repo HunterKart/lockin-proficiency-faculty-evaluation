@@ -22,7 +22,7 @@ describe('Login sign-up eligibility modal', () => {
     navigateMock.mockClear()
   })
 
-  it('is dismissible via Escape and routes to Step 1 after closing', async () => {
+  it('is dismissible via Escape without routing away', async () => {
     const user = userEvent.setup()
     render(<LoginRoute />)
 
@@ -31,7 +31,7 @@ describe('Login sign-up eligibility modal', () => {
 
     await user.keyboard('{Escape}')
 
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university' })
+    expect(navigateMock).not.toHaveBeenCalled()
   })
 
   it('allows closing via outside click (Continue button) and routes appropriately', async () => {

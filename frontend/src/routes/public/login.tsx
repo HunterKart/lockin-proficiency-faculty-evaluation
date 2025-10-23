@@ -1,8 +1,9 @@
 import type { FormEvent, JSX } from 'react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 
+import { AuthShell } from '@/components/layout/AuthShell'
 import { useComingSoon } from '@/components/common/ComingSoon'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -21,6 +22,9 @@ export default function LoginRoute(): JSX.Element {
   const navigate = useNavigate()
   const { trigger, isVisible, message } = useComingSoon()
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const shouldRestoreFocusRef = useRef(true)
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -32,26 +36,32 @@ export default function LoginRoute(): JSX.Element {
   }
 
   const handleModalChange = (open: boolean) => {
-    if (!open && isModalOpen) {
+    if (!open) {
       setIsModalOpen(false)
-      navigate({ to: publicPaths.signupUniversity })
+      if (shouldRestoreFocusRef.current) {
+        triggerRef.current?.focus()
+      } else {
+        shouldRestoreFocusRef.current = true
+      }
       return
     }
-    setIsModalOpen(open)
+
+    setIsModalOpen(true)
+  }
+
+  const handleConfirm = () => {
+    if (confirming) return
+    shouldRestoreFocusRef.current = false
+    setConfirming(true)
+    setIsModalOpen(false)
+    navigate({ to: publicPaths.signupUniversity })
+    setTimeout(() => setConfirming(false), 300)
   }
 
   return (
-    <main className="py-12 sm:py-16 md:py-20">
-      <div className="mx-auto flex w-full max-w-2xl flex-col items-center px-4 sm:px-6">
-        <Link
-          to={publicPaths.home}
-          preload="intent"
-          className="self-start text-sm font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          ← Back to Home
-        </Link>
-        <img src="/proficiency-logo.svg" alt="Proficiency" className="mt-6 h-12 w-auto" />
-        <div className="mt-8 w-full max-w-md rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
+    <AuthShell className="flex justify-center">
+      <div className="flex w-full max-w-md flex-col items-center">
+        <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
           <h1 className="text-3xl font-semibold tracking-tight text-foreground">Log in</h1>
           <form
             className="mt-6 space-y-6"
@@ -103,7 +113,8 @@ export default function LoginRoute(): JSX.Element {
           <span>Need an account? </span>
           <button
             type="button"
-            className="font-semibold text-primary hover:text-primary/90"
+            ref={triggerRef}
+            className="font-semibold text-primary hover:text-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             data-testid="login-signup-trigger"
             onClick={() => setIsModalOpen(true)}
           >
@@ -112,7 +123,7 @@ export default function LoginRoute(): JSX.Element {
         </div>
 
         <Dialog open={isModalOpen} onOpenChange={handleModalChange}>
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className="sm:max-w-md" showCloseButton>
             <DialogHeader>
               <DialogTitle>Before you continue</DialogTitle>
               <DialogDescription>
@@ -121,13 +132,13 @@ export default function LoginRoute(): JSX.Element {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button type="button" onClick={() => handleModalChange(false)}>
+              <Button type="button" onClick={handleConfirm} disabled={confirming}>
                 Continue to Sign up
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
       </div>
-    </main>
+    </AuthShell>
   )
 }
