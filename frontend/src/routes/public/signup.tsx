@@ -104,34 +104,34 @@ function AnimatedTagline(): JSX.Element {
     const HOLD_DELAY = 1300
     const TRANSITION_DELAY = 90
 
-    let timeoutId: ReturnType<typeof window.setTimeout> | undefined
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
 
     if (phase === 'typing') {
       if (displayText.length < target.length) {
-        timeoutId = window.setTimeout(() => {
+        timeoutId = setTimeout(() => {
           setDisplayText(target.slice(0, displayText.length + 1))
         }, TYPING_DELAY)
       } else {
-        timeoutId = window.setTimeout(() => setPhase('pausing'), HOLD_DELAY)
+        timeoutId = setTimeout(() => setPhase('pausing'), HOLD_DELAY)
       }
     } else if (phase === 'deleting') {
       if (displayText.length > 0) {
-        timeoutId = window.setTimeout(() => {
+        timeoutId = setTimeout(() => {
           setDisplayText(target.slice(0, displayText.length - 1))
         }, DELETING_DELAY)
       } else {
-        timeoutId = window.setTimeout(() => {
+        timeoutId = setTimeout(() => {
           setPhraseIndex((phraseIndex + 1) % SIGNUP_TAGLINES.length)
           setPhase('typing')
         }, TRANSITION_DELAY)
       }
     } else {
-      timeoutId = window.setTimeout(() => setPhase('deleting'), HOLD_DELAY)
+      timeoutId = setTimeout(() => setPhase('deleting'), HOLD_DELAY)
     }
 
     return () => {
       if (timeoutId !== undefined) {
-        window.clearTimeout(timeoutId)
+        clearTimeout(timeoutId)
       }
     }
   }, [displayText, phase, phraseIndex])

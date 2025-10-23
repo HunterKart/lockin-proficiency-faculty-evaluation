@@ -26,10 +26,12 @@ type ApiErrorResponse = {
   requestId: string
 }
 
+type FeedbackContext = 'validation' | 'submission'
+
 type FeedbackState =
-  | { status: 'idle' }
-  | { status: 'success'; message: string }
-  | { status: 'error'; message: string; requestId?: string; context?: 'validation' | 'submission' }
+  | { status: 'idle'; context?: undefined }
+  | { status: 'success'; message: string; context?: undefined }
+  | { status: 'error'; message: string; requestId?: string; context: FeedbackContext }
 
 const initialState: ContactFormState = {
   name: '',

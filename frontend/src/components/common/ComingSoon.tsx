@@ -15,15 +15,11 @@ export function useComingSoon({
   timeoutMs = DEFAULT_TIMEOUT,
 }: ComingSoonOptions = {}) {
   const [state, setState] = useState<ComingSoonState>('idle')
-  const timerRef = useRef<number | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const clearTimer = useCallback(() => {
     if (timerRef.current != null) {
-      if (typeof window !== 'undefined') {
-        window.clearTimeout(timerRef.current)
-      } else {
-        clearTimeout(timerRef.current)
-      }
+      clearTimeout(timerRef.current)
       timerRef.current = null
     }
   }, [])
@@ -32,11 +28,10 @@ export function useComingSoon({
     setState('visible')
     clearTimer()
 
-    const schedule = typeof window !== 'undefined' ? window.setTimeout : setTimeout
-    timerRef.current = schedule(() => {
+    timerRef.current = setTimeout(() => {
       setState('idle')
       timerRef.current = null
-    }, timeoutMs) as number
+    }, timeoutMs)
   }, [clearTimer, timeoutMs])
 
   useEffect(() => clearTimer, [clearTimer])
