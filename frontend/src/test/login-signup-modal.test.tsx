@@ -1,0 +1,46 @@
+import type { ReactNode } from 'react'
+
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { vi } from 'vitest'
+
+import LoginRoute from '@/routes/public/login'
+
+const navigateMock = vi.fn()
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
+  useNavigate: () => navigateMock,
+}))
+
+describe('Login sign-up eligibility modal', () => {
+  beforeEach(() => {
+    navigateMock.mockClear()
+  })
+
+  it('is dismissible via Escape and routes to Step 1 after closing', async () => {
+    const user = userEvent.setup()
+    render(<LoginRoute />)
+
+    await user.click(screen.getByTestId('login-signup-trigger'))
+    expect(screen.getByRole('heading', { name: /Before you continue/i })).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university' })
+  })
+
+  it('allows closing via outside click (Continue button) and routes appropriately', async () => {
+    const user = userEvent.setup()
+    render(<LoginRoute />)
+
+    await user.click(screen.getByTestId('login-signup-trigger'))
+    await user.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
+
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university' })
+  })
+})

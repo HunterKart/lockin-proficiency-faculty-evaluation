@@ -1,5 +1,7 @@
 import type { JSX } from 'react'
 
+import { publicPaths } from '@/routes/paths'
+
 const ctaBaseClass =
   'inline-flex items-center justify-center rounded-md text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
 
@@ -48,11 +50,11 @@ export default function PublicHomeRoute(): JSX.Element {
             ))}
           </ul>
           <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
-            <a href="/signup" className={primaryCtaClass}>
-              Sign Up
+            <a href={publicPaths.signup} className={primaryCtaClass}>
+              Sign up
             </a>
-            <a href="/login" className={secondaryCtaClass}>
-              Login
+            <a href={publicPaths.login} className={secondaryCtaClass}>
+              Log in
             </a>
           </div>
         </div>
