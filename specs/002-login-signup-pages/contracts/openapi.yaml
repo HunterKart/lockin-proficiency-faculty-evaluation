@@ -1,0 +1,8 @@
+openapi: 3.1.0
+info:
+  title: Proficiency – Login & Sign‑Up Placeholder (No APIs in this phase)
+  version: 0.0.0
+  description: |
+    This milestone adds only frontend routes and placeholder UIs. No backend
+    endpoints are introduced. Future auth/registration specs will define APIs.
+paths: {}

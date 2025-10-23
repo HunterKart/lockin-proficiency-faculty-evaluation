@@ -24,8 +24,8 @@ describe('Public landing experience', () => {
     expect(screen.getAllByRole('link', { name: /home/i })).not.toHaveLength(0)
     expect(screen.getByRole('link', { name: /About Us/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Contact Us/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Login/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Sign Up/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Log in/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Sign up/i })).toBeInTheDocument()
   })
 
   it('invokes footer terms handler when button is pressed', async () => {

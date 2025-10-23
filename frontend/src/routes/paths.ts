@@ -1,0 +1,14 @@
+export const publicPaths = {
+  home: '/',
+  about: '/about',
+  signup: '/signup',
+  signupRegisterUniversity: '/signup/register-university',
+  signupUniversity: '/signup/university',
+  signupUniversityMissing: '/signup/university/missing',
+  signupUniversityRegister: '/signup/university/register',
+  login: '/login',
+  forgotPassword: '/forgot-password',
+  contact: '/contact',
+} as const
+
+export type PublicPathKey = keyof typeof publicPaths
