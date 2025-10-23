@@ -182,6 +182,26 @@ body {
   letter-spacing: var(--tracking-normal);
 }
 
+button,
+[role='button'],
+a {
+  cursor: pointer;
+}
+
+button:disabled,
+[role='button'][aria-disabled='true'],
+a[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+input[type='checkbox'] {
+  cursor: pointer;
+}
+
+input[type='checkbox']:disabled {
+  cursor: not-allowed;
+}
+
 code,
 pre {
   font-family: var(--font-mono);
@@ -189,6 +209,96 @@ pre {
 
 .page-transition {
   animation: page-fade-in 220ms ease-in-out;
+}
+
+.auth-logo-float {
+  display: block;
+  transform: translate3d(0, 0, 0);
+  animation: auth-logo-float 11s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  will-change: transform;
+}
+
+@keyframes auth-logo-float {
+  from {
+    transform: translate3d(0, -16px, 0);
+  }
+
+  to {
+    transform: translate3d(0, 16px, 0);
+  }
+}
+
+.auth-logo-shadow {
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: -18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    50% 50% at 50% 50%,
+    rgba(55, 72, 105, 0.25) 0%,
+    rgba(55, 72, 105, 0.15) 45%,
+    transparent 100%
+  );
+  opacity: 0.45;
+  pointer-events: none;
+  filter: blur(1.2px);
+  animation: auth-shadow-pulse 11s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  will-change: transform, opacity;
+}
+
+.auth-typewriter {
+  letter-spacing: 0.08em;
+  display: flex;
+  align-items: center;
+  gap: 0.15em;
+}
+
+.auth-typewriter-caret {
+  width: 0.12em;
+  height: 1.05em;
+  background-color: currentColor;
+  animation: auth-caret-blink 1s steps(1, end) infinite;
+}
+
+@keyframes auth-caret-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes auth-shadow-pulse {
+  from {
+    opacity: 0.5;
+    transform: scale3d(0.92, 1, 1);
+  }
+
+  to {
+    opacity: 0.24;
+    transform: scale3d(1.05, 1, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-typewriter-caret {
+    animation: none;
+    opacity: 1;
+  }
+
+  .auth-logo-float {
+    animation: none;
+  }
+
+  .auth-logo-shadow {
+    animation: none;
+  }
 }
 
 @keyframes page-fade-in {

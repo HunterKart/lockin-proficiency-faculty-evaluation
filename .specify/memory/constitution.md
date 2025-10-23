@@ -18,7 +18,7 @@ Sync Impact Report:
 Every feature and implementation must prioritize simplicity and maintainability. We favor lean, clear, and direct solutions over complex or over-engineered alternatives. Adherence to existing patterns, as found in `backend/app/*` and `frontend/src/*`, is mandatory to ensure consistency.
 
 ### II. Consistent and High-Quality User Experience
-The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
+The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
 
 ### III. Rigorous Testing and Quality Assurance
 All new code and bug fixes must be accompanied by tests. The project enforces a strict quality gate through `make ci`, which includes formatting, linting, type-checking, and running the test suites for both frontend and backend. Backend testing uses `pytest` with `pytest-asyncio`, and frontend testing uses `Vitest` with `Testing Library`. Follow `helpful-standards/testing-guidelines.md`; prefer `httpx.ASGITransport` and `respx` for backend external HTTP, and MSW for frontend API mocks.

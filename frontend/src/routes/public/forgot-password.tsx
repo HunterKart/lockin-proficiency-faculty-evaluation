@@ -19,10 +19,10 @@ export default function ForgotPasswordRoute(): JSX.Element {
 
   return (
     <AuthShell
-      className="flex justify-center"
+      className="max-w-md"
       backLink={{ label: 'Back to Log in', onClick: () => navigate({ to: publicPaths.login }) }}
     >
-      <div className="w-full max-w-lg rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
+      <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Forgot Password</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
           Enter the email or username associated with your account. We’ll send recovery steps as
@@ -46,15 +46,6 @@ export default function ForgotPasswordRoute(): JSX.Element {
             ) : null}
           </div>
         </form>
-        <div className="mt-6 text-sm leading-relaxed text-muted-foreground">
-          <button
-            type="button"
-            className="font-semibold text-primary hover:text-primary/90"
-            onClick={() => navigate({ to: publicPaths.login })}
-          >
-            Back to Log in
-          </button>
-        </div>
       </div>
     </AuthShell>
   )

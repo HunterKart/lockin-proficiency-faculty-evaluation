@@ -14,42 +14,56 @@ type AuthShellProps = {
 }
 
 export function AuthShell({ children, className, backLink }: AuthShellProps) {
-  const renderBackLink = () => {
-    if (!backLink) return <div aria-hidden className="h-12 w-12" />
+  const sharedBackLinkClass =
+    'inline-flex h-9 items-center rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer'
 
-    const shared =
-      'inline-flex h-9 items-center rounded-full px-3 text-xs font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  const backLinkNode = (() => {
+    if (!backLink) return null
 
     if ('to' in backLink) {
       return (
-        <Link to={backLink.to} preload="intent" className={shared}>
+        <Link to={backLink.to} preload="intent" className={sharedBackLinkClass}>
           ← {backLink.label}
         </Link>
       )
     }
 
     return (
-      <button type="button" onClick={backLink.onClick} className={shared}>
+      <button type="button" onClick={backLink.onClick} className={sharedBackLinkClass}>
         ← {backLink.label}
       </button>
     )
-  }
+  })()
+
+  const contentWidth = cn('w-full', className)
 
   return (
-    <main className="min-h-screen bg-muted/20">
-      <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-4 py-10 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between">
-          <Link
-            to={publicPaths.home}
-            preload="intent"
-            className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-border/60 bg-background/80 shadow-[0_0_20px_rgba(59,130,246,0.15)] transition hover:shadow-[0_0_28px_rgba(59,130,246,0.25)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Go to Home"
-          >
-            <img src="/proficiency-logo.svg" alt="" className="h-7 w-auto" />
-          </Link>
-          {renderBackLink()}
+    <main className="relative min-h-screen bg-muted/20">
+      <Link
+        to={publicPaths.home}
+        preload="intent"
+        className="absolute left-4 top-4 z-10 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border/60 bg-background/85 shadow-[0_0_20px_rgba(59,130,246,0.15)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_0_28px_rgba(59,130,246,0.25)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer sm:left-6 sm:top-6"
+        aria-label="Go to Home"
+      >
+        <img src="/proficiency-logo.svg" alt="" className="h-7 w-auto" />
+      </Link>
+      <div className="flex min-h-screen flex-col">
+        <div className="flex-1 px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+          <div className="mx-auto flex h-full w-full max-w-6xl flex-col justify-center">
+            <div className="flex w-full flex-col items-center gap-6">
+              <div className={contentWidth}>
+                {backLinkNode ? (
+                  <div className="flex justify-start">{backLinkNode}</div>
+                ) : (
+                  <div aria-hidden className="h-9" />
+                )}
+              </div>
+              <div className={cn('flex w-full flex-col items-stretch gap-6', contentWidth)}>
+                {children}
+              </div>
+            </div>
+          </div>
         </div>
-        <div className={cn('mt-10 flex-1', className)}>{children}</div>
       </div>
     </main>
   )
