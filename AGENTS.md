@@ -20,7 +20,7 @@ Key references in this repo:
 
 ## Use Context7 for Up‑to‑Date Library Docs
 
-When adding features or integrating libraries/frameworks/components, use context7 to fetch current documentation for the project’s dependencies.
+When adding features or integrating libraries/frameworks/components, `use context7` to fetch current documentation for the project’s dependencies.
 
 Procedure:
 
@@ -60,6 +60,7 @@ Do
 -   Include a `requestId` in error responses and logs; return user‑safe messages.
 -   Use TanStack Query for data fetching/caching and Router for navigation.
 -   Write tests for new code and fixes (pytest on backend; Vitest + Testing Library + MSW on frontend).
+-   Keep placeholder text subtle by applying the muted foreground token defined in `frontend/src/styles/globals.css` (e.g., `placeholder:text-muted-foreground`).
 
 Don’t
 
@@ -81,6 +82,7 @@ Don’t
 -   Use tokens in `frontend/src/styles/globals.css`; support light/dark modes.
 -   ECharts for data viz; prioritize clarity and legibility.
 -   Provide loading/empty/error/success states; accessible labels/roles/keyboard nav.
+-   All interactive controls (buttons, links, checkboxes, toggles, select triggers) must show a pointer cursor; disabled states switch to not-allowed/default and keep the UI consistent.
 
 ## Configuration & Security
 
@@ -115,13 +117,16 @@ Don’t
 
 ## When in Doubt
 
--   Use Context7 to pull the latest docs for a dependency, then align with our existing patterns and pinned versions.
+-   Use Context7 (by adding in `use context7` at the end or utilize the context7 mcp) to pull the latest docs for a dependency, then align with our existing patterns and pinned versions.
 -   Ask for clarification via plan updates and keep changes small, reviewed, and tested.
 
 ## Recent Changes
-- 001-add-public-landing: Documented stack details (Python 3.12.10 backend, Node.js 22.20+ frontend) and associated frameworks/components.
-- 001-add-public-landing: Noted MySQL 8 usage for storing public contact inquiries.
+
+-   002-login-signup-pages: Added Frontend: TypeScript (React 19, Node.js 22.20+); Backend: Python 3.12.10 (no changes this phase) + Frontend: TanStack Router, shadcn/ui, Tailwind CSS v4, Testing Library + Vitest; Backend stack present but unused here (FastAPI, SQLAlchemy, MySQL, Alembic, Redis, RQ)
+-   001-add-public-landing: Documented stack details (Python 3.12.10 backend, Node.js 22.20+ frontend) and associated frameworks/components.
+-   001-add-public-landing: Noted MySQL 8 usage for storing public contact inquiries.
 
 ## Active Technologies
-- Python 3.12.10 (backend), Node.js 22.20+ / TypeScript (frontend) + FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod (001-add-public-landing)
-- MySQL 8 for Contact Inquiry persistence (001-add-public-landing)
+
+-   Frontend: TypeScript (React 19, Node.js 22.20+); Backend: Python 3.12.10 (no changes this phase) + Frontend: TanStack Router, shadcn/ui, Tailwind CSS v4, Testing Library + Vitest; Backend stack present but unused here (FastAPI, SQLAlchemy, MySQL, Alembic, Redis, RQ) (002-login-signup-pages)
+-   N/A for this phase (no data persisted) (002-login-signup-pages)
