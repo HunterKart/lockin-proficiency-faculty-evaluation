@@ -94,4 +94,4 @@ jobs:
               run: pytest -q backend/tests
 
             - name: Byte-compile backend sources
-              run: python -m compileall app
+              run: python -m compileall backend/app
