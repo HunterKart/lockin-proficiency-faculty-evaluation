@@ -1,9 +1,8 @@
 import type { FormEvent, JSX } from 'react'
 import { useState } from 'react'
 
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 
-import { BackButton } from '@/components/navigation/BackButton'
 import { useComingSoon } from '@/components/common/ComingSoon'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -42,18 +41,20 @@ export default function LoginRoute(): JSX.Element {
   }
 
   return (
-    <main className="bg-muted/20 py-12 sm:py-16 md:py-20">
+    <main className="py-12 sm:py-16 md:py-20">
       <div className="mx-auto flex w-full max-w-2xl flex-col items-center px-4 sm:px-6">
-        <BackButton
-          fallbackHref={publicPaths.home}
-          className="mb-8 self-start px-0 text-muted-foreground"
-          label="Back to Home"
-        />
-        <img src="/proficiency-logo.svg" alt="Proficiency" className="h-12 w-auto" />
-        <div className="mt-8 w-full max-w-md rounded-3xl border border-border bg-background p-6 shadow-sm sm:p-8">
-          <h1 className="text-2xl font-semibold text-foreground">Log in</h1>
+        <Link
+          to={publicPaths.home}
+          preload="intent"
+          className="self-start text-sm font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          ← Back to Home
+        </Link>
+        <img src="/proficiency-logo.svg" alt="Proficiency" className="mt-6 h-12 w-auto" />
+        <div className="mt-8 w-full max-w-md rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">Log in</h1>
           <form
-            className="mt-6 space-y-5"
+            className="mt-6 space-y-6"
             onSubmit={handleSubmit}
             noValidate
             data-testid="login-form"
@@ -70,7 +71,7 @@ export default function LoginRoute(): JSX.Element {
               </label>
               <Input id="login-password" type="password" autoComplete="current-password" />
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-4">
               <label className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Checkbox id="login-remember" />
                 <span>Remember me</span>
@@ -96,7 +97,7 @@ export default function LoginRoute(): JSX.Element {
           </form>
         </div>
         <div
-          className="mt-6 text-sm text-muted-foreground"
+          className="mt-6 text-sm leading-relaxed text-muted-foreground"
           data-testid="login-signup-cta-container"
         >
           <span>Need an account? </span>

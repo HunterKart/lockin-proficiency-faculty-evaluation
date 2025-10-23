@@ -1,9 +1,8 @@
 import type { JSX } from 'react'
 import { useState } from 'react'
 
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 
-import { BackButton } from '@/components/navigation/BackButton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { publicPaths } from '@/routes/paths'
@@ -18,26 +17,36 @@ export default function SignUpUniversityRoute(): JSX.Element {
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
 
-  const handleContinue = () => {
-    navigate({ to: publicPaths.signupUniversityRegister })
-  }
-
   return (
-    <main className="bg-muted/20 py-12 sm:py-16 md:py-20">
+    <main className="py-12 sm:py-16 md:py-20">
       <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 lg:px-8">
-        <BackButton
-          fallbackHref={publicPaths.signup}
-          className="mb-8 w-fit px-0 text-muted-foreground"
-          label="Back to Sign up"
-        />
-        <div className="rounded-3xl border border-border bg-background p-6 shadow-sm sm:p-10">
-          <p className="text-sm font-semibold uppercase tracking-wider text-primary">Step 1 of 2</p>
+        <div className="mb-6 flex items-center justify-between text-sm text-muted-foreground">
+          <Link
+            to={publicPaths.home}
+            preload="intent"
+            className="font-medium transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            ← Back to Home
+          </Link>
+          <Link
+            to={publicPaths.signup}
+            preload="intent"
+            className="transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Back to Sign up
+          </Link>
+        </div>
+
+        <div className="rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
+            Step 1 of 2
+          </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             Select your university
           </h1>
-          <p className="mt-4 text-base text-muted-foreground">
-            Start by locating your institution. This illustrative list shows how the future lookup
-            will function once onboarding opens to individuals.
+          <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+            Locate your institution using this illustrative search. Individual onboarding will open
+            soon—this preview shows how the lookup will behave.
           </p>
 
           <form className="mt-6 space-y-6" aria-label="Select your university">
@@ -71,7 +80,12 @@ export default function SignUpUniversityRoute(): JSX.Element {
               </ul>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row">
-              <Button type="button" size="lg" className="w-full sm:w-auto" onClick={handleContinue}>
+              <Button
+                type="button"
+                size="lg"
+                className="w-full sm:w-auto"
+                onClick={() => navigate({ to: publicPaths.signupUniversityRegister })}
+              >
                 Continue
               </Button>
               <Button

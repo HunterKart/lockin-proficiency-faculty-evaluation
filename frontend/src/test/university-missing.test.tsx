@@ -37,6 +37,9 @@ describe('Missing university explanation', () => {
     render(<UniversityMissingRoute />)
 
     await user.click(screen.getByRole('button', { name: /Contact us/i }))
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/contact?returnTo=%2Fsignup%2Funiversity' })
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/contact',
+      search: { returnTo: '/signup/university' },
+    })
   })
 })

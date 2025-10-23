@@ -1,6 +1,7 @@
 import type { FormEvent, JSX } from 'react'
 
-import { BackButton } from '@/components/navigation/BackButton'
+import { Link } from '@tanstack/react-router'
+
 import { useComingSoon } from '@/components/common/ComingSoon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,19 +16,33 @@ export default function UniversityRegisterRoute(): JSX.Element {
   }
 
   return (
-    <main className="bg-muted/20 py-12 sm:py-16 md:py-20">
+    <main className="py-12 sm:py-16 md:py-20">
       <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 lg:px-8">
-        <BackButton
-          fallbackHref={publicPaths.signupUniversity}
-          className="mb-8 w-fit px-0 text-muted-foreground"
-          label="Back to Step 1"
-        />
-        <div className="rounded-3xl border border-border bg-background p-6 shadow-sm sm:p-10">
-          <p className="text-sm font-semibold uppercase tracking-wider text-primary">Step 2 of 2</p>
+        <div className="mb-6 flex items-center justify-between text-sm text-muted-foreground">
+          <Link
+            to={publicPaths.home}
+            preload="intent"
+            className="font-medium transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            ← Back to Home
+          </Link>
+          <Link
+            to={publicPaths.signupUniversity}
+            preload="intent"
+            className="transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Back to Step 1
+          </Link>
+        </div>
+
+        <div className="rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
+            Step 2 of 2
+          </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             Preview the registration form
           </h1>
-          <p className="mt-4 text-base text-muted-foreground">
+          <p className="mt-4 text-base leading-relaxed text-muted-foreground">
             This is a sneak peek of the form individuals will complete once registration opens. All
             inputs are non-functional for now.
           </p>
