@@ -22,10 +22,7 @@ export default function UniversityMissingRoute(): JSX.Element {
   }, [navigate, origin])
 
   return (
-    <AuthShell
-      className="max-w-3xl"
-      backLink={{ label: 'Back to Step 1', onClick: handleBack }}
-    >
+    <AuthShell className="max-w-3xl" backLink={{ label: 'Back to Step 1', onClick: handleBack }}>
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
           Can’t find your university?
@@ -59,9 +56,7 @@ export default function UniversityMissingRoute(): JSX.Element {
             size="lg"
             variant="outline"
             className="w-full sm:w-auto"
-            onClick={() =>
-              navigate({ to: publicPaths.signupUniversity, state: { from: origin } })
-            }
+            onClick={() => navigate({ to: publicPaths.signupUniversity, state: { from: origin } })}
           >
             Return to Sign up
           </Button>
