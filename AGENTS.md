@@ -81,6 +81,7 @@ Don’t
 -   Use tokens in `frontend/src/styles/globals.css`; support light/dark modes.
 -   ECharts for data viz; prioritize clarity and legibility.
 -   Provide loading/empty/error/success states; accessible labels/roles/keyboard nav.
+-   All interactive controls (buttons, links, checkboxes, toggles, select triggers) must show a pointer cursor; disabled states switch to not-allowed/default and keep the UI consistent.
 
 ## Configuration & Security
 

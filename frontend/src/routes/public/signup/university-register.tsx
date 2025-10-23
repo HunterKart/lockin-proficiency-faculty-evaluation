@@ -16,10 +16,10 @@ export default function UniversityRegisterRoute(): JSX.Element {
 
   return (
     <AuthShell
-      className="flex justify-center"
+      className="max-w-3xl"
       backLink={{ label: 'Back to Step 1', to: publicPaths.signupUniversity }}
     >
-      <div className="w-full max-w-3xl rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
+      <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
           Step 2 of 2
         </p>

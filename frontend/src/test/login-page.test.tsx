@@ -20,6 +20,7 @@ vi.mock('@tanstack/react-router', () => ({
 describe('Login placeholder', () => {
   beforeEach(() => {
     navigateMock.mockClear()
+    window.localStorage.clear()
   })
 
   it('renders form fields, checkbox, and forgot password link', () => {
@@ -61,6 +62,23 @@ describe('Login placeholder', () => {
     await user.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university' })
+  })
+
+  it('allows opting out of future signup warnings', async () => {
+    const user = userEvent.setup()
+    render(<LoginRoute />)
+
+    await user.click(screen.getByTestId('login-signup-trigger'))
+    await user.click(screen.getByLabelText(/Do not show this again/i))
+    await user.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
+
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university' })
+
+    navigateMock.mockClear()
+    await user.click(screen.getByTestId('login-signup-trigger'))
+
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university' })
+    expect(screen.queryByRole('heading', { name: /Before you continue/i })).not.toBeInTheDocument()
   })
 
   it('places the sign-up prompt outside the login form', () => {

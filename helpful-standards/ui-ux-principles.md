@@ -62,6 +62,13 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 -   Every async view must expose loading, empty, error, and success states.
 -   Use skeletons or spinners for loading; use toasts for transient success/errors and inline messages for forms.
 
+#### **Interaction & Cursor States**
+
+-   All interactive elements (buttons, icon controls, links, checkboxes, toggles, select triggers, etc.) must signal clickability with the pointer cursor; reserve the default cursor for static content.
+-   Disabled controls must switch to a `not-allowed` cursor (or allow the browser default) and visually communicate inactivity; never leave an interactive cursor on disabled elements.
+-   When introducing new primitives, extend or compose existing shadcn/ui components so these cursor and focus behaviors stay consistent without per-screen overrides.
+-   Design interactive flows to reduce friction, not amplify it: provide light-touch affordances (e.g., “Do not show this again” for repeated warnings) and avoid over-engineering controls that slow users down.
+
 #### **Accessibility**
 
 -   Ensure semantic roles, labels, and keyboard navigation for all interactive elements.
