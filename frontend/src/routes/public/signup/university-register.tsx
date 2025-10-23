@@ -1,4 +1,7 @@
 import type { FormEvent, JSX } from 'react'
+import { useCallback } from 'react'
+
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 
 import { AuthShell } from '@/components/layout/AuthShell'
 import { useComingSoon } from '@/components/common/ComingSoon'
@@ -7,17 +10,29 @@ import { Input } from '@/components/ui/input'
 import { publicPaths } from '@/routes/paths'
 
 export default function UniversityRegisterRoute(): JSX.Element {
+  const navigate = useNavigate()
+  const routerState = useRouterState()
   const { trigger, isVisible, message } = useComingSoon()
+  const origin =
+    (routerState.location.state as { from?: string } | undefined)?.from ?? publicPaths.signup
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     trigger()
   }
 
+  const handleBack = useCallback(() => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      window.history.back()
+      return
+    }
+    navigate({ to: publicPaths.signupUniversity, state: { from: origin } })
+  }, [navigate, origin])
+
   return (
     <AuthShell
       className="max-w-3xl"
-      backLink={{ label: 'Back to Step 1', to: publicPaths.signupUniversity }}
+      backLink={{ label: 'Back to Step 1', onClick: handleBack }}
     >
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">

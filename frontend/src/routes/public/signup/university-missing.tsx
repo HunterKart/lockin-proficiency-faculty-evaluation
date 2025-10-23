@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
+import { useCallback } from 'react'
 
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
@@ -8,11 +9,22 @@ import { publicPaths } from '@/routes/paths'
 
 export default function UniversityMissingRoute(): JSX.Element {
   const navigate = useNavigate()
+  const routerState = useRouterState()
+  const origin =
+    (routerState.location.state as { from?: string } | undefined)?.from ?? publicPaths.signup
+
+  const handleBack = useCallback(() => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      window.history.back()
+      return
+    }
+    navigate({ to: publicPaths.signupUniversity, state: { from: origin } })
+  }, [navigate, origin])
 
   return (
     <AuthShell
       className="max-w-3xl"
-      backLink={{ label: 'Back to Step 1', to: publicPaths.signupUniversity }}
+      backLink={{ label: 'Back to Step 1', onClick: handleBack }}
     >
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
@@ -47,7 +59,9 @@ export default function UniversityMissingRoute(): JSX.Element {
             size="lg"
             variant="outline"
             className="w-full sm:w-auto"
-            onClick={() => navigate({ to: publicPaths.signupUniversity })}
+            onClick={() =>
+              navigate({ to: publicPaths.signupUniversity, state: { from: origin } })
+            }
           >
             Return to Sign up
           </Button>

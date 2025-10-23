@@ -60,6 +60,7 @@ Do
 -   Include a `requestId` in error responses and logs; return user‑safe messages.
 -   Use TanStack Query for data fetching/caching and Router for navigation.
 -   Write tests for new code and fixes (pytest on backend; Vitest + Testing Library + MSW on frontend).
+-   Keep placeholder text subtle by applying the muted foreground token defined in `frontend/src/styles/globals.css` (e.g., `placeholder:text-muted-foreground`).
 
 Don’t
 

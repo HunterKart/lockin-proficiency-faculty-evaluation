@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
@@ -16,12 +16,25 @@ const sampleUniversities = [
 
 export default function SignUpUniversityRoute(): JSX.Element {
   const navigate = useNavigate()
+  const routerState = useRouterState()
   const [query, setQuery] = useState('')
+
+  const origin =
+    (routerState.location.state as { from?: string } | undefined)?.from ?? publicPaths.signup
+  const backLabel = origin === publicPaths.login ? 'Back to Log in' : 'Back to Sign up'
+
+  const handleBack = useCallback(() => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      window.history.back()
+      return
+    }
+    navigate({ to: origin })
+  }, [navigate, origin])
 
   return (
     <AuthShell
       className="max-w-3xl"
-      backLink={{ label: 'Back to Sign up', to: publicPaths.signup }}
+      backLink={{ label: backLabel, onClick: handleBack }}
     >
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
@@ -65,7 +78,12 @@ export default function SignUpUniversityRoute(): JSX.Element {
               type="button"
               size="lg"
               className="w-full sm:w-auto"
-              onClick={() => navigate({ to: publicPaths.signupUniversityRegister })}
+              onClick={() =>
+                navigate({
+                  to: publicPaths.signupUniversityRegister,
+                  state: { from: origin },
+                })
+              }
             >
               Continue
             </Button>
@@ -74,7 +92,12 @@ export default function SignUpUniversityRoute(): JSX.Element {
               size="lg"
               variant="outline"
               className="w-full sm:w-auto"
-              onClick={() => navigate({ to: publicPaths.signupUniversityMissing })}
+              onClick={() =>
+                navigate({
+                  to: publicPaths.signupUniversityMissing,
+                  state: { from: origin },
+                })
+              }
             >
               Your university isn’t here?
             </Button>

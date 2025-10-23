@@ -7,6 +7,7 @@ import { vi } from 'vitest'
 import LoginRoute from '@/routes/public/login'
 
 const navigateMock = vi.fn()
+const routerStateMock = { location: { state: undefined as { from?: string } | undefined } }
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -15,6 +16,7 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
   useNavigate: () => navigateMock,
+  useRouterState: () => routerStateMock,
 }))
 
 describe('Login placeholder', () => {
@@ -61,7 +63,10 @@ describe('Login placeholder', () => {
 
     await user.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
 
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university' })
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/signup/university',
+      state: { from: '/login' },
+    })
   })
 
   it('allows opting out of future signup warnings', async () => {
@@ -72,12 +77,18 @@ describe('Login placeholder', () => {
     await user.click(screen.getByLabelText(/Do not show this again/i))
     await user.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
 
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university' })
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/signup/university',
+      state: { from: '/login' },
+    })
 
     navigateMock.mockClear()
     await user.click(screen.getByTestId('login-signup-trigger'))
 
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup/university' })
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/signup/university',
+      state: { from: '/login' },
+    })
     expect(screen.queryByRole('heading', { name: /Before you continue/i })).not.toBeInTheDocument()
   })
 
