@@ -159,34 +159,34 @@ export default function LoginRoute(): JSX.Element {
       </div>
 
       <Dialog open={isModalOpen} onOpenChange={handleModalChange}>
-          <DialogContent className="sm:max-w-md" showCloseButton>
-            <DialogHeader>
-              <DialogTitle>Before you continue</DialogTitle>
-              <DialogDescription>
-                Accounts are only created for campuses already partnering with Proficiency. We’ll take
-                you to the university onboarding flow next so you can confirm your institution.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="flex items-start gap-3 rounded-xl border border-border/50 bg-muted/30 p-3 text-sm text-muted-foreground">
-              <Checkbox
-                id="skip-signup-warning"
-                checked={skipFutureWarnings}
-                onChange={(event) => handlePreferenceChange(event.target.checked)}
-              />
-              <label
-                htmlFor="skip-signup-warning"
-                className="cursor-pointer select-none leading-relaxed text-foreground"
-              >
-                Do not show this again
-              </label>
-            </div>
-            <DialogFooter>
-              <Button type="button" onClick={handleConfirm} disabled={confirming}>
-                Continue to Sign up
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <DialogContent className="sm:max-w-md" showCloseButton>
+          <DialogHeader>
+            <DialogTitle>Before you continue</DialogTitle>
+            <DialogDescription>
+              Accounts are only created for campuses already partnering with Proficiency. We’ll take
+              you to the university onboarding flow next so you can confirm your institution.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex items-start gap-3 rounded-xl border border-border/50 bg-muted/30 p-3 text-sm text-muted-foreground">
+            <Checkbox
+              id="skip-signup-warning"
+              checked={skipFutureWarnings}
+              onChange={(event) => handlePreferenceChange(event.target.checked)}
+            />
+            <label
+              htmlFor="skip-signup-warning"
+              className="cursor-pointer select-none leading-relaxed text-foreground"
+            >
+              Do not show this again
+            </label>
+          </div>
+          <DialogFooter>
+            <Button type="button" onClick={handleConfirm} disabled={confirming}>
+              Continue to Sign up
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AuthShell>
   )
 }

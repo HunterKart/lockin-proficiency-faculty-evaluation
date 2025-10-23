@@ -19,7 +19,10 @@ export default function SignUpUniversityRoute(): JSX.Element {
   const [query, setQuery] = useState('')
 
   return (
-    <AuthShell className="max-w-3xl" backLink={{ label: 'Back to Sign up', to: publicPaths.signup }}>
+    <AuthShell
+      className="max-w-3xl"
+      backLink={{ label: 'Back to Sign up', to: publicPaths.signup }}
+    >
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
           Step 1 of 2
