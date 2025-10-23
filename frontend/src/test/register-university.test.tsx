@@ -41,7 +41,8 @@ describe('Register University placeholder', () => {
     await user.click(screen.getByRole('button', { name: /Contact the Proficiency team/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '/contact?returnTo=%2Fsignup%2Funiversity',
+      to: '/contact',
+      search: { returnTo: '/signup/university' },
     })
   })
 })

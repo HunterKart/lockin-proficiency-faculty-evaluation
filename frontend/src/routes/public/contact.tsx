@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ChangeEvent, FormEvent, JSX } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 
@@ -45,7 +45,7 @@ const contactFormSchema = z.object({
   email: z
     .string()
     .trim()
-    .email('Enter a valid institutional email address.')
+    .email('Enter a valid email address.')
     .max(254, 'Email must be 254 characters or fewer.'),
   message: z
     .string()
@@ -58,6 +58,7 @@ export default function ContactRoute(): JSX.Element {
   const [form, setForm] = useState<ContactFormState>(initialState)
   const [errors, setErrors] = useState<ContactFormErrors>({})
   const [feedback, setFeedback] = useState<FeedbackState>({ status: 'idle' })
+  const [isSuccessVisible, setIsSuccessVisible] = useState(false)
   const { location } = useRouterState()
 
   const search = typeof window !== 'undefined' ? window.location.search : (location.search ?? '')
@@ -102,6 +103,7 @@ export default function ContactRoute(): JSX.Element {
 
     if (!parsed.success) {
       const fieldErrors: ContactFormErrors = {}
+      const invalidFields: string[] = []
       parsed.error.issues.forEach((issue) => {
         const fieldName = issue.path[0]
         if (
@@ -109,18 +111,66 @@ export default function ContactRoute(): JSX.Element {
           fieldErrors[fieldName as keyof ContactFormState] == null
         ) {
           fieldErrors[fieldName as keyof ContactFormState] = issue.message
+          invalidFields.push(fieldName)
         }
       })
       setErrors(fieldErrors)
+      const friendlyFields = invalidFields.map((field) => {
+        switch (field) {
+          case 'name':
+            return 'name'
+          case 'email':
+            return 'email address'
+          case 'message':
+            return 'message'
+          default:
+            return field
+        }
+      })
+      const formatFieldList = (fields: string[]) => {
+        if (fields.length <= 1) {
+          return fields[0] ?? 'information'
+        }
+        if (fields.length === 2) {
+          return `${fields[0]} and ${fields[1]}`
+        }
+        const initial = fields.slice(0, -1).join(', ')
+        const last = fields.at(-1)
+        return `${initial}, and ${last}`
+      }
+      const isSingleIssue = friendlyFields.length === 1
+      const fieldList = formatFieldList(friendlyFields)
       setFeedback({
         status: 'error',
-        message: 'Please review the highlighted fields and try again.',
+        message: isSingleIssue
+          ? `Please review the ${fieldList} you entered and try again.`
+          : `Please review your ${fieldList} and try again.`,
       })
       return
     }
 
     submitInquiry.mutate(parsed.data)
   }
+
+  useEffect(() => {
+    if (feedback.status === 'success') {
+      setIsSuccessVisible(true)
+      const hideTimeout = window.setTimeout(() => {
+        setIsSuccessVisible(false)
+      }, 4500)
+      const resetTimeout = window.setTimeout(() => {
+        setFeedback({ status: 'idle' })
+      }, 5000)
+
+      return () => {
+        window.clearTimeout(hideTimeout)
+        window.clearTimeout(resetTimeout)
+      }
+    }
+
+    setIsSuccessVisible(false)
+    return undefined
+  }, [feedback.status])
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
@@ -130,8 +180,8 @@ export default function ContactRoute(): JSX.Element {
           Let’s start a conversation about smarter evaluations.
         </h1>
         <p className="text-sm text-muted-foreground sm:text-base">
-          Tell us a little about your institution and the Proficiency partnerships team will reach
-          out within two business days.
+          Need support or have an inquiry? Use the form below and we’ll follow up by email within 2
+          business days. We may ask for a few more details to help.
         </p>
         {returnTo ? (
           <div className="pt-2">
@@ -150,7 +200,9 @@ export default function ContactRoute(): JSX.Element {
           <div
             role="status"
             aria-live="polite"
-            className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900"
+            className={`rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900 transition-opacity duration-500 ${
+              isSuccessVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+            }`}
           >
             <p>{feedback.message}</p>
             {returnTo ? (
@@ -196,7 +248,7 @@ export default function ContactRoute(): JSX.Element {
 
         <div className="space-y-2">
           <label htmlFor="contact-email" className="text-sm font-medium text-foreground">
-            Institutional email
+            Email
           </label>
           <input
             id="contact-email"
