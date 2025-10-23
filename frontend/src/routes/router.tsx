@@ -3,7 +3,15 @@ import { Route, RootRoute, Router } from '@tanstack/react-router'
 
 import AboutRoute from './public/about'
 import ContactRoute from './public/contact'
+import ForgotPasswordRoute from './public/forgot-password'
+import LoginRoute from './public/login'
 import PublicHomeRoute from './public/home'
+import RegisterUniversityRoute from './public/signup/register-university'
+import SignUpRoute from './public/signup'
+import SignUpUniversityRoute from './public/signup/university'
+import UniversityMissingRoute from './public/signup/university-missing'
+import UniversityRegisterRoute from './public/signup/university-register'
+import { publicPaths } from './paths'
 
 const rootRoute = new RootRoute({
   component: AppShell,
@@ -11,7 +19,7 @@ const rootRoute = new RootRoute({
 
 const homeRoute = new Route({
   getParentRoute: () => rootRoute,
-  path: '/',
+  path: publicPaths.home,
   component: PublicHomeRoute,
 })
 
@@ -23,11 +31,64 @@ const aboutRoute = new Route({
 
 const contactRoute = new Route({
   getParentRoute: () => rootRoute,
-  path: '/contact',
+  path: publicPaths.contact,
   component: ContactRoute,
 })
 
-const routeTree = rootRoute.addChildren([homeRoute, aboutRoute, contactRoute])
+const signUpRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signup,
+  component: SignUpRoute,
+})
+
+const registerUniversityRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupRegisterUniversity,
+  component: RegisterUniversityRoute,
+})
+
+const signUpUniversityRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupUniversity,
+  component: SignUpUniversityRoute,
+})
+
+const universityMissingRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupUniversityMissing,
+  component: UniversityMissingRoute,
+})
+
+const universityRegisterRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupUniversityRegister,
+  component: UniversityRegisterRoute,
+})
+
+const loginRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.login,
+  component: LoginRoute,
+})
+
+const forgotPasswordRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.forgotPassword,
+  component: ForgotPasswordRoute,
+})
+
+const routeTree = rootRoute.addChildren([
+  homeRoute,
+  aboutRoute,
+  contactRoute,
+  signUpRoute,
+  registerUniversityRoute,
+  signUpUniversityRoute,
+  universityMissingRoute,
+  universityRegisterRoute,
+  loginRoute,
+  forgotPasswordRoute,
+])
 
 export const router = new Router({
   routeTree,

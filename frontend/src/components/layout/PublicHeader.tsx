@@ -2,6 +2,8 @@ import type { JSX } from 'react'
 
 import { Link } from '@tanstack/react-router'
 
+import { publicPaths } from '@/routes/paths'
+
 const navLinkClass = 'transition hover:text-foreground/80'
 const ctaBaseClass =
   'inline-flex items-center justify-center rounded-md text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
@@ -12,7 +14,12 @@ export default function PublicHeader(): JSX.Element {
   return (
     <header className="border-b border-border bg-background/90 text-foreground backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-6 px-4 sm:px-6 lg:px-8">
-        <Link to="/" preload="intent" aria-label="Proficiency" className="flex items-center">
+        <Link
+          to={publicPaths.home}
+          preload="intent"
+          aria-label="Proficiency"
+          className="flex items-center"
+        >
           <img
             src="/proficiency-logo.svg"
             alt=""
@@ -24,34 +31,34 @@ export default function PublicHeader(): JSX.Element {
             aria-label="Public primary navigation"
             className="hidden items-center gap-5 text-sm font-medium sm:flex"
           >
-            <Link to="/" preload="intent" className={navLinkClass}>
+            <Link to={publicPaths.home} preload="intent" className={navLinkClass}>
               Home
             </Link>
-            <Link to="/about" preload="intent" className={navLinkClass}>
+            <Link to={publicPaths.about} preload="intent" className={navLinkClass}>
               About Us
             </Link>
-            <Link to="/contact" preload="intent" className={navLinkClass}>
+            <Link to={publicPaths.contact} preload="intent" className={navLinkClass}>
               Contact Us
             </Link>
           </nav>
           <div className="flex items-center gap-2 text-xs font-semibold sm:hidden">
-            <Link to="/" preload="intent" className={navLinkClass}>
+            <Link to={publicPaths.home} preload="intent" className={navLinkClass}>
               Home
             </Link>
-            <Link to="/about" preload="intent" className={navLinkClass}>
+            <Link to={publicPaths.about} preload="intent" className={navLinkClass}>
               About
             </Link>
-            <Link to="/contact" preload="intent" className={navLinkClass}>
+            <Link to={publicPaths.contact} preload="intent" className={navLinkClass}>
               Contact
             </Link>
           </div>
           <div className="flex items-center gap-2 text-sm font-medium sm:gap-3">
-            <a href="/login" className={loginClass}>
-              Login
-            </a>
-            <a href="/signup" className={signUpClass}>
-              Sign Up
-            </a>
+            <Link to={publicPaths.login} preload="intent" className={loginClass}>
+              Log in
+            </Link>
+            <Link to={publicPaths.signup} preload="intent" className={signUpClass}>
+              Sign up
+            </Link>
           </div>
         </div>
       </div>

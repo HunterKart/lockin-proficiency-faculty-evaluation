@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ChangeEvent, FormEvent, JSX } from 'react'
+import { Link, useRouterState } from '@tanstack/react-router'
 
 import { useMutation } from '@tanstack/react-query'
 import type { AxiosError } from 'axios'
@@ -57,6 +58,11 @@ export default function ContactRoute(): JSX.Element {
   const [form, setForm] = useState<ContactFormState>(initialState)
   const [errors, setErrors] = useState<ContactFormErrors>({})
   const [feedback, setFeedback] = useState<FeedbackState>({ status: 'idle' })
+  const { location } = useRouterState()
+
+  const search = typeof window !== 'undefined' ? window.location.search : (location.search ?? '')
+  const params = new URLSearchParams(search)
+  const returnTo = params.get('returnTo') ?? undefined
 
   const submitInquiry = useMutation({
     mutationFn: async (payload: ContactInquiryPayload) => submitContactInquiry(payload),
@@ -127,6 +133,16 @@ export default function ContactRoute(): JSX.Element {
           Tell us a little about your institution and the Proficiency partnerships team will reach
           out within two business days.
         </p>
+        {returnTo ? (
+          <div className="pt-2">
+            <Link
+              to={returnTo}
+              className="inline-flex items-center justify-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium text-foreground shadow-sm transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Return to Sign up
+            </Link>
+          </div>
+        ) : null}
       </header>
 
       <form className="mt-10 space-y-6" onSubmit={handleSubmit} noValidate>
@@ -136,7 +152,17 @@ export default function ContactRoute(): JSX.Element {
             aria-live="polite"
             className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900"
           >
-            {feedback.message}
+            <p>{feedback.message}</p>
+            {returnTo ? (
+              <div className="mt-3">
+                <Link
+                  to={returnTo}
+                  className="inline-flex items-center justify-center rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Return to Sign up
+                </Link>
+              </div>
+            ) : null}
           </div>
         ) : null}
         {feedback.status === 'error' && feedback.message ? (
