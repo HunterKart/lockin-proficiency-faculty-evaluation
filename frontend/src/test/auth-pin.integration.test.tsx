@@ -1,0 +1,92 @@
+import type { ReactNode } from 'react'
+
+import { http, HttpResponse } from 'msw'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import LoginRoute from '@/routes/public/login'
+
+import { server } from './msw/server'
+
+const navigateMock = vi.fn()
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
+  useNavigate: () => navigateMock,
+}))
+
+describe('Elevated login PIN flow', () => {
+  beforeEach(() => {
+    navigateMock.mockReset()
+    window.localStorage.clear()
+  })
+
+  it('verifies PIN and routes to the elevated dashboard', async () => {
+    const pinChallengeId = 'challenge-token'
+
+    server.use(
+      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+        HttpResponse.json({ pin_required: true, pin_challenge_id: pinChallengeId }, { status: 202 }),
+      ),
+      http.post('http://localhost:8000/api/v1/auth/pin/verify', async () =>
+        HttpResponse.json({ role: 'super_admin', tenantId: 1 }, { status: 200 }),
+      ),
+    )
+
+    const user = userEvent.setup()
+    render(<LoginRoute />)
+
+    await user.type(screen.getByLabelText(/Email or Username/i), 'admin@example.edu')
+    await user.type(screen.getByLabelText(/Password/i), 'SecurePass!2')
+    await user.click(screen.getByLabelText(/Remember me/i))
+    await user.click(screen.getByRole('button', { name: /Log in/i }))
+
+    const modalTitle = await screen.findByText(/Enter your security PIN/i)
+    expect(modalTitle).toBeInTheDocument()
+    expect(screen.getByText(/Remember me is disabled for admin accounts/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Remember me/i)).not.toBeChecked()
+
+    await user.type(screen.getByLabelText(/^PIN$/i), '123456')
+    await user.click(screen.getByRole('button', { name: /Verify PIN/i }))
+
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/super-admin' }),
+    )
+  })
+
+  it('shows neutral error when PIN verification fails', async () => {
+    server.use(
+      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+        HttpResponse.json({ pin_required: true, pin_challenge_id: 'pin-token' }, { status: 202 }),
+      ),
+      http.post('http://localhost:8000/api/v1/auth/pin/verify', async () =>
+        HttpResponse.json(
+          {
+            error: { code: 'AUTH_NEUTRAL', message: 'Invalid credentials or not allowed at this time.' },
+            requestId: 'pin-test',
+          },
+          { status: 401 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    render(<LoginRoute />)
+
+    await user.type(screen.getByLabelText(/Email or Username/i), 'admin@example.edu')
+    await user.type(screen.getByLabelText(/Password/i), 'SecurePass!2')
+    await user.click(screen.getByRole('button', { name: /Log in/i }))
+
+    await screen.findByText(/Enter your security PIN/i)
+    await user.type(screen.getByLabelText(/^PIN$/i), '000000')
+    await user.click(screen.getByRole('button', { name: /Verify PIN/i }))
+
+    await screen.findByText(/Invalid PIN or not allowed at this time./i)
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+})

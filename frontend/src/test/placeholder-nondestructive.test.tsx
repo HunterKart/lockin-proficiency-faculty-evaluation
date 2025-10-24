@@ -4,7 +4,6 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 
-import LoginRoute from '@/routes/public/login'
 import UniversityRegisterRoute from '@/routes/public/signup/university-register'
 
 const navigateMock = vi.fn()
@@ -36,13 +35,4 @@ describe('Placeholder primary actions remain non-destructive', () => {
     expect(navigateMock).not.toHaveBeenCalled()
   })
 
-  it('keeps login submission as a coming soon placeholder', async () => {
-    const user = userEvent.setup()
-    render(<LoginRoute />)
-
-    await user.click(screen.getByRole('button', { name: /^Log in$/i }))
-
-    expect(screen.getByText(/Coming soon/i)).toBeInTheDocument()
-    expect(navigateMock).not.toHaveBeenCalledWith({ to: expect.any(String) })
-  })
 })

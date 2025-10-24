@@ -20,6 +20,8 @@ aiosignal==1.4.0
     # via aiohttp
 aiosmtplib==3.0.2
     # via fastapi-mail
+aiosqlite==0.21.0
+    # via -r backend/requirements-dev.in
 alembic==1.17.0
     # via -r backend/requirements-prod.in
 annotated-types==0.7.0
@@ -517,6 +519,7 @@ triton==3.5.0
 typing-extensions==4.15.0
     # via
     #   aiosignal
+    #   aiosqlite
     #   alembic
     #   anyio
     #   fastapi

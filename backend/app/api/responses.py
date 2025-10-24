@@ -6,6 +6,9 @@ from fastapi.responses import JSONResponse
 
 from app.schemas.common import ErrorDetail, ErrorResponse
 
+NEUTRAL_AUTH_ERROR_MESSAGE = 'Invalid credentials or not allowed at this time.'
+NEUTRAL_AUTH_ERROR_CODE = 'AUTH_NEUTRAL'
+
 
 def error_response(
     *,
@@ -19,3 +22,14 @@ def error_response(
     trace_id = request_id or str(uuid4())
     payload = ErrorResponse(error=ErrorDetail(code=code, message=message), request_id=trace_id)
     return JSONResponse(status_code=status_code, content=payload.model_dump(by_alias=True))
+
+
+def neutral_auth_error_response(*, status_code: int, request_id: str | None = None) -> JSONResponse:
+    """Return a neutral authentication error response."""
+
+    return error_response(
+        status_code=status_code,
+        code=NEUTRAL_AUTH_ERROR_CODE,
+        message=NEUTRAL_AUTH_ERROR_MESSAGE,
+        request_id=request_id,
+    )

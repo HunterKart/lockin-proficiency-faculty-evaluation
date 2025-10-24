@@ -7,7 +7,6 @@ import { vi } from 'vitest'
 import LoginRoute from '@/routes/public/login'
 
 const navigateMock = vi.fn()
-const routerStateMock = { location: { state: undefined as { from?: string } | undefined } }
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -16,16 +15,15 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
   useNavigate: () => navigateMock,
-  useRouterState: () => routerStateMock,
 }))
 
-describe('Login placeholder', () => {
+describe('LoginRoute UI', () => {
   beforeEach(() => {
-    navigateMock.mockClear()
+    navigateMock.mockReset()
     window.localStorage.clear()
   })
 
-  it('renders form fields, checkbox, and forgot password link', () => {
+  it('renders form fields, remember me checkbox, and forgot password link', () => {
     render(<LoginRoute />)
 
     expect(screen.getByLabelText(/Email or Username/i)).toBeInTheDocument()
@@ -41,15 +39,6 @@ describe('Login placeholder', () => {
     await user.click(screen.getByRole('button', { name: /Forgot Password/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({ to: '/forgot-password' })
-  })
-
-  it('shows coming soon feedback when submitting the form', async () => {
-    const user = userEvent.setup()
-    render(<LoginRoute />)
-
-    await user.click(screen.getByRole('button', { name: /^Log in$/i }))
-
-    expect(screen.getByText(/Coming soon/i)).toBeInTheDocument()
   })
 
   it('opens the eligibility modal before routing to sign-up', async () => {
@@ -82,7 +71,7 @@ describe('Login placeholder', () => {
       state: { from: '/login' },
     })
 
-    navigateMock.mockClear()
+    navigateMock.mockReset()
     await user.click(screen.getByTestId('login-signup-trigger'))
 
     expect(navigateMock).toHaveBeenCalledWith({

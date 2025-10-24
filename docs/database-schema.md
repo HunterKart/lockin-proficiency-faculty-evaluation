@@ -6,6 +6,40 @@ All tables use the `InnoDB` storage engine to support transactions and foreign k
 
 ---
 
+### Auth & Verification Extension (New)
+
+To support signed, expiring, single-use email verification tokens that are reusable across flows (reset-password, verify-email, future high-risk approvals) with durable auditability, we add a minimal `verification_tokens` table. Sessions remain cookie-transported JWTs with global invalidation via `users.token_version`; no dedicated `sessions` table is introduced.
+
+```sql
+-- =================================================================
+-- Auth & Verification Extension
+-- =================================================================
+
+-- -----------------------------------------------------------------
+-- Table: verification_tokens
+-- Purpose: Durable, single-use tokens bound to a user + tenant + intent.
+-- -----------------------------------------------------------------
+CREATE TABLE `verification_tokens` (
+    `id` CHAR(36) NOT NULL PRIMARY KEY COMMENT 'UUID v4 string',
+    `user_id` INT NOT NULL,
+    `university_id` INT NOT NULL,
+    `intent` ENUM('RESET_PASSWORD','VERIFY_EMAIL','HIGH_RISK_APPROVAL') NOT NULL,
+    `jti` CHAR(36) NOT NULL UNIQUE COMMENT 'JWT ID embedded in the signed token',
+    `expires_at` DATETIME NOT NULL,
+    `used_at` DATETIME NULL,
+    `metadata` JSON NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_verif_tokens_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_verif_tokens_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
+    INDEX `idx_verif_tokens_user_intent` (`user_id`, `intent`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+```
+
+Notes:
+- Tokens are signed (e.g., PyJWT) and embed `sub` (user), `jti` (mapped to this table), `intent`, and standard `exp`.
+- Single-use is enforced by setting `used_at` at verification and rejecting subsequent attempts.
+- All send/verify outcomes should be recorded in `audit_logs` for observability.
+
 ### **Group 1: Core Identity & Tenancy Tables**
 
 This group of tables forms the foundational layer for multi-tenancy and user identity management. It includes the core entities for universities (tenants), user accounts, roles, and the university registration process.

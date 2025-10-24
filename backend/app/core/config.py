@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60
     rate_limit: str = '100/minute'
     public_contact_rate_limit: str = '5/minute'
+    auth_login_rate_limit: str = '10/minute'
+    auth_forgot_password_rate_limit: str = '5/minute'
+    auth_pin_verify_rate_limit: str = '10/minute'
 
     frontend_base_url: str | None = 'http://localhost:5173'
 
@@ -45,6 +48,7 @@ class Settings(BaseSettings):
     mail_password: str | None = None
     mail_from: str | None = None
     mail_from_name: str | None = None
+    mail_tls: bool | None = True
 
     google_genai_api_key: str | None = None
     gemini_default_model: str | None = 'gemini-2.5-flash-lite'

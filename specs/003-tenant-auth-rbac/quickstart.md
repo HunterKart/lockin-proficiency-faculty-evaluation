@@ -1,0 +1,43 @@
+# Quickstart — Auth, RBAC, and Password Reset
+
+Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
+
+## Prerequisites
+- Python 3.12.10, Node 22.20+
+- MySQL 8, Redis 7
+- Env files copied as per README (`backend/.env`, `frontend/.env`, `infra/.env` for Docker)
+
+## 1) Install and run
+- make setup
+- Dev (local):
+  - make migrate
+  - make dev-backend
+  - make dev-frontend
+- Dev (Docker):
+  - make up
+  - make migrate-dc
+- Always run `make migrate` (or `make migrate-dc` when using Docker) before exercising auth flows to ensure the latest revisions are applied.
+
+## 2) Seed UCLM tenant + users
+- Apply Alembic revision that seeds:
+  - University of Cebu: Lapu-Lapu and Mandaue (UCLM)
+  - Registration request with address: A. C. Cortes Avenue, Mandaue City, Philippines, 6014
+  - 11 users: 3 students, 3 faculty, 3 department heads, 1 university admin, 1 super admin
+  - Unique username/email per user; salted password hashes; 6-digit PIN for admin and super admin
+
+## 3) Configure mail
+- In `backend/.env`, set SMTP values for fastapi-mail: `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_TLS`
+- For local testing, a sandbox provider (e.g., Mailtrap) or a dev SMTP relay is recommended.
+
+## 4) Test flows (manual)
+- Standard login: visit `/login`, submit seeded student/faculty/department head. Expect role-based dashboard redirect. “Remember me” persists up to 30 days.
+- Elevated login: submit admin/super admin credentials. Expect PIN modal; verify PIN; session created after correct PIN.
+- Forgot password: visit `/forgot-password` and submit email. Expect neutral confirmation. Check inbox for reset link if rate limits allow.
+- Reset password: follow email link to reset view. Submit compliant password (8–16 chars, letter+number+symbol) different from current. Expect redirect to login and all sessions invalidated.
+
+## 5) API contract
+- See specs/003-tenant-auth-rbac/contracts/openapi.yaml
+
+## Notes
+- Neutral copy and rate limiting apply; throttling ladder uses a rolling 60-minute window with a 24-hour safety ceiling.
+- Password reset invalidates all sessions using the `token_version` strategy.
