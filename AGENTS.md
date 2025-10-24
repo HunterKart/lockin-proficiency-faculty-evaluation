@@ -121,12 +121,12 @@ Don’t
 -   Ask for clarification via plan updates and keep changes small, reviewed, and tested.
 
 ## Recent Changes
+- 003-tenant-auth-rbac: Added Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2
 
 -   002-login-signup-pages: Added Frontend: TypeScript (React 19, Node.js 22.20+); Backend: Python 3.12.10 (no changes this phase) + Frontend: TanStack Router, shadcn/ui, Tailwind CSS v4, Testing Library + Vitest; Backend stack present but unused here (FastAPI, SQLAlchemy, MySQL, Alembic, Redis, RQ)
 -   001-add-public-landing: Documented stack details (Python 3.12.10 backend, Node.js 22.20+ frontend) and associated frameworks/components.
--   001-add-public-landing: Noted MySQL 8 usage for storing public contact inquiries.
 
 ## Active Technologies
+- Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2 (003-tenant-auth-rbac)
+- MySQL (identities, roles, durable verification tokens, audit logs), Redis (sessions mapping per user, throttling state) (003-tenant-auth-rbac)
 
--   Frontend: TypeScript (React 19, Node.js 22.20+); Backend: Python 3.12.10 (no changes this phase) + Frontend: TanStack Router, shadcn/ui, Tailwind CSS v4, Testing Library + Vitest; Backend stack present but unused here (FastAPI, SQLAlchemy, MySQL, Alembic, Redis, RQ) (002-login-signup-pages)
--   N/A for this phase (no data persisted) (002-login-signup-pages)

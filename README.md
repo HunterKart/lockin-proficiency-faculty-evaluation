@@ -303,8 +303,8 @@ Backend (`backend/.env`):
 
     -   `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`
     -   `MAIL_FROM` (e.g., `no-reply@example.com`)
-    -   `MAIL_TLS` = `true|false` (e.g., `true` for TLS on port 587)
-    -   (optional) `MAIL_FROM_NAME`
+    -   `MAIL_FROM_NAME` (optional display name)
+    -   `MAIL_TLS` = `true|false` (defaults to `true`; set `false` for implicit SSL/TLS servers)
 
 -   Rate Limiting
 
