@@ -22,7 +22,7 @@ End-to-end access control for Proficiency: tenant-aware authentication with emai
 **Scale/Scope**: Initial single-tenant deployments; future multi-tenant ready per schema; up to campus-scale users
 
 Clarification Resolved
-- Session transport: Use FastAPI Users CookieTransport + JWTStrategy carried in HttpOnly cookie (supports “remember me”) and leverage `users.token_version` for global invalidation. If strict server-side sessions are mandated later, we can swap to Redis-backed session IDs without changing external contracts.
+- Session transport: Use FastAPI Users CookieTransport + JWTStrategy carried in an HttpOnly cookie. Standard logins issue browser-session cookies; “remember me” sets explicit `Max-Age`/`Expires` for 30 days. Leverage `users.token_version` for global invalidation. If strict server-side sessions are mandated later, we can swap to Redis-backed session IDs without changing external contracts.
 
 ## Constitution Check
 

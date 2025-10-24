@@ -201,5 +201,5 @@ def _reset_rate_limiter() -> AsyncIterator[None]:
 @pytest.fixture
 async def api_client() -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url='http://testserver') as client:
+    async with AsyncClient(transport=transport, base_url='https://testserver') as client:
         yield client

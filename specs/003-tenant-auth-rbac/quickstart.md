@@ -22,7 +22,7 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 - Apply Alembic revision that seeds:
   - University of Cebu: Lapu-Lapu and Mandaue (UCLM)
   - Registration request with address: A. C. Cortes Avenue, Mandaue City, Philippines, 6014
-  - 11 users: 3 students, 3 faculty, 3 department heads, 1 university admin, 1 super admin
+- 12 users: 4 students, 3 faculty, 3 department heads, 1 university admin, 1 super admin
   - Unique username/email per user; salted password hashes; 6-digit PIN for admin and super admin
 
 ### Seeded credentials (development only)
@@ -32,6 +32,7 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 | Student | Maria Santos | `uclm.maria.santos` | `maria.santos@uclm.edu.ph` | `Passw0rd!` | — |
 | Student | Jose Dela Cruz | `uclm.jose.cruz` | `jose.cruz@uclm.edu.ph` | `StudyHard9!` | — |
 | Student | Angela Reyes | `uclm.angela.reyes` | `angela.reyes@uclm.edu.ph` | `LearnMore8#` | — |
+| Student | Jimarnie Parro Branzuela | `uclm-23210792` | `jimarnie.branzuela@gmail.com` | `062119@proficiency` | — |
 | Faculty | Luis Ramirez | `uclm.luis.ramirez` | `luis.ramirez@uclm.edu.ph` | `Teach3rs!` | — |
 | Faculty | Patricia Gomez | `uclm.patricia.gomez` | `patricia.gomez@uclm.edu.ph` | `Faculty#7` | — |
 | Faculty | Ramon Villanueva | `uclm.ramon.villanueva` | `ramon.villanueva@uclm.edu.ph` | `Guid3ance!` | — |
@@ -46,9 +47,9 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 - For local testing, a sandbox provider (e.g., Mailtrap) or a dev SMTP relay is recommended.
 
 ## 4) Test flows (manual)
-- Standard login: visit `/login`, submit seeded student/faculty/department head. Expect role-based dashboard redirect. “Remember me” persists up to 30 days.
+- Standard login: visit `/login`, submit seeded student/faculty/department head. Expect role-based dashboard redirect. “Remember me” persists up to 30 days; otherwise a browser-session cookie keeps the user signed in until all windows close.
 - Elevated login: submit admin/super admin credentials. Expect PIN modal; verify PIN; session created after correct PIN.
-- Forgot password: visit `/forgot-password` and submit email. Expect neutral confirmation. Check inbox for reset link if rate limits allow.
+- Forgot password: visit `/forgot-password` and submit email. Expect neutral confirmation. Check inbox for reset link if rate limits allow (Jimarnie Parro Branzuela is a fresh student account for exercises).
 - Reset password: follow email link to reset view. Submit compliant password (8–16 chars, letter+number+symbol) different from current. Expect redirect to login and all sessions invalidated.
 
 ## 5) API contract
@@ -63,3 +64,4 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 ## Notes
 - Neutral copy and rate limiting apply; throttling ladder uses a rolling 60-minute window with a 24-hour safety ceiling.
 - Password reset invalidates all sessions using the `token_version` strategy.
+- Auth cookies are HttpOnly, Secure, SameSite=Lax. Configure `AUTH_COOKIE_SECURE=false` in local `.env` files when running without HTTPS.

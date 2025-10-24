@@ -1,0 +1,55 @@
+import type { JSX } from 'react'
+import { useState } from 'react'
+
+import { Outlet, useNavigate } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
+
+import { logout, SESSION_QUERY_KEY } from '@/api/auth'
+import { Button } from '@/components/ui/button'
+import { publicPaths } from '@/routes/paths'
+import { dashboardRoute } from '@/routes/router'
+
+export default function DashboardLayout(): JSX.Element {
+  const session = dashboardRoute.useLoaderData()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const [isLoggingOut, setIsLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState<string | null>(null)
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return
+    setIsLoggingOut(true)
+    setLogoutError(null)
+    try {
+      await logout()
+      queryClient.removeQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
+      navigate({ to: publicPaths.login, replace: true })
+    } catch {
+      setLogoutError('We could not log you out. Please try again.')
+    } finally {
+      setIsLoggingOut(false)
+    }
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8 space-y-6">
+      <header className="flex flex-col gap-4 rounded-3xl border border-border bg-background p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-sm font-medium text-muted-foreground">Signed in as</p>
+          <p className="text-xl font-semibold text-foreground">
+            {session.role.replace('_', ' ')} · Tenant #{session.tenantId}
+          </p>
+        </div>
+        <Button variant="outline" onClick={handleLogout} disabled={isLoggingOut}>
+          {isLoggingOut ? 'Logging out…' : 'Log out'}
+        </Button>
+      </header>
+      {logoutError ? (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {logoutError}
+        </p>
+      ) : null}
+      <Outlet />
+    </div>
+  )
+}

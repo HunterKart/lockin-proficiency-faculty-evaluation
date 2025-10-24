@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 
 import LoginRoute from '@/routes/public/login'
+import { renderWithQueryClient } from './utils'
 
 const navigateMock = vi.fn()
 const routerStateMock = {
@@ -29,7 +30,7 @@ describe('LoginRoute UI', () => {
   })
 
   it('renders form fields, remember me checkbox, and forgot password link', () => {
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     expect(screen.getByLabelText(/Email or Username/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/Password/i)).toBeInTheDocument()
@@ -39,7 +40,7 @@ describe('LoginRoute UI', () => {
 
   it('navigates to forgot password view when link is clicked', async () => {
     const user = userEvent.setup()
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     await user.click(screen.getByRole('button', { name: /Forgot Password/i }))
 
@@ -48,7 +49,7 @@ describe('LoginRoute UI', () => {
 
   it('opens the eligibility modal before routing to sign-up', async () => {
     const user = userEvent.setup()
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     await user.click(screen.getByTestId('login-signup-trigger'))
 
@@ -65,7 +66,7 @@ describe('LoginRoute UI', () => {
 
   it('allows opting out of future signup warnings', async () => {
     const user = userEvent.setup()
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     await user.click(screen.getByTestId('login-signup-trigger'))
     await user.click(screen.getByLabelText(/Do not show this again/i))
@@ -87,7 +88,7 @@ describe('LoginRoute UI', () => {
   })
 
   it('places the sign-up prompt outside the login form', () => {
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     const form = screen.getByTestId('login-form')
     const signUpTrigger = screen.getByTestId('login-signup-trigger')

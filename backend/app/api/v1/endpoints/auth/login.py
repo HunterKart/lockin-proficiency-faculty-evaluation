@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from json import JSONDecodeError
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, status
@@ -8,9 +9,10 @@ from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi_users import exceptions as user_exceptions
 from fastapi_users.exceptions import UserInactive
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.responses import neutral_auth_error_response
+from app.api.responses import error_response, neutral_auth_error_response
 from app.core.config import settings
 from app.core.rate_limiter import limiter
 from app.db.session import get_session
@@ -29,7 +31,6 @@ from app.services.auth.throttling import AuthThrottlingService, get_auth_throttl
 from app.services.auth.user_manager import (
     DEFAULT_SESSION_TTL_SECONDS,
     UserManager,
-    cookie_transport,
     get_jwt_strategy,
     get_user_manager,
 )
@@ -38,6 +39,8 @@ logger = logging.getLogger(__name__)
 
 PERSISTENT_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60  # 30 days
 LOGIN_THROTTLE_NAMESPACE = 'login'
+LOGIN_INPUT_ERROR_CODE = 'AUTH_LOGIN_INPUT'
+LOGIN_PAYLOAD_ERROR_CODE = 'AUTH_LOGIN_PAYLOAD'
 
 router = APIRouter(tags=['auth'])
 
@@ -58,7 +61,43 @@ async def login(
 
     request_id = getattr(request.state, 'request_id', None)
     ip_address = _client_ip(request)
-    payload = LoginRequest.model_validate(await request.json())
+    raw_payload: dict[str, Any] = {}
+    try:
+        body = await request.json()
+    except (JSONDecodeError, ValueError):
+        logger.info(
+            'auth_login.invalid_payload',
+            extra={'request_id': request_id},
+        )
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code=LOGIN_PAYLOAD_ERROR_CODE,
+            message='We could not read your login request. Please try again.',
+            request_id=request_id,
+        )
+
+    if not isinstance(body, dict):
+        logger.info(
+            'auth_login.invalid_payload_type',
+            extra={'request_id': request_id, 'received_type': type(body).__name__},
+        )
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code=LOGIN_PAYLOAD_ERROR_CODE,
+            message='We could not read your login request. Please try again.',
+            request_id=request_id,
+        )
+
+    raw_payload = body
+
+    try:
+        payload = LoginRequest.model_validate(raw_payload)
+    except ValidationError as exc:
+        return _login_validation_error_response(
+            validation_error=exc,
+            raw_payload=raw_payload,
+            request_id=request_id,
+        )
 
     candidate_user = await _lookup_user_for_logging(user_manager, payload.identifier)
     if candidate_user is not None:
@@ -190,7 +229,7 @@ async def login(
     set_auth_cookie(
         response,
         token,
-        max_age=lifetime_seconds if remember_me else cookie_transport.cookie_max_age,
+        max_age=lifetime_seconds if remember_me else None,
     )
 
     await user_manager.on_after_login(user, request, response)
@@ -213,6 +252,47 @@ async def _lookup_user_for_logging(user_manager: UserManager, identifier: str) -
         return await user_manager.get_by_email(identifier)
     except user_exceptions.UserNotExists:
         return await user_manager._get_by_username(identifier)  # noqa: SLF001
+
+
+def _login_validation_error_response(
+    *,
+    validation_error: ValidationError,
+    raw_payload: dict[str, Any],
+    request_id: str | None,
+) -> JSONResponse:
+    fields = {error['loc'][-1] for error in validation_error.errors() if error.get('loc')}
+    identifier_missing = 'identifier' in fields or not bool(
+        str(raw_payload.get('identifier', '')).strip()
+    )
+    password_missing = 'password' in fields or not bool(
+        str(raw_payload.get('password', '')).strip()
+    )
+
+    if identifier_missing and password_missing:
+        message = 'Enter your email or username and password.'
+    elif identifier_missing:
+        message = 'Enter your email or username.'
+    elif password_missing:
+        message = 'Enter your password.'
+    else:
+        message = 'Check your login details and try again.'
+
+    logger.info(
+        'auth_login.validation_failed',
+        extra={
+            'request_id': request_id,
+            'fields': sorted(fields),
+            'identifier_present': not identifier_missing,
+            'password_present': not password_missing,
+        },
+    )
+
+    return error_response(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        code=LOGIN_INPUT_ERROR_CODE,
+        message=message,
+        request_id=request_id,
+    )
 
 
 async def _apply_login_failure(

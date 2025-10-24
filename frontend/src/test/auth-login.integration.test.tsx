@@ -1,17 +1,21 @@
 import type { ReactNode } from 'react'
 
 import { http, HttpResponse } from 'msw'
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import LoginRoute from '@/routes/public/login'
 
 import { server } from './msw/server'
+import { renderWithQueryClient } from './utils'
 
 const navigateMock = vi.fn()
 const routerStateMock = {
-  location: { state: undefined as { resetSuccess?: boolean } | undefined },
+  location: {
+    state: undefined as { resetSuccess?: boolean } | undefined,
+    search: {} as Record<string, unknown>,
+  },
 }
 
 vi.mock('@tanstack/react-router', () => ({
@@ -29,6 +33,28 @@ describe('LoginRoute authentication flow', () => {
     navigateMock.mockReset()
     window.localStorage.clear()
     routerStateMock.location.state = undefined
+    routerStateMock.location.search = {}
+  })
+
+  it('requires identifier and password before attempting login', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<LoginRoute />)
+
+    await user.click(screen.getByRole('button', { name: /Log in/i }))
+
+    await screen.findByText(/Enter your email or username and password/i)
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+
+  it('requires a password when only identifier is provided', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<LoginRoute />)
+
+    await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
+    await user.click(screen.getByRole('button', { name: /Log in/i }))
+
+    await screen.findByText(/Enter your password/i)
+    expect(navigateMock).not.toHaveBeenCalled()
   })
 
   it('routes standard users to their dashboard path on success', async () => {
@@ -39,13 +65,19 @@ describe('LoginRoute authentication flow', () => {
     )
 
     const user = userEvent.setup()
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
     await user.type(screen.getByLabelText(/Password/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
-    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/student' }))
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({
+        to: '/dashboard/$role',
+        params: { role: 'student' },
+        replace: true,
+      }),
+    )
   })
 
   it('shows neutral error message on invalid credentials', async () => {
@@ -65,13 +97,67 @@ describe('LoginRoute authentication flow', () => {
     )
 
     const user = userEvent.setup()
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'invalid@example.edu')
     await user.type(screen.getByLabelText(/Password/i), 'wrong-password')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await screen.findByText(/Invalid credentials or not allowed at this time/i)
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+
+  it('navigates to the search redirect after successful login when present', async () => {
+    routerStateMock.location.search = { redirect: '/dashboard/faculty?tab=grades#section' }
+
+    server.use(
+      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+        HttpResponse.json({ role: 'student', tenantId: 1 }, { status: 200 }),
+      ),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<LoginRoute />)
+
+    await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
+    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.click(screen.getByRole('button', { name: /Log in/i }))
+
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({
+        to: '/dashboard/$role',
+        params: { role: 'faculty' },
+        search: { tab: 'grades' },
+        hash: 'section',
+        replace: true,
+      }),
+    )
+  })
+
+  it('surfaces server validation feedback when provided', async () => {
+    server.use(
+      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'AUTH_LOGIN_INPUT',
+              message: 'Enter your email or username.',
+            },
+            requestId: 'validation-request',
+          },
+          { status: 400 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<LoginRoute />)
+
+    await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
+    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.click(screen.getByRole('button', { name: /Log in/i }))
+
+    await screen.findByText(/Enter your email or username\./i)
     expect(navigateMock).not.toHaveBeenCalled()
   })
 
@@ -92,7 +178,7 @@ describe('LoginRoute authentication flow', () => {
     )
 
     const user = userEvent.setup()
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
     await user.type(screen.getByLabelText(/Password/i), 'wrong-password')

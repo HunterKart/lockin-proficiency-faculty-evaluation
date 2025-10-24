@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react'
 
 import { http, HttpResponse } from 'msw'
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import LoginRoute from '@/routes/public/login'
 
 import { server } from './msw/server'
+import { renderWithQueryClient } from './utils'
 
 const navigateMock = vi.fn()
 const routerStateMock = {
@@ -47,7 +48,7 @@ describe('Elevated login PIN flow', () => {
     )
 
     const user = userEvent.setup()
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'admin@example.edu')
     await user.type(screen.getByLabelText(/Password/i), 'SecurePass!2')
@@ -85,7 +86,7 @@ describe('Elevated login PIN flow', () => {
     )
 
     const user = userEvent.setup()
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'admin@example.edu')
     await user.type(screen.getByLabelText(/Password/i), 'SecurePass!2')

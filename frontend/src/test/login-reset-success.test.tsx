@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import LoginRoute from '@/routes/public/login'
+import { renderWithQueryClient } from './utils'
 
 const navigateMock = vi.fn()
 const routerStateMock = {
@@ -24,7 +25,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 describe('LoginRoute reset success messaging', () => {
   it('displays a success message when returning from reset password', () => {
-    render(<LoginRoute />)
+    renderWithQueryClient(<LoginRoute />)
 
     expect(
       screen.getByText(/Password updated\. Sign in with your new credentials to continue\./i),
