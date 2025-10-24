@@ -1,16 +1,19 @@
 import os
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import AsyncGenerator
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import StaticPool
-
-from datetime import UTC, datetime, timedelta
 
 os.environ.setdefault('DATABASE_URL', 'sqlite+aiosqlite:///:memory:')
 os.environ.setdefault('ALEMBIC_DATABASE_URL', 'sqlite+aiosqlite:///:memory:')
@@ -21,11 +24,14 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from app.core.rate_limiter import limiter  # noqa: E402
 from app.db.base import Base  # noqa: E402
 from app.db.session import get_session  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.auth.throttling import (  # noqa: E402
     HARD_LOCK_AFTER,
+    RESET_EMAIL_DAILY_LIMIT,
+    RESET_EMAIL_HOURLY_LIMIT,
     THROTTLE_LADDER,
     THROTTLE_STORAGE_TTL_SECONDS,
     THROTTLE_WINDOW_SECONDS,
@@ -40,6 +46,7 @@ class InMemoryThrottlingService:
     def __init__(self) -> None:
         self._states: dict[tuple[str, str], ThrottleState] = {}
         self._last_failure: dict[tuple[str, str], datetime] = {}
+        self._reset_requests: dict[str, list[datetime]] = {}
 
     async def get_state(self, namespace: str, identifier: str) -> ThrottleState:
         key = (namespace, identifier)
@@ -95,6 +102,34 @@ class InMemoryThrottlingService:
     async def reset(self, namespace: str, identifier: str) -> None:
         self._states.pop((namespace, identifier), None)
         self._last_failure.pop((namespace, identifier), None)
+        if namespace.startswith('reset-email'):
+            self._reset_requests.pop(identifier, None)
+
+    async def register_reset_email_request(self, user_id: int) -> bool:
+        now = datetime.now(tz=UTC)
+        key = str(user_id)
+        window_records = self._reset_requests.setdefault(key, [])
+        # Retain only entries in the last 24 hours.
+        window_records[:] = [
+            timestamp
+            for timestamp in window_records
+            if now - timestamp <= timedelta(seconds=THROTTLE_STORAGE_TTL_SECONDS)
+        ]
+
+        hourly_count = sum(
+            1
+            for timestamp in window_records
+            if now - timestamp <= timedelta(seconds=THROTTLE_WINDOW_SECONDS)
+        )
+
+        if (
+            hourly_count >= RESET_EMAIL_HOURLY_LIMIT
+            or len(window_records) >= RESET_EMAIL_DAILY_LIMIT
+        ):
+            return False
+
+        window_records.append(now)
+        return True
 
 
 @pytest_asyncio.fixture(scope='session')
@@ -154,6 +189,13 @@ def override_throttling(throttle_service: InMemoryThrottlingService) -> AsyncIte
     app.dependency_overrides[get_auth_throttling_service] = lambda: throttle_service
     yield
     app.dependency_overrides.pop(get_auth_throttling_service, None)
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter() -> AsyncIterator[None]:
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest.fixture

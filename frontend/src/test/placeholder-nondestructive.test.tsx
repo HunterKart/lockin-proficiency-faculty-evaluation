@@ -34,5 +34,4 @@ describe('Placeholder primary actions remain non-destructive', () => {
     expect(screen.getByText(/Coming soon/i)).toBeInTheDocument()
     expect(navigateMock).not.toHaveBeenCalled()
   })
-
 })

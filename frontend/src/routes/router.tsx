@@ -6,6 +6,7 @@ import ContactRoute from './public/contact'
 import ForgotPasswordRoute from './public/forgot-password'
 import LoginRoute from './public/login'
 import PublicHomeRoute from './public/home'
+import ResetPasswordRoute from './public/reset-password'
 import RegisterUniversityRoute from './public/signup/register-university'
 import SignUpRoute from './public/signup'
 import SignUpUniversityRoute from './public/signup/university'
@@ -77,6 +78,12 @@ const forgotPasswordRoute = new Route({
   component: ForgotPasswordRoute,
 })
 
+const resetPasswordRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.resetPassword,
+  component: ResetPasswordRoute,
+})
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   aboutRoute,
@@ -88,6 +95,7 @@ const routeTree = rootRoute.addChildren([
   universityRegisterRoute,
   loginRoute,
   forgotPasswordRoute,
+  resetPasswordRoute,
 ])
 
 export const router = new Router({

@@ -38,5 +38,5 @@ class UserRole(Base):
         onupdate=func.now(),
     )
 
-    role: Mapped['Role'] = relationship(back_populates='user_roles')
-    user: Mapped['User'] = relationship(back_populates='user_roles')
+    role: Mapped[Role] = relationship(back_populates='user_roles')
+    user: Mapped[User] = relationship(back_populates='user_roles')

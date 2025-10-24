@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Set
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,14 +29,10 @@ ELEVATED_ROLES: set[RoleName] = {
 }
 
 
-def get_role_names(user: User) -> Set[str]:
+def get_role_names(user: User) -> set[str]:
     """Return the set of role names assigned to the user."""
 
-    return {
-        user_role.role.name
-        for user_role in user.user_roles
-        if user_role.role is not None
-    }
+    return {user_role.role.name for user_role in user.user_roles if user_role.role is not None}
 
 
 def has_any_role(user: User, roles: Iterable[RoleName | str]) -> bool:
@@ -62,7 +57,7 @@ def is_same_tenant(user: User, tenant_id: int) -> bool:
 async def fetch_role_names(
     session: AsyncSession,
     user_id: int,
-) -> Set[RoleName]:
+) -> set[RoleName]:
     """Pull role names for the provided user id using an explicit query."""
 
     result = await session.execute(

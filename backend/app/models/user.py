@@ -4,9 +4,10 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, Enum as SAEnum, ForeignKey, String, UniqueConstraint, func
-from sqlalchemy.sql import expression
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.sql import expression
 
 from app.db.base import Base
 
@@ -71,7 +72,9 @@ class User(Base):
         default=UserStatus.UNVERIFIED,
         server_default=UserStatus.UNVERIFIED.value,
     )
-    program_id: Mapped[int | None] = mapped_column(nullable=True, comment='FK to programs table when available')
+    program_id: Mapped[int | None] = mapped_column(
+        nullable=True, comment='FK to programs table when available'
+    )
     registration_code_id: Mapped[int | None] = mapped_column(
         nullable=True,
         comment='FK to registration_codes table when available',
@@ -93,16 +96,16 @@ class User(Base):
         onupdate=func.now(),
     )
 
-    university: Mapped['University'] = relationship(back_populates='users')
-    user_roles: Mapped[list['UserRole']] = relationship(
+    university: Mapped[University] = relationship(back_populates='users')
+    user_roles: Mapped[list[UserRole]] = relationship(
         back_populates='user',
         cascade='all, delete-orphan',
     )
-    verification_tokens: Mapped[list['VerificationToken']] = relationship(
+    verification_tokens: Mapped[list[VerificationToken]] = relationship(
         back_populates='user',
         cascade='all, delete-orphan',
     )
-    audit_logs: Mapped[list['AuditLog']] = relationship(
+    audit_logs: Mapped[list[AuditLog]] = relationship(
         back_populates='user',
         cascade='all, delete-orphan',
     )

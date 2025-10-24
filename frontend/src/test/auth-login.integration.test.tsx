@@ -10,6 +10,9 @@ import LoginRoute from '@/routes/public/login'
 import { server } from './msw/server'
 
 const navigateMock = vi.fn()
+const routerStateMock = {
+  location: { state: undefined as { resetSuccess?: boolean } | undefined },
+}
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -18,12 +21,14 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
   useNavigate: () => navigateMock,
+  useRouterState: () => routerStateMock,
 }))
 
 describe('LoginRoute authentication flow', () => {
   beforeEach(() => {
     navigateMock.mockReset()
     window.localStorage.clear()
+    routerStateMock.location.state = undefined
   })
 
   it('routes standard users to their dashboard path on success', async () => {
@@ -48,7 +53,10 @@ describe('LoginRoute authentication flow', () => {
       http.post('http://localhost:8000/api/v1/auth/login', async () =>
         HttpResponse.json(
           {
-            error: { code: 'AUTH_NEUTRAL', message: 'Invalid credentials or not allowed at this time.' },
+            error: {
+              code: 'AUTH_NEUTRAL',
+              message: 'Invalid credentials or not allowed at this time.',
+            },
             requestId: 'test-request',
           },
           { status: 401 },
@@ -64,6 +72,33 @@ describe('LoginRoute authentication flow', () => {
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await screen.findByText(/Invalid credentials or not allowed at this time/i)
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+
+  it('shows throttle messaging when too many attempts are made', async () => {
+    server.use(
+      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'AUTH_NEUTRAL',
+              message: 'Invalid credentials or not allowed at this time.',
+            },
+            requestId: 'throttle-request',
+          },
+          { status: 429 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    render(<LoginRoute />)
+
+    await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
+    await user.type(screen.getByLabelText(/Password/i), 'wrong-password')
+    await user.click(screen.getByRole('button', { name: /Log in/i }))
+
+    await screen.findByText(/Too many attempts\. Please try again later/i)
     expect(navigateMock).not.toHaveBeenCalled()
   })
 })

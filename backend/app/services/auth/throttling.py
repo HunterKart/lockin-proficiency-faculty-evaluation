@@ -5,12 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
-from typing import Optional
 
 from redis import asyncio as redis
 
 from app.core.config import settings
-
 
 THROTTLE_KEY_PREFIX = 'auth:throttle'
 THROTTLE_WINDOW_SECONDS = 60 * 60  # 60-minute quiet period resets ladder
@@ -18,6 +16,12 @@ THROTTLE_STORAGE_TTL_SECONDS = 24 * 60 * 60  # Hard 24-hour ceiling
 
 THROTTLE_LADDER = [15, 30, 180, 1800]  # seconds (15s, 30s, 3m, 30m)
 HARD_LOCK_AFTER = len(THROTTLE_LADDER) + 1  # Lock on the 5th failure within window
+
+RESET_EMAIL_HOURLY_LIMIT = 3
+RESET_EMAIL_DAILY_LIMIT = 10
+RESET_EMAIL_HOURLY_TTL_SECONDS = 60 * 60
+RESET_EMAIL_DAILY_TTL_SECONDS = 24 * 60 * 60
+RESET_EMAIL_NAMESPACE = 'reset-email'
 
 
 @lru_cache(1)
@@ -44,8 +48,8 @@ def throttle_key(namespace: str, identifier: str) -> str:
 @dataclass
 class ThrottleState:
     failure_count: int = 0
-    next_allowed_at: Optional[datetime] = None
-    locked_until: Optional[datetime] = None
+    next_allowed_at: datetime | None = None
+    locked_until: datetime | None = None
 
     @property
     def is_locked(self) -> bool:
@@ -54,7 +58,7 @@ class ThrottleState:
         return datetime.now(tz=UTC) < self.locked_until
 
     @property
-    def retry_after_seconds(self) -> Optional[int]:
+    def retry_after_seconds(self) -> int | None:
         if self.next_allowed_at is None:
             return None
         now = datetime.now(tz=UTC)
@@ -71,7 +75,7 @@ class ThrottleState:
 class AuthThrottlingService:
     """Encapsulates throttle checks for login and PIN verification."""
 
-    def __init__(self, client: Optional[redis.Redis] = None) -> None:
+    def __init__(self, client: redis.Redis | None = None) -> None:
         self._redis = client or get_redis_client()
 
     async def get_state(self, namespace: str, identifier: str) -> ThrottleState:
@@ -108,7 +112,9 @@ class AuthThrottlingService:
                     locked_until=locked_until,
                 )
 
-            if last_failure_at and (now - last_failure_at) > timedelta(seconds=THROTTLE_WINDOW_SECONDS):
+            if last_failure_at and (now - last_failure_at) > timedelta(
+                seconds=THROTTLE_WINDOW_SECONDS
+            ):
                 count = 0
         else:
             count = 0
@@ -134,7 +140,9 @@ class AuthThrottlingService:
         )
         await self._redis.expire(key, THROTTLE_STORAGE_TTL_SECONDS)
 
-        return ThrottleState(failure_count=count, next_allowed_at=next_allowed_at, locked_until=locked_until)
+        return ThrottleState(
+            failure_count=count, next_allowed_at=next_allowed_at, locked_until=locked_until
+        )
 
     async def reset(self, namespace: str, identifier: str) -> None:
         """Clear throttle state after a successful attempt."""
@@ -143,13 +151,38 @@ class AuthThrottlingService:
         await self._redis.delete(key)
 
     @staticmethod
-    def _parse_ts(value: Optional[str]) -> Optional[datetime]:
+    def _parse_ts(value: str | None) -> datetime | None:
         if not value:
             return None
         try:
             return datetime.fromtimestamp(float(value), tz=UTC)
         except (ValueError, TypeError):  # pragma: no cover - defensive
             return None
+
+    async def register_reset_email_request(self, user_id: int) -> bool:
+        """Increment reset-email counters if limits allow the send."""
+
+        identifier = str(user_id)
+        hourly_key = throttle_key(f'{RESET_EMAIL_NAMESPACE}:1h', identifier)
+        daily_key = throttle_key(f'{RESET_EMAIL_NAMESPACE}:24h', identifier)
+
+        current_hourly, current_daily = await self._fetch_reset_email_counts(hourly_key, daily_key)
+        if current_hourly >= RESET_EMAIL_HOURLY_LIMIT or current_daily >= RESET_EMAIL_DAILY_LIMIT:
+            return False
+
+        pipe = self._redis.pipeline()
+        pipe.incr(hourly_key)
+        pipe.expire(hourly_key, RESET_EMAIL_HOURLY_TTL_SECONDS)
+        pipe.incr(daily_key)
+        pipe.expire(daily_key, RESET_EMAIL_DAILY_TTL_SECONDS)
+        await pipe.execute()
+        return True
+
+    async def _fetch_reset_email_counts(self, hourly_key: str, daily_key: str) -> tuple[int, int]:
+        hourly_raw, daily_raw = await self._redis.mget(hourly_key, daily_key)
+        hourly = int(hourly_raw or 0)
+        daily = int(daily_raw or 0)
+        return hourly, daily
 
 
 def get_auth_throttling_service() -> AuthThrottlingService:

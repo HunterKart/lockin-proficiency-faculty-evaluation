@@ -1,6 +1,4 @@
-from __future__ import annotations
-
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.role import RoleName
 
@@ -8,7 +6,9 @@ from app.models.role import RoleName
 class LoginRequest(BaseModel):
     identifier: str = Field(..., min_length=1, description='Email (case-insensitive) or username')
     password: str = Field(..., min_length=1, description='Account password')
-    remember_me: bool = Field(default=False, alias='rememberMe', description='Persist session on this device')
+    remember_me: bool = Field(
+        default=False, alias='rememberMe', description='Persist session on this device'
+    )
 
     model_config = ConfigDict(populate_by_name=True, str_strip_whitespace=True)
 
@@ -69,3 +69,21 @@ class PinVerifyRequest(BaseModel):
     )
 
     model_config = ConfigDict(populate_by_name=True)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr = Field(..., description='Account email address for password reset')
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=1, description='Signed reset password token')
+    password: str = Field(
+        ...,
+        min_length=8,
+        max_length=16,
+        description='New password that meets policy requirements',
+    )
+
+    model_config = ConfigDict(str_strip_whitespace=True)

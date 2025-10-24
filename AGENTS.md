@@ -98,6 +98,12 @@ Don’t
     -   Prefer local patterns already in `backend/app/*` and `frontend/src/*` over introducing new ones.
     -   Keep changes focused and minimal; run `make ci` locally.
 
+## Tooling Notes
+
+-   **ESLint ignores**: the frontend uses the flat `eslint.config.js`. Maintain ignore patterns via `globalIgnores` in that file; `.eslintignore` is not respected and will trigger warnings.
+-   **TanStack Router tests**: components may rely on `useRouterState` (e.g., login flows). When mocking `@tanstack/react-router` in Vitest, expose both `useNavigate` and `useRouterState` to avoid runtime errors.
+-   **Ruff import order**: back-end files must keep imports grouped `stdlib → third-party → first-party`. Run `ruff check --select I` (or `make lint`) after touching auth services/migrations to stay aligned with the canonical layout.
+
 ## Quick File Map
 
 -   Backend
@@ -129,4 +135,3 @@ Don’t
 ## Active Technologies
 - Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2 (003-tenant-auth-rbac)
 - MySQL (identities, roles, durable verification tokens, audit logs), Redis (sessions mapping per user, throttling state) (003-tenant-auth-rbac)
-

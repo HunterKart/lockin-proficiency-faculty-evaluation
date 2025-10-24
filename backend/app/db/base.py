@@ -8,11 +8,16 @@ class Base(DeclarativeBase):
 metadata = Base.metadata
 
 
-# Import models so Alembic autogenerate can see them.
-from app.models.audit_log import AuditLog  # noqa: F401  # isort: skip
-from app.models.contact_inquiry import ContactInquiry  # noqa: F401  # isort: skip
-from app.models.role import Role  # noqa: F401  # isort: skip
-from app.models.university import University, UniversityRegistrationRequest  # noqa: F401  # isort: skip
-from app.models.user import User  # noqa: F401  # isort: skip
-from app.models.user_role import UserRole  # noqa: F401  # isort: skip
-from app.models.verification_token import VerificationToken  # noqa: F401  # isort: skip
+def import_all_models() -> None:
+    """Import all model modules so metadata is populated for Alembic."""
+    # Inline imports to avoid circular dependencies when the models import Base.
+    import app.models.audit_log  # noqa: F401
+    import app.models.contact_inquiry  # noqa: F401
+    import app.models.role  # noqa: F401
+    import app.models.university  # noqa: F401
+    import app.models.user  # noqa: F401
+    import app.models.user_role  # noqa: F401
+    import app.models.verification_token  # noqa: F401
+
+
+__all__ = ['Base', 'metadata', 'import_all_models']

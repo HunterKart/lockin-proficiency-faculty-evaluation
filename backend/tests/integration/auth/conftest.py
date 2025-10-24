@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import pytest
-from fastapi_users.password import PasswordHelper
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.models.role import Role, RoleName
 from app.models.university import University
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from fastapi_users.password import PasswordHelper
+from sqlalchemy.ext.asyncio import AsyncSession
 
 password_helper = PasswordHelper()
 

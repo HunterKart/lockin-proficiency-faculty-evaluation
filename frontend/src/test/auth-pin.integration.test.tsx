@@ -10,6 +10,9 @@ import LoginRoute from '@/routes/public/login'
 import { server } from './msw/server'
 
 const navigateMock = vi.fn()
+const routerStateMock = {
+  location: { state: undefined as { resetSuccess?: boolean } | undefined },
+}
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -18,12 +21,14 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
   useNavigate: () => navigateMock,
+  useRouterState: () => routerStateMock,
 }))
 
 describe('Elevated login PIN flow', () => {
   beforeEach(() => {
     navigateMock.mockReset()
     window.localStorage.clear()
+    routerStateMock.location.state = undefined
   })
 
   it('verifies PIN and routes to the elevated dashboard', async () => {
@@ -31,7 +36,10 @@ describe('Elevated login PIN flow', () => {
 
     server.use(
       http.post('http://localhost:8000/api/v1/auth/login', async () =>
-        HttpResponse.json({ pin_required: true, pin_challenge_id: pinChallengeId }, { status: 202 }),
+        HttpResponse.json(
+          { pin_required: true, pin_challenge_id: pinChallengeId },
+          { status: 202 },
+        ),
       ),
       http.post('http://localhost:8000/api/v1/auth/pin/verify', async () =>
         HttpResponse.json({ role: 'super_admin', tenantId: 1 }, { status: 200 }),
@@ -54,9 +62,7 @@ describe('Elevated login PIN flow', () => {
     await user.type(screen.getByLabelText(/^PIN$/i), '123456')
     await user.click(screen.getByRole('button', { name: /Verify PIN/i }))
 
-    await waitFor(() =>
-      expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/super-admin' }),
-    )
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/super-admin' }))
   })
 
   it('shows neutral error when PIN verification fails', async () => {
@@ -67,7 +73,10 @@ describe('Elevated login PIN flow', () => {
       http.post('http://localhost:8000/api/v1/auth/pin/verify', async () =>
         HttpResponse.json(
           {
-            error: { code: 'AUTH_NEUTRAL', message: 'Invalid credentials or not allowed at this time.' },
+            error: {
+              code: 'AUTH_NEUTRAL',
+              message: 'Invalid credentials or not allowed at this time.',
+            },
             requestId: 'pin-test',
           },
           { status: 401 },
