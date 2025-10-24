@@ -1,4 +1,5 @@
 import axios from 'axios'
+import type { QueryClient, QueryOptions } from '@tanstack/react-query'
 
 import { apiClient } from '@/api/client'
 
@@ -113,4 +114,61 @@ export function isStandardRole(role: RoleName): role is StandardRole {
 
 export function isElevatedRole(role: RoleName): role is ElevatedRole {
   return ELEVATED_ROLES.includes(role as ElevatedRole)
+}
+
+export type SessionResponse = {
+  userId: number
+  role: RoleName
+  tenantId: number
+}
+
+export class UnauthorizedError extends Error {
+  constructor(message = 'Unauthorized') {
+    super(message)
+    this.name = 'UnauthorizedError'
+  }
+}
+
+export const SESSION_QUERY_KEY = ['auth', 'session'] as const
+
+export function sessionQueryOptions(): QueryOptions<SessionResponse, unknown> {
+  return {
+    queryKey: SESSION_QUERY_KEY,
+    queryFn: fetchSession,
+    retry: false,
+    staleTime: 0,
+    gcTime: 1000 * 60,
+  }
+}
+
+export async function fetchSession(): Promise<SessionResponse> {
+  try {
+    const response = await apiClient.get<SessionResponse>('/api/v1/auth/session')
+    return response.data
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response) {
+      if (error.response.status === 401) {
+        throw new UnauthorizedError()
+      }
+
+      throw {
+        status: error.response.status,
+        data: error.response.data,
+      } satisfies ApiError
+    }
+
+    throw error
+  }
+}
+
+export async function ensureSession(queryClient: QueryClient): Promise<SessionResponse> {
+  return queryClient.ensureQueryData(sessionQueryOptions())
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await apiClient.post('/api/v1/auth/logout')
+  } catch (error) {
+    throw toApiError(error)
+  }
 }

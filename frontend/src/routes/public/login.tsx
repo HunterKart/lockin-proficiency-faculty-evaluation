@@ -2,8 +2,9 @@ import type { ChangeEvent, FormEvent, JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 
 import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
 
-import { login as loginRequest, verifyPin, type RoleName } from '@/api/auth'
+import { login as loginRequest, verifyPin, SESSION_QUERY_KEY } from '@/api/auth'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -17,16 +18,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { publicPaths } from '@/routes/paths'
-
-type RoleRouteMap = Record<RoleName, string>
-
-const ROLE_ROUTE_MAP: RoleRouteMap = {
-  student: '/dashboard/student',
-  faculty: '/dashboard/faculty',
-  department_head: '/dashboard/department-head',
-  university_admin: '/dashboard/university-admin',
-  super_admin: '/dashboard/super-admin',
-}
+import { ROLE_ROUTE_MAP, ROLE_ROUTE_SEGMENTS, type RoleRouteSegment } from '@/routes/role-route-map'
 
 const NEUTRAL_ERROR_MESSAGE = 'Invalid credentials or not allowed at this time.'
 const PIN_NEUTRAL_ERROR_MESSAGE = 'Invalid PIN or not allowed at this time.'
@@ -34,13 +26,76 @@ const GENERIC_ERROR_MESSAGE = 'We could not complete the request. Please try aga
 const ELEVATED_NOTICE =
   'Remember me is disabled for admin accounts for security reasons. You can continue without it.'
 const THROTTLE_ERROR_MESSAGE = 'Too many attempts. Please try again later.'
+const LOGIN_INPUT_ERROR_CODE = 'AUTH_LOGIN_INPUT'
+const LOGIN_PAYLOAD_ERROR_CODE = 'AUTH_LOGIN_PAYLOAD'
+const IDENTIFIER_REQUIRED_MESSAGE = 'Enter your email or username.'
+const PASSWORD_REQUIRED_MESSAGE = 'Enter your password.'
+const IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE = 'Enter your email or username and password.'
+type RedirectInstruction =
+  | {
+      kind: 'dashboard'
+      segment: RoleRouteSegment
+      search: Record<string, string>
+      hash: string | null
+    }
+  | { kind: 'path'; path: string }
+
+function parseRedirectTarget(target: string): RedirectInstruction | null {
+  if (!target.startsWith('/')) {
+    return null
+  }
+
+  let url: URL
+  try {
+    url = new URL(target, 'http://localhost')
+  } catch {
+    return null
+  }
+
+  const { pathname, hash } = url
+  const normalizedHash = hash ? hash.slice(1) : null
+
+  if (!pathname.startsWith('/dashboard/')) {
+    return {
+      kind: 'path',
+      path: pathname + url.search + url.hash,
+    }
+  }
+
+  const remainder = pathname.slice('/dashboard/'.length)
+  const [segmentRaw, ...rest] = remainder.split('/')
+  if (!segmentRaw || rest.length > 0) {
+    return null
+  }
+
+  const allowedSegments = new Set<RoleRouteSegment>(Object.values(ROLE_ROUTE_SEGMENTS))
+  if (!allowedSegments.has(segmentRaw as RoleRouteSegment)) {
+    return null
+  }
+
+  const searchObject: Record<string, string> = {}
+  url.searchParams.forEach((value, key) => {
+    searchObject[key] = value
+  })
+
+  return {
+    kind: 'dashboard',
+    segment: segmentRaw as RoleRouteSegment,
+    search: searchObject,
+    hash: normalizedHash,
+  }
+}
 
 export default function LoginRoute(): JSX.Element {
   const navigate = useNavigate()
   const routerState = useRouterState()
+  const queryClient = useQueryClient()
   const resetSuccess = Boolean(
     (routerState.location.state as { resetSuccess?: boolean } | undefined)?.resetSuccess,
   )
+  const redirectSearch = routerState.location.search as { redirect?: unknown } | undefined
+  const redirectTarget =
+    typeof redirectSearch?.redirect === 'string' ? redirectSearch.redirect : undefined
 
   // Login form state
   const [identifier, setIdentifier] = useState('')
@@ -88,19 +143,69 @@ export default function LoginRoute(): JSX.Element {
     event.preventDefault()
     if (isSubmitting) return
 
+    const trimmedIdentifier = identifier.trim()
+    const identifierMissing = trimmedIdentifier.length === 0
+    const passwordMissing = password.trim().length === 0
+
+    if (identifierMissing && passwordMissing) {
+      setFormError(IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE)
+      document.getElementById('login-identifier')?.focus()
+      return
+    }
+
+    if (identifierMissing) {
+      setFormError(IDENTIFIER_REQUIRED_MESSAGE)
+      document.getElementById('login-identifier')?.focus()
+      return
+    }
+
+    if (passwordMissing) {
+      setFormError(PASSWORD_REQUIRED_MESSAGE)
+      document.getElementById('login-password')?.focus()
+      return
+    }
+
     setFormError(null)
     setElevatedNotice(null)
     setIsSubmitting(true)
 
     try {
       const result = await loginRequest({
-        identifier: identifier.trim(),
+        identifier: trimmedIdentifier,
         password,
         rememberMe,
       })
 
       if (result.type === 'standard') {
-        navigate({ to: ROLE_ROUTE_MAP[result.data.role] })
+        const redirectInstruction = redirectTarget ? parseRedirectTarget(redirectTarget) : null
+
+        if (redirectInstruction?.kind === 'path') {
+          void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
+          navigate({ to: redirectInstruction.path, replace: true } as { to: string; replace: true })
+          return
+        }
+
+        if (redirectInstruction?.kind === 'dashboard') {
+          void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
+          navigate({
+            to: '/dashboard/$role',
+            params: { role: redirectInstruction.segment },
+            search:
+              Object.keys(redirectInstruction.search).length > 0
+                ? redirectInstruction.search
+                : undefined,
+            hash: redirectInstruction.hash ?? undefined,
+            replace: true,
+          })
+          return
+        }
+
+        void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
+        navigate({
+          to: '/dashboard/$role',
+          params: { role: ROLE_ROUTE_SEGMENTS[result.data.role] },
+          replace: true,
+        })
         return
       }
 
@@ -116,11 +221,23 @@ export default function LoginRoute(): JSX.Element {
       }
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'status' in error) {
-        const status = Number((error as { status: number }).status)
+        const apiError = error as { status: number; data?: unknown }
+        const status = Number(apiError.status)
+        const errorPayload =
+          typeof apiError.data === 'object' && apiError.data !== null
+            ? (apiError.data as { error?: { code?: string; message?: string } })
+            : null
+        const serverMessage = errorPayload?.error?.message ?? null
+        const serverCode = errorPayload?.error?.code ?? null
+
         if (status === 429) {
           setFormError(THROTTLE_ERROR_MESSAGE)
+        } else if (status === 400 && serverCode === LOGIN_INPUT_ERROR_CODE) {
+          setFormError(serverMessage ?? IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE)
+        } else if (status === 400 && serverCode === LOGIN_PAYLOAD_ERROR_CODE) {
+          setFormError(serverMessage ?? GENERIC_ERROR_MESSAGE)
         } else if (status === 400 || status === 401) {
-          setFormError(NEUTRAL_ERROR_MESSAGE)
+          setFormError(serverMessage ?? NEUTRAL_ERROR_MESSAGE)
         } else {
           setFormError(GENERIC_ERROR_MESSAGE)
         }
@@ -145,6 +262,7 @@ export default function LoginRoute(): JSX.Element {
         pin: pinValue,
       })
 
+      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
       navigate({ to: ROLE_ROUTE_MAP[response.role] })
       setPinModalOpen(false)
       setPinChallengeId(null)

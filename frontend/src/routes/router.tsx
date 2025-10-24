@@ -1,5 +1,13 @@
+import type { RouterHistory } from '@tanstack/history'
+import type { QueryClient } from '@tanstack/react-query'
+import { redirect, Route, RootRoute, Router } from '@tanstack/react-router'
+
 import AppShell from '@/App'
-import { Route, RootRoute, Router } from '@tanstack/react-router'
+import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/auth'
+import DashboardLayout from '@/routes/app/dashboard-layout'
+import DashboardRoleView from '@/routes/app/dashboard-role'
+import { publicPaths } from '@/routes/paths'
+import { ROLE_ROUTE_MAP, ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 
 import AboutRoute from './public/about'
 import ContactRoute from './public/contact'
@@ -12,7 +20,10 @@ import SignUpRoute from './public/signup'
 import SignUpUniversityRoute from './public/signup/university'
 import UniversityMissingRoute from './public/signup/university-missing'
 import UniversityRegisterRoute from './public/signup/university-register'
-import { publicPaths } from './paths'
+
+export type RouterContext = {
+  queryClient: QueryClient | null
+}
 
 const rootRoute = new RootRoute({
   component: AppShell,
@@ -26,7 +37,7 @@ const homeRoute = new Route({
 
 const aboutRoute = new Route({
   getParentRoute: () => rootRoute,
-  path: '/about',
+  path: publicPaths.about,
   component: AboutRoute,
 })
 
@@ -84,6 +95,69 @@ const resetPasswordRoute = new Route({
   component: ResetPasswordRoute,
 })
 
+const requireQueryClient = (context: RouterContext): QueryClient => {
+  if (!context.queryClient) {
+    throw new Error('Router query client has not been initialised')
+  }
+  return context.queryClient
+}
+
+const dashboardRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: '/dashboard',
+  component: DashboardLayout,
+  beforeLoad: async ({ context, location }) => {
+    try {
+      const queryClient = requireQueryClient(context)
+      const session = await ensureSession(queryClient)
+      if (location.pathname === '/dashboard') {
+        throw redirect({
+          to: ROLE_ROUTE_MAP[session.role],
+          replace: true,
+        })
+      }
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        throw redirect({
+          to: publicPaths.login,
+          search: {
+            redirect: `${location.pathname}${location.search}`,
+          },
+          replace: true,
+        })
+      }
+      throw error
+    }
+  },
+  loader: ({ context }) => requireQueryClient(context).ensureQueryData(sessionQueryOptions()),
+})
+
+const dashboardRoleRoute = new Route({
+  getParentRoute: () => dashboardRoute,
+  path: '$role',
+  component: DashboardRoleView,
+  beforeLoad: async ({ params, context }) => {
+    const queryClient = requireQueryClient(context)
+    const session = await queryClient.ensureQueryData(sessionQueryOptions())
+    const allowedSegments = new Set(Object.values(ROLE_ROUTE_SEGMENTS))
+    const expectedSegment = ROLE_ROUTE_SEGMENTS[session.role]
+
+    if (!allowedSegments.has(params.role)) {
+      throw redirect({
+        to: ROLE_ROUTE_MAP[session.role],
+        replace: true,
+      })
+    }
+
+    if (params.role !== expectedSegment) {
+      throw redirect({
+        to: ROLE_ROUTE_MAP[session.role],
+        replace: true,
+      })
+    }
+  },
+})
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   aboutRoute,
@@ -96,12 +170,26 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   forgotPasswordRoute,
   resetPasswordRoute,
+  dashboardRoute.addChildren([dashboardRoleRoute]),
 ])
 
-export const router = new Router({
-  routeTree,
-  defaultPreload: 'intent',
-})
+export function createAppRouter(
+  queryClient?: QueryClient,
+  options?: {
+    history?: RouterHistory
+  },
+) {
+  return new Router({
+    routeTree,
+    defaultPreload: 'intent',
+    context: { queryClient: queryClient ?? null },
+    history: options?.history,
+  })
+}
+
+export const router = createAppRouter()
+
+export { dashboardRoute }
 
 declare module '@tanstack/react-router' {
   interface Register {

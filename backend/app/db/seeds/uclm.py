@@ -29,6 +29,7 @@ class SeedUser:
     password: str
     pin: str | None = None
     is_superuser: bool = False
+    middle_name: str | None = None
 
 
 SEED_ROLE_NAMES: Final[tuple[str, ...]] = (
@@ -90,6 +91,16 @@ SEED_USERS: Final[tuple[SeedUser, ...]] = (
         username='uclm.angela.reyes',
         email='angela.reyes@uclm.edu.ph',
         password='LearnMore8#',
+    ),
+    SeedUser(
+        role='student',
+        school_id='23210792',
+        first_name='Jimarnie',
+        last_name='Branzuela',
+        middle_name='Parro',
+        username='uclm-23210792',
+        email='jimarnie.branzuela@gmail.com',
+        password='062119@proficiency',
     ),
     SeedUser(
         role='faculty',
@@ -257,8 +268,8 @@ def _ensure_users(session: Session, university_id: int, role_map: dict[str, Role
                 university_id=university_id,
                 school_id=user_def.school_id,
                 first_name=user_def.first_name,
+                middle_name=user_def.middle_name,
                 last_name=user_def.last_name,
-                middle_name=None,
                 username=user_def.username,
                 email=user_def.email,
                 hashed_password=password_helper.hash(user_def.password),
@@ -275,6 +286,7 @@ def _ensure_users(session: Session, university_id: int, role_map: dict[str, Role
             user.university_id = university_id
             user.school_id = user_def.school_id
             user.first_name = user_def.first_name
+            user.middle_name = user_def.middle_name
             user.last_name = user_def.last_name
             user.username = user_def.username
             user.email = user_def.email

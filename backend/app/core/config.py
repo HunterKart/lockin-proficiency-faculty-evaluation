@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     auth_pin_verify_rate_limit: str = '10/minute'
 
     frontend_base_url: str | None = 'http://localhost:5173'
+    auth_cookie_secure: bool = True
+    auth_cookie_domain: str | None = None
 
     mail_server: str | None = None
     mail_port: int | None = None

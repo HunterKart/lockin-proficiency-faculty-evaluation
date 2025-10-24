@@ -72,5 +72,6 @@ async def logout(
 
     user, token = user_token
     strategy = get_jwt_strategy()
-    await auth_backend.logout(strategy, user, token)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    response = await auth_backend.logout(strategy, user, token)
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response

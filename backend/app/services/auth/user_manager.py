@@ -355,9 +355,10 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
 
 cookie_transport = CookieTransport(
     cookie_name=AUTH_COOKIE_NAME,
-    cookie_max_age=DEFAULT_SESSION_TTL_SECONDS,
+    cookie_max_age=None,
     cookie_path='/',
-    cookie_secure=False,
+    cookie_domain=settings.auth_cookie_domain,
+    cookie_secure=settings.auth_cookie_secure,
     cookie_httponly=True,
     cookie_samesite='lax',
 )

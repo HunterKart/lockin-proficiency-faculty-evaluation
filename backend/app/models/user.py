@@ -67,7 +67,12 @@ class User(Base):
     )
     pin_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[UserStatus] = mapped_column(
-        SAEnum(UserStatus, name='user_status'),
+        SAEnum(
+            UserStatus,
+            name='user_status',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+            validate_strings=True,
+        ),
         nullable=False,
         default=UserStatus.UNVERIFIED,
         server_default=UserStatus.UNVERIFIED.value,
