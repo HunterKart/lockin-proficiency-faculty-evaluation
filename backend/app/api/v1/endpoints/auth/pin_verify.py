@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse
@@ -12,7 +11,7 @@ from app.api.responses import neutral_auth_error_response
 from app.core.config import settings
 from app.core.rate_limiter import limiter
 from app.db.session import get_session
-from app.models.user import User
+from app.models.user import User, UserStatus
 from app.schemas.auth import LoginSuccessResponse, PinVerifyRequest
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.cookie import set_auth_cookie
@@ -100,13 +99,17 @@ async def verify_pin(
 
     throttle_state = await throttling.get_state(PIN_THROTTLE_NAMESPACE, str(user.id))
     if not throttle_state.is_allowed():
-        response = neutral_auth_error_response(
-            status_code=status.HTTP_400_BAD_REQUEST,
+        if throttle_state.locked_until:
+            await _lock_user_account(
+                session,
+                user_id=user.id,
+                ip_address=ip_address,
+                request_id=request_id,
+            )
+        response = _throttle_response(
             request_id=request_id,
+            retry_after=throttle_state.retry_after_seconds,
         )
-        retry_after = throttle_state.retry_after_seconds
-        if retry_after:
-            response.headers['Retry-After'] = str(retry_after)
         await _log_pin_event(
             session,
             action=AuthAuditAction.PIN_FAILURE,
@@ -204,13 +207,20 @@ async def _pin_failure_response(
     request_id: str | None,
     ip_address: str,
     reason: str,
-    user: Optional[User] = None,
+    user: User | None = None,
     increment_throttle: bool = True,
 ) -> JSONResponse:
-    retry_after: Optional[int] = None
+    retry_after: int | None = None
     if user is not None and increment_throttle:
         state = await throttling.register_failure(PIN_THROTTLE_NAMESPACE, str(user.id))
         retry_after = state.retry_after_seconds
+        if state.locked_until:
+            await _lock_user_account(
+                session,
+                user_id=user.id,
+                ip_address=ip_address,
+                request_id=request_id,
+            )
 
     response = neutral_auth_error_response(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -231,11 +241,46 @@ async def _pin_failure_response(
     return response
 
 
+async def _lock_user_account(
+    session: AsyncSession,
+    *,
+    user_id: int,
+    ip_address: str,
+    request_id: str | None,
+) -> None:
+    db_user = await session.get(User, user_id)
+    if db_user is None:
+        return
+    if db_user.status == UserStatus.LOCKED:
+        return
+
+    db_user.status = UserStatus.LOCKED
+    session.add(db_user)
+    await _log_pin_event(
+        session,
+        action=AuthAuditAction.ACCOUNT_LOCKED,
+        user=db_user,
+        ip_address=ip_address,
+        request_id=request_id,
+        reason='throttle_lock',
+    )
+
+
+def _throttle_response(*, request_id: str | None, retry_after: int | None) -> JSONResponse:
+    response = neutral_auth_error_response(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        request_id=request_id,
+    )
+    if retry_after:
+        response.headers['Retry-After'] = str(retry_after)
+    return response
+
+
 async def _log_pin_event(
     session: AsyncSession,
     *,
     action: AuthAuditAction,
-    user: Optional[User],
+    user: User | None,
     ip_address: str,
     request_id: str | None,
     reason: str | None = None,

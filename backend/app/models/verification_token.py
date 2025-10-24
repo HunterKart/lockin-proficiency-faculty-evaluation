@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from datetime import UTC, datetime
 from enum import Enum
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, JSON, String, func
+from sqlalchemy import JSON, DateTime, ForeignKey, String, func
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -55,9 +56,9 @@ class VerificationToken(Base):
         server_default=func.now(),
     )
 
-    user: Mapped['User'] = relationship(back_populates='verification_tokens')
-    university: Mapped['University'] = relationship(back_populates='verification_tokens')
+    user: Mapped[User] = relationship(back_populates='verification_tokens')
+    university: Mapped[University] = relationship(back_populates='verification_tokens')
 
     def mark_used(self, at: datetime | None = None) -> None:
         """Convenience helper to mark token as used."""
-        self.used_at = at or datetime.now(timezone.utc)
+        self.used_at = at or datetime.now(UTC)

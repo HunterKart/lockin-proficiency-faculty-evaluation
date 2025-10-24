@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from functools import lru_cache
-from typing import Optional
 from urllib.parse import urljoin
 
 from fastapi import BackgroundTasks
+from pydantic import EmailStr, SecretStr
+
+if not hasattr(builtins, 'SecretStr'):  # Compatibility patch for fastapi-mail
+    builtins.SecretStr = SecretStr
+
 from fastapi_mail import ConnectionConfig, FastMail, MessageSchema
-from pydantic import EmailStr
 
 from app.core.config import settings
 
@@ -60,7 +64,7 @@ def build_reset_password_link(token: str) -> str:
 class AuthEmailSender:
     """Helper for dispatching authentication-related emails via FastMail."""
 
-    def __init__(self, mail_client: Optional[FastMail] = None) -> None:
+    def __init__(self, mail_client: FastMail | None = None) -> None:
         try:
             self._mail = mail_client or get_fastmail_client()
         except RuntimeError as exc:  # pragma: no cover - configuration guard
@@ -72,7 +76,7 @@ class AuthEmailSender:
         *,
         recipient: EmailStr,
         token: str,
-        background_tasks: Optional[BackgroundTasks] = None,
+        background_tasks: BackgroundTasks | None = None,
     ) -> None:
         """Queue a reset password email with the provided token."""
 

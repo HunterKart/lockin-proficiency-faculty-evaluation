@@ -4,22 +4,24 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
-    DateTime,
-    Enum as SAEnum,
-    ForeignKey,
     JSON,
+    DateTime,
+    ForeignKey,
     String,
     Text,
     func,
+)
+from sqlalchemy import (
+    Enum as SAEnum,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.models.audit_log import AuditLog
     from app.models.user import User
     from app.models.verification_token import VerificationToken
-    from app.models.audit_log import AuditLog
 
 
 class UniversityRegistrationRequest(Base):
@@ -37,7 +39,9 @@ class UniversityRegistrationRequest(Base):
     country: Mapped[str | None] = mapped_column(String(100), nullable=True)
     postal_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
     status: Mapped[str] = mapped_column(
-        SAEnum('submitted', 'in_review', 'approved', 'rejected', name='registration_request_status'),
+        SAEnum(
+            'submitted', 'in_review', 'approved', 'rejected', name='registration_request_status'
+        ),
         nullable=False,
         default='submitted',
         server_default='submitted',
@@ -56,7 +60,7 @@ class UniversityRegistrationRequest(Base):
         onupdate=func.now(),
     )
 
-    university: Mapped['University | None'] = relationship(
+    university: Mapped[University | None] = relationship(
         back_populates='registration_request',
         uselist=False,
     )
@@ -100,12 +104,12 @@ class University(Base):
     registration_request: Mapped[UniversityRegistrationRequest | None] = relationship(
         back_populates='university',
     )
-    users: Mapped[list['User']] = relationship(back_populates='university')
-    verification_tokens: Mapped[list['VerificationToken']] = relationship(
+    users: Mapped[list[User]] = relationship(back_populates='university')
+    verification_tokens: Mapped[list[VerificationToken]] = relationship(
         back_populates='university',
         cascade='all, delete-orphan',
     )
-    audit_logs: Mapped[list['AuditLog']] = relationship(
+    audit_logs: Mapped[list[AuditLog]] = relationship(
         back_populates='university',
         cascade='all, delete-orphan',
     )

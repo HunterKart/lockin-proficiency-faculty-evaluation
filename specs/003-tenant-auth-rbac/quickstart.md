@@ -25,6 +25,22 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
   - 11 users: 3 students, 3 faculty, 3 department heads, 1 university admin, 1 super admin
   - Unique username/email per user; salted password hashes; 6-digit PIN for admin and super admin
 
+### Seeded credentials (development only)
+
+| Role | Name | Username | Email | Password | PIN |
+|------|------|----------|-------|----------|-----|
+| Student | Maria Santos | `uclm.maria.santos` | `maria.santos@uclm.edu.ph` | `Passw0rd!` | — |
+| Student | Jose Dela Cruz | `uclm.jose.cruz` | `jose.cruz@uclm.edu.ph` | `StudyHard9!` | — |
+| Student | Angela Reyes | `uclm.angela.reyes` | `angela.reyes@uclm.edu.ph` | `LearnMore8#` | — |
+| Faculty | Luis Ramirez | `uclm.luis.ramirez` | `luis.ramirez@uclm.edu.ph` | `Teach3rs!` | — |
+| Faculty | Patricia Gomez | `uclm.patricia.gomez` | `patricia.gomez@uclm.edu.ph` | `Faculty#7` | — |
+| Faculty | Ramon Villanueva | `uclm.ramon.villanueva` | `ramon.villanueva@uclm.edu.ph` | `Guid3ance!` | — |
+| Dept. Head | Carmen Flores | `uclm.carmen.flores` | `carmen.flores@uclm.edu.ph` | `LeadTeam6!` | — |
+| Dept. Head | Eduardo Perez | `uclm.eduardo.perez` | `eduardo.perez@uclm.edu.ph` | `Headship8@` | — |
+| Dept. Head | Noemi Castillo | `uclm.noemi.castillo` | `noemi.castillo@uclm.edu.ph` | `DeptLead9!` | — |
+| University Admin | Helen Bautista | `uclm.helen.bautista` | `helen.bautista@uclm.edu.ph` | `AdminWork7!` | `482915` |
+| Super Admin | Victor Delgado | `uclm.victor.delgado` | `victor.delgado@uclm.edu.ph` | `Sup3rAdmin!` | `907531` |
+
 ## 3) Configure mail
 - In `backend/.env`, set SMTP values for fastapi-mail: `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_TLS`
 - For local testing, a sandbox provider (e.g., Mailtrap) or a dev SMTP relay is recommended.
@@ -37,6 +53,12 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 
 ## 5) API contract
 - See specs/003-tenant-auth-rbac/contracts/openapi.yaml
+
+## 6) Rate limiting configuration
+- Login: `AUTH_LOGIN_RATE_LIMIT` (default `10/minute`)
+- Forgot password: `AUTH_FORGOT_PASSWORD_RATE_LIMIT` (default `5/minute`)
+- PIN verify: `AUTH_PIN_VERIFY_RATE_LIMIT` (default `10/minute`)
+- Global fallback: `RATE_LIMIT` (default `100/minute`)
 
 ## Notes
 - Neutral copy and rate limiting apply; throttling ladder uses a rolling 60-minute window with a 24-hour safety ceiling.

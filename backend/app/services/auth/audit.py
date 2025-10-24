@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Mapping, Optional
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,10 +26,10 @@ class AuthAuditAction(str, Enum):
 class AuditEvent:
     action: AuthAuditAction
     ip_address: str
-    university_id: Optional[int] = None
-    actor_user_id: Optional[int] = None
-    target_entity: Optional[str] = None
-    target_id: Optional[int] = None
+    university_id: int | None = None
+    actor_user_id: int | None = None
+    target_entity: str | None = None
+    target_id: int | None = None
     details: Mapping[str, Any] | None = field(default=None)
 
 

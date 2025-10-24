@@ -7,6 +7,9 @@ import { vi } from 'vitest'
 import LoginRoute from '@/routes/public/login'
 
 const navigateMock = vi.fn()
+const routerStateMock = {
+  location: { state: undefined as { resetSuccess?: boolean } | undefined },
+}
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -15,12 +18,14 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
   useNavigate: () => navigateMock,
+  useRouterState: () => routerStateMock,
 }))
 
 describe('LoginRoute UI', () => {
   beforeEach(() => {
     navigateMock.mockReset()
     window.localStorage.clear()
+    routerStateMock.location.state = undefined
   })
 
   it('renders form fields, remember me checkbox, and forgot password link', () => {

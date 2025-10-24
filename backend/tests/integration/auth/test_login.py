@@ -3,14 +3,14 @@ from __future__ import annotations
 from http.cookies import SimpleCookie
 
 import pytest
-from fastapi import status
-from httpx import AsyncClient
-
 from app.api.responses import NEUTRAL_AUTH_ERROR_CODE
 from app.api.v1.endpoints.auth.login import PERSISTENT_SESSION_TTL_SECONDS
 from app.models.university import University
 from app.models.user import User
 from app.services.auth.user_manager import DEFAULT_SESSION_TTL_SECONDS
+from fastapi import status
+from httpx import AsyncClient
+
 
 def _extract_max_age(set_cookie_header: str) -> int | None:
     cookie = SimpleCookie()
@@ -63,7 +63,9 @@ async def test_login_success_returns_role_and_cookie(
     cookie_value = response.cookies.get('proficiency-auth')
     assert cookie_value
     set_cookie_headers = response.headers.get_list('set-cookie')
-    target_header = next((value for value in set_cookie_headers if value.startswith('proficiency-auth=')), '')
+    target_header = next(
+        (value for value in set_cookie_headers if value.startswith('proficiency-auth=')), ''
+    )
     assert _extract_max_age(target_header) == DEFAULT_SESSION_TTL_SECONDS
 
 
@@ -85,7 +87,9 @@ async def test_login_remember_me_sets_persistent_cookie(
 
     assert response.status_code == status.HTTP_200_OK
     set_cookie_headers = response.headers.get_list('set-cookie')
-    target_header = next((value for value in set_cookie_headers if value.startswith('proficiency-auth=')), '')
+    target_header = next(
+        (value for value in set_cookie_headers if value.startswith('proficiency-auth=')), ''
+    )
     assert _extract_max_age(target_header) == PERSISTENT_SESSION_TTL_SECONDS
 
 

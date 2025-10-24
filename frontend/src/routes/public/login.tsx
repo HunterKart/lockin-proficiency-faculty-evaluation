@@ -1,7 +1,7 @@
 import type { ChangeEvent, FormEvent, JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 
 import { login as loginRequest, verifyPin, type RoleName } from '@/api/auth'
 import { AuthShell } from '@/components/layout/AuthShell'
@@ -33,9 +33,14 @@ const PIN_NEUTRAL_ERROR_MESSAGE = 'Invalid PIN or not allowed at this time.'
 const GENERIC_ERROR_MESSAGE = 'We could not complete the request. Please try again shortly.'
 const ELEVATED_NOTICE =
   'Remember me is disabled for admin accounts for security reasons. You can continue without it.'
+const THROTTLE_ERROR_MESSAGE = 'Too many attempts. Please try again later.'
 
 export default function LoginRoute(): JSX.Element {
   const navigate = useNavigate()
+  const routerState = useRouterState()
+  const resetSuccess = Boolean(
+    (routerState.location.state as { resetSuccess?: boolean } | undefined)?.resetSuccess,
+  )
 
   // Login form state
   const [identifier, setIdentifier] = useState('')
@@ -44,6 +49,7 @@ export default function LoginRoute(): JSX.Element {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [elevatedNotice, setElevatedNotice] = useState<string | null>(null)
+  const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null)
 
   // PIN modal state
   const [pinModalOpen, setPinModalOpen] = useState(false)
@@ -71,6 +77,12 @@ export default function LoginRoute(): JSX.Element {
       // Access to storage can fail (e.g. privacy mode); ignore and fall back to showing the modal.
     }
   }, [])
+
+  useEffect(() => {
+    if (resetSuccess) {
+      setResetSuccessMessage('Password updated. Sign in with your new credentials to continue.')
+    }
+  }, [resetSuccess])
 
   const handleLoginSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -105,7 +117,9 @@ export default function LoginRoute(): JSX.Element {
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'status' in error) {
         const status = Number((error as { status: number }).status)
-        if (status === 400 || status === 401) {
+        if (status === 429) {
+          setFormError(THROTTLE_ERROR_MESSAGE)
+        } else if (status === 400 || status === 401) {
           setFormError(NEUTRAL_ERROR_MESSAGE)
         } else {
           setFormError(GENERIC_ERROR_MESSAGE)
@@ -138,7 +152,9 @@ export default function LoginRoute(): JSX.Element {
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'status' in error) {
         const status = Number((error as { status: number }).status)
-        if (status === 400 || status === 401) {
+        if (status === 429) {
+          setPinError(THROTTLE_ERROR_MESSAGE)
+        } else if (status === 400 || status === 401) {
           setPinError(PIN_NEUTRAL_ERROR_MESSAGE)
         } else {
           setPinError(GENERIC_ERROR_MESSAGE)
@@ -225,6 +241,14 @@ export default function LoginRoute(): JSX.Element {
     <AuthShell className="max-w-md">
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Log in</h1>
+        {resetSuccessMessage ? (
+          <p
+            className="mt-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-foreground"
+            role="status"
+          >
+            {resetSuccessMessage}
+          </p>
+        ) : null}
         <form
           className="mt-6 space-y-6"
           onSubmit={handleLoginSubmit}

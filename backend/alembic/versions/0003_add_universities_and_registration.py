@@ -1,6 +1,6 @@
 """add university registration request and university tables
 
-Revision ID: 0003_add_universities_and_registration
+Revision ID: 0003_add_universities
 Revises: 0002_create_contact_inquiry
 Create Date: 2025-10-24 00:00:00.000000
 
@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = '0003_add_universities_and_registration'
+revision = '0003_add_universities'
 down_revision = '0002_create_contact_inquiry'
 branch_labels = None
 depends_on = None

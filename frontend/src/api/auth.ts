@@ -21,6 +21,15 @@ export type LoginRequestPayload = {
   rememberMe: boolean
 }
 
+export type ForgotPasswordPayload = {
+  email: string
+}
+
+export type ResetPasswordPayload = {
+  token: string
+  password: string
+}
+
 export type LoginSuccessResponse = {
   role: RoleName
   tenantId: number
@@ -77,6 +86,22 @@ export async function verifyPin(payload: PinVerifyPayload): Promise<LoginSuccess
   try {
     const response = await apiClient.post<LoginSuccessResponse>('/api/v1/auth/pin/verify', payload)
     return response.data
+  } catch (error) {
+    throw toApiError(error)
+  }
+}
+
+export async function requestPasswordReset(payload: ForgotPasswordPayload): Promise<void> {
+  try {
+    await apiClient.post('/api/v1/auth/forgot-password', payload)
+  } catch (error) {
+    throw toApiError(error)
+  }
+}
+
+export async function resetPassword(payload: ResetPasswordPayload): Promise<void> {
+  try {
+    await apiClient.post('/api/v1/auth/reset-password', payload)
   } catch (error) {
     throw toApiError(error)
   }

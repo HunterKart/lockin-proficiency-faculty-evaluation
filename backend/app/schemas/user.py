@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
-
 from fastapi_users import schemas
 from pydantic import ConfigDict, Field
 
@@ -13,7 +11,7 @@ class UserRead(schemas.BaseUser[int]):
     school_id: str
     first_name: str
     last_name: str
-    middle_name: Optional[str] = None
+    middle_name: str | None = None
     username: str
     status: UserStatus
     token_version: int
@@ -26,18 +24,18 @@ class UserCreate(schemas.BaseUserCreate):
     school_id: str = Field(..., description='University-issued identifier')
     first_name: str
     last_name: str
-    middle_name: Optional[str] = None
+    middle_name: str | None = None
     username: str
-    status: Optional[UserStatus] = None
-    token_version: Optional[int] = None
+    status: UserStatus | None = None
+    token_version: int | None = None
 
 
 class UserUpdate(schemas.BaseUserUpdate):
-    university_id: Optional[int] = None
-    school_id: Optional[str] = None
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
-    middle_name: Optional[str] = None
-    username: Optional[str] = None
-    status: Optional[UserStatus] = None
-    token_version: Optional[int] = None
+    university_id: int | None = None
+    school_id: str | None = None
+    first_name: str | None = None
+    last_name: str | None = None
+    middle_name: str | None = None
+    username: str | None = None
+    status: UserStatus | None = None
+    token_version: int | None = None

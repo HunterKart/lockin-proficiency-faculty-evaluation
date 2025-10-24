@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,8 +32,8 @@ _get_current_user_token = fastapi_users.authenticator.current_user_token(active=
 )
 async def read_session_context(
     request: Request,
-    user: User = Depends(current_active_user),
-    session: AsyncSession = Depends(get_session),  # noqa: B008 - FastAPI dependency pattern
+    user: Annotated[User, Depends(current_active_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> AuthSessionResponse:
     """Return the authenticated user session payload."""
 

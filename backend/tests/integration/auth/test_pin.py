@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import pytest
-from fastapi import status
-from httpx import AsyncClient
-
 from app.api.responses import NEUTRAL_AUTH_ERROR_CODE
 from app.models.university import University
 from app.models.user import User
+from fastapi import status
+from httpx import AsyncClient
 
 
 @pytest.mark.asyncio

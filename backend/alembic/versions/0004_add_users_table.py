@@ -1,7 +1,7 @@
 """add users table
 
 Revision ID: 0004_add_users_table
-Revises: 0003_add_universities_and_registration
+Revises: 0003_add_universities
 Create Date: 2025-10-24 00:00:00.000000
 
 """
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 revision = '0004_add_users_table'
-down_revision = '0003_add_universities_and_registration'
+down_revision = '0003_add_universities'
 branch_labels = None
 depends_on = None
 

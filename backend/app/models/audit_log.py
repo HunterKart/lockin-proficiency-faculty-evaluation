@@ -4,12 +4,12 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     DateTime,
     ForeignKey,
     Index,
     Integer,
-    JSON,
     String,
     func,
 )
@@ -56,5 +56,5 @@ class AuditLog(Base):
         server_default=func.now(),
     )
 
-    university: Mapped['University | None'] = relationship(back_populates='audit_logs')
-    user: Mapped['User | None'] = relationship(back_populates='audit_logs')
+    university: Mapped[University | None] = relationship(back_populates='audit_logs')
+    user: Mapped[User | None] = relationship(back_populates='audit_logs')

@@ -48,7 +48,7 @@
 - [X] T024 Ensure `backend/app/main.py` imports router with prefix from settings and includes CORS/SlowAPI if required
 
 - [X] T061 Configure slowapi limiter in `backend/app/main.py` and `backend/app/core/config.py` (initialize limiter, attach middleware)
-- [ ] T062 [P] Apply slowapi rate limits to public auth endpoints (`/auth/login`, `/auth/forgot-password`, `/auth/pin/verify`) in their modules
+- [X] T062 [P] Apply slowapi rate limits to public auth endpoints (`/auth/login`, `/auth/forgot-password`, `/auth/pin/verify`) in their modules
 - [X] T063 Implement RequestID middleware in `backend/app/main.py` (set `X-Request-ID` if absent; include in error responses/logs)
 - [X] T064 [P] Add audit logging helper in `backend/app/services/auth/audit.py` to record events with time, user, IP, tenant
 - [X] T065 Implement `GET /me` in `backend/app/api/v1/endpoints/auth/me.py` and mount in router
@@ -118,17 +118,17 @@
 
 ### Implementation (US3)
 
-- [ ] T038 [P] [US3] Expose POST `/auth/forgot-password` via FastAPI Users router in `backend/app/api/v1/endpoints/auth/__init__.py`
-- [ ] T039 [US3] Implement `on_after_forgot_password` in `backend/app/services/auth/user_manager.py` to send email via `fastapi-mail`
-- [ ] T040 [P] [US3] Add Redis rate limits for reset emails in `backend/app/services/auth/throttling.py` (3/hour, 10/day per user)
-- [ ] T041 [US3] Record `FORGOT_PASSWORD_SENT` events in `backend/app/models/audit_log.py` usage (persist from endpoint)
-- [ ] T042 [US3] Wire front-end forgot-password form to call `/auth/forgot-password` in `frontend/src/routes/public/forgot-password.tsx`; keep neutral confirmation copy
+- [X] T038 [P] [US3] Expose POST `/auth/forgot-password` via FastAPI Users router in `backend/app/api/v1/endpoints/auth/__init__.py`
+- [X] T039 [US3] Implement `on_after_forgot_password` in `backend/app/services/auth/user_manager.py` to send email via `fastapi-mail`
+- [X] T040 [P] [US3] Add Redis rate limits for reset emails in `backend/app/services/auth/throttling.py` (3/hour, 10/day per user)
+- [X] T041 [US3] Record `FORGOT_PASSWORD_SENT` events in `backend/app/models/audit_log.py` usage (persist from endpoint)
+- [X] T042 [US3] Wire front-end forgot-password form to call `/auth/forgot-password` in `frontend/src/routes/public/forgot-password.tsx`; keep neutral confirmation copy
 
 ### Tests (US3) and UX Clarifications
 
-- [ ] T074 [US3] Update label to "Email" and validate with `email-validator` server-side (frontend copy in `frontend/src/routes/public/forgot-password.tsx`)
-- [ ] T075 [US3] Backend tests in `backend/tests/integration/auth/test_forgot_password.py` (always 202; triggers send for existing; respects rate limits)
-- [ ] T076 [P] [US3] Frontend tests in `frontend/src/test/forgot-password.integration.test.tsx` (neutral confirmation regardless of email)
+- [X] T074 [US3] Update label to "Email" and validate with `email-validator` server-side (frontend copy in `frontend/src/routes/public/forgot-password.tsx`)
+- [X] T075 [US3] Backend tests in `backend/tests/integration/auth/test_forgot_password.py` (always 202; triggers send for existing; respects rate limits)
+- [X] T076 [P] [US3] Frontend tests in `frontend/src/test/forgot-password.integration.test.tsx` (neutral confirmation regardless of email)
 
 **Checkpoint**: Forgot password operates neutrally with rate limits and email send.
 
@@ -142,18 +142,18 @@
 
 ### Implementation (US4)
 
-- [ ] T043 [P] [US4] Implement POST `/auth/reset-password` handler in `backend/app/api/v1/endpoints/auth/password.py` using FastAPI Users reset, plus `verification_tokens` single-use enforcement
-- [ ] T044 [US4] On success, bump `users.token_version` and clear Redis session mappings in `backend/app/services/auth/user_manager.py`
-- [ ] T045 [US4] Record `RESET_SUCCESS` and `RESET_TOKEN_USED`/`RESET_TOKEN_EXPIRED` events via `audit_logs`
-- [ ] T046 [P] [US4] Add new route `frontend/src/routes/public/reset-password.tsx` to accept `token` from URL, call `/auth/reset-password`, and redirect to `/login` with success message
-- [ ] T047 [US4] Implement password policy UI and inline validation in `frontend/src/routes/public/reset-password.tsx` (8–16 chars; letter, number, symbol)
+- [X] T043 [P] [US4] Implement POST `/auth/reset-password` handler in `backend/app/api/v1/endpoints/auth/password.py` using FastAPI Users reset, plus `verification_tokens` single-use enforcement
+- [X] T044 [US4] On success, bump `users.token_version` and clear Redis session mappings in `backend/app/services/auth/user_manager.py`
+- [X] T045 [US4] Record `RESET_SUCCESS` and `RESET_TOKEN_USED`/`RESET_TOKEN_EXPIRED` events via `audit_logs`
+- [X] T046 [P] [US4] Add new route `frontend/src/routes/public/reset-password.tsx` to accept `token` from URL, call `/auth/reset-password`, and redirect to `/login` with success message
+- [X] T047 [US4] Implement password policy UI and inline validation in `frontend/src/routes/public/reset-password.tsx` (8–16 chars; letter, number, symbol)
 
 ### Tests (US4) and Policy Enforcement
 
-- [ ] T077 [US4] Enforce server-side check that new password differs from current in `backend/app/api/v1/endpoints/auth/password.py` (neutral error on violation)
-- [ ] T078 [US4] Set reset token TTL to 60 minutes and validate expiry in `backend/app/services/auth/user_manager.py` or token service
-- [ ] T079 [US4] Backend tests in `backend/tests/integration/auth/test_reset_password.py` (success rotates and invalidates sessions; expired token; reused token; policy failure)
-- [ ] T080 [P] [US4] Frontend tests in `frontend/src/test/reset-password.integration.test.tsx` (policy UI; success redirect)
+- [X] T077 [US4] Enforce server-side check that new password differs from current in `backend/app/api/v1/endpoints/auth/password.py` (neutral error on violation)
+- [X] T078 [US4] Set reset token TTL to 60 minutes and validate expiry in `backend/app/services/auth/user_manager.py` or token service
+- [X] T079 [US4] Backend tests in `backend/tests/integration/auth/test_reset_password.py` (success rotates and invalidates sessions; expired token; reused token; policy failure)
+- [X] T080 [P] [US4] Frontend tests in `frontend/src/test/reset-password.integration.test.tsx` (policy UI; success redirect)
 
 **Checkpoint**: Reset flow enforces policy and session hygiene; UX explains expired/used links.
 
@@ -167,14 +167,14 @@
 
 ### Implementation (US5)
 
-- [ ] T048 [P] [US5] Integrate throttling checks into `/auth/login` in `backend/app/api/v1/endpoints/auth/login.py` with neutral wait messaging
-- [ ] T049 [P] [US5] Integrate throttling checks into `/auth/pin/verify` in `backend/app/api/v1/endpoints/auth/pin_verify.py`
-- [ ] T050 [US5] Implement account hard-lock state transition (set `users.status='locked'`) with audit log in backend handlers
-- [ ] T051 [US5] Surface neutral “try again later” messages on the frontend for both primary login and PIN modal paths in `frontend/src/routes/public/login.tsx`
+- [X] T048 [P] [US5] Integrate throttling checks into `/auth/login` in `backend/app/api/v1/endpoints/auth/login.py` with neutral wait messaging
+- [X] T049 [P] [US5] Integrate throttling checks into `/auth/pin/verify` in `backend/app/api/v1/endpoints/auth/pin_verify.py`
+- [X] T050 [US5] Implement account hard-lock state transition (set `users.status='locked'`) with audit log in backend handlers
+- [X] T051 [US5] Surface neutral “try again later” messages on the frontend for both primary login and PIN modal paths in `frontend/src/routes/public/login.tsx`
 
 ### Tests (US5)
 
-- [ ] T081 [US5] Unit tests in `backend/tests/unit/auth/test_throttling.py` (ladder 15s→30s→3m→30m; reset after 60m quiet; 24h hard-lock ceiling)
+- [X] T081 [US5] Unit tests in `backend/tests/unit/auth/test_throttling.py` (ladder 15s→30s→3m→30m; reset after 60m quiet; 24h hard-lock ceiling)
 
 **Checkpoint**: Throttling and lock protections are enforced and observable.
 
@@ -188,14 +188,14 @@
 
 ### Implementation (US6)
 
-- [ ] T052 [P] [US6] Create Alembic seed revision `backend/alembic/versions/<timestamp>_seed_uclm_and_users.py` inserting UCLM with address and registration request
-- [ ] T053 [US6] Insert `roles` rows (student, faculty, department_head, university_admin, super_admin) in the same seed revision
-- [ ] T054 [US6] Insert 11 users with unique username/email and salted password hashes; set PIN hashes for admin and super admin
-- [ ] T055 [US6] Insert `user_roles` assignments for each user and link to UCLM tenant
+- [X] T052 [P] [US6] Create Alembic seed revision `backend/alembic/versions/<timestamp>_seed_uclm_and_users.py` inserting UCLM with address and registration request
+- [X] T053 [US6] Insert `roles` rows (student, faculty, department_head, university_admin, super_admin) in the same seed revision
+- [X] T054 [US6] Insert 11 users with unique username/email and salted password hashes; set PIN hashes for admin and super admin
+- [X] T055 [US6] Insert `user_roles` assignments for each user and link to UCLM tenant
 
 ### Tests (US6)
 
-- [ ] T082 [US6] Backend tests in `backend/tests/integration/auth/test_seed_data.py` (UCLM exists; 11 users; roles and PINs present)
+- [X] T082 [US6] Backend tests in `backend/tests/integration/auth/test_seed_data.py` (UCLM exists; 11 users; roles and PINs present)
 
 **Checkpoint**: Development environment contains realistic tenant and user set.
 
@@ -205,11 +205,11 @@
 
 **Purpose**: Hardening, docs, and UX consistency.
 
-- [ ] T056 [P] Update `docs/database-schema.md` if any field names or intents change during implementation (keep schema authoritative)
-- [ ] T057 Ensure neutral copy across auth flows matches spec in backend responses and frontend labels
-- [ ] T058 [P] Update `specs/003-tenant-auth-rbac/quickstart.md` with any new routes or prerequisites discovered during implementation
-- [ ] T059 Add audit logging for success/failure events across all handlers where missing
-- [ ] T060 Validate rate limiting for resets and public endpoints via configuration
+- [X] T056 [P] Update `docs/database-schema.md` if any field names or intents change during implementation (keep schema authoritative)
+- [X] T057 Ensure neutral copy across auth flows matches spec in backend responses and frontend labels
+- [X] T058 [P] Update `specs/003-tenant-auth-rbac/quickstart.md` with any new routes or prerequisites discovered during implementation
+- [X] T059 Add audit logging for success/failure events across all handlers where missing
+- [X] T060 Validate rate limiting for resets and public endpoints via configuration
 
 ---
 

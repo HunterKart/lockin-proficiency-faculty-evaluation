@@ -12,7 +12,7 @@ if str(backend_path) not in sys.path:
     sys.path.insert(0, str(backend_path))
 
 from app.core.config import settings
-from app.db.base import Base
+from app.db.base import Base, import_all_models
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -23,6 +23,7 @@ if config.config_file_name is not None:
 
 config.set_main_option('sqlalchemy.url', settings.alembic_database_url)
 
+import_all_models()
 target_metadata = Base.metadata
 
 
