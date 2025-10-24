@@ -274,6 +274,7 @@ Environment files follow a layered convention:
 -   `.env.example` — committed template; copy to `.env` (local) or other targets and fill in real secrets.
 -   `.env` — developer-local defaults. Keep this gitignored and tailored to your workstation (e.g., localhost DB).
 -   `.env.docker` — overrides consumed by `infra/docker-compose*.yml` to swap hosts (e.g., `db`, `redis`) while reusing the same base values from `.env`.
+    -   Tip: set `AUTH_COOKIE_SECURE=false` here for local HTTP Compose runs; leave it `true` (default) for HTTPS environments.
 -   (optional) `.env.prod` — deploy-time secrets for VPS or CI/CD; reference it in Compose or secret stores.
 -   `infra/.env` — compose-level secrets for the MySQL container (`MYSQL_*` variables). An example is provided in `infra/.env.example`; copy and adjust per environment.
 
@@ -293,6 +294,8 @@ Backend (`backend/.env`):
     -   `REDIS_URL` = full DSN (`redis://:password@host:port/db`). Docker Compose injects this for containers; set it explicitly for local runs that need Redis auth.
     -   `SECRET_KEY` = long random string
     -   `ACCESS_TOKEN_EXPIRE_MINUTES` = e.g., `60`
+    -   `AUTH_COOKIE_SECURE` = `true|false` (set to `false` for local HTTP dev; leave `true` for HTTPS deployments)
+    -   `AUTH_COOKIE_DOMAIN` = optional domain override for auth cookies (leave blank for host-only)
 
 -   CORS / URLs
 

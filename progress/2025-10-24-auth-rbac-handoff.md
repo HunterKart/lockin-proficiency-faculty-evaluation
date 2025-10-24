@@ -54,6 +54,8 @@
 1. Coordinate with deployment to ensure the seed revision is either excluded or replaced for production installs.
 2. Optional: add CLI tooling to toggle seed data post-migration if multiple environments require different fixtures.
 3. Run `make ci` before merging into mainline to re-validate full stack (pending).
+4. QA the refreshed session model in real browsers (open tab refresh vs. full browser restart) and capture any edge cases (e.g., multi-tab logout).
+5. Document env expectations for `AUTH_COOKIE_SECURE`/domain overrides in deployment runbooks and confirm staging/prod values.
 
 ## Notes
 
