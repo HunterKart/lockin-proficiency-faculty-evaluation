@@ -30,6 +30,7 @@ class LoginRequest(BaseModel):
 class LoginSuccessResponse(BaseModel):
     role: RoleName
     tenant_id: int = Field(..., alias='tenantId')
+    redirect_path: str = Field(..., alias='redirectPath')
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -49,6 +50,7 @@ class AuthSessionResponse(BaseModel):
     user_id: int = Field(..., alias='userId')
     role: RoleName
     tenant_id: int = Field(..., alias='tenantId')
+    redirect_path: str = Field(..., alias='redirectPath')
 
     model_config = ConfigDict(populate_by_name=True)
 

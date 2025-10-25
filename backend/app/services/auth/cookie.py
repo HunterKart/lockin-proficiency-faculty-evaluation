@@ -4,14 +4,26 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import Response
 
-from app.services.auth.user_manager import AUTH_COOKIE_NAME, cookie_transport
+from app.services.auth.user_manager import (
+    AUTH_COOKIE_NAME,
+    REMEMBER_COOKIE_NAME,
+    cookie_transport,
+)
+
+NO_STORE_HEADER_VALUE = 'no-store'
+PRAGMA_HEADER_VALUE = 'no-cache'
 
 
-def set_auth_cookie(response: Response, token: str, *, max_age: int | None) -> None:
+def set_auth_cookie(
+    response: Response,
+    token: str,
+    *,
+    max_age: int | None,
+    expires_at: datetime | None = None,
+) -> None:
     """Apply authentication cookie configuration to the response."""
 
-    expires_at = None
-    if max_age is not None:
+    if expires_at is None and max_age is not None:
         expires_at = datetime.now(tz=UTC) + timedelta(seconds=max_age)
 
     response.set_cookie(
@@ -25,3 +37,71 @@ def set_auth_cookie(response: Response, token: str, *, max_age: int | None) -> N
         httponly=cookie_transport.cookie_httponly,
         samesite=cookie_transport.cookie_samesite,
     )
+
+
+def expire_auth_cookie(response: Response) -> None:
+    """Expire the auth cookie using the configured transport attributes."""
+
+    response.set_cookie(
+        AUTH_COOKIE_NAME,
+        '',
+        max_age=0,
+        path=cookie_transport.cookie_path,
+        domain=cookie_transport.cookie_domain,
+        secure=cookie_transport.cookie_secure,
+        httponly=cookie_transport.cookie_httponly,
+        samesite=cookie_transport.cookie_samesite,
+    )
+
+
+def set_persistent_cookie(
+    response: Response,
+    token: str,
+    *,
+    expires_at: datetime,
+    max_age: int | None = None,
+) -> None:
+    """Set the long-lived remember-me cookie."""
+
+    if max_age is None:
+        max_age = int((expires_at - datetime.now(tz=UTC)).total_seconds())
+
+    response.set_cookie(
+        REMEMBER_COOKIE_NAME,
+        token,
+        max_age=max(max_age, 0),
+        expires=expires_at,
+        path=cookie_transport.cookie_path,
+        domain=cookie_transport.cookie_domain,
+        secure=cookie_transport.cookie_secure,
+        httponly=cookie_transport.cookie_httponly,
+        samesite=cookie_transport.cookie_samesite,
+    )
+
+
+def expire_persistent_cookie(response: Response) -> None:
+    """Explicitly expire the persistent remember-me cookie."""
+
+    response.set_cookie(
+        REMEMBER_COOKIE_NAME,
+        '',
+        max_age=0,
+        path=cookie_transport.cookie_path,
+        domain=cookie_transport.cookie_domain,
+        secure=cookie_transport.cookie_secure,
+        httponly=cookie_transport.cookie_httponly,
+        samesite=cookie_transport.cookie_samesite,
+    )
+
+
+def apply_no_store_headers(response: Response) -> None:
+    """Ensure authenticated responses are not cached."""
+
+    response.headers['Cache-Control'] = NO_STORE_HEADER_VALUE
+    response.headers['Pragma'] = PRAGMA_HEADER_VALUE
+    vary = response.headers.get('Vary')
+    if vary:
+        if 'Cookie' not in vary:
+            response.headers['Vary'] = f'{vary}, Cookie'
+    else:
+        response.headers['Vary'] = 'Cookie'

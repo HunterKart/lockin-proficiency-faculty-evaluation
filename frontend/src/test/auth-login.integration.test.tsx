@@ -5,12 +5,16 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { SessionResponse } from '@/api/auth'
+import { SESSION_QUERY_KEY } from '@/api/auth'
 import LoginRoute from '@/routes/public/login'
 
 import { server } from './msw/server'
 import { renderWithQueryClient } from './utils'
 
 const navigateMock = vi.fn()
+const invalidateMock = vi.fn().mockResolvedValue(undefined)
+const clearCacheMock = vi.fn()
 const routerStateMock = {
   location: {
     state: undefined as { resetSuccess?: boolean } | undefined,
@@ -26,11 +30,14 @@ vi.mock('@tanstack/react-router', () => ({
   ),
   useNavigate: () => navigateMock,
   useRouterState: () => routerStateMock,
+  useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
 describe('LoginRoute authentication flow', () => {
   beforeEach(() => {
     navigateMock.mockReset()
+    invalidateMock.mockClear()
+    clearCacheMock.mockClear()
     window.localStorage.clear()
     routerStateMock.location.state = undefined
     routerStateMock.location.search = {}
@@ -38,7 +45,14 @@ describe('LoginRoute authentication flow', () => {
 
   it('requires identifier and password before attempting login', async () => {
     const user = userEvent.setup()
-    renderWithQueryClient(<LoginRoute />)
+    const { queryClient } = renderWithQueryClient(<LoginRoute />)
+    const existingSession: SessionResponse = {
+      userId: 99,
+      role: 'faculty',
+      tenantId: 2,
+      redirectPath: '/dashboard/faculty',
+    }
+    queryClient.setQueryData(SESSION_QUERY_KEY, existingSession)
 
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
@@ -48,7 +62,14 @@ describe('LoginRoute authentication flow', () => {
 
   it('requires a password when only identifier is provided', async () => {
     const user = userEvent.setup()
-    renderWithQueryClient(<LoginRoute />)
+    const { queryClient } = renderWithQueryClient(<LoginRoute />)
+    const existingSession: SessionResponse = {
+      userId: 99,
+      role: 'faculty',
+      tenantId: 2,
+      redirectPath: '/dashboard/faculty',
+    }
+    queryClient.setQueryData(SESSION_QUERY_KEY, existingSession)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
@@ -60,23 +81,40 @@ describe('LoginRoute authentication flow', () => {
   it('routes standard users to their dashboard path on success', async () => {
     server.use(
       http.post('http://localhost:8000/api/v1/auth/login', async () =>
-        HttpResponse.json({ role: 'student', tenantId: 1 }, { status: 200 }),
+        HttpResponse.json(
+          { role: 'student', tenantId: 1, redirectPath: '/dashboard/student' },
+          { status: 200 },
+        ),
+      ),
+      http.get('http://localhost:8000/api/v1/auth/session', async () =>
+        HttpResponse.json(
+          {
+            userId: 1,
+            role: 'student',
+            tenantId: 1,
+            redirectPath: '/dashboard/student',
+          },
+          { status: 200 },
+        ),
       ),
     )
 
     const user = userEvent.setup()
-    renderWithQueryClient(<LoginRoute />)
+    const { queryClient } = renderWithQueryClient(<LoginRoute />)
+    const existingSession: SessionResponse = {
+      userId: 99,
+      role: 'faculty',
+      tenantId: 2,
+      redirectPath: '/dashboard/faculty',
+    }
+    queryClient.setQueryData(SESSION_QUERY_KEY, existingSession)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
     await user.type(screen.getByLabelText(/Password/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() =>
-      expect(navigateMock).toHaveBeenCalledWith({
-        to: '/dashboard/$role',
-        params: { role: 'student' },
-        replace: true,
-      }),
+      expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/student', replace: true }),
     )
   })
 
@@ -87,7 +125,7 @@ describe('LoginRoute authentication flow', () => {
           {
             error: {
               code: 'AUTH_NEUTRAL',
-              message: 'Invalid credentials or not allowed at this time.',
+              message: 'Invalid credentials or not authorized.',
             },
             requestId: 'test-request',
           },
@@ -103,7 +141,7 @@ describe('LoginRoute authentication flow', () => {
     await user.type(screen.getByLabelText(/Password/i), 'wrong-password')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
-    await screen.findByText(/Invalid credentials or not allowed at this time/i)
+    await screen.findByText(/Invalid credentials or not authorized/i)
     expect(navigateMock).not.toHaveBeenCalled()
   })
 
@@ -112,7 +150,21 @@ describe('LoginRoute authentication flow', () => {
 
     server.use(
       http.post('http://localhost:8000/api/v1/auth/login', async () =>
-        HttpResponse.json({ role: 'student', tenantId: 1 }, { status: 200 }),
+        HttpResponse.json(
+          { role: 'student', tenantId: 1, redirectPath: '/dashboard/student' },
+          { status: 200 },
+        ),
+      ),
+      http.get('http://localhost:8000/api/v1/auth/session', async () =>
+        HttpResponse.json(
+          {
+            userId: 1,
+            role: 'student',
+            tenantId: 1,
+            redirectPath: '/dashboard/student',
+          },
+          { status: 200 },
+        ),
       ),
     )
 
@@ -124,13 +176,7 @@ describe('LoginRoute authentication flow', () => {
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() =>
-      expect(navigateMock).toHaveBeenCalledWith({
-        to: '/dashboard/$role',
-        params: { role: 'faculty' },
-        search: { tab: 'grades' },
-        hash: 'section',
-        replace: true,
-      }),
+      expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/student', replace: true }),
     )
   })
 
@@ -168,7 +214,7 @@ describe('LoginRoute authentication flow', () => {
           {
             error: {
               code: 'AUTH_NEUTRAL',
-              message: 'Invalid credentials or not allowed at this time.',
+              message: 'Invalid credentials or not authorized.',
             },
             requestId: 'throttle-request',
           },

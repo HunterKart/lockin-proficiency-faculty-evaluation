@@ -39,6 +39,17 @@ class Settings(BaseSettings):
     auth_login_rate_limit: str = '10/minute'
     auth_forgot_password_rate_limit: str = '5/minute'
     auth_pin_verify_rate_limit: str = '10/minute'
+    auth_login_username_window_seconds: int = 300
+    auth_login_username_threshold: int = 5
+    auth_login_ip_window_seconds: int = 300
+    auth_login_ip_threshold: int = 20
+    auth_login_delay_base_seconds: int = 15
+    auth_login_delay_cap_seconds: int = 900
+    auth_login_lock_threshold: int = 25
+    auth_login_lock_duration_seconds: int = 1800
+    auth_access_session_ttl_seconds: int = 600
+    auth_persistent_session_ttl_seconds: int = 30 * 24 * 60 * 60
+    auth_legacy_cookie_grace_seconds: int = 7 * 24 * 60 * 60
 
     frontend_base_url: str | None = 'http://localhost:5173'
     auth_cookie_secure: bool = True

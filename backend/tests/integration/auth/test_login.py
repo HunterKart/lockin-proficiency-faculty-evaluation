@@ -4,17 +4,18 @@ from http.cookies import SimpleCookie
 
 import pytest
 from app.api.responses import NEUTRAL_AUTH_ERROR_CODE
-from app.api.v1.endpoints.auth.login import LOGIN_INPUT_ERROR_CODE, PERSISTENT_SESSION_TTL_SECONDS
+from app.api.v1.endpoints.auth.login import LOGIN_INPUT_ERROR_CODE
+from app.core.config import settings
 from app.models.university import University
 from app.models.user import User
 from fastapi import status
 from httpx import AsyncClient
 
 
-def _extract_max_age(set_cookie_header: str) -> int | None:
+def _extract_max_age(set_cookie_header: str, name: str = 'proficiency-auth') -> int | None:
     cookie = SimpleCookie()
     cookie.load(set_cookie_header)
-    morsel = cookie.get('proficiency-auth')
+    morsel = cookie.get(name)
     if morsel is None:
         return None
     max_age = morsel['max-age']
@@ -48,6 +49,27 @@ async def test_login_invalid_credentials_returns_neutral_error(
 
 
 @pytest.mark.asyncio
+async def test_login_succeeds_immediately_after_single_failure(
+    api_client: AsyncClient,
+    student_user: tuple[User, str],
+) -> None:
+    user, password = student_user
+
+    failure_response = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'wrong-pass'},
+    )
+    assert failure_response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert 'Retry-After' not in failure_response.headers
+
+    success_response = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': password},
+    )
+    assert success_response.status_code == status.HTTP_200_OK
+
+
+@pytest.mark.asyncio
 async def test_login_success_returns_role_and_cookie(
     api_client: AsyncClient,
     student_user: tuple[User, str],
@@ -64,7 +86,11 @@ async def test_login_success_returns_role_and_cookie(
     )
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.json() == {'role': 'student', 'tenantId': university.id}
+    assert response.json() == {
+        'role': 'student',
+        'tenantId': university.id,
+        'redirectPath': '/dashboard/student',
+    }
     set_cookie_headers = response.headers.get_list('set-cookie')
     target_header = next(
         (value for value in set_cookie_headers if value.startswith('proficiency-auth=')), ''
@@ -76,6 +102,16 @@ async def test_login_success_returns_role_and_cookie(
     assert morsel['samesite'].lower() == 'lax'
     assert 'secure' in morsel.keys()
     assert 'httponly' in morsel.keys()
+    # Persistent cookie should be expired for non-remember sessions
+    remember_header = next(
+        (value for value in set_cookie_headers if value.startswith('proficiency-remember=')),
+        '',
+    )
+    assert remember_header
+    assert 'Max-Age=0' in remember_header
+    assert response.headers['Cache-Control'] == 'no-store'
+    assert response.headers['Pragma'] == 'no-cache'
+    assert 'Cookie' in response.headers['Vary']
 
 
 @pytest.mark.asyncio
@@ -95,17 +131,29 @@ async def test_login_remember_me_sets_persistent_cookie(
     )
 
     assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    assert payload['redirectPath'] == '/dashboard/student'
     set_cookie_headers = response.headers.get_list('set-cookie')
     target_header = next(
         (value for value in set_cookie_headers if value.startswith('proficiency-auth=')), ''
     )
     assert target_header
-    assert _extract_max_age(target_header) == PERSISTENT_SESSION_TTL_SECONDS
+    assert _extract_max_age(target_header) == settings.auth_access_session_ttl_seconds
     morsel = _parse_auth_cookie(target_header)
     assert morsel is not None
     assert morsel['samesite'].lower() == 'lax'
     assert 'secure' in morsel.keys()
     assert 'httponly' in morsel.keys()
+    remember_header = next(
+        (value for value in set_cookie_headers if value.startswith('proficiency-remember=')),
+        '',
+    )
+    assert remember_header
+    remember_cookie = SimpleCookie()
+    remember_cookie.load(remember_header)
+    remember_morsel = remember_cookie.get('proficiency-remember')
+    assert remember_morsel is not None
+    assert int(remember_morsel['max-age']) == settings.auth_persistent_session_ttl_seconds
 
 
 @pytest.mark.asyncio
@@ -173,3 +221,39 @@ async def test_login_elevated_role_requires_pin(
     assert payload['pin_required'] is True
     assert payload['pin_challenge_id']
     assert response.cookies.get('proficiency-auth') is None
+
+
+@pytest.mark.asyncio
+async def test_login_switching_accounts_updates_session_context(
+    api_client: AsyncClient,
+    student_user: tuple[User, str],
+    faculty_user: tuple[User, str],
+) -> None:
+    student, student_password = student_user
+    faculty, faculty_password = faculty_user
+
+    first_login = await api_client.post(
+        '/api/v1/auth/login',
+        json={
+            'identifier': student.email,
+            'password': student_password,
+        },
+    )
+    assert first_login.status_code == status.HTTP_200_OK
+
+    student_session = await api_client.get('/api/v1/auth/session')
+    assert student_session.status_code == status.HTTP_200_OK
+    assert student_session.json()['role'] == 'student'
+
+    second_login = await api_client.post(
+        '/api/v1/auth/login',
+        json={
+            'identifier': faculty.email,
+            'password': faculty_password,
+        },
+    )
+    assert second_login.status_code == status.HTTP_200_OK
+
+    faculty_session = await api_client.get('/api/v1/auth/session')
+    assert faculty_session.status_code == status.HTTP_200_OK
+    assert faculty_session.json()['role'] == 'faculty'

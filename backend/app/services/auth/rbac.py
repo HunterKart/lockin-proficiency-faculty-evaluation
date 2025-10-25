@@ -28,6 +28,14 @@ ELEVATED_ROLES: set[RoleName] = {
     RoleName.SUPER_ADMIN,
 }
 
+ROLE_REDIRECT_PATHS: dict[RoleName, str] = {
+    RoleName.STUDENT: '/dashboard/student',
+    RoleName.FACULTY: '/dashboard/faculty',
+    RoleName.DEPARTMENT_HEAD: '/dashboard/department-head',
+    RoleName.UNIVERSITY_ADMIN: '/dashboard/university-admin',
+    RoleName.SUPER_ADMIN: '/dashboard/super-admin',
+}
+
 
 def get_role_names(user: User) -> set[str]:
     """Return the set of role names assigned to the user."""
@@ -76,3 +84,9 @@ def choose_primary_role(role_names: Iterable[RoleName]) -> RoleName | None:
         if role in role_set:
             return role
     return None
+
+
+def redirect_path_for_role(role: RoleName) -> str:
+    """Return the dashboard path associated with the provided role."""
+
+    return ROLE_REDIRECT_PATHS[role]

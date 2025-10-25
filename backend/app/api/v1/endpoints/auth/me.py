@@ -6,15 +6,15 @@ from fastapi import APIRouter, Depends
 
 from app.models.user import User
 from app.schemas.user import UserRead
-from app.services.auth.user_manager import current_active_user
+from app.services.auth.dependencies import require_session_user
 
 router = APIRouter(tags=['auth'])
 
-CurrentUser = Annotated[User, Depends(current_active_user)]
+SessionUser = Annotated[User, Depends(require_session_user)]
 
 
 @router.get('/me', response_model=UserRead, summary='Get current user profile')
-async def read_current_user(user: CurrentUser) -> UserRead:
+async def read_current_user(user: SessionUser) -> UserRead:
     """Return the active user's profile information."""
 
     return UserRead.model_validate(user)

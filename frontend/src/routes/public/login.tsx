@@ -1,10 +1,10 @@
 import type { ChangeEvent, FormEvent, JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 
-import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 
-import { login as loginRequest, verifyPin, SESSION_QUERY_KEY } from '@/api/auth'
+import { login as loginRequest, verifyPin, sessionQueryOptions } from '@/api/auth'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -18,10 +18,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { publicPaths } from '@/routes/paths'
-import { ROLE_ROUTE_MAP, ROLE_ROUTE_SEGMENTS, type RoleRouteSegment } from '@/routes/role-route-map'
+import { clearAuthSessionCache } from '@/lib/auth-cache'
 
-const NEUTRAL_ERROR_MESSAGE = 'Invalid credentials or not allowed at this time.'
-const PIN_NEUTRAL_ERROR_MESSAGE = 'Invalid PIN or not allowed at this time.'
+const NEUTRAL_ERROR_MESSAGE = 'Invalid credentials or not authorized.'
+const PIN_NEUTRAL_ERROR_MESSAGE = 'Invalid PIN or not authorized.'
 const GENERIC_ERROR_MESSAGE = 'We could not complete the request. Please try again shortly.'
 const ELEVATED_NOTICE =
   'Remember me is disabled for admin accounts for security reasons. You can continue without it.'
@@ -31,71 +31,14 @@ const LOGIN_PAYLOAD_ERROR_CODE = 'AUTH_LOGIN_PAYLOAD'
 const IDENTIFIER_REQUIRED_MESSAGE = 'Enter your email or username.'
 const PASSWORD_REQUIRED_MESSAGE = 'Enter your password.'
 const IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE = 'Enter your email or username and password.'
-type RedirectInstruction =
-  | {
-      kind: 'dashboard'
-      segment: RoleRouteSegment
-      search: Record<string, string>
-      hash: string | null
-    }
-  | { kind: 'path'; path: string }
-
-function parseRedirectTarget(target: string): RedirectInstruction | null {
-  if (!target.startsWith('/')) {
-    return null
-  }
-
-  let url: URL
-  try {
-    url = new URL(target, 'http://localhost')
-  } catch {
-    return null
-  }
-
-  const { pathname, hash } = url
-  const normalizedHash = hash ? hash.slice(1) : null
-
-  if (!pathname.startsWith('/dashboard/')) {
-    return {
-      kind: 'path',
-      path: pathname + url.search + url.hash,
-    }
-  }
-
-  const remainder = pathname.slice('/dashboard/'.length)
-  const [segmentRaw, ...rest] = remainder.split('/')
-  if (!segmentRaw || rest.length > 0) {
-    return null
-  }
-
-  const allowedSegments = new Set<RoleRouteSegment>(Object.values(ROLE_ROUTE_SEGMENTS))
-  if (!allowedSegments.has(segmentRaw as RoleRouteSegment)) {
-    return null
-  }
-
-  const searchObject: Record<string, string> = {}
-  url.searchParams.forEach((value, key) => {
-    searchObject[key] = value
-  })
-
-  return {
-    kind: 'dashboard',
-    segment: segmentRaw as RoleRouteSegment,
-    search: searchObject,
-    hash: normalizedHash,
-  }
-}
-
 export default function LoginRoute(): JSX.Element {
   const navigate = useNavigate()
+  const router = useRouter()
   const routerState = useRouterState()
   const queryClient = useQueryClient()
   const resetSuccess = Boolean(
     (routerState.location.state as { resetSuccess?: boolean } | undefined)?.resetSuccess,
   )
-  const redirectSearch = routerState.location.search as { redirect?: unknown } | undefined
-  const redirectTarget =
-    typeof redirectSearch?.redirect === 'string' ? redirectSearch.redirect : undefined
 
   // Login form state
   const [identifier, setIdentifier] = useState('')
@@ -177,34 +120,13 @@ export default function LoginRoute(): JSX.Element {
       })
 
       if (result.type === 'standard') {
-        const redirectInstruction = redirectTarget ? parseRedirectTarget(redirectTarget) : null
-
-        if (redirectInstruction?.kind === 'path') {
-          void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
-          navigate({ to: redirectInstruction.path, replace: true } as { to: string; replace: true })
-          return
-        }
-
-        if (redirectInstruction?.kind === 'dashboard') {
-          void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
-          navigate({
-            to: '/dashboard/$role',
-            params: { role: redirectInstruction.segment },
-            search:
-              Object.keys(redirectInstruction.search).length > 0
-                ? redirectInstruction.search
-                : undefined,
-            hash: redirectInstruction.hash ?? undefined,
-            replace: true,
-          })
-          return
-        }
-
-        void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
-        navigate({
-          to: '/dashboard/$role',
-          params: { role: ROLE_ROUTE_SEGMENTS[result.data.role] },
-          replace: true,
+        await clearAuthSessionCache(queryClient)
+        router.clearCache()
+        const sessionData = await queryClient.fetchQuery(sessionQueryOptions())
+        await router.invalidate()
+        await navigate({ to: sessionData.redirectPath, replace: true } as {
+          to: string
+          replace: true
         })
         return
       }
@@ -257,13 +179,19 @@ export default function LoginRoute(): JSX.Element {
     setPinSubmitting(true)
 
     try {
-      const response = await verifyPin({
+      await verifyPin({
         pin_challenge_id: pinChallengeId,
         pin: pinValue,
       })
 
-      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
-      navigate({ to: ROLE_ROUTE_MAP[response.role] })
+      await clearAuthSessionCache(queryClient)
+      router.clearCache()
+      const sessionData = await queryClient.fetchQuery(sessionQueryOptions())
+      await router.invalidate()
+      await navigate({ to: sessionData.redirectPath, replace: true } as {
+        to: string
+        replace: true
+      })
       setPinModalOpen(false)
       setPinChallengeId(null)
       setPinValue('')

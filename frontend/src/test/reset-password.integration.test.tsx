@@ -10,6 +10,8 @@ import ResetPasswordRoute from '@/routes/public/reset-password'
 import { server } from './msw/server'
 
 const navigateMock = vi.fn()
+const invalidateMock = vi.fn().mockResolvedValue(undefined)
+const clearCacheMock = vi.fn()
 const routerStateMock = {
   location: {
     search: '?token=test-token',
@@ -25,11 +27,14 @@ vi.mock('@tanstack/react-router', () => ({
   ),
   useNavigate: () => navigateMock,
   useRouterState: () => routerStateMock,
+  useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
 describe('ResetPasswordRoute', () => {
   beforeEach(() => {
     navigateMock.mockReset()
+    invalidateMock.mockClear()
+    clearCacheMock.mockClear()
     routerStateMock.location.search = '?token=test-token'
     routerStateMock.location.state = undefined
   })
@@ -86,7 +91,9 @@ describe('ResetPasswordRoute', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/This reset link is invalid or expired. Please request a new email/i),
+        screen.getByText(
+          /This reset link is invalid, expired, or was already used. Please send a new request to reset and change your password./i,
+        ),
       ).toBeInTheDocument(),
     )
   })

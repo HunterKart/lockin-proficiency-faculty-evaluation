@@ -14,15 +14,18 @@ from app.db.session import get_session
 from app.models.user import User, UserStatus
 from app.schemas.auth import LoginSuccessResponse, PinVerifyRequest
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
-from app.services.auth.cookie import set_auth_cookie
+from app.services.auth.cookie import (
+    apply_no_store_headers,
+    expire_persistent_cookie,
+    set_auth_cookie,
+)
 from app.services.auth.pin import InvalidPinChallenge, decode_pin_challenge
-from app.services.auth.rbac import choose_primary_role, fetch_role_names
+from app.services.auth.rbac import choose_primary_role, fetch_role_names, redirect_path_for_role
+from app.services.auth.session_store import AuthSessionStore, get_session_store
 from app.services.auth.throttling import AuthThrottlingService, get_auth_throttling_service
 from app.services.auth.user_manager import (
-    DEFAULT_SESSION_TTL_SECONDS,
+    REMEMBER_COOKIE_NAME,
     UserManager,
-    cookie_transport,
-    get_jwt_strategy,
     get_user_manager,
 )
 
@@ -31,8 +34,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=['auth'])
 
 password_helper = PasswordHelper()
-
-PIN_THROTTLE_NAMESPACE = 'pin'
 
 
 @router.post(
@@ -46,6 +47,7 @@ async def verify_pin(
     session: AsyncSession = Depends(get_session),  # noqa: B008 - FastAPI dependency pattern
     user_manager: UserManager = Depends(get_user_manager),  # noqa: B008
     throttling: AuthThrottlingService = Depends(get_auth_throttling_service),  # noqa: B008
+    session_store: AuthSessionStore = Depends(get_session_store),  # noqa: B008
 ) -> JSONResponse:
     request_id = getattr(request.state, 'request_id', None)
     ip_address = _client_ip(request)
@@ -97,9 +99,9 @@ async def verify_pin(
             increment_throttle=False,
         )
 
-    throttle_state = await throttling.get_state(PIN_THROTTLE_NAMESPACE, str(user.id))
-    if not throttle_state.is_allowed():
-        if throttle_state.locked_until:
+    throttle_state = await throttling.get_pin_state(str(user.id))
+    if not throttle_state.allowed:
+        if throttle_state.lock_until:
             await _lock_user_account(
                 session,
                 user_id=user.id,
@@ -134,7 +136,7 @@ async def verify_pin(
 
     verified, updated_hash = password_helper.verify_and_update(payload.pin, user.pin_hash)
     if not verified:
-        state = await throttling.register_failure(PIN_THROTTLE_NAMESPACE, str(user.id))
+        state = await throttling.register_pin_failure(str(user.id))
         response = neutral_auth_error_response(
             status_code=status.HTTP_401_UNAUTHORIZED,
             request_id=request_id,
@@ -153,7 +155,7 @@ async def verify_pin(
         await session.commit()
         return response
 
-    await throttling.reset(PIN_THROTTLE_NAMESPACE, str(user.id))
+    await throttling.reset_pin(str(user.id))
     if updated_hash:
         user.pin_hash = updated_hash
         session.add(user)
@@ -175,15 +177,32 @@ async def verify_pin(
             increment_throttle=False,
         )
 
-    token_strategy = get_jwt_strategy(lifetime_seconds=DEFAULT_SESSION_TTL_SECONDS)
-    token = await token_strategy.write_token(user)
+    redirect_path = redirect_path_for_role(role)
+    session_issue = await session_store.issue_session(
+        user_id=user.id,
+        tenant_id=user.university_id,
+        primary_role=role,
+        role_names=user_roles,
+        remember_me=False,
+        token_version=user.token_version,
+    )
 
-    response_body = LoginSuccessResponse(role=role, tenant_id=user.university_id)
+    response_body = LoginSuccessResponse(
+        role=role,
+        tenant_id=user.university_id,
+        redirect_path=redirect_path,
+    )
     response = JSONResponse(
         status_code=status.HTTP_200_OK,
         content=response_body.model_dump(by_alias=True),
     )
-    set_auth_cookie(response, token, max_age=cookie_transport.cookie_max_age)
+    set_auth_cookie(response, session_issue.session_token, max_age=None)
+
+    previous_persistent = request.cookies.get(REMEMBER_COOKIE_NAME)
+    if previous_persistent:
+        await session_store.revoke_persistent_token(previous_persistent)
+    expire_persistent_cookie(response)
+    apply_no_store_headers(response)
 
     await user_manager.on_after_login(user, request, response)
 
@@ -193,7 +212,10 @@ async def verify_pin(
         user=user,
         ip_address=ip_address,
         request_id=request_id,
-        extra={'challenge_id': challenge.challenge_id},
+        extra={
+            'challenge_id': challenge.challenge_id,
+            'redirect_path': redirect_path,
+        },
     )
     await session.commit()
 
@@ -212,9 +234,9 @@ async def _pin_failure_response(
 ) -> JSONResponse:
     retry_after: int | None = None
     if user is not None and increment_throttle:
-        state = await throttling.register_failure(PIN_THROTTLE_NAMESPACE, str(user.id))
+        state = await throttling.register_pin_failure(str(user.id))
         retry_after = state.retry_after_seconds
-        if state.locked_until:
+        if state.lock_until:
             await _lock_user_account(
                 session,
                 user_id=user.id,

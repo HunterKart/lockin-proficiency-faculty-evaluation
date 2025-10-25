@@ -7,7 +7,7 @@ import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/aut
 import DashboardLayout from '@/routes/app/dashboard-layout'
 import DashboardRoleView from '@/routes/app/dashboard-role'
 import { publicPaths } from '@/routes/paths'
-import { ROLE_ROUTE_MAP, ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
+import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 
 import AboutRoute from './public/about'
 import ContactRoute from './public/contact'
@@ -106,13 +106,14 @@ const dashboardRoute = new Route({
   getParentRoute: () => rootRoute,
   path: '/dashboard',
   component: DashboardLayout,
+  gcTime: 0,
   beforeLoad: async ({ context, location }) => {
     try {
       const queryClient = requireQueryClient(context)
       const session = await ensureSession(queryClient)
       if (location.pathname === '/dashboard') {
         throw redirect({
-          to: ROLE_ROUTE_MAP[session.role],
+          to: session.redirectPath,
           replace: true,
         })
       }
@@ -136,22 +137,24 @@ const dashboardRoleRoute = new Route({
   getParentRoute: () => dashboardRoute,
   path: '$role',
   component: DashboardRoleView,
+  gcTime: 0,
   beforeLoad: async ({ params, context }) => {
     const queryClient = requireQueryClient(context)
     const session = await queryClient.ensureQueryData(sessionQueryOptions())
+    const expectedPath = session.redirectPath
+    const expectedSegment = expectedPath.split('/').pop()
     const allowedSegments = new Set(Object.values(ROLE_ROUTE_SEGMENTS))
-    const expectedSegment = ROLE_ROUTE_SEGMENTS[session.role]
 
-    if (!allowedSegments.has(params.role)) {
+    if (!expectedSegment || !allowedSegments.has(expectedSegment)) {
       throw redirect({
-        to: ROLE_ROUTE_MAP[session.role],
+        to: expectedPath,
         replace: true,
       })
     }
 
     if (params.role !== expectedSegment) {
       throw redirect({
-        to: ROLE_ROUTE_MAP[session.role],
+        to: expectedPath,
         replace: true,
       })
     }

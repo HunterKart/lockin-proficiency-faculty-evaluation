@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { publicPaths } from '@/routes/paths'
 
-const TOKEN_ERROR_MESSAGE = 'This reset link is invalid or expired. Please request a new email.'
+const TOKEN_ERROR_MESSAGE =
+  'This reset link is invalid, expired, or was already used. Please send a new request to reset and change your password.'
 const GENERIC_ERROR_MESSAGE = 'We could not update the password right now. Please try again.'
 const POLICY_ERROR_MESSAGE = 'Password must meet all requirements.'
 

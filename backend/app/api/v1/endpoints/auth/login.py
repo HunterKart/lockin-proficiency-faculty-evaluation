@@ -16,29 +16,37 @@ from app.api.responses import error_response, neutral_auth_error_response
 from app.core.config import settings
 from app.core.rate_limiter import limiter
 from app.db.session import get_session
-from app.models.user import User, UserStatus
+from app.models.user import User
 from app.schemas.auth import LoginRequest, LoginSuccessResponse, PinChallengeResponse
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
-from app.services.auth.cookie import set_auth_cookie
+from app.services.auth.cookie import (
+    apply_no_store_headers,
+    expire_persistent_cookie,
+    set_auth_cookie,
+    set_persistent_cookie,
+)
 from app.services.auth.pin import create_pin_challenge
 from app.services.auth.rbac import (
     ELEVATED_ROLES,
     STANDARD_ROLES,
     choose_primary_role,
     fetch_role_names,
+    redirect_path_for_role,
 )
-from app.services.auth.throttling import AuthThrottlingService, get_auth_throttling_service
+from app.services.auth.session_store import AuthSessionStore, get_session_store
+from app.services.auth.throttling import (
+    AuthThrottlingService,
+    ThrottleDecision,
+    get_auth_throttling_service,
+)
 from app.services.auth.user_manager import (
-    DEFAULT_SESSION_TTL_SECONDS,
+    REMEMBER_COOKIE_NAME,
     UserManager,
-    get_jwt_strategy,
     get_user_manager,
 )
 
 logger = logging.getLogger(__name__)
 
-PERSISTENT_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60  # 30 days
-LOGIN_THROTTLE_NAMESPACE = 'login'
 LOGIN_INPUT_ERROR_CODE = 'AUTH_LOGIN_INPUT'
 LOGIN_PAYLOAD_ERROR_CODE = 'AUTH_LOGIN_PAYLOAD'
 
@@ -56,11 +64,13 @@ async def login(
     session: AsyncSession = Depends(get_session),  # noqa: B008 - FastAPI dependency pattern
     user_manager: UserManager = Depends(get_user_manager),  # noqa: B008
     throttling: AuthThrottlingService = Depends(get_auth_throttling_service),  # noqa: B008
+    session_store: AuthSessionStore = Depends(get_session_store),  # noqa: B008
 ) -> JSONResponse:
     """Authenticate a user and issue a session cookie."""
 
     request_id = getattr(request.state, 'request_id', None)
     ip_address = _client_ip(request)
+    ip_identifier = ip_address or None
     raw_payload: dict[str, Any] = {}
     try:
         body = await request.json()
@@ -100,26 +110,34 @@ async def login(
         )
 
     candidate_user = await _lookup_user_for_logging(user_manager, payload.identifier)
-    if candidate_user is not None:
-        throttle_state = await throttling.get_state(
-            LOGIN_THROTTLE_NAMESPACE,
-            str(candidate_user.id),
+    candidate_identifier = str(candidate_user.id) if candidate_user else None
+
+    throttle_decision = await throttling.evaluate_login(
+        user_identifier=candidate_identifier,
+        ip_identifier=ip_address or None,
+    )
+    if not throttle_decision.allowed:
+        status_code = status.HTTP_429_TOO_MANY_REQUESTS
+        reason = 'throttled'
+        if throttle_decision.lock_until is not None:
+            status_code = status.HTTP_423_LOCKED
+            reason = 'locked'
+        response = _throttle_response(
+            status_code=status_code,
+            request_id=request_id,
+            retry_after=throttle_decision.retry_after_seconds,
         )
-        if not throttle_state.is_allowed():
-            response = _throttle_response(
-                request_id=request_id,
-                retry_after=throttle_state.retry_after_seconds,
-            )
-            await _log_login_event(
-                session,
-                action=AuthAuditAction.LOGIN_FAILURE,
-                user=candidate_user,
-                ip_address=ip_address,
-                request_id=request_id,
-                reason='throttled',
-            )
-            await session.commit()
-            return response
+        await _log_login_event(
+            session,
+            action=AuthAuditAction.LOGIN_FAILURE,
+            user=candidate_user,
+            ip_address=ip_address,
+            request_id=request_id,
+            reason=reason,
+            extra={'throttle': throttle_decision.sources} if throttle_decision.sources else None,
+        )
+        await session.commit()
+        return response
 
     credentials = OAuth2PasswordRequestForm(
         username=payload.identifier,
@@ -130,12 +148,22 @@ async def login(
     try:
         user = await user_manager.authenticate(credentials)
     except UserInactive:
+        decision = await _apply_login_failure(
+            session,
+            throttling,
+            candidate_user=candidate_user,
+            candidate_identifier=candidate_identifier,
+            ip_address=ip_address,
+            request_id=request_id,
+        )
+        extra = _throttle_extra(decision)
         await _log_login_event(
             session,
             action=AuthAuditAction.LOGIN_FAILURE,
             user=candidate_user,
             ip_address=ip_address,
             request_id=request_id,
+            extra=extra,
         )
         await session.commit()
         return neutral_auth_error_response(
@@ -144,27 +172,30 @@ async def login(
         )
 
     if user is None:
+        decision = await _apply_login_failure(
+            session,
+            throttling,
+            candidate_user=candidate_user,
+            candidate_identifier=candidate_identifier,
+            ip_address=ip_address,
+            request_id=request_id,
+        )
+        extra = _throttle_extra(decision)
         await _log_login_event(
             session,
             action=AuthAuditAction.LOGIN_FAILURE,
             user=candidate_user,
             ip_address=ip_address,
             request_id=request_id,
-        )
-        retry_after = await _apply_login_failure(
-            session,
-            throttling,
-            user=candidate_user,
-            ip_address=ip_address,
-            request_id=request_id,
+            extra=extra,
         )
         await session.commit()
         response = neutral_auth_error_response(
             status_code=status.HTTP_401_UNAUTHORIZED,
             request_id=request_id,
         )
-        if retry_after:
-            response.headers['Retry-After'] = str(retry_after)
+        if decision and decision.retry_after_seconds:
+            response.headers['Retry-After'] = str(decision.retry_after_seconds)
         return response
 
     user_roles = await fetch_role_names(session, user.id)
@@ -174,13 +205,25 @@ async def login(
             'auth_login.missing_role',
             extra={'user_id': user.id, 'request_id': request_id},
         )
+        decision = await _apply_login_failure(
+            session,
+            throttling,
+            candidate_user=user,
+            candidate_identifier=str(user.id),
+            ip_address=ip_address,
+            request_id=request_id,
+        )
+        extra = _throttle_extra(decision)
+        if extra is None:
+            extra = {}
+        extra['reason'] = 'role_not_assigned'
         await _log_login_event(
             session,
             action=AuthAuditAction.LOGIN_FAILURE,
             user=user,
             ip_address=ip_address,
             request_id=request_id,
-            reason='role_not_assigned',
+            extra=extra,
         )
         await session.commit()
         return neutral_auth_error_response(
@@ -189,13 +232,18 @@ async def login(
         )
 
     if role in ELEVATED_ROLES:
-        await throttling.reset(LOGIN_THROTTLE_NAMESPACE, str(user.id))
+        await throttling.reset_login(str(user.id), ip_identifier=ip_identifier)
         challenge_token = create_pin_challenge(user.id, user.token_version)
         response_body = PinChallengeResponse(pin_challenge_id=challenge_token)
         response = JSONResponse(
             status_code=status.HTTP_202_ACCEPTED,
             content=response_body.model_dump(by_alias=True),
         )
+        previous_persistent = request.cookies.get(REMEMBER_COOKIE_NAME)
+        if previous_persistent:
+            await session_store.revoke_persistent_token(previous_persistent)
+        expire_persistent_cookie(response)
+        apply_no_store_headers(response)
         await _log_login_event(
             session,
             action=AuthAuditAction.LOGIN_SUCCESS,
@@ -213,34 +261,72 @@ async def login(
     remember_me_allowed = role in STANDARD_ROLES
     remember_me = bool(payload.remember_me) and remember_me_allowed
 
-    await throttling.reset(LOGIN_THROTTLE_NAMESPACE, str(user.id))
+    await throttling.reset_login(str(user.id), ip_identifier=ip_identifier)
 
-    lifetime_seconds = (
-        PERSISTENT_SESSION_TTL_SECONDS if remember_me else DEFAULT_SESSION_TTL_SECONDS
+    redirect_path = redirect_path_for_role(role)
+    session_issue = await session_store.issue_session(
+        user_id=user.id,
+        tenant_id=user.university_id,
+        primary_role=role,
+        role_names=user_roles,
+        remember_me=remember_me,
+        token_version=user.token_version,
     )
-    token_strategy = get_jwt_strategy(lifetime_seconds=lifetime_seconds)
-    token = await token_strategy.write_token(user)
 
-    response_body = LoginSuccessResponse(role=role, tenant_id=user.university_id)
+    response_body = LoginSuccessResponse(
+        role=role,
+        tenant_id=user.university_id,
+        redirect_path=redirect_path,
+    )
     response = JSONResponse(
         status_code=status.HTTP_200_OK,
         content=response_body.model_dump(by_alias=True),
     )
-    set_auth_cookie(
-        response,
-        token,
-        max_age=lifetime_seconds if remember_me else None,
-    )
+    if remember_me:
+        set_auth_cookie(
+            response,
+            session_issue.session_token,
+            max_age=settings.auth_access_session_ttl_seconds,
+            expires_at=session_issue.access_expires_at,
+        )
+        if session_issue.persistent_token and session_issue.persistent_expires_at:
+            set_persistent_cookie(
+                response,
+                session_issue.persistent_token,
+                expires_at=session_issue.persistent_expires_at,
+                max_age=settings.auth_persistent_session_ttl_seconds,
+            )
+        previous_persistent = request.cookies.get(REMEMBER_COOKIE_NAME)
+        if previous_persistent and previous_persistent != session_issue.persistent_token:
+            await session_store.revoke_persistent_token(previous_persistent)
+    else:
+        set_auth_cookie(
+            response,
+            session_issue.session_token,
+            max_age=None,
+        )
+        previous_persistent = request.cookies.get(REMEMBER_COOKIE_NAME)
+        if previous_persistent:
+            await session_store.revoke_persistent_token(previous_persistent)
+        expire_persistent_cookie(response)
+
+    apply_no_store_headers(response)
 
     await user_manager.on_after_login(user, request, response)
 
+    success_extra: dict[str, Any] = {
+        'remember_me': remember_me,
+        'redirect_path': redirect_path,
+        'session_token_issued': True,
+        'persistent_session': remember_me,
+    }
     await _log_login_event(
         session,
         action=AuthAuditAction.LOGIN_SUCCESS,
         user=user,
         ip_address=ip_address,
         request_id=request_id,
-        extra={'remember_me': remember_me} if remember_me else None,
+        extra=success_extra,
     )
     await session.commit()
 
@@ -299,52 +385,51 @@ async def _apply_login_failure(
     session: AsyncSession,
     throttling: AuthThrottlingService,
     *,
-    user: User | None,
+    candidate_user: User | None,
+    candidate_identifier: str | None,
     ip_address: str,
     request_id: str | None,
-) -> int | None:
-    if user is None:
-        return None
-
-    state = await throttling.register_failure(LOGIN_THROTTLE_NAMESPACE, str(user.id))
-    if state.locked_until:
-        await _lock_user_account(
-            session,
-            user_id=user.id,
-            ip_address=ip_address,
-            request_id=request_id,
-        )
-    return state.retry_after_seconds
-
-
-async def _lock_user_account(
-    session: AsyncSession,
-    *,
-    user_id: int,
-    ip_address: str,
-    request_id: str | None,
-) -> None:
-    db_user = await session.get(User, user_id)
-    if db_user is None:
-        return
-    if db_user.status == UserStatus.LOCKED:
-        return
-
-    db_user.status = UserStatus.LOCKED
-    session.add(db_user)
-    await _log_login_event(
-        session,
-        action=AuthAuditAction.ACCOUNT_LOCKED,
-        user=db_user,
-        ip_address=ip_address,
-        request_id=request_id,
-        reason='throttle_lock',
+) -> ThrottleDecision | None:
+    decision = await throttling.register_login_failure(
+        user_identifier=candidate_identifier,
+        ip_identifier=ip_address or None,
     )
 
+    if decision.lock_until and candidate_user is not None:
+        await _log_login_event(
+            session,
+            action=AuthAuditAction.ACCOUNT_LOCKED,
+            user=candidate_user,
+            ip_address=ip_address,
+            request_id=request_id,
+            reason='progressive_lock',
+            extra={'locked_until': decision.lock_until.isoformat()},
+        )
 
-def _throttle_response(*, request_id: str | None, retry_after: int | None) -> JSONResponse:
+    return decision
+
+
+def _throttle_extra(decision: ThrottleDecision | None) -> dict[str, Any] | None:
+    if decision is None:
+        return None
+
+    extra: dict[str, Any] = {}
+    if decision.sources:
+        extra['throttle'] = decision.sources
+    if decision.lock_until:
+        extra['locked_until'] = decision.lock_until.isoformat()
+
+    return extra or None
+
+
+def _throttle_response(
+    *,
+    status_code: int,
+    request_id: str | None,
+    retry_after: int | None,
+) -> JSONResponse:
     response = neutral_auth_error_response(
-        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        status_code=status_code,
         request_id=request_id,
     )
     if retry_after:

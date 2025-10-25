@@ -1,18 +1,25 @@
 import type { JSX } from 'react'
 import { useState } from 'react'
 
-import { Outlet, useNavigate } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { Outlet, useNavigate, useRouter } from '@tanstack/react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { logout, SESSION_QUERY_KEY } from '@/api/auth'
+import { logout, sessionQueryOptions } from '@/api/auth'
 import { Button } from '@/components/ui/button'
 import { publicPaths } from '@/routes/paths'
 import { dashboardRoute } from '@/routes/router'
+import { resetAuthEnvironment } from '@/lib/auth-cache'
 
 export default function DashboardLayout(): JSX.Element {
-  const session = dashboardRoute.useLoaderData()
+  const initialSession = dashboardRoute.useLoaderData()
+  const { data: session = initialSession } = useQuery({
+    ...sessionQueryOptions(),
+    initialData: initialSession,
+    enabled: false,
+  })
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const router = useRouter()
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState<string | null>(null)
 
@@ -22,8 +29,9 @@ export default function DashboardLayout(): JSX.Element {
     setLogoutError(null)
     try {
       await logout()
-      queryClient.removeQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
-      navigate({ to: publicPaths.login, replace: true })
+      await resetAuthEnvironment({ queryClient, router })
+      await navigate({ to: publicPaths.login, replace: true })
+      router.clearCache()
     } catch {
       setLogoutError('We could not log you out. Please try again.')
     } finally {

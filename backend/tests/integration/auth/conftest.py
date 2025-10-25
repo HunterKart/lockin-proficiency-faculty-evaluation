@@ -83,6 +83,24 @@ async def student_user(
 
 
 @pytest.fixture
+async def faculty_user(
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> tuple[User, str]:
+    password = 'FacultyPass!1'
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.FACULTY],
+        username='faculty.one',
+        email='faculty.one@example.edu',
+        password=password,
+    )
+    return user, password
+
+
+@pytest.fixture
 async def super_admin_user(
     db_session: AsyncSession,
     university: University,
