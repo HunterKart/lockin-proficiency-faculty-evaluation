@@ -1,7 +1,9 @@
 import type { JSX } from 'react'
 
+import { useQuery } from '@tanstack/react-query'
+
+import { sessionQueryOptions } from '@/api/auth'
 import { dashboardRoute } from '@/routes/router'
-import { ROLE_ROUTE_MAP } from '@/routes/role-route-map'
 
 const ROLE_LABELS = {
   student: 'Student Dashboard',
@@ -12,7 +14,12 @@ const ROLE_LABELS = {
 } as const
 
 export default function DashboardRoleView(): JSX.Element {
-  const session = dashboardRoute.useLoaderData()
+  const initialSession = dashboardRoute.useLoaderData()
+  const { data: session = initialSession } = useQuery({
+    ...sessionQueryOptions(),
+    initialData: initialSession,
+    enabled: false,
+  })
   const title = ROLE_LABELS[session.role]
 
   return (
@@ -23,7 +30,7 @@ export default function DashboardRoleView(): JSX.Element {
           This area is reserved for authenticated users. Placeholder content appears until the
           dashboard experience is built for the <code>{session.role}</code> role. You are routed
           here because your primary role maps to{' '}
-          <span className="font-medium">{ROLE_ROUTE_MAP[session.role]}</span>.
+          <span className="font-medium">{session.redirectPath}</span>.
         </p>
       </header>
       <div className="rounded-lg border border-dashed border-muted-foreground/40 bg-muted/30 px-4 py-6 text-sm text-muted-foreground">

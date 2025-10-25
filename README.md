@@ -250,6 +250,13 @@ Use these quick checks whenever you set up a new machine or refresh the stack:
 5. `docker compose -f infra/docker-compose.dev.yml exec redis redis-cli -a "$REDIS_PASSWORD" ping` — ensures Redis auth is enforced.
 6. (Optional) `make logs-worker` and enqueue a sample job to confirm the RQ worker consumes queue items (`infra/README.md` shows sample commands).
 
+## Authentication Flow (Login & Logout)
+
+- **Backend contract** – `/api/v1/auth/login` and `/api/v1/auth/pin/verify` both return a `redirectPath` that reflects the user’s primary role (student, faculty, dept head, university admin, super admin). `/api/v1/auth/session` mirrors the same shape and is the source of truth for role/tenant/redirect data.
+- **Frontend login sequence** – After a successful login or PIN verification, the client calls `clearAuthSessionCache(queryClient)` and `router.clearCache()`, then refetches `sessionQueryOptions()` and navigates with `replace: true` to `session.redirectPath`. This guarantees every redirect is based on the newest session rather than any leftover cache entry.
+- **Logout sequence** – `resetAuthEnvironment({ queryClient, router })` runs immediately after `/api/v1/auth/logout`, cancelling in-flight queries, clearing the QueryClient, and dropping all cached router matches before redirecting to `/login`. This prevents the next user from inheriting a stale dashboard loader.
+- **Caching guardrails** – The `["auth","session"]` query and `/dashboard` routes use `gcTime: 0`, so they are evicted as soon as they become inactive. Always fetch `sessionQueryOptions()` (instead of trusting the login payload) when you need the authoritative redirect.
+
 ## Docker (Local Development)
 
 You can run the entire stack with Docker once environment files are prepared:
@@ -269,89 +276,109 @@ Under the hood this wraps `docker compose -f infra/docker-compose.dev.yml up --b
 
 ## Configuration (Environment)
 
-Environment files follow a layered convention:
+Environment config follows a layered convention:
 
--   `.env.example` — committed template; copy to `.env` (local) or other targets and fill in real secrets.
--   `.env` — developer-local defaults. Keep this gitignored and tailored to your workstation (e.g., localhost DB).
--   `.env.docker` — overrides consumed by `infra/docker-compose*.yml` to swap hosts (e.g., `db`, `redis`) while reusing the same base values from `.env`.
-    -   Tip: set `AUTH_COOKIE_SECURE=false` here for local HTTP Compose runs; leave it `true` (default) for HTTPS environments.
--   (optional) `.env.prod` — deploy-time secrets for VPS or CI/CD; reference it in Compose or secret stores.
--   `infra/.env` — compose-level secrets for the MySQL container (`MYSQL_*` variables). An example is provided in `infra/.env.example`; copy and adjust per environment.
+1. Copy `backend/.env.example`, `frontend/.env.example`, and `infra/.env.example` to their `.env` counterparts.
+2. Adjust values for your machine (or deployment) and keep those `.env` files gitignored.
+3. When using Docker Compose, `.env` and `.env.docker` are loaded (in that order) so you can override only what changes inside containers.
 
-Docker Compose loads both `.env` and `.env.docker` (in that order) for the backend and frontend, so containerized runs stay aligned with local defaults while swapping only the values that differ in-network.
+The tables below describe every supported variable so humans (and tooling) know exactly what to supply.
 
-Backend (`backend/.env`):
+### Backend (`backend/.env`)
 
--   Database (async runtime, sync migrations)
+#### Database & Core Secrets
 
-    -   `DATABASE_URL` = `mysql+aiomysql://user:pass@host:3306/dbname?charset=utf8mb4`
-    -   `ALEMBIC_DATABASE_URL` = `mysql+pymysql://user:pass@host:3306/dbname?charset=utf8mb4`
-    -   Note: runtime uses async (`aiomysql`); Alembic uses sync (`pymysql`).
+| Variable | Description | Example |
+| --- | --- | --- |
+| `DATABASE_URL` | Async SQLAlchemy URL used by the FastAPI app. Use the `mysql+aiomysql` driver. | `mysql+aiomysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4` |
+| `ALEMBIC_DATABASE_URL` | Sync SQLAlchemy URL used by Alembic migrations (`mysql+pymysql`). Must point to the same DB as `DATABASE_URL`. | `mysql+pymysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4` |
+| `SECRET_KEY` | Long random string used for signing/cryptography. Generate with `python -c "import secrets; print(secrets.token_hex(32))"`. | `b1fa...` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Legacy JWT lifetime (minutes). Keep `>=60` as a fallback for FastAPI Users flows that still mint JWTs. | `60` |
 
--   Redis / Secrets / Auth
+#### Redis, Auth Cookies, and URLs
 
-    -   `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_PASSWORD`
-    -   `REDIS_URL` = full DSN (`redis://:password@host:port/db`). Docker Compose injects this for containers; set it explicitly for local runs that need Redis auth.
-    -   `SECRET_KEY` = long random string
-    -   `ACCESS_TOKEN_EXPIRE_MINUTES` = e.g., `60`
-    -   `AUTH_COOKIE_SECURE` = `true|false` (set to `false` for local HTTP dev; leave `true` for HTTPS deployments)
-    -   `AUTH_COOKIE_DOMAIN` = optional domain override for auth cookies (leave blank for host-only)
+| Variable | Description | Example |
+| --- | --- | --- |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_PASSWORD` | Low-level Redis connection pieces for throttling + session storage. Keep `REDIS_PASSWORD` strong; match Compose values. | `localhost`, `6379`, `0`, `change-me` |
+| `REDIS_URL` | Full DSN that overrides the host/port/db vars when set (useful for Docker). | `redis://:change-me@localhost:6379/0` |
+| `AUTH_COOKIE_SECURE` | `true` in HTTPS environments so cookies require TLS, `false` when testing on `http://localhost`. | `false` |
+| `AUTH_COOKIE_DOMAIN` | Optional domain suffix for cookies (leave blank for host-only). | `.example.edu` |
+| `CORS_ORIGINS` | JSON array or comma-separated list of allowed origins. | `["http://localhost:5173","http://frontend:5173"]` |
+| `FRONTEND_BASE_URL` | Base URL used to build password-reset links and redirects. | `http://localhost:5173` |
 
--   CORS / URLs
+#### Mail (fastapi-mail)
 
-    -   `CORS_ORIGINS` = `["http://localhost:5173","http://frontend:5173"]`
-    -   (optional) `FRONTEND_BASE_URL` = `http://localhost:5173`
+| Variable | Description | Example |
+| --- | --- | --- |
+| `MAIL_SERVER` / `MAIL_PORT` | SMTP host/port. Use 587 for STARTTLS or 465 for implicit SSL. | `smtp.gmail.com`, `587` |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` | SMTP credentials. Leave blank for unauthenticated relays. | `noreply@example.com`, `app-password` |
+| `MAIL_FROM` / `MAIL_FROM_NAME` | Default sender email + display name. Required for reset emails. | `no-reply@example.com`, `Proficiency` |
+| `MAIL_TLS` | `true` = STARTTLS, `false` = implicit SSL. | `true` |
 
--   Mail (fastapi-mail)
+#### Rate Limiting & Throttling
 
-    -   `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`
-    -   `MAIL_FROM` (e.g., `no-reply@example.com`)
-    -   `MAIL_FROM_NAME` (optional display name)
-    -   `MAIL_TLS` = `true|false` (defaults to `true`; set `false` for implicit SSL/TLS servers)
+| Variable | Description | Example |
+| --- | --- | --- |
+| `RATE_LIMIT` | Default SlowAPI ceiling applied globally (format `requests/window`). | `100/minute` |
+| `AUTH_LOGIN_RATE_LIMIT` | SlowAPI rate limit for `/auth/login`. | `10/minute` |
+| `AUTH_FORGOT_PASSWORD_RATE_LIMIT` | SlowAPI rate limit for `/auth/forgot-password`. | `5/minute` |
+| `AUTH_PIN_VERIFY_RATE_LIMIT` | SlowAPI rate limit for `/auth/pin/verify`. | `10/minute` |
+| `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` | Rolling window + max failures per user identifier before delays kick in. | `300`, `5` |
+| `AUTH_LOGIN_IP_WINDOW_SECONDS` / `AUTH_LOGIN_IP_THRESHOLD` | Same concept but keyed by client IP. | `300`, `20` |
+| `AUTH_LOGIN_DELAY_BASE_SECONDS` / `AUTH_LOGIN_DELAY_CAP_SECONDS` | Progressive delay curve (quadratic) and its cap. | `15`, `900` |
+| `AUTH_LOGIN_LOCK_THRESHOLD` / `AUTH_LOGIN_LOCK_DURATION_SECONDS` | Hard-lock trigger count and lock duration (seconds) within the 24h safety window. | `25`, `1800` |
 
--   Rate Limiting
+#### Session & Remember-me Controls
 
-    -   `RATE_LIMIT` = e.g., `100/minute`
+| Variable | Description | Example |
+| --- | --- | --- |
+| `AUTH_ACCESS_SESSION_TTL_SECONDS` | TTL for the short-lived auth cookie stored in Redis (session token). | `600` |
+| `AUTH_PERSISTENT_SESSION_TTL_SECONDS` | TTL for the remember-me cookie + persistent token. | `2592000` (30 days) |
+| `AUTH_LEGACY_COOKIE_GRACE_SECONDS` | Window during which legacy JWT cookies remain valid while users migrate to the Redis-backed session. | `604800` (7 days) |
 
--   External AI (core feature)
+#### AI / ML / Model Paths
 
-    -   `GOOGLE_GENAI_API_KEY` = API key for Google GenAI (Gemini)
-    -   `GEMINI_DEFAULT_MODEL` = e.g., `gemini-2.5-flash-lite`
-    -   Note: Some integrations use `GOOGLE_API_KEY` or `GEMINI_API_KEY`; use the name your client library expects.
+| Variable | Description | Example |
+| --- | --- | --- |
+| `GOOGLE_GENAI_API_KEY` | API key for Gemini/Google GenAI requests (if enabled). | `ai...` |
+| `GEMINI_DEFAULT_MODEL` | Model name passed to the GenAI client. | `gemini-2.5-flash-lite` |
+| `ONNX_MODEL_DIR` | Directory for ONNX exports. | `backend/models/sentiment/onnx` |
+| `HF_HOME`, `TRANSFORMERS_CACHE` | HuggingFace cache directories (optional). | `.cache/huggingface`, `.cache/transformers` |
+| `SENTIMENT_MODEL_NAME` | Base transformer name for sentiment analysis. | `AmaanP314/youtube-xlm-roberta-base-sentiment-multilingual` |
+| `SENTIMENT_MODEL_CACHE_DIR` / `SENTIMENT_FINETUNE_OUTPUT_DIR` / `SENTIMENT_TRAINING_DATA_DIR` | Local folders for checkpoints, fine-tuning output, and training datasets. | `backend/models/sentiment/...` |
+| `SENTIMENT_ONNX_MODEL_PATH` / `SENTIMENT_ONNX_QUANTIZED_PATH` | Absolute or relative paths to ONNX exports. | `backend/models/sentiment/onnx/model.onnx` |
+| `KEYWORD_MODEL_NAME` | Optional keyword extractor identifier. | *(blank or model name)* |
+| `KEYWORD_EMBEDDER_MODEL_NAME` | Sentence-transformer used for keyword embeddings. | `sentence-transformers/paraphrase-xlm-r-multilingual-v1` |
 
--   Local AI/ML & ONNX
+#### Logging
 
-    -   `ONNX_MODEL_DIR` = base directory for ONNX models (CPU)
-    -   `HF_HOME`, `TRANSFORMERS_CACHE` = cache directories (optional)
-    -   `SENTIMENT_MODEL_NAME` = e.g., `AmaanP314/youtube-xlm-roberta-base-sentiment-multilingual`
-    -   `SENTIMENT_MODEL_CACHE_DIR`, `SENTIMENT_FINETUNE_OUTPUT_DIR`, `SENTIMENT_TRAINING_DATA_DIR`
-    -   `SENTIMENT_ONNX_MODEL_PATH`, `SENTIMENT_ONNX_QUANTIZED_PATH`
-    -   `KEYWORD_MODEL_NAME` (optional), `KEYWORD_EMBEDDER_MODEL_NAME` = e.g., `sentence-transformers/paraphrase-xlm-r-multilingual-v1`
+| Variable | Description | Example |
+| --- | --- | --- |
+| `LOG_LEVEL` | Python logging level for the API. | `INFO` |
 
--   Logging
-    -   `LOG_LEVEL` = `INFO|DEBUG|WARNING`
+### Frontend (`frontend/.env`)
 
-Frontend (`frontend/.env`):
+| Variable | Description | Example |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | Base URL for API requests. Append `/api` if your backend exposes the prefix. | `http://localhost:8000` |
+| `VITE_APP_NAME` | Text label shown in public components (footer, titles). | `Proficiency` |
+| `VITE_ENABLE_QUERY_DEVTOOLS` | `true` to include the TanStack Query DevTools overlay in dev builds. | `false` |
+| `VITE_ENABLE_ROUTER_DEVTOOLS` | `true` to include the TanStack Router DevTools overlay. | `false` |
 
--   `VITE_API_BASE_URL` = `http://localhost:8000` (append `/api` if your backend is prefixed)
--   `VITE_APP_NAME` = `Proficiency`
--   (optional) `VITE_ENABLE_QUERY_DEVTOOLS` = `true|false`
--   (optional) `VITE_ENABLE_ROUTER_DEVTOOLS` = `true|false`
--   (optional) `VITE_REDIS_ENABLED` = `true|false` (toggle UI that depends on background jobs)
+### Docker Compose / Infra (`infra/.env`)
 
-Database timezones (Docker MySQL):
+| Variable | Description | Example |
+| --- | --- | --- |
+| `MYSQL_ROOT_PASSWORD` | Root password for the dev MySQL container. Needed for `make db-tz-load`. | `root` |
+| `MYSQL_DATABASE` | Default schema created in the container. Must match the DB names referenced in backend `.env`. | `proficiency_database` |
+| `MYSQL_USER` / `MYSQL_PASSWORD` | Application-level DB credentials. Mirror them in `DATABASE_URL`. | `proficiency`, `proficiency` |
+| `REDIS_PASSWORD` | Password injected into the Redis container. Copy the same value to `backend/.env`. | `change-me` |
 
--   Time zone tables are preloaded on first boot of the container image shipped in `infra/db`.
--   If you reuse an older volume or need to refresh the data, run `make db-tz-load` and confirm with `make db-tz-check` (override the root password via `MYSQL_ROOT_PASSWORD=... make db-tz-load` / `make db-tz-check` if you changed it).
+### Additional Notes
 
-RQ worker & Redis security
-
--   Redis now requires authentication; set a strong `REDIS_PASSWORD` in `infra/.env` and mirror it in `backend/.env`/`.env.docker`.
--   Docker Compose injects a `REDIS_URL` built from those credentials so the API and worker containers connect successfully; if you run services outside Compose, set the same DSN manually.
--   The `worker` service (added via Compose) consumes the same env files as the API; scale it with `docker compose ... up --scale worker=2` as needed.
--   To inspect Redis, use `docker compose ... exec db redis-cli -a $REDIS_PASSWORD` or a GUI pointing to `localhost:6379` with password auth.
-
-Secrets shown in examples are placeholders. Do not commit real credentials.
+- Docker MySQL images in `infra/db` already contain timezone data. If you reuse an old volume, run `make db-tz-load` then `make db-tz-check`.
+- The Redis service requires authentication. Keep `REDIS_PASSWORD`/`REDIS_URL` in sync across backend, worker, and infra files.
+- Secrets shown in any example files are placeholders—never commit real credentials.
 
 ---
 

@@ -8,6 +8,8 @@ import LoginRoute from '@/routes/public/login'
 import { renderWithQueryClient } from './utils'
 
 const navigateMock = vi.fn()
+const invalidateMock = vi.fn().mockResolvedValue(undefined)
+const clearCacheMock = vi.fn()
 const routerStateMock = { location: { state: undefined as { from?: string } | undefined } }
 
 vi.mock('@tanstack/react-router', () => ({
@@ -18,11 +20,14 @@ vi.mock('@tanstack/react-router', () => ({
   ),
   useNavigate: () => navigateMock,
   useRouterState: () => routerStateMock,
+  useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
 describe('Login sign-up eligibility modal', () => {
   beforeEach(() => {
     navigateMock.mockClear()
+    invalidateMock.mockClear()
+    clearCacheMock.mockClear()
     routerStateMock.location.state = undefined
   })
 

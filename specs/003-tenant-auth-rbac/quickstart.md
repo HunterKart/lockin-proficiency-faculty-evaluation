@@ -61,6 +61,17 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 - PIN verify: `AUTH_PIN_VERIFY_RATE_LIMIT` (default `10/minute`)
 - Global fallback: `RATE_LIMIT` (default `100/minute`)
 
+## 7) Session + throttling knobs
+- Session cookies:
+  - `AUTH_ACCESS_SESSION_TTL_SECONDS` = short-lived auth cookie TTL (default 600 seconds)
+  - `AUTH_PERSISTENT_SESSION_TTL_SECONDS` = remember-me duration (default 30 days)
+  - `AUTH_LEGACY_COOKIE_GRACE_SECONDS` = legacy JWT grace window (default 7 days) while rolling out Redis sessions
+- Login throttling (per `.env`):
+  - `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` (default 5 attempts / 5 minutes)
+  - `AUTH_LOGIN_IP_WINDOW_SECONDS` / `AUTH_LOGIN_IP_THRESHOLD` (default 20 attempts / 5 minutes)
+  - `AUTH_LOGIN_DELAY_BASE_SECONDS` / `AUTH_LOGIN_DELAY_CAP_SECONDS` (default 15s base, 900s cap)
+  - `AUTH_LOGIN_LOCK_THRESHOLD` / `AUTH_LOGIN_LOCK_DURATION_SECONDS` (default 25 failures triggers 30-minute lock)
+
 ## Notes
 - Neutral copy and rate limiting apply; throttling ladder uses a rolling 60-minute window with a 24-hour safety ceiling.
 - Password reset invalidates all sessions using the `token_version` strategy.

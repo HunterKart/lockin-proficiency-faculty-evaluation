@@ -23,13 +23,15 @@ from app.core.config import settings
 from app.db.session import get_session
 from app.models.user import User, UserStatus
 from app.models.verification_token import VerificationIntent, VerificationToken
+from app.services.auth import session_store as session_store_module
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.email import get_auth_email_sender
-from app.services.auth.throttling import get_redis_client
+from app.services.auth.session_store import AuthSessionStore
+from app.services.auth.strategy import AuthSessionStrategy
 
-DEFAULT_SESSION_TTL_SECONDS = settings.access_token_expire_minutes * 60
+DEFAULT_SESSION_TTL_SECONDS = settings.auth_access_session_ttl_seconds
 AUTH_COOKIE_NAME = 'proficiency-auth'
-SESSION_MAPPING_PREFIX = 'auth:sessions'
+REMEMBER_COOKIE_NAME = 'proficiency-remember'
 
 logger = logging.getLogger(__name__)
 
@@ -312,13 +314,9 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
     async def clear_user_sessions(self, user_id: int) -> None:
         """Clear any cached session mappings for the given user."""
 
+        store: AuthSessionStore = session_store_module.get_session_store()
         try:
-            client = get_redis_client()
-        except Exception:  # pragma: no cover - redis misconfiguration
-            return
-
-        try:
-            await client.delete(f'{SESSION_MAPPING_PREFIX}:{user_id}')
+            await store.clear_user_sessions(user_id)
         except Exception as exc:  # pragma: no cover - defensive logging
             logger.warning(
                 'auth_sessions.clear_failed',
@@ -364,16 +362,21 @@ cookie_transport = CookieTransport(
 )
 
 
-def get_jwt_strategy(lifetime_seconds: int = DEFAULT_SESSION_TTL_SECONDS) -> JWTStrategy:
-    """Construct a JWT strategy for the configured secret."""
+def get_session_strategy() -> AuthSessionStrategy:
+    """Construct the session-backed authentication strategy."""
 
-    return JWTStrategy(secret=settings.secret_key, lifetime_seconds=lifetime_seconds)
+    legacy = JWTStrategy(secret=settings.secret_key, lifetime_seconds=None)
+    return AuthSessionStrategy(
+        session_store=session_store_module.get_session_store(),
+        legacy_strategy=legacy,
+        legacy_grace_seconds=settings.auth_legacy_cookie_grace_seconds,
+    )
 
 
 auth_backend = AuthenticationBackend(
-    name='cookie',
+    name='session',
     transport=cookie_transport,
-    get_strategy=get_jwt_strategy,
+    get_strategy=get_session_strategy,
 )
 
 
@@ -392,3 +395,4 @@ fastapi_users = FastAPIUsers[User, int](
 
 current_active_user = fastapi_users.current_user(active=True)
 current_superuser = fastapi_users.current_user(active=True, superuser=True)
+optional_active_user = fastapi_users.current_user(optional=True, active=True)

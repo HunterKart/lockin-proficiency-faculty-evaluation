@@ -5,12 +5,16 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { SessionResponse } from '@/api/auth'
+import { SESSION_QUERY_KEY } from '@/api/auth'
 import LoginRoute from '@/routes/public/login'
 
 import { server } from './msw/server'
 import { renderWithQueryClient } from './utils'
 
 const navigateMock = vi.fn()
+const invalidateMock = vi.fn().mockResolvedValue(undefined)
+const clearCacheMock = vi.fn()
 const routerStateMock = {
   location: { state: undefined as { resetSuccess?: boolean } | undefined },
 }
@@ -23,11 +27,14 @@ vi.mock('@tanstack/react-router', () => ({
   ),
   useNavigate: () => navigateMock,
   useRouterState: () => routerStateMock,
+  useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
 describe('Elevated login PIN flow', () => {
   beforeEach(() => {
     navigateMock.mockReset()
+    invalidateMock.mockClear()
+    clearCacheMock.mockClear()
     window.localStorage.clear()
     routerStateMock.location.state = undefined
   })
@@ -43,12 +50,33 @@ describe('Elevated login PIN flow', () => {
         ),
       ),
       http.post('http://localhost:8000/api/v1/auth/pin/verify', async () =>
-        HttpResponse.json({ role: 'super_admin', tenantId: 1 }, { status: 200 }),
+        HttpResponse.json(
+          { role: 'super_admin', tenantId: 1, redirectPath: '/dashboard/super-admin' },
+          { status: 200 },
+        ),
+      ),
+      http.get('http://localhost:8000/api/v1/auth/session', async () =>
+        HttpResponse.json(
+          {
+            userId: 10,
+            role: 'super_admin',
+            tenantId: 1,
+            redirectPath: '/dashboard/super-admin',
+          },
+          { status: 200 },
+        ),
       ),
     )
 
     const user = userEvent.setup()
-    renderWithQueryClient(<LoginRoute />)
+    const { queryClient } = renderWithQueryClient(<LoginRoute />)
+    const previousSession: SessionResponse = {
+      userId: 42,
+      role: 'student',
+      tenantId: 1,
+      redirectPath: '/dashboard/student',
+    }
+    queryClient.setQueryData(SESSION_QUERY_KEY, previousSession)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'admin@example.edu')
     await user.type(screen.getByLabelText(/Password/i), 'SecurePass!2')
@@ -63,7 +91,9 @@ describe('Elevated login PIN flow', () => {
     await user.type(screen.getByLabelText(/^PIN$/i), '123456')
     await user.click(screen.getByRole('button', { name: /Verify PIN/i }))
 
-    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/super-admin' }))
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/super-admin', replace: true }),
+    )
   })
 
   it('shows neutral error when PIN verification fails', async () => {
@@ -76,7 +106,7 @@ describe('Elevated login PIN flow', () => {
           {
             error: {
               code: 'AUTH_NEUTRAL',
-              message: 'Invalid credentials or not allowed at this time.',
+              message: 'Invalid credentials or not authorized.',
             },
             requestId: 'pin-test',
           },
@@ -96,7 +126,7 @@ describe('Elevated login PIN flow', () => {
     await user.type(screen.getByLabelText(/^PIN$/i), '000000')
     await user.click(screen.getByRole('button', { name: /Verify PIN/i }))
 
-    await screen.findByText(/Invalid PIN or not allowed at this time./i)
+    await screen.findByText(/Invalid PIN or not authorized/i)
     expect(navigateMock).not.toHaveBeenCalled()
   })
 })

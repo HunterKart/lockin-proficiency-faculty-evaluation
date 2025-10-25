@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from http.cookies import SimpleCookie
+
 import pytest
 from app.models.user import User
 from fastapi import status
@@ -18,6 +21,7 @@ async def test_session_requires_authentication(api_client: AsyncClient) -> None:
 async def test_session_returns_user_context(
     api_client: AsyncClient,
     student_user: tuple[User, str],
+    session_store_instance,
 ) -> None:
     api_client.cookies.clear()
     user, password = student_user
@@ -39,16 +43,28 @@ async def test_session_returns_user_context(
     morsel = _parse_auth_cookie(cookie_header)
     assert morsel is not None
 
-    api_client.cookies.set('proficiency-auth', morsel.value)
-    response = await api_client.get('/api/v1/auth/session')
-    assert response.status_code == status.HTTP_200_OK
+    # Debug: ensure session stored
+    stored = await session_store_instance.fetch_session(morsel.value)
+    assert stored is not None
+    assert stored.access_expires_at > datetime.now(tz=UTC)
+    assert stored.token_version == student_user[0].token_version
+    assert api_client.cookies.get('proficiency-auth') == morsel.value
+    response = await api_client.get(
+        '/api/v1/auth/session',
+        headers={'Cookie': f'proficiency-auth={morsel.value}'},
+    )
+    assert response.status_code == status.HTTP_200_OK, response.json()
 
     payload = response.json()
     assert payload == {
         'userId': user.id,
         'role': 'student',
         'tenantId': user.university_id,
+        'redirectPath': '/dashboard/student',
     }
+    assert response.headers['Cache-Control'] == 'no-store'
+    assert response.headers['Pragma'] == 'no-cache'
+    assert 'Cookie' in response.headers['Vary']
     api_client.cookies.clear()
 
 
@@ -89,9 +105,85 @@ async def test_logout_clears_session_cookie(
         header.startswith('proficiency-auth=') and 'Max-Age=0' in header
         for header in logout_cookies
     ), 'Expected logout to expire the auth cookie.'
+    assert any(
+        header.startswith('proficiency-remember=') and 'Max-Age=0' in header
+        for header in logout_cookies
+    ), 'Expected logout to expire the persistent cookie.'
     remaining_cookie = api_client.cookies.get('proficiency-auth')
     assert remaining_cookie in (None, ''), 'Cookie jar should be cleared after logout.'
 
     session_response = await api_client.get('/api/v1/auth/session')
     assert session_response.status_code == status.HTTP_401_UNAUTHORIZED
     api_client.cookies.clear()
+
+
+@pytest.mark.asyncio
+async def test_session_refreshes_access_cookie_from_persistent_token(
+    api_client: AsyncClient,
+    student_user: tuple[User, str],
+) -> None:
+    api_client.cookies.clear()
+    user, password = student_user
+
+    login_response = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': password, 'rememberMe': True},
+    )
+    assert login_response.status_code == status.HTTP_200_OK
+    auth_cookie_header = next(
+        (
+            value
+            for value in login_response.headers.get_list('set-cookie')
+            if value.startswith('proficiency-auth=')
+        ),
+        '',
+    )
+    remember_cookie_header = next(
+        (
+            value
+            for value in login_response.headers.get_list('set-cookie')
+            if value.startswith('proficiency-remember=')
+        ),
+        '',
+    )
+    assert auth_cookie_header and remember_cookie_header
+    auth_cookie = _parse_auth_cookie(auth_cookie_header)
+    assert auth_cookie is not None
+    original_auth_value = auth_cookie.value
+
+    remember_cookie = SimpleCookie()
+    remember_cookie.load(remember_cookie_header)
+    persistent_value = remember_cookie['proficiency-remember'].value
+
+    # Simulate expired access cookie
+    api_client.cookies.set('proficiency-remember', persistent_value)
+    api_client.cookies.pop('proficiency-auth', None)
+
+    response = await api_client.get('/api/v1/auth/session')
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()['redirectPath'] == '/dashboard/student'
+    refresh_auth_header = next(
+        (
+            value
+            for value in response.headers.get_list('set-cookie')
+            if value.startswith('proficiency-auth=')
+        ),
+        '',
+    )
+    assert refresh_auth_header
+    refreshed_cookie = _parse_auth_cookie(refresh_auth_header)
+    assert refreshed_cookie is not None
+    assert refreshed_cookie.value != original_auth_value
+
+    refreshed_remember_header = next(
+        (
+            value
+            for value in response.headers.get_list('set-cookie')
+            if value.startswith('proficiency-remember=')
+        ),
+        '',
+    )
+    assert refreshed_remember_header
+    assert 'Max-Age' in refreshed_remember_header
+    assert response.headers['Cache-Control'] == 'no-store'
+    assert 'Cookie' in response.headers['Vary']

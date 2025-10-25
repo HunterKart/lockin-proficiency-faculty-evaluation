@@ -34,6 +34,7 @@ export type ResetPasswordPayload = {
 export type LoginSuccessResponse = {
   role: RoleName
   tenantId: number
+  redirectPath: string
 }
 
 export type PinChallengeResponse = {
@@ -120,6 +121,7 @@ export type SessionResponse = {
   userId: number
   role: RoleName
   tenantId: number
+  redirectPath: string
 }
 
 export class UnauthorizedError extends Error {
@@ -137,7 +139,7 @@ export function sessionQueryOptions(): QueryOptions<SessionResponse, unknown> {
     queryFn: fetchSession,
     retry: false,
     staleTime: 0,
-    gcTime: 1000 * 60,
+    gcTime: 0,
   }
 }
 

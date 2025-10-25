@@ -3,84 +3,75 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from app.services.auth.throttling import (
-    HARD_LOCK_AFTER,
+from app.core.config import settings
+from app.services.auth.throttling import AuthThrottlingService
+from app.services.auth.throttling_legacy import (
     THROTTLE_LADDER,
-    THROTTLE_STORAGE_TTL_SECONDS,
-    THROTTLE_WINDOW_SECONDS,
-    AuthThrottlingService,
 )
-
-
-class DummyRedis:
-    """Minimal async Redis stub for throttling tests."""
-
-    def __init__(self) -> None:
-        self.storage: dict[str, dict[str, str]] = {}
-
-    async def hgetall(self, key: str) -> dict[str, str]:
-        return self.storage.get(key, {}).copy()
-
-    async def hset(self, key: str, mapping: dict[str, object]) -> None:
-        bucket = self.storage.setdefault(key, {})
-        bucket.update({k: str(v) for k, v in mapping.items()})
-
-    async def expire(self, key: str, ttl: int) -> None:  # pragma: no cover - noop placeholder
-        bucket = self.storage.setdefault(key, {})
-        bucket['_ttl'] = str(ttl)
-
-    async def delete(self, key: str) -> None:
-        self.storage.pop(key, None)
+from tests.conftest import FakeRedis
 
 
 @pytest.mark.asyncio
 async def test_progressive_delays_follow_ladder() -> None:
-    redis = DummyRedis()
+    redis = FakeRedis()
     service = AuthThrottlingService(client=redis)
-    namespace = 'login'
-    identifier = '1'
+    user_identifier = '1'
 
     delays: list[int | None] = []
-    for _ in range(len(THROTTLE_LADDER)):
-        state = await service.register_failure(namespace, identifier)
-        delays.append(state.retry_after_seconds)
+    total_attempts = settings.auth_login_username_threshold + len(THROTTLE_LADDER)
+    for _ in range(total_attempts):
+        decision = await service.register_login_failure(
+            user_identifier=user_identifier,
+            ip_identifier=None,
+        )
+        delays.append(decision.retry_after_seconds)
 
-    expected = THROTTLE_LADDER
-    for observed, target in zip(delays, expected, strict=True):
+    for index, over in enumerate(
+        range(1, len(THROTTLE_LADDER) + 1), start=settings.auth_login_username_threshold
+    ):
+        observed = delays[index]
+        expected_delay = min(
+            settings.auth_login_delay_base_seconds * (over**2),
+            settings.auth_login_delay_cap_seconds,
+        )
         assert observed is not None
-        assert target - 1 <= observed <= target  # allow rounding deltas
+        assert expected_delay - 1 <= observed <= expected_delay
 
 
 @pytest.mark.asyncio
 async def test_quiet_window_resets_ladder() -> None:
-    redis = DummyRedis()
+    redis = FakeRedis()
     service = AuthThrottlingService(client=redis)
-    namespace = 'login'
-    identifier = '2'
+    user_identifier = '2'
 
-    await service.register_failure(namespace, identifier)
+    await service.register_login_failure(user_identifier=user_identifier, ip_identifier=None)
 
-    key = f'auth:throttle:{namespace}:{identifier}'
-    quiet_time = datetime.now(tz=UTC) - timedelta(seconds=THROTTLE_WINDOW_SECONDS + 5)
-    bucket = redis.storage[key]
+    key = f'auth:throttle:login:user:{user_identifier}'
+    quiet_time = datetime.now(tz=UTC) - timedelta(
+        seconds=settings.auth_login_username_window_seconds + 5
+    )
+    bucket = redis.hash_store[key]
     bucket['last_failure_at'] = str(quiet_time.timestamp())
 
-    state = await service.register_failure(namespace, identifier)
-    assert state.retry_after_seconds is not None
-    assert state.retry_after_seconds <= THROTTLE_LADDER[0]
+    decision = await service.register_login_failure(
+        user_identifier=user_identifier, ip_identifier=None
+    )
+    assert decision.retry_after_seconds is None
 
 
 @pytest.mark.asyncio
 async def test_hard_lock_after_ceiling() -> None:
-    redis = DummyRedis()
+    redis = FakeRedis()
     service = AuthThrottlingService(client=redis)
-    namespace = 'login'
-    identifier = '3'
+    user_identifier = '3'
 
-    for _ in range(HARD_LOCK_AFTER):
-        state = await service.register_failure(namespace, identifier)
+    for _ in range(settings.auth_login_lock_threshold):
+        decision = await service.register_login_failure(
+            user_identifier=user_identifier,
+            ip_identifier=None,
+        )
 
-    assert state.locked_until is not None
-    assert state.is_locked
-    assert state.retry_after_seconds is not None
-    assert state.retry_after_seconds >= THROTTLE_STORAGE_TTL_SECONDS - 5
+    assert decision.lock_until is not None
+    assert not decision.allowed
+    assert decision.retry_after_seconds is not None
+    assert decision.retry_after_seconds >= settings.auth_login_lock_duration_seconds - 5

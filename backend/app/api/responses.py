@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.schemas.common import ErrorDetail, ErrorResponse
 
-NEUTRAL_AUTH_ERROR_MESSAGE = 'Invalid credentials or not allowed at this time.'
+NEUTRAL_AUTH_ERROR_MESSAGE = 'Invalid credentials or not authorized.'
 NEUTRAL_AUTH_ERROR_CODE = 'AUTH_NEUTRAL'
 
 

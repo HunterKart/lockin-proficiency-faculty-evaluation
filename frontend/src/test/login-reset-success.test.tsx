@@ -7,6 +7,8 @@ import LoginRoute from '@/routes/public/login'
 import { renderWithQueryClient } from './utils'
 
 const navigateMock = vi.fn()
+const invalidateMock = vi.fn().mockResolvedValue(undefined)
+const clearCacheMock = vi.fn()
 const routerStateMock = {
   location: {
     state: { resetSuccess: true } as { resetSuccess?: boolean } | undefined,
@@ -21,6 +23,7 @@ vi.mock('@tanstack/react-router', () => ({
   ),
   useNavigate: () => navigateMock,
   useRouterState: () => routerStateMock,
+  useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
 describe('LoginRoute reset success messaging', () => {
