@@ -1,16 +1,26 @@
-import { Outlet, useRouterState } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { sessionQueryOptions, UnauthorizedError, type SessionResponse } from '@/api/auth'
 
 import PublicFooter from '@/components/layout/PublicFooter'
 import PublicHeader from '@/components/layout/PublicHeader'
 import TermsModal from '@/components/legal/TermsModal'
+import {
+  clearAuthSessionCache,
+  clearLogoutPending,
+  isLogoutPending,
+  resetAuthEnvironment,
+} from '@/lib/auth-cache'
+import { publicPaths } from '@/routes/paths'
 
 export default function AppShell() {
   const [termsOpen, setTermsOpen] = useState(false)
   const { location } = useRouterState()
+  const navigate = useNavigate()
+  const router = useRouter()
+  const queryClient = useQueryClient()
   const sessionQuery = useQuery({
     ...sessionQueryOptions(),
     refetchOnMount: true,
@@ -38,6 +48,73 @@ export default function AppShell() {
   const isAuthRoute = authPrefixes.some((prefix) => location.pathname.startsWith(prefix))
   const isDashboardRoute = location.pathname.startsWith('/dashboard')
   const shouldGateDashboard = isDashboardRoute && authStatus === 'checking'
+  const landingRedirectRef = useRef(false)
+  const logoutRedirectRef = useRef(false)
+  const prevAuthStatusRef = useRef(authStatus)
+  const lastSessionDataAtRef = useRef(0)
+
+  useEffect(() => {
+    const prevStatus = prevAuthStatusRef.current
+    prevAuthStatusRef.current = authStatus
+
+    if (authStatus !== 'authenticated' || !sessionQuery.data) {
+      landingRedirectRef.current = false
+      if (authStatus === 'unauthenticated') {
+        lastSessionDataAtRef.current = 0
+        clearLogoutPending()
+      }
+      return
+    }
+
+    if (isLogoutPending()) {
+      lastSessionDataAtRef.current = sessionQuery.dataUpdatedAt ?? lastSessionDataAtRef.current
+      return
+    }
+
+    const dataUpdatedAt = sessionQuery.dataUpdatedAt ?? 0
+    if (dataUpdatedAt === 0 || dataUpdatedAt === lastSessionDataAtRef.current) {
+      return
+    }
+
+    if (prevStatus === 'authenticated') {
+      landingRedirectRef.current = false
+      lastSessionDataAtRef.current = dataUpdatedAt
+      return
+    }
+
+    const redirectPath = sessionQuery.data.redirectPath
+    const onLandingRoute =
+      location.pathname === publicPaths.home || location.pathname === publicPaths.login
+    if (!onLandingRoute) {
+      landingRedirectRef.current = false
+      lastSessionDataAtRef.current = dataUpdatedAt
+      return
+    }
+    if (landingRedirectRef.current) {
+      lastSessionDataAtRef.current = dataUpdatedAt
+      return
+    }
+    landingRedirectRef.current = true
+    lastSessionDataAtRef.current = dataUpdatedAt
+    void navigate({ to: redirectPath, replace: true })
+  }, [authStatus, sessionQuery.data, sessionQuery.dataUpdatedAt, location.pathname, navigate])
+
+  useEffect(() => {
+    if (authStatus !== 'unauthenticated' || !location.pathname.startsWith('/dashboard')) {
+      logoutRedirectRef.current = false
+      return
+    }
+    if (logoutRedirectRef.current) {
+      return
+    }
+    logoutRedirectRef.current = true
+    ;(async () => {
+      await clearAuthSessionCache(queryClient)
+      await resetAuthEnvironment(queryClient)
+      await navigate({ to: publicPaths.login, replace: true })
+      router.clearCache()
+    })()
+  }, [authStatus, location.pathname, navigate, queryClient, router])
 
   const openTerms = () => setTermsOpen(true)
 
