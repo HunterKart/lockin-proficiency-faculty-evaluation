@@ -4,11 +4,11 @@ import { useState } from 'react'
 import { Outlet, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { logout, sessionQueryOptions } from '@/api/auth'
+import { logout, SESSION_QUERY_KEY, sessionQueryOptions } from '@/api/auth'
 import { Button } from '@/components/ui/button'
 import { publicPaths } from '@/routes/paths'
 import { dashboardRoute } from '@/routes/router'
-import { resetAuthEnvironment } from '@/lib/auth-cache'
+import { clearAuthSessionCache, markLogoutPending, resetAuthEnvironment } from '@/lib/auth-cache'
 
 export default function DashboardLayout(): JSX.Element {
   const initialSession = dashboardRoute.useLoaderData()
@@ -29,7 +29,10 @@ export default function DashboardLayout(): JSX.Element {
     setLogoutError(null)
     try {
       await logout()
-      await resetAuthEnvironment({ queryClient, router })
+      markLogoutPending()
+      await clearAuthSessionCache(queryClient)
+      await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
+      await resetAuthEnvironment(queryClient)
       await navigate({ to: publicPaths.login, replace: true })
       router.clearCache()
     } catch {

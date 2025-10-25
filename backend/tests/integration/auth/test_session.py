@@ -187,3 +187,48 @@ async def test_session_refreshes_access_cookie_from_persistent_token(
     assert 'Max-Age' in refreshed_remember_header
     assert response.headers['Cache-Control'] == 'no-store'
     assert 'Cookie' in response.headers['Vary']
+
+
+@pytest.mark.asyncio
+async def test_session_rejects_expired_persistent_token(
+    api_client: AsyncClient,
+    student_user: tuple[User, str],
+    session_store_instance,
+) -> None:
+    api_client.cookies.clear()
+    user, password = student_user
+
+    login_response = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': password, 'rememberMe': True},
+    )
+    assert login_response.status_code == status.HTTP_200_OK
+
+    remember_header = next(
+        (
+            value
+            for value in login_response.headers.get_list('set-cookie')
+            if value.startswith('proficiency-remember=')
+        ),
+        '',
+    )
+    assert remember_header
+    remember_cookie = SimpleCookie()
+    remember_cookie.load(remember_header)
+    persistent_value = remember_cookie['proficiency-remember'].value
+
+    await session_store_instance.revoke_persistent_token(persistent_value)
+    api_client.cookies.set('proficiency-remember', persistent_value)
+    api_client.cookies.pop('proficiency-auth', None)
+
+    response = await api_client.get('/api/v1/auth/session')
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    set_cookie_headers = response.headers.get_list('set-cookie')
+    assert any(
+        header.startswith('proficiency-auth=') and 'Max-Age=0' in header
+        for header in set_cookie_headers
+    )
+    assert any(
+        header.startswith('proficiency-remember=') and 'Max-Age=0' in header
+        for header in set_cookie_headers
+    )
