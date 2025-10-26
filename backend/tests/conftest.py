@@ -59,8 +59,8 @@ class _LoginState:
     next_allowed_at: datetime | None = None
     locked_until: datetime | None = None
     last_failure_at: datetime | None = None
-    total_failures: int = 0
-    total_window_start: datetime | None = None
+    completed_lockouts: int = 0
+    last_lockout_duration: int = 0
 
 
 class FakeRedis:
@@ -163,8 +163,9 @@ class InMemoryThrottlingService:
         self._ip_window = settings.auth_login_ip_window_seconds
         self._delay_base = settings.auth_login_delay_base_seconds
         self._delay_cap = settings.auth_login_delay_cap_seconds
-        self._lock_threshold = settings.auth_login_lock_threshold
         self._lock_duration = settings.auth_login_lock_duration_seconds
+        self._lockout_schedule = settings.auth_login_lockout_schedule_seconds
+        self._max_lockouts = max(len(self._lockout_schedule), 1)
 
     async def evaluate_login(
         self,
@@ -190,26 +191,33 @@ class InMemoryThrottlingService:
                 user_state.failure_count = 0
                 user_state.next_allowed_at = None
                 user_state.locked_until = None
+                user_state.completed_lockouts = 0
+                user_state.last_lockout_duration = 0
+            if user_state.locked_until and now >= user_state.locked_until:
+                user_state.locked_until = None
+                user_state.completed_lockouts = 0
+                user_state.failure_count = 0
             user_state.failure_count += 1
             user_state.last_failure_at = now
 
-            if not user_state.total_window_start or now - user_state.total_window_start > timedelta(
-                hours=24
-            ):
-                user_state.total_window_start = now
-                user_state.total_failures = 0
-            user_state.total_failures += 1
-
-            over_threshold = max(user_state.failure_count - self._username_threshold, 0)
-            if over_threshold > 0:
-                delay = min(self._delay_base * (over_threshold**2), self._delay_cap)
-                user_state.next_allowed_at = now + timedelta(seconds=delay)
-            else:
+            if user_state.locked_until and now < user_state.locked_until:
+                # Already locked; no further changes.
+                pass
+            elif user_state.failure_count % self._username_threshold == 0:
+                user_state.completed_lockouts = min(
+                    user_state.completed_lockouts + 1,
+                    self._max_lockouts,
+                )
+                stage_index = min(user_state.completed_lockouts, len(self._lockout_schedule)) - 1
+                duration = self._lockout_schedule[max(stage_index, 0)]
+                user_state.last_lockout_duration = duration
+                if user_state.completed_lockouts >= self._max_lockouts:
+                    user_state.locked_until = now + timedelta(seconds=duration)
+                    user_state.next_allowed_at = user_state.locked_until
+                else:
+                    user_state.next_allowed_at = now + timedelta(seconds=duration)
+            elif user_state.next_allowed_at and now >= user_state.next_allowed_at:
                 user_state.next_allowed_at = None
-
-            if user_state.total_failures >= self._lock_threshold:
-                user_state.locked_until = now + timedelta(seconds=self._lock_duration)
-                user_state.next_allowed_at = user_state.locked_until
 
         if ip_identifier:
             ip_state = self._ip_states.setdefault(ip_identifier, _LoginState())
@@ -289,26 +297,45 @@ class InMemoryThrottlingService:
         retry_after = 0
         lock_until: datetime | None = None
         sources: dict[str, dict[str, object]] = {}
+        failed_attempts: int | None = None
+        lockout_stage: int | None = None
+        lockout_stage_limit = self._max_lockouts
+        lockout_duration_seconds: int | None = None
+        account_locked = False
 
         if user_identifier:
             state = self._user_states.get(user_identifier)
             if state:
+                entry = sources.setdefault('username', {})
+                if state.failure_count:
+                    entry['count'] = state.failure_count
+                    failed_attempts = state.failure_count
                 if state.locked_until and now < state.locked_until:
                     wait = int((state.locked_until - now).total_seconds())
                     retry_after = max(retry_after, wait)
                     lock_until = state.locked_until
-                    sources['username'] = {
-                        'retry_after': wait,
-                        'count': state.failure_count,
-                        'lock_until': state.locked_until.isoformat(),
-                    }
+                    entry['retry_after'] = wait
+                    entry['lock_until'] = state.locked_until.isoformat()
+                    entry['lockout_stage'] = self._max_lockouts
+                    entry['lockout_stage_limit'] = self._max_lockouts
+                    entry['lockout_duration_seconds'] = state.last_lockout_duration
+                    entry['account_locked'] = True
+                    lockout_stage = self._max_lockouts
+                    lockout_duration_seconds = (
+                        state.last_lockout_duration or lockout_duration_seconds
+                    )
+                    account_locked = True
                 elif state.next_allowed_at and now < state.next_allowed_at:
                     wait = int((state.next_allowed_at - now).total_seconds())
                     retry_after = max(retry_after, wait)
-                    sources['username'] = {
-                        'retry_after': wait,
-                        'count': state.failure_count,
-                    }
+                    entry['retry_after'] = wait
+                    if state.completed_lockouts:
+                        entry['lockout_stage'] = state.completed_lockouts
+                        lockout_stage = state.completed_lockouts
+                    entry['lockout_stage_limit'] = self._max_lockouts
+                    if state.last_lockout_duration:
+                        entry['lockout_duration_seconds'] = state.last_lockout_duration
+                        lockout_duration_seconds = state.last_lockout_duration
 
         if ip_identifier:
             state = self._ip_states.get(ip_identifier)
@@ -322,6 +349,11 @@ class InMemoryThrottlingService:
             retry_after_seconds=retry_after or None,
             lock_until=lock_until,
             sources=sources or None,
+            failed_attempts=failed_attempts,
+            lockout_stage=lockout_stage,
+            lockout_stage_limit=lockout_stage_limit,
+            lockout_duration_seconds=lockout_duration_seconds,
+            account_locked=account_locked,
         )
 
     async def _legacy_get_state(self, identifier: str) -> LegacyThrottleState:

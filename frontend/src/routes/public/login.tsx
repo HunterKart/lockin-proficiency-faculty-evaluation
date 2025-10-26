@@ -31,6 +31,26 @@ const LOGIN_PAYLOAD_ERROR_CODE = 'AUTH_LOGIN_PAYLOAD'
 const IDENTIFIER_REQUIRED_MESSAGE = 'Enter your email or username.'
 const PASSWORD_REQUIRED_MESSAGE = 'Enter your password.'
 const IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE = 'Enter your email or username and password.'
+const LOCKOUT_STORAGE_KEY = 'proficiency:lockout-state'
+const lockoutAlertsEnabled =
+  String(import.meta.env.VITE_SHOW_LOCKOUT_ALERT ?? 'true').toLowerCase() !== 'false'
+
+type LockoutMeta = {
+  failedAttempts: number
+  lockoutStage: number | null
+  maxLockouts: number | null
+  retryAfterSeconds: number | null
+  lockExpiresAt: string | null
+  accountLocked: boolean
+  message: string
+  reason: string | null
+}
+
+type LockoutState = {
+  meta: LockoutMeta
+  expiresAt: number | null
+  remainingSeconds: number
+}
 export default function LoginRoute(): JSX.Element {
   const navigate = useNavigate()
   const router = useRouter()
@@ -45,9 +65,10 @@ export default function LoginRoute(): JSX.Element {
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [alertMessage, setAlertMessage] = useState<string | null>(null)
   const [elevatedNotice, setElevatedNotice] = useState<string | null>(null)
   const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null)
+  const [lockoutState, setLockoutState] = useState<LockoutState | null>(null)
 
   // PIN modal state
   const [pinModalOpen, setPinModalOpen] = useState(false)
@@ -82,33 +103,86 @@ export default function LoginRoute(): JSX.Element {
     }
   }, [resetSuccess])
 
+  useEffect(() => {
+    if (!lockoutAlertsEnabled) return
+    try {
+      const stored = loadPersistedLockoutState()
+      if (stored) {
+        setLockoutState(createLockoutState(stored.meta, stored.expiresAt))
+      }
+    } catch {
+      // Ignore hydration failures and fall back to network-driven state.
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!lockoutAlertsEnabled) return
+    const handler = (event: StorageEvent) => {
+      if (event.key !== LOCKOUT_STORAGE_KEY) return
+      try {
+        const stored = loadPersistedLockoutState()
+        if (!stored) {
+          setLockoutState(null)
+          return
+        }
+        setLockoutState(createLockoutState(stored.meta, stored.expiresAt))
+      } catch {
+        // Ignore parse errors from other tabs.
+      }
+    }
+    window.addEventListener('storage', handler)
+    return () => window.removeEventListener('storage', handler)
+  }, [])
+
+  useEffect(() => {
+    if (!lockoutAlertsEnabled || !lockoutState || !lockoutState.expiresAt) return
+    const interval = window.setInterval(() => {
+      setLockoutState((current) => {
+        if (!current || !current.expiresAt) return current
+        const remaining = Math.max(Math.ceil((current.expiresAt - Date.now()) / 1000), 0)
+        if (remaining <= 0) {
+          if (lockoutAlertsEnabled) {
+            persistLockoutState(null)
+          }
+          return null
+        }
+        if (remaining === current.remainingSeconds) {
+          return current
+        }
+        return { ...current, remainingSeconds: remaining }
+      })
+    }, 1000)
+
+    return () => window.clearInterval(interval)
+  }, [lockoutState?.expiresAt])
+
   const handleLoginSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (isSubmitting) return
+    if (isSubmitting || lockoutState) return
 
     const trimmedIdentifier = identifier.trim()
     const identifierMissing = trimmedIdentifier.length === 0
     const passwordMissing = password.trim().length === 0
 
     if (identifierMissing && passwordMissing) {
-      setFormError(IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE)
+      setAlertMessage(IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE)
       document.getElementById('login-identifier')?.focus()
       return
     }
 
     if (identifierMissing) {
-      setFormError(IDENTIFIER_REQUIRED_MESSAGE)
+      setAlertMessage(IDENTIFIER_REQUIRED_MESSAGE)
       document.getElementById('login-identifier')?.focus()
       return
     }
 
     if (passwordMissing) {
-      setFormError(PASSWORD_REQUIRED_MESSAGE)
+      setAlertMessage(PASSWORD_REQUIRED_MESSAGE)
       document.getElementById('login-password')?.focus()
       return
     }
 
-    setFormError(null)
+    setAlertMessage(null)
     setElevatedNotice(null)
     setIsSubmitting(true)
 
@@ -120,6 +194,11 @@ export default function LoginRoute(): JSX.Element {
       })
 
       if (result.type === 'standard') {
+        setLockoutState(null)
+        if (lockoutAlertsEnabled) {
+          persistLockoutState(null)
+        }
+        setAlertMessage(null)
         await clearAuthSessionCache(queryClient)
         router.clearCache()
         const sessionData = await queryClient.fetchQuery(sessionQueryOptions())
@@ -147,24 +226,33 @@ export default function LoginRoute(): JSX.Element {
         const status = Number(apiError.status)
         const errorPayload =
           typeof apiError.data === 'object' && apiError.data !== null
-            ? (apiError.data as { error?: { code?: string; message?: string } })
+            ? (apiError.data as { error?: { code?: string; message?: string; meta?: unknown } })
             : null
+        const lockout =
+          status === 423 || status === 429 ? buildLockoutStateFromError(errorPayload) : null
+        if (lockoutAlertsEnabled && lockout) {
+          setLockoutState(lockout)
+          persistLockoutState(lockout)
+          setAlertMessage(null)
+          return
+        }
+
         const serverMessage = errorPayload?.error?.message ?? null
         const serverCode = errorPayload?.error?.code ?? null
 
-        if (status === 429) {
-          setFormError(THROTTLE_ERROR_MESSAGE)
+        if (status === 429 || status === 423) {
+          setAlertMessage(serverMessage ?? THROTTLE_ERROR_MESSAGE)
         } else if (status === 400 && serverCode === LOGIN_INPUT_ERROR_CODE) {
-          setFormError(serverMessage ?? IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE)
+          setAlertMessage(serverMessage ?? IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE)
         } else if (status === 400 && serverCode === LOGIN_PAYLOAD_ERROR_CODE) {
-          setFormError(serverMessage ?? GENERIC_ERROR_MESSAGE)
+          setAlertMessage(serverMessage ?? GENERIC_ERROR_MESSAGE)
         } else if (status === 400 || status === 401) {
-          setFormError(serverMessage ?? NEUTRAL_ERROR_MESSAGE)
+          setAlertMessage(serverMessage ?? NEUTRAL_ERROR_MESSAGE)
         } else {
-          setFormError(GENERIC_ERROR_MESSAGE)
+          setAlertMessage(GENERIC_ERROR_MESSAGE)
         }
       } else {
-        setFormError(GENERIC_ERROR_MESSAGE)
+        setAlertMessage(GENERIC_ERROR_MESSAGE)
       }
     } finally {
       setIsSubmitting(false)
@@ -352,17 +440,25 @@ export default function LoginRoute(): JSX.Element {
               {elevatedNotice}
             </p>
           ) : null}
-          {formError ? (
-            <p className="text-sm font-medium text-destructive" role="alert" aria-live="polite">
-              {formError}
-            </p>
-          ) : null}
+          {(() => {
+            const alertText = lockoutState ? buildLockoutAlertText(lockoutState) : alertMessage
+            if (!alertText) return null
+            return (
+              <div
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                role="status"
+                aria-live="polite"
+              >
+                <p>{alertText}</p>
+              </div>
+            )
+          })()}
           <div className="space-y-3">
             <Button
               type="submit"
               size="lg"
               className="w-full"
-              disabled={isSubmitting}
+              disabled={isSubmitting || Boolean(lockoutState)}
               aria-busy={isSubmitting}
             >
               {isSubmitting ? 'Signing in…' : 'Log in'}
@@ -465,4 +561,128 @@ export default function LoginRoute(): JSX.Element {
       </Dialog>
     </AuthShell>
   )
+}
+
+function buildLockoutStateFromError(
+  payload: { error?: { message?: string; meta?: unknown } } | null,
+): LockoutState | null {
+  const envelope = payload?.error && typeof payload.error === 'object' ? payload.error : null
+  const meta =
+    envelope && typeof envelope.meta === 'object' && envelope.meta !== null ? envelope.meta : null
+  if (!meta) return null
+  const rawLockout = (meta as { lockout?: unknown }).lockout
+  const lockoutData =
+    rawLockout && typeof rawLockout === 'object' ? (rawLockout as Record<string, unknown>) : {}
+  const failedAttempts =
+    typeof lockoutData.failedAttempts === 'number'
+      ? lockoutData.failedAttempts
+      : typeof (meta as Record<string, unknown>).attempts === 'number'
+        ? ((meta as Record<string, unknown>).attempts as number)
+        : null
+  const retryAfterSeconds =
+    typeof lockoutData.retryAfterSeconds === 'number'
+      ? lockoutData.retryAfterSeconds
+      : typeof (meta as Record<string, unknown>).retryAfterSeconds === 'number'
+        ? ((meta as Record<string, unknown>).retryAfterSeconds as number)
+        : null
+  const lockExpiresAt =
+    typeof lockoutData.lockExpiresAt === 'string' ? lockoutData.lockExpiresAt : null
+  if (retryAfterSeconds === null && lockExpiresAt === null) return null
+
+  const message =
+    typeof envelope?.message === 'string'
+      ? envelope.message
+      : typeof lockoutData.message === 'string'
+        ? lockoutData.message
+        : THROTTLE_ERROR_MESSAGE
+
+  const metaPayload: LockoutMeta = {
+    failedAttempts: failedAttempts ?? 0,
+    lockoutStage: typeof lockoutData.lockoutStage === 'number' ? lockoutData.lockoutStage : null,
+    maxLockouts: typeof lockoutData.maxLockouts === 'number' ? lockoutData.maxLockouts : 3,
+    retryAfterSeconds,
+    lockExpiresAt,
+    accountLocked: Boolean(lockoutData.accountLocked),
+    message,
+    reason: typeof lockoutData.reason === 'string' ? lockoutData.reason : null,
+  }
+
+  return createLockoutState(metaPayload)
+}
+
+function createLockoutState(meta: LockoutMeta, persistedExpiresAt?: number | null): LockoutState {
+  const computedExpiry = getExpiryTimestamp(meta)
+  const target = typeof persistedExpiresAt === 'number' ? persistedExpiresAt : computedExpiry
+  const remainingSeconds = target ? Math.max(Math.ceil((target - Date.now()) / 1000), 0) : 0
+  return {
+    meta,
+    expiresAt: target,
+    remainingSeconds,
+  }
+}
+
+function getExpiryTimestamp(meta: LockoutMeta): number | null {
+  const parsedExpiry = meta.lockExpiresAt ? Date.parse(meta.lockExpiresAt) : NaN
+  if (Number.isFinite(parsedExpiry)) {
+    return parsedExpiry
+  }
+  if (meta.retryAfterSeconds) {
+    return Date.now() + meta.retryAfterSeconds * 1000
+  }
+  return null
+}
+
+function formatLockoutCountdown(seconds: number): string {
+  if (seconds >= 3600 && seconds % 3600 === 0) {
+    const hours = seconds / 3600
+    return `${hours} ${hours === 1 ? 'hour' : 'hours'}`
+  }
+  if (seconds >= 60 && seconds % 60 === 0) {
+    const minutes = seconds / 60
+    return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
+  }
+  return `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`
+}
+
+type StoredLockoutState = {
+  meta: LockoutMeta
+  expiresAt: number | null
+}
+
+function persistLockoutState(state: LockoutState | null): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (!state) {
+      window.localStorage.removeItem(LOCKOUT_STORAGE_KEY)
+      return
+    }
+    const payload: StoredLockoutState = {
+      meta: state.meta,
+      expiresAt: state.expiresAt,
+    }
+    window.localStorage.setItem(LOCKOUT_STORAGE_KEY, JSON.stringify(payload))
+  } catch {
+    // Ignore persistence failures to avoid blocking the UI.
+  }
+}
+
+function loadPersistedLockoutState(): StoredLockoutState | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(LOCKOUT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as StoredLockoutState
+    if (!parsed || typeof parsed !== 'object') return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function buildLockoutAlertText(state: LockoutState): string {
+  const base = state.meta.message
+  if (!state.remainingSeconds || state.remainingSeconds <= 0) {
+    return base
+  }
+  return `${base} Try again in ${formatLockoutCountdown(state.remainingSeconds)}.`
 }

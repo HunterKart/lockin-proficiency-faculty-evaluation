@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -14,6 +16,10 @@ class ErrorDetail(BaseModel):
         ...,
         min_length=1,
         description='Human-readable summary of what went wrong.',
+    )
+    meta: dict[str, Any] | None = Field(
+        default=None,
+        description='Optional structured metadata for the error.',
     )
 
 

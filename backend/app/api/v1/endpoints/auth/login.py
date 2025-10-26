@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 from json import JSONDecodeError
 from typing import Any
 
@@ -16,7 +17,7 @@ from app.api.responses import error_response, neutral_auth_error_response
 from app.core.config import settings
 from app.core.rate_limiter import limiter
 from app.db.session import get_session
-from app.models.user import User
+from app.models.user import User, UserStatus
 from app.schemas.auth import LoginRequest, LoginSuccessResponse, PinChallengeResponse
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.cookie import (
@@ -49,6 +50,7 @@ logger = logging.getLogger(__name__)
 
 LOGIN_INPUT_ERROR_CODE = 'AUTH_LOGIN_INPUT'
 LOGIN_PAYLOAD_ERROR_CODE = 'AUTH_LOGIN_PAYLOAD'
+LOGIN_LOCKOUT_ERROR_CODE = 'AUTH_LOGIN_LOCKOUT'
 
 router = APIRouter(tags=['auth'])
 
@@ -110,6 +112,14 @@ async def login(
         )
 
     candidate_user = await _lookup_user_for_logging(user_manager, payload.identifier)
+    candidate_user = await _maybe_unlock_bruteforce_lock(
+        session,
+        throttling,
+        candidate_user,
+        ip_identifier=ip_identifier,
+        ip_address=ip_address,
+        request_id=request_id,
+    )
     candidate_identifier = str(candidate_user.id) if candidate_user else None
 
     throttle_decision = await throttling.evaluate_login(
@@ -117,15 +127,14 @@ async def login(
         ip_identifier=ip_address or None,
     )
     if not throttle_decision.allowed:
-        status_code = status.HTTP_429_TOO_MANY_REQUESTS
-        reason = 'throttled'
-        if throttle_decision.lock_until is not None:
-            status_code = status.HTTP_423_LOCKED
-            reason = 'locked'
+        status_code = _status_code_for_decision(throttle_decision)
+        reason = 'locked' if status_code == status.HTTP_423_LOCKED else 'throttled'
         response = _throttle_response(
             status_code=status_code,
             request_id=request_id,
             retry_after=throttle_decision.retry_after_seconds,
+            decision=throttle_decision,
+            structured=settings.auth_login_lockout_payload_enabled,
         )
         await _log_login_event(
             session,
@@ -166,10 +175,12 @@ async def login(
             extra=extra,
         )
         await session.commit()
-        return neutral_auth_error_response(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+        response = _lockout_or_neutral_response(
+            decision=decision,
+            base_status=status.HTTP_401_UNAUTHORIZED,
             request_id=request_id,
         )
+        return response
 
     if user is None:
         decision = await _apply_login_failure(
@@ -190,13 +201,11 @@ async def login(
             extra=extra,
         )
         await session.commit()
-        response = neutral_auth_error_response(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+        return _lockout_or_neutral_response(
+            decision=decision,
+            base_status=status.HTTP_401_UNAUTHORIZED,
             request_id=request_id,
         )
-        if decision and decision.retry_after_seconds:
-            response.headers['Retry-After'] = str(decision.retry_after_seconds)
-        return response
 
     user_roles = await fetch_role_names(session, user.id)
     role = choose_primary_role(user_roles)
@@ -226,8 +235,9 @@ async def login(
             extra=extra,
         )
         await session.commit()
-        return neutral_auth_error_response(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+        return _lockout_or_neutral_response(
+            decision=decision,
+            base_status=status.HTTP_401_UNAUTHORIZED,
             request_id=request_id,
         )
 
@@ -396,6 +406,10 @@ async def _apply_login_failure(
     )
 
     if decision.lock_until and candidate_user is not None:
+        if decision.account_locked:
+            candidate_user.status = UserStatus.LOCKED
+            candidate_user.bruteforce_locked_until = decision.lock_until
+            await session.flush()
         await _log_login_event(
             session,
             action=AuthAuditAction.ACCOUNT_LOCKED,
@@ -407,6 +421,35 @@ async def _apply_login_failure(
         )
 
     return decision
+
+
+def _lockout_or_neutral_response(
+    *,
+    decision: ThrottleDecision | None,
+    base_status: int,
+    request_id: str | None,
+) -> JSONResponse:
+    use_structured = (
+        decision is not None
+        and decision.retry_after_seconds is not None
+        and settings.auth_login_lockout_payload_enabled
+    )
+    if decision and decision.retry_after_seconds:
+        return _throttle_response(
+            status_code=_status_code_for_decision(decision),
+            request_id=request_id,
+            retry_after=decision.retry_after_seconds,
+            decision=decision,
+            structured=use_structured,
+        )
+
+    response = neutral_auth_error_response(
+        status_code=base_status,
+        request_id=request_id,
+    )
+    if decision and decision.retry_after_seconds:
+        response.headers['Retry-After'] = str(decision.retry_after_seconds)
+    return response
 
 
 def _throttle_extra(decision: ThrottleDecision | None) -> dict[str, Any] | None:
@@ -427,11 +470,23 @@ def _throttle_response(
     status_code: int,
     request_id: str | None,
     retry_after: int | None,
+    decision: ThrottleDecision | None = None,
+    structured: bool = False,
 ) -> JSONResponse:
-    response = neutral_auth_error_response(
-        status_code=status_code,
-        request_id=request_id,
-    )
+    if structured and decision and decision.retry_after_seconds is not None:
+        message, meta = _lockout_error_payload(decision)
+        response = error_response(
+            status_code=status_code,
+            code=LOGIN_LOCKOUT_ERROR_CODE,
+            message=message,
+            request_id=request_id,
+            meta=meta,
+        )
+    else:
+        response = neutral_auth_error_response(
+            status_code=status_code,
+            request_id=request_id,
+        )
     if retry_after:
         response.headers['Retry-After'] = str(retry_after)
     return response
@@ -472,7 +527,112 @@ async def _log_login_event(
     await log_auth_event(session, event)
 
 
+async def _maybe_unlock_bruteforce_lock(
+    session: AsyncSession,
+    throttling: AuthThrottlingService,
+    user: User | None,
+    *,
+    ip_identifier: str | None,
+    ip_address: str,
+    request_id: str | None,
+) -> User | None:
+    if user is None:
+        return None
+    if user.status != UserStatus.LOCKED:
+        return user
+    locked_until = getattr(user, 'bruteforce_locked_until', None)
+    if locked_until is None:
+        return user
+    if locked_until > datetime.now(tz=UTC):
+        return user
+
+    user.status = UserStatus.ACTIVE
+    user.bruteforce_locked_until = None
+    await throttling.reset_login(str(user.id), ip_identifier=ip_identifier)
+    await session.flush()
+    await _log_login_event(
+        session,
+        action=AuthAuditAction.ACCOUNT_UNLOCKED,
+        user=user,
+        ip_address=ip_address,
+        request_id=request_id,
+        reason='lockout_expired',
+        extra={'locked_until': locked_until.isoformat()},
+    )
+    return user
+
+
+def _lockout_error_payload(decision: ThrottleDecision) -> tuple[str, dict[str, Any]]:
+    attempts = max(decision.failed_attempts or 0, 0)
+    wait_seconds = max(decision.retry_after_seconds or 0, 0)
+    duration_phrase = _format_wait_duration(max(wait_seconds, 1))
+    reason = _lockout_reason(decision)
+    if attempts > 0:
+        message = (
+            f'You have failed {attempts} times. Please wait {duration_phrase} before trying again.'
+        )
+    else:
+        message = f'Too many attempts. Please wait {duration_phrase} before trying again.'
+
+    lock_expires_at = decision.lock_until.isoformat() if decision.lock_until is not None else None
+    if lock_expires_at is None and wait_seconds:
+        lock_expires_at = (datetime.now(tz=UTC) + timedelta(seconds=wait_seconds)).isoformat()
+
+    lockout_meta = {
+        'failedAttempts': attempts,
+        'lockoutStage': decision.lockout_stage,
+        'maxLockouts': decision.lockout_stage_limit,
+        'retryAfterSeconds': wait_seconds,
+        'lockExpiresAt': lock_expires_at,
+        'accountLocked': decision.account_locked,
+        'reason': reason,
+    }
+
+    meta = {
+        'attempts': attempts,
+        'retryAfterSeconds': wait_seconds,
+        'reason': reason,
+        'lockout': lockout_meta,
+    }
+
+    return message, meta
+
+
+def _format_wait_duration(seconds: int) -> str:
+    seconds = max(seconds, 1)
+    if seconds >= 3600 and seconds % 3600 == 0:
+        hours = seconds // 3600
+        unit = 'hour' if hours == 1 else 'hours'
+        return f'{hours} {unit}'
+    if seconds >= 60 and seconds % 60 == 0:
+        minutes = seconds // 60
+        unit = 'minute' if minutes == 1 else 'minutes'
+        return f'{minutes} {unit}'
+    unit = 'second' if seconds == 1 else 'seconds'
+    return f'{seconds} {unit}'
+
+
 def _client_ip(request: Request) -> str:
     if request.client:
         return request.client.host or ''
     return ''
+
+
+def _lockout_reason(decision: ThrottleDecision) -> str:
+    if decision.account_locked:
+        return 'account_lock'
+    if decision.lockout_stage:
+        return 'username_window'
+    if decision.sources and 'ip' in decision.sources:
+        return 'ip_window'
+    if decision.sources and 'username' in decision.sources:
+        return 'username_window'
+    return 'throttle'
+
+
+def _status_code_for_decision(decision: ThrottleDecision | None) -> int:
+    if decision is None:
+        return status.HTTP_429_TOO_MANY_REQUESTS
+    if decision.account_locked or decision.lockout_stage or decision.lock_until:
+        return status.HTTP_423_LOCKED
+    return status.HTTP_429_TOO_MANY_REQUESTS
