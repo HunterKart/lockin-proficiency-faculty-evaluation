@@ -2,7 +2,7 @@ import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { sessionQueryOptions, UnauthorizedError, type SessionResponse } from '@/api/auth'
+import { sessionQueryOptions, UnauthorizedError } from '@/api/auth'
 
 import PublicFooter from '@/components/layout/PublicFooter'
 import PublicHeader from '@/components/layout/PublicHeader'
@@ -16,6 +16,7 @@ import {
 import { publicPaths } from '@/routes/paths'
 
 export default function AppShell() {
+  const SESSION_REFRESH_INTERVAL_MS = 5 * 60 * 1000
   const [termsOpen, setTermsOpen] = useState(false)
   const { location } = useRouterState()
   const navigate = useNavigate()
@@ -27,6 +28,7 @@ export default function AppShell() {
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   })
+  const refreshSession = sessionQuery.refetch
 
   const authStatus: 'checking' | 'authenticated' | 'unauthenticated' =
     sessionQuery.status === 'success'
@@ -34,15 +36,6 @@ export default function AppShell() {
       : sessionQuery.error instanceof UnauthorizedError
         ? 'unauthenticated'
         : 'checking'
-
-  const outletContext = useMemo(
-    () => ({
-      authStatus,
-      session: (sessionQuery.data ?? null) as SessionResponse | null,
-      refreshSession: sessionQuery.refetch,
-    }),
-    [authStatus, sessionQuery.data, sessionQuery.refetch],
-  )
 
   const authPrefixes = useMemo(() => ['/login', '/signup', '/forgot-password'], [])
   const isAuthRoute = authPrefixes.some((prefix) => location.pathname.startsWith(prefix))
@@ -116,6 +109,35 @@ export default function AppShell() {
     })()
   }, [authStatus, location.pathname, navigate, queryClient, router])
 
+  useEffect(() => {
+    if (authStatus !== 'authenticated') {
+      return
+    }
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      return
+    }
+
+    const triggerRefresh = () => {
+      void refreshSession()
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerRefresh()
+      }
+    }
+
+    const intervalId = window.setInterval(triggerRefresh, SESSION_REFRESH_INTERVAL_MS)
+    document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('focus', handleVisibility)
+
+    return () => {
+      window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('focus', handleVisibility)
+    }
+  }, [authStatus, refreshSession, SESSION_REFRESH_INTERVAL_MS])
+
   const openTerms = () => setTermsOpen(true)
 
   return (
@@ -128,7 +150,7 @@ export default function AppShell() {
               Checking your session…
             </div>
           ) : (
-            <Outlet context={outletContext} />
+            <Outlet />
           )}
         </div>
       </main>

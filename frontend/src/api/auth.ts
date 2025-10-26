@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { QueryClient, QueryOptions } from '@tanstack/react-query'
+import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
 import { apiClient } from '@/api/client'
 
@@ -133,15 +133,14 @@ export class UnauthorizedError extends Error {
 
 export const SESSION_QUERY_KEY = ['auth', 'session'] as const
 
-export function sessionQueryOptions(): QueryOptions<SessionResponse, unknown> {
-  return {
+export const sessionQueryOptions = () =>
+  queryOptions({
     queryKey: SESSION_QUERY_KEY,
     queryFn: fetchSession,
     retry: false,
     staleTime: 0,
     gcTime: 0,
-  }
-}
+  })
 
 export async function fetchSession(): Promise<SessionResponse> {
   try {
@@ -167,10 +166,16 @@ export async function ensureSession(queryClient: QueryClient): Promise<SessionRe
   return queryClient.ensureQueryData(sessionQueryOptions())
 }
 
-export async function logout(): Promise<void> {
+export type LogoutResult = 'completed' | 'expired'
+
+export async function logout(): Promise<LogoutResult> {
   try {
     await apiClient.post('/api/v1/auth/logout')
+    return 'completed'
   } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      return 'expired'
+    }
     throw toApiError(error)
   }
 }

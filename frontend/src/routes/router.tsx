@@ -1,6 +1,6 @@
 import type { RouterHistory } from '@tanstack/history'
 import type { QueryClient } from '@tanstack/react-query'
-import { redirect, Route, RootRoute, Router } from '@tanstack/react-router'
+import { redirect, Route, Router, createRootRouteWithContext } from '@tanstack/react-router'
 
 import AppShell from '@/App'
 import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/auth'
@@ -25,7 +25,14 @@ export type RouterContext = {
   queryClient: QueryClient | null
 }
 
-const rootRoute = new RootRoute({
+type RoleRouteSegment = (typeof ROLE_ROUTE_SEGMENTS)[keyof typeof ROLE_ROUTE_SEGMENTS]
+
+const roleSegments = Object.values(ROLE_ROUTE_SEGMENTS) as RoleRouteSegment[]
+
+const isRoleRouteSegment = (value: string): value is RoleRouteSegment =>
+  roleSegments.includes(value as RoleRouteSegment)
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: AppShell,
 })
 
@@ -143,9 +150,8 @@ const dashboardRoleRoute = new Route({
     const session = await queryClient.ensureQueryData(sessionQueryOptions())
     const expectedPath = session.redirectPath
     const expectedSegment = expectedPath.split('/').pop()
-    const allowedSegments = new Set(Object.values(ROLE_ROUTE_SEGMENTS))
 
-    if (!expectedSegment || !allowedSegments.has(expectedSegment)) {
+    if (!expectedSegment || !isRoleRouteSegment(expectedSegment)) {
       throw redirect({
         to: expectedPath,
         replace: true,

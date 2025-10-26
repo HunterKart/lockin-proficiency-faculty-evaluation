@@ -333,8 +333,11 @@ The tables below describe every supported variable so humans (and tooling) know 
 | Variable | Description | Example |
 | --- | --- | --- |
 | `AUTH_ACCESS_SESSION_TTL_SECONDS` | TTL for the short-lived auth cookie stored in Redis (session token). | `600` |
-| `AUTH_PERSISTENT_SESSION_TTL_SECONDS` | TTL for the remember-me cookie + persistent token. | `2592000` (30 days) |
+| `AUTH_SESSION_REFRESH_TTL_SECONDS` | Sliding TTL for the refresh cookie when "Remember me" is unchecked (keeps idle tabs alive without persisting across browser restarts). | `86400` (24 hours) |
+| `AUTH_PERSISTENT_SESSION_TTL_SECONDS` | TTL for the refresh cookie when "Remember me" is enabled plus the per-user refresh index retention window. | `2592000` (30 days) |
 | `AUTH_LEGACY_COOKIE_GRACE_SECONDS` | Window during which legacy JWT cookies remain valid while users migrate to the Redis-backed session. | `604800` (7 days) |
+
+> Non-remember sessions issue a short-lived refresh cookie scoped to the open browser session. The frontend automatically refetches `/api/v1/auth/session` on focus/interval to renew the access cookie before it expires; remember-me sessions reuse the same flow but with the persistent TTL.
 
 #### AI / ML / Model Paths
 

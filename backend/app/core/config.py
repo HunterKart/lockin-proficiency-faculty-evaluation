@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     )
     auth_login_lockout_payload_enabled: bool = True
     auth_access_session_ttl_seconds: int = 600
+    auth_session_refresh_ttl_seconds: int = 24 * 60 * 60
     auth_persistent_session_ttl_seconds: int = 30 * 24 * 60 * 60
     auth_legacy_cookie_grace_seconds: int = 7 * 24 * 60 * 60
 

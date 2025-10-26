@@ -7,6 +7,8 @@ from app.models.user import User
 from fastapi import status
 from httpx import AsyncClient
 
+REFRESH_COOKIE_NAME = 'proficiency-refresh'
+
 
 @pytest.mark.asyncio
 async def test_me_requires_authentication(api_client: AsyncClient) -> None:
@@ -55,17 +57,17 @@ async def test_me_requires_access_cookie_for_profile(
         (
             value
             for value in login_response.headers.get_list('set-cookie')
-            if value.startswith('proficiency-remember=')
+            if value.startswith(f'{REFRESH_COOKIE_NAME}=')
         ),
         '',
     )
     assert remember_cookie_header
     remember_cookie = SimpleCookie()
     remember_cookie.load(remember_cookie_header)
-    persistent_value = remember_cookie['proficiency-remember'].value
+    refresh_value = remember_cookie[REFRESH_COOKIE_NAME].value
 
     api_client.cookies.pop('proficiency-auth', None)
-    api_client.cookies.set('proficiency-remember', persistent_value)
+    api_client.cookies.set(REFRESH_COOKIE_NAME, refresh_value)
 
     response = await api_client.get('/api/v1/auth/me')
     assert response.status_code == status.HTTP_401_UNAUTHORIZED

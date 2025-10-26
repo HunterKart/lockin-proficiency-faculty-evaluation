@@ -22,9 +22,9 @@ from app.schemas.auth import LoginRequest, LoginSuccessResponse, PinChallengeRes
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.cookie import (
     apply_no_store_headers,
-    expire_persistent_cookie,
+    expire_refresh_cookie,
     set_auth_cookie,
-    set_persistent_cookie,
+    set_refresh_cookie,
 )
 from app.services.auth.pin import create_pin_challenge
 from app.services.auth.rbac import (
@@ -41,7 +41,7 @@ from app.services.auth.throttling import (
     get_auth_throttling_service,
 )
 from app.services.auth.user_manager import (
-    REMEMBER_COOKIE_NAME,
+    REFRESH_COOKIE_NAME,
     UserManager,
     get_user_manager,
 )
@@ -249,10 +249,10 @@ async def login(
             status_code=status.HTTP_202_ACCEPTED,
             content=response_body.model_dump(by_alias=True),
         )
-        previous_persistent = request.cookies.get(REMEMBER_COOKIE_NAME)
-        if previous_persistent:
-            await session_store.revoke_persistent_token(previous_persistent)
-        expire_persistent_cookie(response)
+        previous_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+        if previous_refresh:
+            await session_store.revoke_refresh_token(previous_refresh)
+        expire_refresh_cookie(response)
         apply_no_store_headers(response)
         await _log_login_event(
             session,
@@ -299,26 +299,34 @@ async def login(
             max_age=settings.auth_access_session_ttl_seconds,
             expires_at=session_issue.access_expires_at,
         )
-        if session_issue.persistent_token and session_issue.persistent_expires_at:
-            set_persistent_cookie(
-                response,
-                session_issue.persistent_token,
-                expires_at=session_issue.persistent_expires_at,
-                max_age=settings.auth_persistent_session_ttl_seconds,
-            )
-        previous_persistent = request.cookies.get(REMEMBER_COOKIE_NAME)
-        if previous_persistent and previous_persistent != session_issue.persistent_token:
-            await session_store.revoke_persistent_token(previous_persistent)
     else:
         set_auth_cookie(
             response,
             session_issue.session_token,
             max_age=None,
         )
-        previous_persistent = request.cookies.get(REMEMBER_COOKIE_NAME)
-        if previous_persistent:
-            await session_store.revoke_persistent_token(previous_persistent)
-        expire_persistent_cookie(response)
+
+    if session_issue.refresh_token:
+        if remember_me:
+            set_refresh_cookie(
+                response,
+                session_issue.refresh_token,
+                expires_at=session_issue.refresh_expires_at,
+                max_age=settings.auth_persistent_session_ttl_seconds,
+            )
+        else:
+            set_refresh_cookie(
+                response,
+                session_issue.refresh_token,
+                expires_at=None,
+                max_age=None,
+            )
+    else:
+        expire_refresh_cookie(response)
+
+    previous_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+    if previous_refresh and previous_refresh != session_issue.refresh_token:
+        await session_store.revoke_refresh_token(previous_refresh)
 
     apply_no_store_headers(response)
 
@@ -328,7 +336,17 @@ async def login(
         'remember_me': remember_me,
         'redirect_path': redirect_path,
         'session_token_issued': True,
-        'persistent_session': remember_me,
+        'refresh_cookie_persistent': remember_me,
+        'access_expires_at': session_issue.access_expires_at.isoformat(),
+        'refresh_expires_at': session_issue.refresh_expires_at.isoformat()
+        if session_issue.refresh_expires_at
+        else None,
+        'access_ttl_seconds': settings.auth_access_session_ttl_seconds,
+        'refresh_ttl_seconds': (
+            settings.auth_persistent_session_ttl_seconds
+            if remember_me
+            else settings.auth_session_refresh_ttl_seconds
+        ),
     }
     await _log_login_event(
         session,

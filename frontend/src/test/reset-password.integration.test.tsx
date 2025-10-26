@@ -15,7 +15,7 @@ const clearCacheMock = vi.fn()
 const routerStateMock = {
   location: {
     search: '?token=test-token',
-    state: undefined as { resetSuccess?: boolean } | undefined,
+    state: undefined,
   },
 }
 
@@ -67,13 +67,12 @@ describe('ResetPasswordRoute', () => {
     await user.type(screen.getByLabelText(/New Password/i), 'NewPass!2')
     await user.click(screen.getByRole('button', { name: /Reset password/i }))
 
-    await waitFor(() =>
-      expect(navigateMock).toHaveBeenCalledWith({
-        to: '/login',
-        replace: true,
-        state: { resetSuccess: true },
-      }),
-    )
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalled()
+      const call = navigateMock.mock.calls.at(-1)?.[0]
+      expect(call).toMatchObject({ to: '/login', replace: true })
+      expect(typeof call.search).toBe('function')
+    })
   })
 
   it('shows neutral error messaging when the token is invalid', async () => {

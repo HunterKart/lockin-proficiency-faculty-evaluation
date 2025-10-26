@@ -31,7 +31,9 @@ from app.services.auth.strategy import AuthSessionStrategy
 
 DEFAULT_SESSION_TTL_SECONDS = settings.auth_access_session_ttl_seconds
 AUTH_COOKIE_NAME = 'proficiency-auth'
-REMEMBER_COOKIE_NAME = 'proficiency-remember'
+REFRESH_COOKIE_NAME = 'proficiency-refresh'
+# Backward compatibility for modules that still import the legacy constant name.
+REMEMBER_COOKIE_NAME = REFRESH_COOKIE_NAME
 
 logger = logging.getLogger(__name__)
 

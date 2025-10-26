@@ -37,8 +37,15 @@ function deriveRequirements(password: string): PasswordRequirement[] {
 export default function ResetPasswordRoute(): JSX.Element {
   const navigate = useNavigate()
   const { location } = useRouterState()
-  const searchParams = useMemo(() => new URLSearchParams(location.search ?? ''), [location.search])
-  const token = searchParams.get('token') ?? ''
+  const token = useMemo(() => {
+    const search = location.search
+    if (typeof search === 'string') {
+      const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+      return params.get('token') ?? ''
+    }
+    const value = (search as Record<string, unknown> | undefined)?.token
+    return typeof value === 'string' ? value : ''
+  }, [location.search])
   const tokenMissing = token.length === 0
 
   const [password, setPassword] = useState('')
@@ -67,7 +74,11 @@ export default function ResetPasswordRoute(): JSX.Element {
 
     try {
       await resetPassword({ token, password })
-      navigate({ to: publicPaths.login, replace: true, state: { resetSuccess: true } })
+      navigate({
+        to: publicPaths.login,
+        replace: true,
+        search: (prev) => ({ ...prev, resetSuccess: '1' }),
+      })
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'status' in error) {
         const status = Number((error as { status: number }).status)
