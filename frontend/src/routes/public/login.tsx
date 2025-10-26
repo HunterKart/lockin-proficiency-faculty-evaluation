@@ -56,7 +56,9 @@ export default function LoginRoute(): JSX.Element {
   const router = useRouter()
   const routerState = useRouterState()
   const queryClient = useQueryClient()
-  const loginSearch = routerState.location.search as unknown as Record<string, string | undefined> | undefined
+  const loginSearch = routerState.location.search as unknown as
+    | Record<string, string | undefined>
+    | undefined
   const resetSuccessParam = loginSearch?.['resetSuccess']
   const resetSuccess = typeof resetSuccessParam === 'string' && resetSuccessParam === '1'
 
