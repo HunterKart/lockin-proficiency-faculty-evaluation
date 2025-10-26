@@ -51,6 +51,11 @@ class ThrottleDecision:
     retry_after_seconds: int | None = None
     lock_until: datetime | None = None
     sources: dict[str, Any] | None = None
+    failed_attempts: int | None = None
+    lockout_stage: int | None = None
+    lockout_stage_limit: int | None = None
+    lockout_duration_seconds: int | None = None
+    account_locked: bool = False
 
 
 class AuthThrottlingService:
@@ -64,8 +69,10 @@ class AuthThrottlingService:
         self._ip_threshold = settings.auth_login_ip_threshold
         self._delay_base = settings.auth_login_delay_base_seconds
         self._delay_cap = settings.auth_login_delay_cap_seconds
-        self._lock_threshold = settings.auth_login_lock_threshold
         self._lock_duration = settings.auth_login_lock_duration_seconds
+        schedule = settings.auth_login_lockout_schedule_seconds or [self._lock_duration]
+        self._lockout_schedule = schedule
+        self._max_lockouts = max(len(schedule), 1)
 
     async def evaluate_login(
         self,
@@ -79,6 +86,11 @@ class AuthThrottlingService:
         lock_until = None
         retry_after_seconds = 0
         sources: dict[str, Any] = {}
+        failed_attempts: int | None = None
+        lockout_stage: int | None = None
+        lockout_stage_limit: int | None = self._max_lockouts
+        lockout_duration_seconds: int | None = None
+        account_locked = False
 
         if user_identifier:
             entry: dict[str, Any] = {}
@@ -88,14 +100,41 @@ class AuthThrottlingService:
                 retry_after_seconds = max(retry_after_seconds, wait_seconds)
                 entry['retry_after'] = wait_seconds
                 entry['lock_until'] = lock_until.isoformat()
+                account_locked = True
             user_state = await self._read_window_state(f'{LOGIN_NAMESPACE}:user', user_identifier)
-            if user_state and user_state.get('next_allowed_at'):
-                next_allowed_at = self._parse_ts(user_state['next_allowed_at'])
+            if user_state:
+                count = int(user_state.get('count', 0) or 0)
+                if count:
+                    entry['count'] = count
+                    failed_attempts = count
+                next_allowed_at = None
+                if user_state.get('next_allowed_at'):
+                    next_allowed_at = self._parse_ts(user_state['next_allowed_at'])
                 if next_allowed_at and next_allowed_at > now:
                     delta = int((next_allowed_at - now).total_seconds())
                     retry_after_seconds = max(retry_after_seconds, delta)
-                    entry['retry_after'] = max(int(entry.get('retry_after', 0)), delta)
-                entry['count'] = int(user_state.get('count', 0) or 0)
+                    entry['retry_after'] = max(int(entry.get('retry_after', 0) or 0), delta)
+                parsed_stage = int(user_state.get('lockout_stage', 0) or 0)
+                if parsed_stage:
+                    entry['lockout_stage'] = parsed_stage
+                    lockout_stage = parsed_stage
+                parsed_stage_limit = int(
+                    user_state.get('lockout_stage_limit', self._max_lockouts) or self._max_lockouts
+                )
+                if parsed_stage_limit:
+                    entry['lockout_stage_limit'] = parsed_stage_limit
+                    lockout_stage_limit = parsed_stage_limit
+                parsed_duration = int(user_state.get('lockout_duration_seconds', 0) or 0)
+                if parsed_duration:
+                    entry['lockout_duration_seconds'] = parsed_duration
+                    lockout_duration_seconds = parsed_duration
+                account_locked_flag = str(user_state.get('account_locked', '')).lower() in {
+                    '1',
+                    'true',
+                }
+                if account_locked_flag:
+                    entry['account_locked'] = True
+                    account_locked = True
             if entry:
                 sources['username'] = entry
 
@@ -116,6 +155,11 @@ class AuthThrottlingService:
             retry_after_seconds=retry_after_seconds or None,
             lock_until=lock_until,
             sources=sources or None,
+            failed_attempts=failed_attempts,
+            lockout_stage=lockout_stage,
+            lockout_stage_limit=lockout_stage_limit,
+            lockout_duration_seconds=lockout_duration_seconds,
+            account_locked=account_locked,
         )
 
     async def register_login_failure(
@@ -130,6 +174,11 @@ class AuthThrottlingService:
         retry_after_seconds = 0
         lock_until = None
         sources: dict[str, Any] = {}
+        failed_attempts: int | None = None
+        lockout_stage: int | None = None
+        lockout_stage_limit: int | None = self._max_lockouts
+        lockout_duration_seconds: int | None = None
+        account_locked = False
 
         if user_identifier:
             retry_after_seconds, lock_until, user_state = await self._update_username_window(
@@ -138,7 +187,15 @@ class AuthThrottlingService:
                 retry_after_seconds,
             )
             if user_state:
-                sources.setdefault('username', {}).update(user_state)
+                entry = sources.setdefault('username', {})
+                entry.update(user_state)
+                failed_attempts = user_state.get('count') or failed_attempts
+                lockout_stage = user_state.get('lockout_stage') or lockout_stage
+                lockout_stage_limit = user_state.get('lockout_stage_limit') or lockout_stage_limit
+                lockout_duration_seconds = (
+                    user_state.get('lockout_duration_seconds') or lockout_duration_seconds
+                )
+                account_locked = bool(user_state.get('account_locked'))
 
         if ip_identifier:
             retry_after_seconds, ip_state = await self._update_ip_window(
@@ -155,18 +212,25 @@ class AuthThrottlingService:
             entry = sources.setdefault('username', {})
             entry['lock_until'] = lock_until.isoformat()
             entry['retry_after'] = max(int(entry.get('retry_after', 0) or 0), wait_seconds)
+            account_locked = True
 
         return ThrottleDecision(
             allowed=lock_until is None and retry_after_seconds <= 0,
             retry_after_seconds=retry_after_seconds or None,
             lock_until=lock_until,
             sources=sources or None,
+            failed_attempts=failed_attempts,
+            lockout_stage=lockout_stage,
+            lockout_stage_limit=lockout_stage_limit,
+            lockout_duration_seconds=lockout_duration_seconds,
+            account_locked=account_locked,
         )
 
     async def reset_login(self, user_identifier: str, ip_identifier: str | None = None) -> None:
         """Clear per-user (and optional IP) login throttling counters."""
 
         await self._redis.delete(throttle_key(f'{LOGIN_NAMESPACE}:user', user_identifier))
+        await self._redis.delete(throttle_key(f'{LOGIN_NAMESPACE}:lock', user_identifier))
         if ip_identifier:
             await self._redis.delete(throttle_key(f'{LOGIN_NAMESPACE}:ip', ip_identifier))
 
@@ -225,31 +289,58 @@ class AuthThrottlingService:
             count = 0
 
         count += 1
-
-        over_threshold = max(count - self._username_threshold, 0)
-        delay_seconds = 0
+        threshold = self._username_threshold
+        lockout_stage_limit = self._max_lockouts
+        lockout_triggered = count % threshold == 0
+        lockout_stage = (count // threshold) if lockout_triggered else 0
+        lockout_duration_seconds = 0
         next_allowed_at: datetime | None = None
-        if over_threshold > 0:
-            delay_seconds = min(self._progressive_delay(over_threshold), self._delay_cap)
-            next_allowed_at = now + timedelta(seconds=delay_seconds)
-            retry_after_seconds = max(retry_after_seconds, delay_seconds)
+        lock_until: datetime | None = None
+        account_locked = False
+
+        if lockout_triggered:
+            stage_index = min(lockout_stage, lockout_stage_limit)
+            schedule_index = max(stage_index - 1, 0)
+            lockout_duration_seconds = self._lockout_schedule[
+                min(
+                    schedule_index,
+                    len(self._lockout_schedule) - 1,
+                )
+            ]
+            if stage_index >= lockout_stage_limit:
+                lock_until = await self._activate_account_lock(
+                    identifier, now, lockout_duration_seconds
+                )
+                account_locked = True
+                wait_seconds = max(int((lock_until - now).total_seconds()), 0)
+                retry_after_seconds = max(retry_after_seconds, wait_seconds)
+            else:
+                next_allowed_at = now + timedelta(seconds=lockout_duration_seconds)
+                retry_after_seconds = max(retry_after_seconds, lockout_duration_seconds)
 
         mapping = {
             'count': count,
             'last_failure_at': str(now.timestamp()),
             'next_allowed_at': str(next_allowed_at.timestamp()) if next_allowed_at else '',
+            'lockout_stage': str(lockout_stage),
+            'lockout_stage_limit': str(lockout_stage_limit),
+            'lockout_duration_seconds': str(lockout_duration_seconds),
+            'account_locked': '1' if account_locked else '0',
         }
         await self._redis.hset(key, mapping=mapping)
-        ttl_seconds = self._username_window + self._delay_cap
+        ttl_seconds = max(self._username_window + self._delay_cap, self._lock_duration)
         await self._redis.expire(key, ttl_seconds)
 
-        details = {
+        details: dict[str, Any] = {
             'count': count,
-            'delay': delay_seconds,
-            'threshold': self._username_threshold,
+            'delay': lockout_duration_seconds if next_allowed_at else 0,
+            'threshold': threshold,
         }
-
-        lock_until = await self._handle_lock(identifier, now)
+        if lockout_stage:
+            details['lockout_stage'] = lockout_stage
+            details['lockout_stage_limit'] = lockout_stage_limit
+            details['lockout_duration_seconds'] = lockout_duration_seconds
+            details['account_locked'] = account_locked
 
         return retry_after_seconds, lock_until, details
 
@@ -306,21 +397,20 @@ class AuthThrottlingService:
         await self._redis.delete(lock_key)
         return None
 
-    async def _handle_lock(self, identifier: str, now: datetime) -> datetime | None:
+    async def _activate_account_lock(
+        self,
+        identifier: str,
+        now: datetime,
+        duration_seconds: int,
+    ) -> datetime:
         existing_lock = await self._read_lock(identifier, now)
         if existing_lock:
             return existing_lock
 
-        counter_key = throttle_key(f'{LOGIN_NAMESPACE}:daily', identifier)
-        total = await self._redis.incr(counter_key)
-        await self._redis.expire(counter_key, 24 * 60 * 60)
-
-        if total < self._lock_threshold:
-            return None
-
         lock_key = throttle_key(f'{LOGIN_NAMESPACE}:lock', identifier)
-        lock_until = now + timedelta(seconds=self._lock_duration)
-        await self._redis.setex(lock_key, self._lock_duration, str(lock_until.timestamp()))
+        duration = max(duration_seconds, 1)
+        lock_until = now + timedelta(seconds=duration)
+        await self._redis.setex(lock_key, duration, str(lock_until.timestamp()))
         return lock_until
 
     async def _read_window_state(self, namespace: str, identifier: str) -> dict[str, Any]:

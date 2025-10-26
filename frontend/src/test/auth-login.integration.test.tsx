@@ -207,14 +207,28 @@ describe('LoginRoute authentication flow', () => {
     expect(navigateMock).not.toHaveBeenCalled()
   })
 
-  it('shows throttle messaging when too many attempts are made', async () => {
+  it('shows a countdown message when the server reports a lockout', async () => {
     server.use(
       http.post('http://localhost:8000/api/v1/auth/login', async () =>
         HttpResponse.json(
           {
             error: {
-              code: 'AUTH_NEUTRAL',
-              message: 'Invalid credentials or not authorized.',
+              code: 'AUTH_LOGIN_LOCKOUT',
+              message: 'You have failed 5 times. Please wait 30 seconds before trying again.',
+              meta: {
+                attempts: 5,
+                retryAfterSeconds: 30,
+                reason: 'username_window',
+                lockout: {
+                  failedAttempts: 5,
+                  lockoutStage: 1,
+                  maxLockouts: 3,
+                  retryAfterSeconds: 30,
+                  lockExpiresAt: null,
+                  accountLocked: false,
+                  reason: 'username_window',
+                },
+              },
             },
             requestId: 'throttle-request',
           },
@@ -230,7 +244,9 @@ describe('LoginRoute authentication flow', () => {
     await user.type(screen.getByLabelText(/Password/i), 'wrong-password')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
-    await screen.findByText(/Too many attempts\. Please try again later/i)
+    await screen.findByText(/You have failed 5 times/i)
+    await screen.findByText(/Try again in/i)
+    await waitFor(() => expect(screen.getByRole('button', { name: /Log in/i })).toBeDisabled())
     expect(navigateMock).not.toHaveBeenCalled()
   })
 })

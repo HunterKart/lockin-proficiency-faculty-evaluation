@@ -77,6 +77,10 @@ class User(Base):
         default=UserStatus.UNVERIFIED,
         server_default=UserStatus.UNVERIFIED.value,
     )
+    bruteforce_locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     program_id: Mapped[int | None] = mapped_column(
         nullable=True, comment='FK to programs table when available'
     )

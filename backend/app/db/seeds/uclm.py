@@ -3,17 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, NamedTuple
 
+import sqlalchemy as sa
 from fastapi_users.password import PasswordHelper
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
-
-from app.models.role import Role
-from app.models.university import University, UniversityRegistrationRequest
-from app.models.user import User, UserStatus
-from app.models.user_role import UserRole
 
 
 @dataclass(frozen=True)
@@ -63,6 +58,15 @@ UNIVERSITY_DATA: Final[dict[str, str]] = {
 }
 
 password_helper = PasswordHelper()
+
+
+class SeedTables(NamedTuple):
+    roles: sa.Table
+    user_roles: sa.Table
+    universities: sa.Table
+    registration_requests: sa.Table
+    users: sa.Table
+
 
 SEED_USERS: Final[tuple[SeedUser, ...]] = (
     SeedUser(
@@ -195,119 +199,158 @@ def seed_uclm_sync(session: Session) -> None:
 
 
 def _seed_core(session: Session) -> None:
-    role_map = _ensure_roles(session)
-    registration = _ensure_registration_request(session)
-    university = _ensure_university(session, registration.id)
-    _ensure_users(session, university.id, role_map)
+    tables = _load_tables(session)
+    role_map = _ensure_roles(session, tables)
+    registration = _ensure_registration_request(session, tables)
+    university = _ensure_university(session, registration['id'], tables)
+    _ensure_users(session, university['id'], role_map, tables)
 
 
-def _ensure_roles(session: Session) -> dict[str, Role]:
+def _load_tables(session: Session) -> SeedTables:
+    bind = session.get_bind()
+    metadata = sa.MetaData()
+    return SeedTables(
+        roles=sa.Table('roles', metadata, autoload_with=bind),
+        user_roles=sa.Table('user_roles', metadata, autoload_with=bind),
+        universities=sa.Table('universities', metadata, autoload_with=bind),
+        registration_requests=sa.Table(
+            'university_registration_requests',
+            metadata,
+            autoload_with=bind,
+        ),
+        users=sa.Table('users', metadata, autoload_with=bind),
+    )
+
+
+def _ensure_roles(session: Session, tables: SeedTables) -> dict[str, int]:
+    roles_table = tables.roles
     existing_roles = {
-        role.name: role
-        for role in session.execute(select(Role).where(Role.name.in_(SEED_ROLE_NAMES))).scalars()
+        row.name: row.id
+        for row in session.execute(
+            sa.select(roles_table.c.id, roles_table.c.name).where(
+                roles_table.c.name.in_(SEED_ROLE_NAMES)
+            )
+        )
     }
     for role_name in SEED_ROLE_NAMES:
         if role_name not in existing_roles:
-            role = Role(name=role_name)
-            session.add(role)
-            session.flush()
-            existing_roles[role_name] = role
+            result = session.execute(roles_table.insert().values(name=role_name))
+            role_id = int(result.inserted_primary_key[0])
+            existing_roles[role_name] = role_id
     return existing_roles
 
 
-def _ensure_registration_request(session: Session) -> UniversityRegistrationRequest:
-    record = (
+def _ensure_registration_request(session: Session, tables: SeedTables) -> dict[str, int]:
+    reg_table = tables.registration_requests
+    existing = (
         session.execute(
-            select(UniversityRegistrationRequest).where(
-                UniversityRegistrationRequest.acronym == REGISTRATION_REQUEST_DATA['acronym']
+            sa.select(reg_table.c.id).where(
+                reg_table.c.acronym == REGISTRATION_REQUEST_DATA['acronym']
             )
         )
-        .scalars()
+        .mappings()
         .first()
     )
-    if record is None:
-        record = UniversityRegistrationRequest(**REGISTRATION_REQUEST_DATA)
-        session.add(record)
-        session.flush()
+    if existing is None:
+        result = session.execute(reg_table.insert().values(**REGISTRATION_REQUEST_DATA))
+        record_id = int(result.inserted_primary_key[0])
     else:
-        for field, value in REGISTRATION_REQUEST_DATA.items():
-            setattr(record, field, value)
-        session.flush()
-    return record
+        record_id = int(existing['id'])
+        session.execute(
+            reg_table.update()
+            .where(reg_table.c.id == record_id)
+            .values(**REGISTRATION_REQUEST_DATA)
+        )
+    return {'id': record_id}
 
 
 def _ensure_university(
     session: Session,
     registration_request_id: int,
-) -> University:
-    record = (
-        session.execute(select(University).where(University.acronym == UNIVERSITY_DATA['acronym']))
-        .scalars()
+    tables: SeedTables,
+) -> dict[str, int]:
+    universities = tables.universities
+    existing = (
+        session.execute(
+            sa.select(universities.c.id).where(universities.c.acronym == UNIVERSITY_DATA['acronym'])
+        )
+        .mappings()
         .first()
     )
-    if record is None:
-        record = University(
-            **UNIVERSITY_DATA,
-            university_registration_requests_id=registration_request_id,
-        )
-        session.add(record)
-        session.flush()
+    values = {
+        **UNIVERSITY_DATA,
+        'university_registration_requests_id': registration_request_id,
+    }
+    if existing is None:
+        result = session.execute(universities.insert().values(**values))
+        record_id = int(result.inserted_primary_key[0])
     else:
-        for field, value in UNIVERSITY_DATA.items():
-            setattr(record, field, value)
-        record.university_registration_requests_id = registration_request_id
-        session.flush()
-    return record
+        record_id = int(existing['id'])
+        session.execute(
+            universities.update().where(universities.c.id == record_id).values(**values)
+        )
+    return {'id': record_id}
 
 
-def _ensure_users(session: Session, university_id: int, role_map: dict[str, Role]) -> None:
+def _ensure_users(
+    session: Session,
+    university_id: int,
+    role_map: dict[str, int],
+    tables: SeedTables,
+) -> None:
+    users_table = tables.users
+    user_roles = tables.user_roles
+    user_columns = set(users_table.c.keys())
+
     for user_def in SEED_USERS:
-        user = session.execute(select(User).where(User.email == user_def.email)).scalars().first()
-        if user is None:
-            user = User(
-                university_id=university_id,
-                school_id=user_def.school_id,
-                first_name=user_def.first_name,
-                middle_name=user_def.middle_name,
-                last_name=user_def.last_name,
-                username=user_def.username,
-                email=user_def.email,
-                hashed_password=password_helper.hash(user_def.password),
-                status=UserStatus.ACTIVE,
-                is_active=True,
-                is_verified=True,
-                is_superuser=user_def.is_superuser,
-                token_version=1,
-                pin_hash=password_helper.hash(user_def.pin) if user_def.pin is not None else None,
-            )
-            session.add(user)
-            session.flush()
-        else:
-            user.university_id = university_id
-            user.school_id = user_def.school_id
-            user.first_name = user_def.first_name
-            user.middle_name = user_def.middle_name
-            user.last_name = user_def.last_name
-            user.username = user_def.username
-            user.email = user_def.email
-            user.status = UserStatus.ACTIVE
-            user.is_active = True
-            user.is_verified = True
-            user.is_superuser = user_def.is_superuser
-            user.hashed_password = password_helper.hash(user_def.password)
-            user.pin_hash = password_helper.hash(user_def.pin) if user_def.pin is not None else None
-            session.flush()
-
-        role = role_map[user_def.role]
-        link = (
+        existing = (
             session.execute(
-                select(UserRole).where(
-                    UserRole.user_id == user.id,
-                    UserRole.role_id == role.id,
-                )
+                sa.select(users_table.c.id).where(users_table.c.email == user_def.email)
             )
-            .scalars()
+            .mappings()
             .first()
         )
-        if link is None:
-            session.add(UserRole(user_id=user.id, role_id=role.id))
+        password_hash = password_helper.hash(user_def.password)
+        pin_hash = password_helper.hash(user_def.pin) if user_def.pin is not None else None
+        user_values: dict[str, object] = {}
+
+        def maybe_set(column: str, value: object, target: dict[str, object] = user_values) -> None:
+            if column in user_columns:
+                target[column] = value
+
+        maybe_set('university_id', university_id)
+        maybe_set('school_id', user_def.school_id)
+        maybe_set('first_name', user_def.first_name)
+        maybe_set('middle_name', user_def.middle_name)
+        maybe_set('last_name', user_def.last_name)
+        maybe_set('username', user_def.username)
+        maybe_set('email', user_def.email)
+        maybe_set('password_hash', password_hash)
+        maybe_set('status', 'active')
+        maybe_set('is_active', True)
+        maybe_set('is_verified', True)
+        maybe_set('is_superuser', user_def.is_superuser)
+        maybe_set('token_version', 1)
+        maybe_set('pin_hash', pin_hash)
+        maybe_set('bruteforce_locked_until', None)
+
+        if existing is None:
+            result = session.execute(users_table.insert().values(**user_values))
+            user_id = int(result.inserted_primary_key[0])
+        else:
+            user_id = int(existing['id'])
+            session.execute(
+                users_table.update().where(users_table.c.id == user_id).values(**user_values)
+            )
+
+        role_id = role_map[user_def.role]
+        link_exists = session.execute(
+            sa.select(user_roles.c.user_id)
+            .where(
+                user_roles.c.user_id == user_id,
+                user_roles.c.role_id == role_id,
+            )
+            .limit(1)
+        ).first()
+        if link_exists is None:
+            session.execute(user_roles.insert().values(user_id=user_id, role_id=role_id))
