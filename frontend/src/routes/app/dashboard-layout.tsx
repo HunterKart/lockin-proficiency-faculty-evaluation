@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Outlet, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { logout, SESSION_QUERY_KEY, sessionQueryOptions } from '@/api/auth'
+import { logout, type LogoutResult, SESSION_QUERY_KEY, sessionQueryOptions } from '@/api/auth'
 import { Button } from '@/components/ui/button'
 import { publicPaths } from '@/routes/paths'
 import { dashboardRoute } from '@/routes/router'
@@ -22,13 +22,20 @@ export default function DashboardLayout(): JSX.Element {
   const router = useRouter()
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState<string | null>(null)
+  const [logoutNotice, setLogoutNotice] = useState<string | null>(null)
 
   const handleLogout = async () => {
     if (isLoggingOut) return
     setIsLoggingOut(true)
     setLogoutError(null)
+    setLogoutNotice(null)
     try {
-      await logout()
+      const outcome: LogoutResult = await logout()
+      if (outcome === 'expired') {
+        setLogoutNotice(
+          'Your session already ended. We cleared the previous session before signing you out.',
+        )
+      }
       markLogoutPending()
       await clearAuthSessionCache(queryClient)
       await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
@@ -58,6 +65,11 @@ export default function DashboardLayout(): JSX.Element {
       {logoutError ? (
         <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {logoutError}
+        </p>
+      ) : null}
+      {logoutNotice && !logoutError ? (
+        <p className="rounded-lg border border-muted bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+          {logoutNotice}
         </p>
       ) : null}
       <Outlet />

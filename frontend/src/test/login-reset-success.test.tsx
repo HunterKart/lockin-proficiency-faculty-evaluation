@@ -11,7 +11,8 @@ const invalidateMock = vi.fn().mockResolvedValue(undefined)
 const clearCacheMock = vi.fn()
 const routerStateMock = {
   location: {
-    state: { resetSuccess: true } as { resetSuccess?: boolean } | undefined,
+    search: { resetSuccess: '1' } as Record<string, unknown>,
+    state: undefined,
   },
 }
 
@@ -33,5 +34,9 @@ describe('LoginRoute reset success messaging', () => {
     expect(
       screen.getByText(/Password updated\. Sign in with your new credentials to continue\./i),
     ).toBeInTheDocument()
+
+    expect(navigateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/login', replace: true, search: expect.any(Function) }),
+    )
   })
 })

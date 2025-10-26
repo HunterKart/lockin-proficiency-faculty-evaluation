@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -15,6 +16,8 @@ from fastapi_users.jwt import decode_jwt
 from app.core.config import settings
 from app.services.auth import session_store as session_store_module
 from app.services.auth.session_store import AuthSessionStore, SessionRecord
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -78,8 +81,10 @@ class AuthSessionStrategy(Strategy):
 
         record = await self._session_store.fetch_session(token)
         if record is not None:
-            user = await self._user_from_record(record, token, user_manager)
+            user, rejection = await self._user_from_record(record, token, user_manager)
             if user is None:
+                if rejection is not None:
+                    self._log_rejection(rejection, record)
                 return None
 
             await self._maybe_refresh_session(record)
@@ -102,29 +107,39 @@ class AuthSessionStrategy(Strategy):
     async def _user_from_record(self, record: SessionRecord, token: str, user_manager):
         now = _now()
         if record.access_expires_at <= now:
-            await self._session_store.destroy_session(token)
-            return None
+            await self._session_store.destroy_session(token, revoke_refresh=False)
+            return None, 'access_expired'
 
-        if record.persistent_expires_at and record.persistent_expires_at <= now:
+        if record.refresh_expires_at and record.refresh_expires_at <= now:
             await self._session_store.destroy_session(token)
-            return None
+            return None, 'refresh_expired'
 
         try:
             user = await user_manager.get(record.user_id)
         except user_exceptions.UserNotExists:
             await self._session_store.destroy_session(token)
-            return None
+            return None, 'user_missing'
 
         if getattr(user, 'token_version', record.token_version) != record.token_version:
             await self._session_store.destroy_session(token)
-            return None
+            return None, 'token_version_mismatch'
 
-        return user
+        return user, None
 
     async def _maybe_refresh_session(self, record: SessionRecord) -> None:
         remaining = (record.access_expires_at - _now()).total_seconds()
         if remaining <= self._refresh_threshold:
             await self._session_store.touch_session(record)
+            logger.debug(
+                'auth_session.touch',
+                extra={
+                    'user_id': record.user_id,
+                    'tenant_id': record.tenant_id,
+                    'remember_me': record.remember_me,
+                    'access_expires_at': record.access_expires_at.isoformat(),
+                    'threshold_seconds': self._refresh_threshold,
+                },
+            )
 
     async def _read_legacy_token(self, token: str, user_manager):
         if self._legacy_strategy is None:
@@ -160,6 +175,23 @@ class AuthSessionStrategy(Strategy):
             return None
 
         return user
+
+    def _log_rejection(self, reason: str, record: SessionRecord | None) -> None:
+        extra = {'reason': reason}
+        if record is not None:
+            extra.update(
+                {
+                    'user_id': record.user_id,
+                    'tenant_id': record.tenant_id,
+                    'remember_me': record.remember_me,
+                    'token_version': record.token_version,
+                    'access_expires_at': record.access_expires_at.isoformat(),
+                    'refresh_expires_at': record.refresh_expires_at.isoformat()
+                    if record.refresh_expires_at
+                    else None,
+                }
+            )
+        logger.info('auth_session.rejected', extra=extra)
 
 
 def require_session_context() -> SessionContext:

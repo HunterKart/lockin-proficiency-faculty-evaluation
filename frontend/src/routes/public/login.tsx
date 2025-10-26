@@ -56,9 +56,9 @@ export default function LoginRoute(): JSX.Element {
   const router = useRouter()
   const routerState = useRouterState()
   const queryClient = useQueryClient()
-  const resetSuccess = Boolean(
-    (routerState.location.state as { resetSuccess?: boolean } | undefined)?.resetSuccess,
-  )
+  const loginSearch = routerState.location.search as unknown as Record<string, string | undefined> | undefined
+  const resetSuccessParam = loginSearch?.['resetSuccess']
+  const resetSuccess = typeof resetSuccessParam === 'string' && resetSuccessParam === '1'
 
   // Login form state
   const [identifier, setIdentifier] = useState('')
@@ -100,8 +100,17 @@ export default function LoginRoute(): JSX.Element {
   useEffect(() => {
     if (resetSuccess) {
       setResetSuccessMessage('Password updated. Sign in with your new credentials to continue.')
+      router.navigate({
+        to: publicPaths.login,
+        replace: true,
+        search: (prev) => {
+          const next = { ...(prev ?? {}) } as Record<string, unknown>
+          delete next['resetSuccess']
+          return next
+        },
+      })
     }
-  }, [resetSuccess])
+  }, [resetSuccess, router])
 
   useEffect(() => {
     if (!lockoutAlertsEnabled) return

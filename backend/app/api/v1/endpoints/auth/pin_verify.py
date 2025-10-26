@@ -16,15 +16,16 @@ from app.schemas.auth import LoginSuccessResponse, PinVerifyRequest
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.cookie import (
     apply_no_store_headers,
-    expire_persistent_cookie,
+    expire_refresh_cookie,
     set_auth_cookie,
+    set_refresh_cookie,
 )
 from app.services.auth.pin import InvalidPinChallenge, decode_pin_challenge
 from app.services.auth.rbac import choose_primary_role, fetch_role_names, redirect_path_for_role
 from app.services.auth.session_store import AuthSessionStore, get_session_store
 from app.services.auth.throttling import AuthThrottlingService, get_auth_throttling_service
 from app.services.auth.user_manager import (
-    REMEMBER_COOKIE_NAME,
+    REFRESH_COOKIE_NAME,
     UserManager,
     get_user_manager,
 )
@@ -197,11 +198,19 @@ async def verify_pin(
         content=response_body.model_dump(by_alias=True),
     )
     set_auth_cookie(response, session_issue.session_token, max_age=None)
+    if session_issue.refresh_token:
+        set_refresh_cookie(
+            response,
+            session_issue.refresh_token,
+            expires_at=None,
+            max_age=None,
+        )
+    else:
+        expire_refresh_cookie(response)
 
-    previous_persistent = request.cookies.get(REMEMBER_COOKIE_NAME)
-    if previous_persistent:
-        await session_store.revoke_persistent_token(previous_persistent)
-    expire_persistent_cookie(response)
+    previous_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+    if previous_refresh and previous_refresh != session_issue.refresh_token:
+        await session_store.revoke_refresh_token(previous_refresh)
     apply_no_store_headers(response)
 
     await user_manager.on_after_login(user, request, response)

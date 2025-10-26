@@ -16,30 +16,30 @@ from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.cookie import (
     apply_no_store_headers,
     expire_auth_cookie,
-    expire_persistent_cookie,
+    expire_refresh_cookie,
     set_auth_cookie,
-    set_persistent_cookie,
+    set_refresh_cookie,
 )
 from app.services.auth.rbac import choose_primary_role, fetch_role_names, redirect_path_for_role
-from app.services.auth.session_store import AuthSessionStore, get_session_store
+from app.services.auth.session_store import (
+    AuthSessionStore,
+    SessionIssueResult,
+    get_session_store,
+)
 from app.services.auth.strategy import (
     SessionContext,
     require_session_context,
     set_session_context,
 )
 from app.services.auth.user_manager import (
-    REMEMBER_COOKIE_NAME,
-    auth_backend,
-    fastapi_users,
-    get_session_strategy,
+    AUTH_COOKIE_NAME,
+    REFRESH_COOKIE_NAME,
     optional_active_user,
 )
 
 router = APIRouter(tags=['auth'])
 
 logger = logging.getLogger(__name__)
-
-_get_current_user_token = fastapi_users.authenticator.current_user_token(active=True)
 
 
 @router.get(
@@ -57,13 +57,13 @@ async def read_session_context(
     """Return the authenticated user session payload and refresh tokens when needed."""
 
     request_id = getattr(request.state, 'request_id', None)
-    persistent_cookie = request.cookies.get(REMEMBER_COOKIE_NAME)
-    persistent_refresh_payload: dict[str, str] | None = None
+    refresh_cookie = request.cookies.get(REFRESH_COOKIE_NAME)
+    refresh_payload: dict[str, str] | None = None
 
     if user is None:
-        if not persistent_cookie:
+        if not refresh_cookie:
             return _neutral_session_response(request_id)
-        payload = await session_store.consume_persistent_token(persistent_cookie)
+        payload = await session_store.consume_refresh_token(refresh_cookie)
         if payload is None:
             return _neutral_session_response(request_id)
         try:
@@ -83,8 +83,8 @@ async def read_session_context(
         if payload_version != db_user.token_version:
             return _neutral_session_response(request_id)
         user = db_user
-        persistent_refresh_payload = payload
-        persistent_cookie = None
+        refresh_payload = payload
+        refresh_cookie = None
 
     if user is None:  # pragma: no cover - defensive guard
         return _neutral_session_response(request_id)
@@ -120,16 +120,16 @@ async def read_session_context(
                 token_version=user.token_version,
             )
             refresh_reason = 'legacy_upgrade'
-        elif persistent_refresh_payload is not None:
+        elif refresh_payload is not None:
             minted_issue = await session_store.issue_session(
                 user_id=user.id,
                 tenant_id=user.university_id,
                 primary_role=primary_role,
                 role_names=role_names,
-                remember_me=True,
+                remember_me=bool(refresh_payload.get('remember_me', False)),
                 token_version=user.token_version,
             )
-            refresh_reason = 'persistent_refresh'
+            refresh_reason = 'refresh_token'
         else:
             minted_issue = await session_store.issue_session(
                 user_id=user.id,
@@ -140,8 +140,8 @@ async def read_session_context(
                 token_version=user.token_version,
             )
             refresh_reason = 'session_reissue'
-            if persistent_cookie:
-                await session_store.revoke_persistent_token(persistent_cookie)
+            if refresh_cookie:
+                await session_store.revoke_refresh_token(refresh_cookie)
 
         if minted_issue is not None:
             session_record = await session_store.fetch_session(minted_issue.session_token)
@@ -195,16 +195,26 @@ async def read_session_context(
                 max_age=settings.auth_access_session_ttl_seconds,
                 expires_at=minted_issue.access_expires_at,
             )
-            if minted_issue.persistent_token and minted_issue.persistent_expires_at:
-                set_persistent_cookie(
-                    response,
-                    minted_issue.persistent_token,
-                    expires_at=minted_issue.persistent_expires_at,
-                    max_age=settings.auth_persistent_session_ttl_seconds,
-                )
         else:
             set_auth_cookie(response, minted_issue.session_token, max_age=None)
-            expire_persistent_cookie(response)
+
+        if minted_issue.refresh_token:
+            if minted_issue.remember_me:
+                set_refresh_cookie(
+                    response,
+                    minted_issue.refresh_token,
+                    expires_at=minted_issue.refresh_expires_at,
+                    max_age=settings.auth_persistent_session_ttl_seconds,
+                )
+            else:
+                set_refresh_cookie(
+                    response,
+                    minted_issue.refresh_token,
+                    expires_at=None,
+                    max_age=None,
+                )
+        else:
+            expire_refresh_cookie(response)
 
         await _log_session_event(
             session,
@@ -212,6 +222,7 @@ async def read_session_context(
             ip_address=_client_ip(request),
             request_id=request_id,
             reason=refresh_reason,
+            session_issue=minted_issue,
         )
         await session.commit()
 
@@ -226,16 +237,22 @@ async def read_session_context(
 )
 async def logout(
     request: Request,
-    user_token: tuple[User, str] = Depends(_get_current_user_token),  # noqa: B008 - dependency wiring
+    session_store: AuthSessionStore = Depends(get_session_store),  # noqa: B008
 ) -> Response:
     """Clear the authentication cookie for the current user."""
 
-    user, token = user_token
-    strategy = get_session_strategy()
-    response = await auth_backend.logout(strategy, user, token)
-    response.status_code = status.HTTP_204_NO_CONTENT
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    session_token = request.cookies.get(AUTH_COOKIE_NAME)
+    refresh_token = request.cookies.get(REFRESH_COOKIE_NAME)
+
+    if session_token:
+        await session_store.destroy_session(session_token)
+    if refresh_token:
+        await session_store.revoke_refresh_token(refresh_token)
+
     apply_no_store_headers(response)
-    expire_persistent_cookie(response)
+    expire_auth_cookie(response)
+    expire_refresh_cookie(response)
     return response
 
 
@@ -246,12 +263,23 @@ async def _log_session_event(
     ip_address: str,
     request_id: str | None,
     reason: str | None,
+    session_issue: SessionIssueResult | None = None,
 ) -> None:
     details = {}
     if reason:
         details['session_refresh'] = reason
     if request_id:
         details['request_id'] = request_id
+    if session_issue is not None:
+        details.update(
+            {
+                'remember_me': session_issue.remember_me,
+                'access_expires_at': session_issue.access_expires_at.isoformat(),
+                'refresh_expires_at': session_issue.refresh_expires_at.isoformat()
+                if session_issue.refresh_expires_at
+                else None,
+            }
+        )
 
     event = AuditEvent(
         action=AuthAuditAction.LOGIN_SUCCESS,
@@ -275,6 +303,6 @@ def _neutral_session_response(request_id: str | None) -> JSONResponse:
         request_id=request_id,
     )
     expire_auth_cookie(response)
-    expire_persistent_cookie(response)
+    expire_refresh_cookie(response)
     apply_no_store_headers(response)
     return response

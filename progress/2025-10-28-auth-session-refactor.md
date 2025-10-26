@@ -31,7 +31,7 @@
 ## Latest Progress — 2025-10-29
 - Wired `AuthSessionStrategy` and FastAPI Users to the same Redis session store instance so `/api/v1/auth/session` now validates session cookies (tests hitting FakeRedis also work).
 - Swapped `/api/v1/auth/session` to an optional current-user dependency and added persistent-cookie bootstrap logic so remember-me refreshes succeed without a live access cookie.
-- Normalized remember-me cookie `Max-Age` by letting `set_persistent_cookie` accept explicit TTLs; updated login + session responses accordingly.
+- Normalized remember-me cookie `Max-Age` by letting `set_refresh_cookie` accept explicit TTLs; updated login + session responses accordingly.
 - Re-ran `pytest backend/tests/integration/auth/test_login.py backend/tests/integration/auth/test_session.py` to cover the new flow.
 - Added a reusable `require_session_user` dependency so `/api/v1/auth/me` (and future RBAC endpoints) require Redis-backed session tokens; created a dedicated integration suite for `/auth/me`.
 - Documented the new throttle/session environment knobs (and refreshed every `.env.example`) so `README.md`, `backend/.env.example`, `frontend/.env.example`, `infra/.env.example`, and `specs/003-tenant-auth-rbac/quickstart.md` all describe the available settings.

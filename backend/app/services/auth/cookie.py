@@ -6,7 +6,7 @@ from fastapi import Response
 
 from app.services.auth.user_manager import (
     AUTH_COOKIE_NAME,
-    REMEMBER_COOKIE_NAME,
+    REFRESH_COOKIE_NAME,
     cookie_transport,
 )
 
@@ -54,23 +54,25 @@ def expire_auth_cookie(response: Response) -> None:
     )
 
 
-def set_persistent_cookie(
+def set_refresh_cookie(
     response: Response,
     token: str,
     *,
-    expires_at: datetime,
+    expires_at: datetime | None,
     max_age: int | None = None,
 ) -> None:
-    """Set the long-lived remember-me cookie."""
+    """Set the refresh cookie that backs silent auth renewals."""
 
-    if max_age is None:
-        max_age = int((expires_at - datetime.now(tz=UTC)).total_seconds())
+    resolved_expires = expires_at
+    resolved_max_age = max_age
+    if expires_at is not None and max_age is None:
+        resolved_max_age = int((expires_at - datetime.now(tz=UTC)).total_seconds())
 
     response.set_cookie(
-        REMEMBER_COOKIE_NAME,
+        REFRESH_COOKIE_NAME,
         token,
-        max_age=max(max_age, 0),
-        expires=expires_at,
+        max_age=resolved_max_age,
+        expires=resolved_expires,
         path=cookie_transport.cookie_path,
         domain=cookie_transport.cookie_domain,
         secure=cookie_transport.cookie_secure,
@@ -79,11 +81,11 @@ def set_persistent_cookie(
     )
 
 
-def expire_persistent_cookie(response: Response) -> None:
-    """Explicitly expire the persistent remember-me cookie."""
+def expire_refresh_cookie(response: Response) -> None:
+    """Explicitly expire the refresh cookie."""
 
     response.set_cookie(
-        REMEMBER_COOKIE_NAME,
+        REFRESH_COOKIE_NAME,
         '',
         max_age=0,
         path=cookie_transport.cookie_path,

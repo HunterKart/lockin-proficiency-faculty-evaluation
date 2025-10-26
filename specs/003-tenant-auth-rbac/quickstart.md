@@ -47,7 +47,7 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 - For local testing, a sandbox provider (e.g., Mailtrap) or a dev SMTP relay is recommended.
 
 ## 4) Test flows (manual)
-- Standard login: visit `/login`, submit seeded student/faculty/department head. Expect role-based dashboard redirect. “Remember me” persists up to 30 days; otherwise a browser-session cookie keeps the user signed in until all windows close.
+- Standard login: visit `/login`, submit seeded student/faculty/department head. Expect role-based dashboard redirect. “Remember me” persists up to 30 days across browser restarts; otherwise a sliding 24-hour refresh cookie keeps the user signed in while the tab remains open, and the session ends when all browser windows close.
 - Elevated login: submit admin/super admin credentials. Expect PIN modal; verify PIN; session created after correct PIN.
 - Forgot password: visit `/forgot-password` and submit email. Expect neutral confirmation. Check inbox for reset link if rate limits allow (Jimarnie Parro Branzuela is a fresh student account for exercises).
 - Reset password: follow email link to reset view. Submit compliant password (8–16 chars, letter+number+symbol) different from current. Expect redirect to login and all sessions invalidated.
@@ -64,7 +64,8 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 ## 7) Session + throttling knobs
 - Session cookies:
   - `AUTH_ACCESS_SESSION_TTL_SECONDS` = short-lived auth cookie TTL (default 600 seconds)
-  - `AUTH_PERSISTENT_SESSION_TTL_SECONDS` = remember-me duration (default 30 days)
+  - `AUTH_SESSION_REFRESH_TTL_SECONDS` = refresh cookie TTL for non-remember sessions (default 24 hours)
+  - `AUTH_PERSISTENT_SESSION_TTL_SECONDS` = remember-me refresh cookie duration (default 30 days)
   - `AUTH_LEGACY_COOKIE_GRACE_SECONDS` = legacy JWT grace window (default 7 days) while rolling out Redis sessions
 - Login throttling (per `.env`):
   - `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` (default 5 attempts / 5 minutes)

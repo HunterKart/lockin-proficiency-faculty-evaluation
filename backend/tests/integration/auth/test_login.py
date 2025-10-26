@@ -11,6 +11,8 @@ from app.models.user import User
 from fastapi import status
 from httpx import AsyncClient
 
+REFRESH_COOKIE_NAME = 'proficiency-refresh'
+
 
 def _extract_max_age(set_cookie_header: str, name: str = 'proficiency-auth') -> int | None:
     cookie = SimpleCookie()
@@ -103,12 +105,17 @@ async def test_login_success_returns_role_and_cookie(
     assert 'secure' in morsel.keys()
     assert 'httponly' in morsel.keys()
     # Persistent cookie should be expired for non-remember sessions
-    remember_header = next(
-        (value for value in set_cookie_headers if value.startswith('proficiency-remember=')),
+    refresh_header = next(
+        (value for value in set_cookie_headers if value.startswith(f'{REFRESH_COOKIE_NAME}=')),
         '',
     )
-    assert remember_header
-    assert 'Max-Age=0' in remember_header
+    assert refresh_header
+    refresh_cookie = SimpleCookie()
+    refresh_cookie.load(refresh_header)
+    refresh_morsel = refresh_cookie.get(REFRESH_COOKIE_NAME)
+    assert refresh_morsel is not None
+    assert refresh_morsel['max-age'] == ''
+    assert refresh_morsel['expires'] == ''
     assert response.headers['Cache-Control'] == 'no-store'
     assert response.headers['Pragma'] == 'no-cache'
     assert 'Cookie' in response.headers['Vary']
@@ -144,14 +151,14 @@ async def test_login_remember_me_sets_persistent_cookie(
     assert morsel['samesite'].lower() == 'lax'
     assert 'secure' in morsel.keys()
     assert 'httponly' in morsel.keys()
-    remember_header = next(
-        (value for value in set_cookie_headers if value.startswith('proficiency-remember=')),
+    refresh_header = next(
+        (value for value in set_cookie_headers if value.startswith(f'{REFRESH_COOKIE_NAME}=')),
         '',
     )
-    assert remember_header
-    remember_cookie = SimpleCookie()
-    remember_cookie.load(remember_header)
-    remember_morsel = remember_cookie.get('proficiency-remember')
+    assert refresh_header
+    refresh_cookie = SimpleCookie()
+    refresh_cookie.load(refresh_header)
+    remember_morsel = refresh_cookie.get(REFRESH_COOKIE_NAME)
     assert remember_morsel is not None
     assert int(remember_morsel['max-age']) == settings.auth_persistent_session_ttl_seconds
 
