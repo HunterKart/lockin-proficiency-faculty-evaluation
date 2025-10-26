@@ -154,7 +154,7 @@ export default function LoginRoute(): JSX.Element {
     }, 1000)
 
     return () => window.clearInterval(interval)
-  }, [lockoutState?.expiresAt])
+  }, [lockoutState])
 
   const handleLoginSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
