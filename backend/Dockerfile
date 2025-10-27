@@ -24,11 +24,11 @@ ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 # Pin pip & pip-tools to keep installs reproducible before syncing project deps.
-RUN pip install --no-cache-dir pip==25.0.1 pip-tools==7.5.1
+RUN pip install --no-cache-dir --default-timeout=1200 --retries 5 pip==25.0.1 pip-tools==7.5.1
 
 ARG REQUIREMENTS_FILE=requirements.txt
 COPY ${REQUIREMENTS_FILE} ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --default-timeout=1200 --retries 5 -r requirements.txt
 
 COPY . .
 
