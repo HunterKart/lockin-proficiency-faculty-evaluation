@@ -20,12 +20,12 @@ Key references in this repo:
 
 ## Use Context7 for Up‑to‑Date Library Docs
 
-When adding features or integrating libraries/frameworks/components, `use context7` to fetch current documentation for the project’s dependencies.
+When adding features or integrating libraries/frameworks/components, prefer calling the Gemini CLI to run `use context7` prompts on your behalf. Gemini has the larger context window and integrates with the Context7 MCP server for us; only fall back to direct Context7 calls yourself if Gemini is unavailable or errors out.
 
 Procedure:
 
-1. Resolve the library ID: call “resolve-library-id” with the package name (e.g., `fastapi`, `sqlalchemy`, `alembic`, `redis`, `rq`, `fastapi-users`, `pydantic`, `pydantic-settings`, `react`, `@tanstack/react-query`, `@tanstack/react-router`, `tailwindcss`, `shadcn/ui`, `echarts`, `vitest`, `@testing-library/react`).
-2. Fetch docs: call “get-library-docs” with the resolved ID; optionally provide a topic (e.g., `hooks`, `routing`, `forms`, `migrations`, `asyncio`, `cli`). Keep tokens focused.
+1. Provide Gemini with the dependency name(s) and any topic focus; instruct it to resolve the library ID via Context7 (`use context7`) and summarize the relevant docs. Capture Gemini’s response and cite that it came from Gemini/Context7 before applying.
+2. Only if Gemini cannot complete the request (e.g., CLI failure, repeated errors) should you directly call `resolve-library-id` / `get-library-docs` yourself using the standard flow: resolve the ID, fetch focused docs, then apply guidance.
 3. Apply guidance that is compatible with our pinned versions and existing patterns in this repo.
 
 Notes:
@@ -105,6 +105,16 @@ Don’t
 -   **TanStack Router tests**: components may rely on `useRouterState` (e.g., login flows). When mocking `@tanstack/react-router` in Vitest, expose both `useNavigate` and `useRouterState` to avoid runtime errors.
 -   **Ruff import order**: back-end files must keep imports grouped `stdlib → third-party → first-party`. Run `ruff check --select I` (or `make lint`) after touching auth services/migrations to stay aligned with the canonical layout.
 
+## Gemini CLI Collaboration
+
+-   The `gemini` CLI is available for cross-agent collaboration. Use it whenever a task benefits from whole-repo analysis, external research (e.g., tapping into Google Search), or an independent critique of a plan/solution.
+-   Follow the “Collaboration with Codex CLI” expectations in `GEMINI.md`: Gemini acts as the research/analysis specialist with deeper context and search access. Ask it to (1) scan the repo for patterns, (2) perform web research, (3) synthesize large contexts, and (4) critique your plans for alignment with helpful-standards.
+-   Default to prompting Gemini before or during planning for complex tasks. Provide a concise brief (problem, constraints, preliminary plan) so it can respond effectively. Incorporate the feedback into your plan and call out any changes made because of Gemini’s critique.
+-   For research-heavy work, run non-interactive prompts (`gemini -p "<prompt>"`) and capture the response in your reasoning log. Do not share secrets, credentials, or unredacted proprietary data unless the user explicitly approves.
+-   Treat Gemini’s output as advisory: validate ideas against AGENTS.md, helpful-standards, and local code before making changes. If Gemini cites external sources, mention they originate from Gemini CLI and confirm compatibility with our stack.
+-   When Gemini identifies risks or alternative approaches, summarize them back to the user so decisions remain transparent. This also satisfies the “pair of new eyes” expectation for plan critiques.
+-   If Gemini returns errors, becomes unavailable, or you observe repeated failures that risk looping/wasting tokens, stop relying on it for that task and perform the work yourself (including Context7 calls). Document the fallback so there’s a clear handoff.
+
 ## Quick File Map
 
 -   Backend
@@ -128,11 +138,13 @@ Don’t
 -   Ask for clarification via plan updates and keep changes small, reviewed, and tested.
 
 ## Recent Changes
-- 003-tenant-auth-rbac: Added Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2
+
+-   003-tenant-auth-rbac: Added Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2
 
 -   002-login-signup-pages: Added Frontend: TypeScript (React 19, Node.js 22.20+); Backend: Python 3.12.10 (no changes this phase) + Frontend: TanStack Router, shadcn/ui, Tailwind CSS v4, Testing Library + Vitest; Backend stack present but unused here (FastAPI, SQLAlchemy, MySQL, Alembic, Redis, RQ)
 -   001-add-public-landing: Documented stack details (Python 3.12.10 backend, Node.js 22.20+ frontend) and associated frameworks/components.
 
 ## Active Technologies
-- Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2 (003-tenant-auth-rbac)
-- MySQL (identities, roles, durable verification tokens, audit logs), Redis (sessions mapping per user, throttling state) (003-tenant-auth-rbac)
+
+-   Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2 (003-tenant-auth-rbac)
+-   MySQL (identities, roles, durable verification tokens, audit logs), Redis (sessions mapping per user, throttling state) (003-tenant-auth-rbac)

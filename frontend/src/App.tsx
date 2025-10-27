@@ -1,5 +1,5 @@
 import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { sessionQueryOptions, UnauthorizedError } from '@/api/auth'
@@ -150,7 +150,13 @@ export default function AppShell() {
               Checking your session…
             </div>
           ) : (
-            <Outlet />
+            <Suspense
+              fallback={
+                <div className="px-4 py-10 text-center text-sm text-muted-foreground">Loading…</div>
+              }
+            >
+              <Outlet />
+            </Suspense>
           )}
         </div>
       </main>
