@@ -86,7 +86,6 @@ describe('ResetPasswordRoute', () => {
     })
   })
 
-
   it('provides real-time feedback for confirm password mismatches', async () => {
     const user = userEvent.setup()
     render(<ResetPasswordRoute />)
@@ -133,7 +132,6 @@ describe('ResetPasswordRoute', () => {
       ).toBeInTheDocument(),
     )
   })
-
 
   it('requires confirmation before submitting', async () => {
     const user = userEvent.setup()
