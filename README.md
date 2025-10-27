@@ -174,6 +174,7 @@ The following below exhaustively presents the core tech stack along with the uti
 -   **Simplicity over complexity** — pick the leanest approach that satisfies requirements; avoid overengineering even when tooling makes it easy.
 -   **12-factor configuration** — keep secrets and per-environment values in `.env` files or secret managers, never in source control.
 -   **Dev ↔ prod parity** — local, Compose, and CI pipelines share the same commands and layout so features ship with minimal surprises.
+-   **Modular and reusable features** — build role-agnostic building blocks once (backend domain services, frontend headless hooks/components) and express role differences via configuration, policy/permissions, and presentation. Avoid per-role forks of similar features (e.g., forms, submissions, analytics) to keep behavior consistent and development fast.
 
 ---
 

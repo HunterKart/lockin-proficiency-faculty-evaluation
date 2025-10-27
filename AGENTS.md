@@ -53,6 +53,7 @@ Notes:
 Do
 
 -   Follow `helpful-standards/*` for behavior, style, testing, UX, and error handling.
+-   Design features to be modular and reusable across roles. Extract shared logic into backend domain services and frontend headless hooks/components; handle role-specific differences via configuration and policy/permissions rather than duplicating code.
 -   Use shadcn/ui CLI to add UI components; extend via composition/CVA and Tailwind utilities. Keep `frontend/components.json` accurate.
 -   Use `frontend/src/api/client.ts` for HTTP; configure `VITE_API_BASE_URL`.
 -   Add backend endpoints under `backend/app/api/v1/endpoints/` and mount in `router.py`.

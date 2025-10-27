@@ -13,6 +13,11 @@ description: Applies general coding rules across all file types to maintain qual
   - Favor descriptive names over abbreviations. Keep functions cohesive and modules focused.
   - Follow existing style: Ruff for Python, ESLint/Prettier for frontend (configs in `pyproject.toml` and `frontend/eslint.config.js`).
   - Avoid purely cosmetic changes (e.g., whitespace-only).
+- Modularity & reuse
+  - Design features as role-agnostic building blocks and reuse them across Students, Faculty, Department Heads, Admins, and Super Admins.
+  - Backend: centralize shared domain logic in services/utilities; express role differences via configuration, policy/permissions, and adapters—not per-role forks.
+  - Frontend: prefer headless hooks and composition-friendly components (CVA/variants) built on shadcn/ui; pass role capabilities via props/config.
+  - Avoid duplicating similar flows (e.g., forms, submissions, analytics); keep a single canonical implementation and layer presentation differences.
 - Safety & security
   - Never commit secrets or real `.env` files. Use environment variables and `.env.example`.
   - Validate inputs at boundaries; sanitize and escape data rendered to the UI.

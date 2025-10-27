@@ -32,6 +32,7 @@ This section, derived from `AGENTS.md`, provides specific instructions for AI ag
 
 -   **Do:**
     -   Follow all guidelines in `helpful-standards/*`.
+    -   Build features as modular, reusable building blocks across roles. Centralize shared logic (backend domain services; frontend headless hooks/components) and express role differences via configuration, policy/permissions, and presentation.
     -   Use the `shadcn/ui` CLI to add UI components; do not modify the source.
     -   Use `frontend/src/api/client.ts` for all HTTP requests.
     -   Add backend endpoints under `backend/app/api/v1/endpoints/` and register them in `router.py`.
