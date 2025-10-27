@@ -45,6 +45,20 @@ description: Project-specific development guidelines for Proficiency covering ba
   - For AI/ML (`transformers`, `sentence-transformers`, `onnxruntime`, etc. present in `backend/requirements-dev.txt`), default to CPU-friendly models; lazy-load and cache.
   - Use pagination and selective fields for list endpoints.
 
+## Modularity & Reuse
+
+- Cross-role reuse
+  - Build role-agnostic modules once; avoid per-role forks of similar features (e.g., evaluation forms, submission flow, analytics queries).
+  - Express differences in capabilities and constraints via configuration, policy/permissions, and thin adapters.
+- Backend
+  - Consolidate domain logic in `app/services/*` and `app/lib/*`; keep API handlers thin and async.
+  - Use policy helpers (e.g., `can_submit`, `can_review`, `can_view_analytics`) to gate behavior by role/tenant, not separate endpoints per role.
+  - Prefer parameterized “option builders” or strategy objects over duplicating functions.
+- Frontend
+  - Implement headless hooks for shared logic (data fetching, validation, feature toggles) and wrap with presentational components per role as needed.
+  - Use CVA/variants and composition with shadcn/ui primitives to express visual differences without forking components.
+  - Configure tables, forms, and charts via role-aware schemas/column configs and ECharts option builders.
+
 ## Frontend (React, TanStack, Tailwind, shadcn/ui)
 
 - Components & Styling

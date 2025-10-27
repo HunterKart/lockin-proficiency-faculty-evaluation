@@ -11,6 +11,7 @@ description: Project-specific testing guidelines for Proficiency across backend 
 
 - Run `make ci` locally before pushing; CI runs formatting, lint, typecheck (frontend), and tests.
 - Aim for meaningful coverage; prioritize core modules and new code. Add regression tests for all bug fixes.
+- For shared features used across roles, prefer testing the shared module once with role-variant scenarios over duplicating near-identical tests per role.
 
 ## Backend (pytest)
 

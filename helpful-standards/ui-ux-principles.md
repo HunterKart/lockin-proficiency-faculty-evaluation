@@ -21,6 +21,8 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
         -   **_Developer Note:_** _Implement this using 'shadcn/ui' components like 'Accordion', 'Dialog', and 'Sheet' and more to keep the initial UI clean and reveal complexity only when the user explicitly asks for it._
     4.  **Enforced Consistency:** Programmatically enforce a consistent visual language, component library, and interaction patterns (like sidebar navigation and card-based layouts) throughout the application to ensure a predictable user experience.
         -   **_Developer Note:_** _Consistency will be enforced. All styling will use Tailwind CSS utility classes. All core UI elements (buttons, forms, cards, etc.) will be derived from 'shadcn/ui' primitives. When customization is needed, extend via composition (wrappers/variants) rather than forking library components._
+    5.  **Reusable via Composition:** Favor role-agnostic primitives that can be composed into role-specific experiences without duplication.
+        -   **_Developer Note:_** _Extract headless hooks and composition-friendly components (CVA/variants) and pass role capabilities/config via props. Avoid separate Student/Head/Admin versions of the same component when the underlying concept is identical._
 
 #### **Design Tokens & Theming**
 

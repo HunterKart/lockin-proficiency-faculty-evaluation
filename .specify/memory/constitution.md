@@ -29,6 +29,13 @@ Follow the 12-factor app methodology. Manage configuration via `.env` (never com
 ### V. Asynchronous and Performant Backend
 The backend is built on FastAPI and must remain highly performant. All I/O-bound operations, especially database access and external API calls, must be asynchronous to avoid blocking the event loop. Long-running or computationally expensive tasks should be offloaded to background workers using RQ.
 
+### VI. Modular and Reusable Architecture
+Features must be designed as modular, role-agnostic building blocks to maximize reuse and speed of delivery.
+- Backend: implement shared domain services and utilities once; express role-specific behavior via configuration, policy/permissions, and adapters instead of forking per role. Keep services pure and testable; mount them behind slim API handlers.
+- Frontend: favor headless hooks and composition-friendly components (CVA/variants) derived from shadcn/ui primitives. Pass role capabilities and display rules via props/config rather than duplicating screens.
+- Cross-cutting features (e.g., evaluation forms, submissions, analytics): maintain a single canonical flow with role gates and presentation differences layered on top.
+- Testing: cover shared modules with role-variant scenarios to prevent drift while avoiding copy-pasted tests per role.
+
 ## Technology Stack
 
 This project has a defined technology stack that must be adhered to. Additions or changes require justification and approval.
@@ -54,4 +61,4 @@ This Constitution is the authoritative guide for the project. All development, r
 - **Amendments:** Changes to this constitution require a pull request, discussion, and approval. Approved changes must be reflected in a version bump.
 - **Versioning:** MAJOR for incompatible governance/principle removals or redefinitions; MINOR for new sections or materially expanded guidance; PATCH for clarifications, wording, and non-semantic refinements.
 
-**Version**: 1.1.1 | **Ratified**: 2025-10-23 | **Last Amended**: 2025-10-24
+**Version**: 1.1.2 | **Ratified**: 2025-10-23 | **Last Amended**: 2025-10-28
