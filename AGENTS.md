@@ -105,17 +105,6 @@ Don’t
 -   **TanStack Router tests**: components may rely on `useRouterState` (e.g., login flows). When mocking `@tanstack/react-router` in Vitest, expose both `useNavigate` and `useRouterState` to avoid runtime errors.
 -   **Ruff import order**: back-end files must keep imports grouped `stdlib → third-party → first-party`. Run `ruff check --select I` (or `make lint`) after touching auth services/migrations to stay aligned with the canonical layout.
 
-## Gemini CLI Collaboration
-
--   The `gemini` CLI is available for cross-agent collaboration. Use it whenever a task benefits from whole-repo analysis, external research (e.g., tapping into Google Search), or an independent critique of a plan/solution.
--   Follow the “Collaboration with Codex CLI” expectations in `GEMINI.md`: Gemini acts as the research/analysis specialist with deeper context and search access. Ask it to (1) scan the repo for patterns, (2) perform web research, (3) synthesize large contexts, and (4) critique your plans for alignment with helpful-standards.
--   Default to prompting Gemini before or during planning for complex tasks. Provide a concise brief (problem, constraints, preliminary plan) so it can respond effectively. Incorporate the feedback into your plan and call out any changes made because of Gemini’s critique.
--   For research-heavy work, run non-interactive prompts (`gemini -p "<prompt>"`) and capture the response in your reasoning log. Do not share secrets, credentials, or unredacted proprietary data unless the user explicitly approves.
--   Treat Gemini’s output as advisory: validate ideas against AGENTS.md, helpful-standards, and local code before making changes. If Gemini cites external sources, mention they originate from Gemini CLI and confirm compatibility with our stack.
--   When Gemini identifies risks or alternative approaches, summarize them back to the user so decisions remain transparent. This also satisfies the “pair of new eyes” expectation for plan critiques.
--   If Gemini returns errors, becomes unavailable, or you observe repeated failures that risk looping/wasting tokens, stop relying on it for that task and perform the work yourself (including Context7 calls). Document the fallback so there’s a clear handoff.
--   Be mindful of Gemini’s rate limits. If requests are throttled or rate-limited, do not retry endlessly—switch to doing the work directly to avoid wasted time/tokens or hitting global caps.
-
 ## Quick File Map
 
 -   Backend
