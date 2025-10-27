@@ -290,7 +290,7 @@ CREATE TABLE `assessment_periods` (
 -- -----------------------------------------------------------------
 CREATE TABLE `modalities` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `name` ENUM('Online', 'Face-to-Face', 'Hybrid', 'Modular') NOT NULL UNIQUE
+    `name` ENUM('Online', 'Face-to-Face', 'Hybrid') NOT NULL UNIQUE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
