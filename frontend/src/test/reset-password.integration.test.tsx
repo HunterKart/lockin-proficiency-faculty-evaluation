@@ -37,16 +37,28 @@ describe('ResetPasswordRoute', () => {
     clearCacheMock.mockClear()
     routerStateMock.location.search = '?token=test-token'
     routerStateMock.location.state = undefined
+    server.use(
+      http.post('http://localhost:8000/api/v1/auth/reset-password/validate', async () =>
+        HttpResponse.json({}, { status: 204 }),
+      ),
+      http.post('http://localhost:8000/api/v1/auth/reset-password', async () =>
+        HttpResponse.json({}, { status: 200 }),
+      ),
+    )
   })
 
   it('updates password requirements as the user types', async () => {
     const user = userEvent.setup()
     render(<ResetPasswordRoute />)
 
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Choose a New Password/i })).toBeInTheDocument(),
+    )
+
     const lengthRequirement = screen.getByTestId('password-requirement-length')
     expect(lengthRequirement).toHaveClass('text-muted-foreground')
 
-    await user.type(screen.getByLabelText(/New Password/i), 'NewPass!2')
+    await user.type(screen.getByLabelText(/^New Password$/i), 'NewPass!2')
 
     expect(lengthRequirement).toHaveClass('text-primary')
     expect(screen.getByTestId('password-requirement-letter')).toHaveClass('text-primary')
@@ -55,16 +67,15 @@ describe('ResetPasswordRoute', () => {
   })
 
   it('submits a compliant password and redirects to log in', async () => {
-    server.use(
-      http.post('http://localhost:8000/api/v1/auth/reset-password', async () =>
-        HttpResponse.json({}, { status: 200 }),
-      ),
-    )
-
     const user = userEvent.setup()
     render(<ResetPasswordRoute />)
 
-    await user.type(screen.getByLabelText(/New Password/i), 'NewPass!2')
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Choose a New Password/i })).toBeInTheDocument(),
+    )
+
+    await user.type(screen.getByLabelText(/^New Password$/i), 'NewPass!2')
+    await user.type(screen.getByLabelText(/Confirm New Password/i), 'NewPass!2')
     await user.click(screen.getByRole('button', { name: /Reset password/i }))
 
     await waitFor(() => {
@@ -75,7 +86,28 @@ describe('ResetPasswordRoute', () => {
     })
   })
 
-  it('shows neutral error messaging when the token is invalid', async () => {
+
+  it('provides real-time feedback for confirm password mismatches', async () => {
+    const user = userEvent.setup()
+    render(<ResetPasswordRoute />)
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Choose a New Password/i })).toBeInTheDocument(),
+    )
+
+    await user.type(screen.getByLabelText(/^New Password$/i), 'NewPass!2')
+    const confirmField = screen.getByLabelText(/Confirm New Password/i)
+    await user.type(confirmField, 'Different!2')
+
+    expect(screen.getByText(/Passwords do not match/i)).toBeInTheDocument()
+
+    await user.clear(confirmField)
+    expect(screen.queryByText(/Passwords do not match/i)).not.toBeInTheDocument()
+
+    await user.type(confirmField, 'NewPass!2')
+    expect(screen.queryByText(/Passwords do not match/i)).not.toBeInTheDocument()
+  })
+  it('shows neutral error messaging when the server rejects during submission', async () => {
     server.use(
       http.post('http://localhost:8000/api/v1/auth/reset-password', async () =>
         HttpResponse.json({}, { status: 400 }),
@@ -85,7 +117,12 @@ describe('ResetPasswordRoute', () => {
     const user = userEvent.setup()
     render(<ResetPasswordRoute />)
 
-    await user.type(screen.getByLabelText(/New Password/i), 'NewPass!2')
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Choose a New Password/i })).toBeInTheDocument(),
+    )
+
+    await user.type(screen.getByLabelText(/^New Password$/i), 'NewPass!2')
+    await user.type(screen.getByLabelText(/Confirm New Password/i), 'NewPass!2')
     await user.click(screen.getByRole('button', { name: /Reset password/i }))
 
     await waitFor(() =>
@@ -97,15 +134,77 @@ describe('ResetPasswordRoute', () => {
     )
   })
 
+
+  it('requires confirmation before submitting', async () => {
+    const user = userEvent.setup()
+    render(<ResetPasswordRoute />)
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Choose a New Password/i })).toBeInTheDocument(),
+    )
+
+    await user.type(screen.getByLabelText(/^New Password$/i), 'NewPass!2')
+    await user.click(screen.getByRole('button', { name: /Reset password/i }))
+
+    expect(screen.getByText(/Confirm your new password to continue/i)).toBeInTheDocument()
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+  it('blocks submission when the confirmation does not match', async () => {
+    const user = userEvent.setup()
+    render(<ResetPasswordRoute />)
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Choose a New Password/i })).toBeInTheDocument(),
+    )
+
+    await user.type(screen.getByLabelText(/^New Password$/i), 'NewPass!2')
+    await user.type(screen.getByLabelText(/Confirm New Password/i), 'Different!2')
+    await user.click(screen.getByRole('button', { name: /Reset password/i }))
+
+    expect(screen.getByText(/Passwords do not match/i)).toBeInTheDocument()
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+
+  it('renders an invalid-link view when token validation fails', async () => {
+    server.use(
+      http.post('http://localhost:8000/api/v1/auth/reset-password/validate', async () =>
+        HttpResponse.json({}, { status: 400 }),
+      ),
+    )
+
+    render(<ResetPasswordRoute />)
+
+    await waitFor(() =>
+      expect(screen.getByText(/We couldn't verify this reset link/i)).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: /Request new reset link/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Return to Log in/i })).toBeInTheDocument()
+  })
+
+  it('renders a neutral error view when validation encounters an unexpected error', async () => {
+    server.use(
+      http.post('http://localhost:8000/api/v1/auth/reset-password/validate', async () =>
+        HttpResponse.json({}, { status: 500 }),
+      ),
+    )
+
+    render(<ResetPasswordRoute />)
+
+    await waitFor(() =>
+      expect(screen.getByText(/We couldn't verify this reset link right now/i)).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: /Request new reset link/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Return to Log in/i })).toBeInTheDocument()
+  })
+
   it('renders an informational state when the token is missing', () => {
     routerStateMock.location.search = ''
     render(<ResetPasswordRoute />)
 
     expect(
-      screen.getByText(
-        /The reset link is invalid or has expired. Request a new email to continue/i,
-      ),
+      screen.getByText(/This reset link is incomplete. Request a new email to start over/i),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Request new reset link/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Return to Log in/i })).toBeInTheDocument()
   })
 })

@@ -33,6 +33,11 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 | Student | Jose Dela Cruz | `uclm.jose.cruz` | `jose.cruz@uclm.edu.ph` | `StudyHard9!` | — |
 | Student | Angela Reyes | `uclm.angela.reyes` | `angela.reyes@uclm.edu.ph` | `LearnMore8#` | — |
 | Student | Jimarnie Parro Branzuela | `uclm-23210792` | `jimarnie.branzuela@gmail.com` | `062119@proficiency` | — |
+| Student | Judy Lou Cortes | `uclm-23232457` | `judyloucortes@gmail.com` | `@Bangtan143` | — |
+| Student | Chad Michael Sira | `uclm-23236896` | `chadsira321@gmail.com` | `Nabi13$` | — |
+| Student | Francis Merc Barluado | `uclm-23213119` | `fmbarluado25@gmail.com` | `Mercthegreat25!` | — |
+| Student | Jean Louise Castillote | `uclm-24240681` | `castillote.jeanlouise@yahoo.com` | `jnlscstllt@0621` | — |
+| Student | Ethanael Kelsen Tan | `uclm-23226673` | `ethk3250@gmail.com` | `ethan@1234` | — |
 | Faculty | Luis Ramirez | `uclm.luis.ramirez` | `luis.ramirez@uclm.edu.ph` | `Teach3rs!` | — |
 | Faculty | Patricia Gomez | `uclm.patricia.gomez` | `patricia.gomez@uclm.edu.ph` | `Faculty#7` | — |
 | Faculty | Ramon Villanueva | `uclm.ramon.villanueva` | `ramon.villanueva@uclm.edu.ph` | `Guid3ance!` | — |

@@ -8,7 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.responses import neutral_auth_error_response
 from app.core.config import settings
 from app.core.rate_limiter import limiter
-from app.schemas.auth import ForgotPasswordRequest, ResetPasswordRequest
+from app.schemas.auth import (
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
+    ResetPasswordValidateRequest,
+)
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.throttling import AuthThrottlingService, get_auth_throttling_service
 from app.services.auth.user_manager import (
@@ -136,6 +140,71 @@ async def reset_password(
 
     await session.commit()
     return Response(status_code=status.HTTP_200_OK)
+
+
+@router.post(
+    '/reset-password/validate',
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary='Validate a reset password token without consuming it',
+)
+async def validate_reset_password_token(
+    request: Request,
+    payload: ResetPasswordValidateRequest,
+    user_manager: UserManager = Depends(get_user_manager),  # noqa: B008
+) -> Response:
+    """Verify whether a token is still valid before showing the reset form."""
+
+    request_id = getattr(request.state, 'request_id', None)
+    ip_address = _client_ip(request)
+    session: AsyncSession = user_manager.user_db.session
+
+    try:
+        await user_manager.validate_reset_password_token(payload.token)
+    except ResetTokenExpiredError as exc:
+        user_id = exc.token.user_id
+        university_id = exc.token.university_id
+        await session.rollback()
+        await _log_reset_event(
+            session,
+            action=AuthAuditAction.RESET_TOKEN_EXPIRED,
+            user_id=user_id,
+            university_id=university_id,
+            ip_address=ip_address,
+            request_id=request_id,
+        )
+        await session.commit()
+        return neutral_auth_error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            request_id=request_id,
+        )
+    except ResetTokenAlreadyUsedError as exc:
+        user_id = exc.token.user_id
+        university_id = exc.token.university_id
+        await session.rollback()
+        await _log_reset_event(
+            session,
+            action=AuthAuditAction.RESET_TOKEN_USED,
+            user_id=user_id,
+            university_id=university_id,
+            ip_address=ip_address,
+            request_id=request_id,
+        )
+        await session.commit()
+        return neutral_auth_error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            request_id=request_id,
+        )
+    except (
+        user_exceptions.InvalidResetPasswordToken,
+        user_exceptions.UserInactive,
+    ):
+        await session.rollback()
+        return neutral_auth_error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            request_id=request_id,
+        )
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _client_ip(request: Request) -> str:

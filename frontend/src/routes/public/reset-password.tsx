@@ -1,9 +1,9 @@
 import type { ChangeEvent, FormEvent, JSX } from 'react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 
-import { resetPassword } from '@/api/auth'
+import { resetPassword, validateResetPasswordToken } from '@/api/auth'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,8 +11,22 @@ import { publicPaths } from '@/routes/paths'
 
 const TOKEN_ERROR_MESSAGE =
   'This reset link is invalid, expired, or was already used. Please send a new request to reset and change your password.'
+const TOKEN_INVALID_VIEW_MESSAGE =
+  "We couldn't verify this reset link. It may be expired, already used, or invalid. Request a fresh email to continue."
+const TOKEN_ERROR_VIEW_MESSAGE =
+  "We couldn't verify this reset link right now. You can request a new email or return to Log in."
+const TOKEN_MISSING_VIEW_MESSAGE =
+  'This reset link is incomplete. Request a new email to start over.'
+const TOKEN_CHECKING_MESSAGE = "Hang tight, we're verifying your reset link."
 const GENERIC_ERROR_MESSAGE = 'We could not update the password right now. Please try again.'
 const POLICY_ERROR_MESSAGE = 'Password must meet all requirements.'
+const CONFIRM_ERROR_MESSAGE = 'Passwords do not match.'
+const CONFIRM_REQUIRED_MESSAGE = 'Confirm your new password to continue.'
+
+function getConfirmError(password: string, confirm: string): string | null {
+  if (!confirm) return null
+  return password === confirm ? null : CONFIRM_ERROR_MESSAGE
+}
 
 type PasswordRequirement = {
   id: string
@@ -49,28 +63,103 @@ export default function ResetPasswordRoute(): JSX.Element {
   const tokenMissing = token.length === 0
 
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [formErrorMessage, setFormErrorMessage] = useState<string | null>(null)
+  const [confirmErrorMessage, setConfirmErrorMessage] = useState<string | null>(null)
+  const [tokenState, setTokenState] = useState<
+    | { status: 'missing' }
+    | { status: 'checking' }
+    | { status: 'valid' }
+    | { status: 'invalid'; reason: 'invalid' | 'error' }
+  >(() => {
+    if (tokenMissing) return { status: 'missing' }
+    if (token.length === 0) return { status: 'missing' }
+    return { status: 'checking' }
+  })
 
   const requirements = useMemo(() => deriveRequirements(password), [password])
   const meetsPolicy = requirements.every((requirement) => requirement.met)
 
+  useEffect(() => {
+    let cancelled = false
+
+    if (tokenMissing) {
+      setTokenState({ status: 'missing' })
+      return () => {
+        cancelled = true
+      }
+    }
+
+    if (token.length === 0) {
+      setTokenState({ status: 'missing' })
+      return () => {
+        cancelled = true
+      }
+    }
+
+    setTokenState({ status: 'checking' })
+    ;(async () => {
+      try {
+        await validateResetPasswordToken({ token })
+        if (!cancelled) {
+          setTokenState({ status: 'valid' })
+        }
+      } catch (error) {
+        if (cancelled) return
+        if (typeof error === 'object' && error !== null && 'status' in error) {
+          const status = Number((error as { status: number }).status)
+          if (status === 400) {
+            setTokenState({ status: 'invalid', reason: 'invalid' })
+            return
+          }
+        }
+        setTokenState({ status: 'invalid', reason: 'error' })
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [token, tokenMissing])
+
   const handlePasswordChange = (event: ChangeEvent<HTMLInputElement>) => {
-    setPassword(event.target.value)
-    setErrorMessage(null)
+    const nextPassword = event.target.value
+    setPassword(nextPassword)
+    setFormErrorMessage(null)
+    setConfirmErrorMessage(getConfirmError(nextPassword, confirmPassword))
+  }
+
+  const handleConfirmPasswordChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const nextConfirm = event.target.value
+    setConfirmPassword(nextConfirm)
+    setFormErrorMessage(null)
+    setConfirmErrorMessage(getConfirmError(password, nextConfirm))
   }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (isSubmitting || tokenMissing) return
+    if (isSubmitting || tokenState.status !== 'valid') return
 
     if (!meetsPolicy) {
-      setErrorMessage(POLICY_ERROR_MESSAGE)
+      setFormErrorMessage(POLICY_ERROR_MESSAGE)
+      return
+    }
+
+    if (!confirmPassword) {
+      setConfirmErrorMessage(null)
+      setFormErrorMessage(CONFIRM_REQUIRED_MESSAGE)
+      return
+    }
+
+    const mismatchMessage = getConfirmError(password, confirmPassword)
+    if (mismatchMessage) {
+      setConfirmErrorMessage(mismatchMessage)
       return
     }
 
     setIsSubmitting(true)
-    setErrorMessage(null)
+    setFormErrorMessage(null)
 
     try {
       await resetPassword({ token, password })
@@ -83,36 +172,64 @@ export default function ResetPasswordRoute(): JSX.Element {
       if (typeof error === 'object' && error !== null && 'status' in error) {
         const status = Number((error as { status: number }).status)
         if (status === 400) {
-          setErrorMessage(TOKEN_ERROR_MESSAGE)
+          setFormErrorMessage(TOKEN_ERROR_MESSAGE)
         } else {
-          setErrorMessage(GENERIC_ERROR_MESSAGE)
+          setFormErrorMessage(GENERIC_ERROR_MESSAGE)
         }
       } else {
-        setErrorMessage(GENERIC_ERROR_MESSAGE)
+        setFormErrorMessage(GENERIC_ERROR_MESSAGE)
       }
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  if (tokenMissing) {
+  if (tokenState.status !== 'valid') {
+    let message: string
+    let disableActions = false
+
+    if (tokenState.status === 'missing') {
+      message = TOKEN_MISSING_VIEW_MESSAGE
+    } else if (tokenState.status === 'checking') {
+      message = TOKEN_CHECKING_MESSAGE
+      disableActions = true
+    } else if (tokenState.status === 'invalid') {
+      message =
+        tokenState.reason === 'error' ? TOKEN_ERROR_VIEW_MESSAGE : TOKEN_INVALID_VIEW_MESSAGE
+    } else {
+      message = TOKEN_ERROR_VIEW_MESSAGE
+    }
+
     return (
       <AuthShell
         className="max-w-md"
-        backLink={{ label: 'Back to Forgot Password', to: publicPaths.forgotPassword }}
+        backLink={{ label: 'Back to Log in', onClick: () => navigate({ to: publicPaths.login }) }}
       >
         <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
           <h1 className="text-3xl font-semibold tracking-tight text-foreground">Reset Password</h1>
-          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-            The reset link is invalid or has expired. Request a new email to continue.
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{message}</p>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            Use the options below to continue.
           </p>
-          <Button
-            type="button"
-            className="mt-6 w-full"
-            onClick={() => navigate({ to: publicPaths.forgotPassword })}
-          >
-            Request new reset link
-          </Button>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <Button
+              type="button"
+              className="w-full sm:flex-1"
+              disabled={disableActions}
+              onClick={() => navigate({ to: publicPaths.forgotPassword })}
+            >
+              {tokenState.status === 'checking' ? 'Verifying...' : 'Request new reset link'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full sm:flex-1"
+              disabled={disableActions}
+              onClick={() => navigate({ to: publicPaths.login })}
+            >
+              Return to Log in
+            </Button>
+          </div>
         </div>
       </AuthShell>
     )
@@ -155,12 +272,30 @@ export default function ResetPasswordRoute(): JSX.Element {
                 </li>
               ))}
             </ul>
-            {errorMessage ? (
-              <p className="text-sm text-destructive" role="alert">
-                {errorMessage}
-              </p>
-            ) : null}
           </div>
+          <div className="space-y-2">
+            <label htmlFor="reset-password-confirm" className="text-sm font-medium text-foreground">
+              Confirm New Password
+            </label>
+            <Input
+              id="reset-password-confirm"
+              type="password"
+              autoComplete="new-password"
+              placeholder="Re-enter your new password"
+              value={confirmPassword}
+              onChange={handleConfirmPasswordChange}
+            />
+          </div>
+          {confirmErrorMessage ? (
+            <p className="text-sm text-destructive" role="alert">
+              {confirmErrorMessage}
+            </p>
+          ) : null}
+          {formErrorMessage ? (
+            <p className="text-sm text-destructive" role="alert">
+              {formErrorMessage}
+            </p>
+          ) : null}
           <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
             Reset password
           </Button>

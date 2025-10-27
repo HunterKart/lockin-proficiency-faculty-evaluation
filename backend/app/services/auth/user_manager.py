@@ -221,6 +221,70 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
     ) -> User:
         """Reset a user's password with single-use token enforcement."""
 
+        user, token_record = await self._validate_reset_password_token(token)
+
+        await self.validate_password(password, user)
+        same_password, _ = self.password_helper.verify_and_update(
+            password,
+            user.hashed_password,
+        )
+        if same_password:
+            raise ResetPasswordReuseError(user)
+
+        updated_user = await self._update(
+            user,
+            {
+                'password': password,
+                'token_version': user.token_version + 1,
+            },
+        )
+
+        token_record.mark_used(datetime.now(tz=UTC))
+        self.user_db.session.add(token_record)
+        await self.user_db.session.flush()
+
+        await self.clear_user_sessions(updated_user.id)
+
+        await self.on_after_reset_password(updated_user, request)
+
+        return updated_user
+
+    async def validate_reset_password_token(self, token: str) -> None:
+        """Ensure a reset token is currently valid without consuming it."""
+
+        await self._validate_reset_password_token(token)
+
+    def _decode_reset_token_payload(self, token: str) -> dict[str, Any]:
+        """Decode a reset token without enforcing expiry (handled via DB record)."""
+
+        try:
+            return jwt.decode(
+                token,
+                self.reset_password_token_secret,
+                algorithms=['HS256'],
+                audience=self.reset_password_token_audience,
+                options={'verify_exp': False},
+            )
+        except jwt.PyJWTError as exc:
+            raise user_exceptions.InvalidResetPasswordToken() from exc
+
+    async def _get_reset_token_record(self, jti: str) -> VerificationToken | None:
+        """Fetch a persisted verification token by its identifier."""
+
+        stmt = (
+            select(VerificationToken)
+            .where(
+                VerificationToken.jti == jti,
+                VerificationToken.intent == VerificationIntent.RESET_PASSWORD,
+            )
+            .limit(1)
+        )
+        result = await self.user_db.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def _validate_reset_password_token(self, token: str) -> tuple[User, VerificationToken]:
+        """Shared validation flow used by both validation and reset handlers."""
+
         payload = self._decode_reset_token_payload(token)
         try:
             user_id = payload['sub']
@@ -259,59 +323,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         if not user.is_active:
             raise user_exceptions.UserInactive()
 
-        await self.validate_password(password, user)
-        same_password, _ = self.password_helper.verify_and_update(
-            password,
-            user.hashed_password,
-        )
-        if same_password:
-            raise ResetPasswordReuseError(user)
-
-        updated_user = await self._update(
-            user,
-            {
-                'password': password,
-                'token_version': user.token_version + 1,
-            },
-        )
-
-        token_record.mark_used(now)
-        self.user_db.session.add(token_record)
-        await self.user_db.session.flush()
-
-        await self.clear_user_sessions(updated_user.id)
-
-        await self.on_after_reset_password(updated_user, request)
-
-        return updated_user
-
-    def _decode_reset_token_payload(self, token: str) -> dict[str, Any]:
-        """Decode a reset token without enforcing expiry (handled via DB record)."""
-
-        try:
-            return jwt.decode(
-                token,
-                self.reset_password_token_secret,
-                algorithms=['HS256'],
-                audience=self.reset_password_token_audience,
-                options={'verify_exp': False},
-            )
-        except jwt.PyJWTError as exc:
-            raise user_exceptions.InvalidResetPasswordToken() from exc
-
-    async def _get_reset_token_record(self, jti: str) -> VerificationToken | None:
-        """Fetch a persisted verification token by its identifier."""
-
-        stmt = (
-            select(VerificationToken)
-            .where(
-                VerificationToken.jti == jti,
-                VerificationToken.intent == VerificationIntent.RESET_PASSWORD,
-            )
-            .limit(1)
-        )
-        result = await self.user_db.session.execute(stmt)
-        return result.scalar_one_or_none()
+        return user, token_record
 
     async def clear_user_sessions(self, user_id: int) -> None:
         """Clear any cached session mappings for the given user."""

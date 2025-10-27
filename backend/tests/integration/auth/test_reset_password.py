@@ -14,7 +14,7 @@ from fastapi import status
 from fastapi_users.jwt import generate_jwt
 from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 password_helper = PasswordHelper()
@@ -67,6 +67,96 @@ async def _issue_reset_token(
     db_session.add(record)
     await db_session.commit()
     return token
+
+
+@pytest.mark.asyncio
+async def test_validate_reset_password_token_success(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    student_user: tuple[User, str],
+) -> None:
+    user, _password = student_user
+    token = await _issue_reset_token(db_session, user)
+
+    response = await api_client.post(
+        '/api/v1/auth/reset-password/validate',
+        json={'token': token},
+        headers={'X-Forwarded-For': '198.51.100.40'},
+    )
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+
+
+@pytest.mark.asyncio
+async def test_validate_reset_password_token_expired_logs_neutral(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    student_user: tuple[User, str],
+) -> None:
+    await db_session.execute(delete(AuditLog))
+    await db_session.commit()
+    user, _password = student_user
+    token = await _issue_reset_token(db_session, user, expired=True)
+
+    response = await api_client.post(
+        '/api/v1/auth/reset-password/validate',
+        json={'token': token},
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    payload = response.json()
+    assert payload['error']['code'] == NEUTRAL_AUTH_ERROR_CODE
+
+    audit_result = await db_session.execute(
+        select(AuditLog).where(AuditLog.action == AuthAuditAction.RESET_TOKEN_EXPIRED.value)
+    )
+    assert audit_result.scalar_one() is not None
+
+    await db_session.execute(delete(AuditLog))
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_validate_reset_password_token_used_logs_neutral(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    student_user: tuple[User, str],
+) -> None:
+    await db_session.execute(delete(AuditLog))
+    await db_session.commit()
+    user, _password = student_user
+    token = await _issue_reset_token(db_session, user, used=True)
+
+    response = await api_client.post(
+        '/api/v1/auth/reset-password/validate',
+        json={'token': token},
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    payload = response.json()
+    assert payload['error']['code'] == NEUTRAL_AUTH_ERROR_CODE
+
+    audit_result = await db_session.execute(
+        select(AuditLog).where(AuditLog.action == AuthAuditAction.RESET_TOKEN_USED.value)
+    )
+    assert audit_result.scalar_one() is not None
+
+    await db_session.execute(delete(AuditLog))
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_validate_reset_password_token_invalid_token_returns_neutral(
+    api_client: AsyncClient,
+) -> None:
+    response = await api_client.post(
+        '/api/v1/auth/reset-password/validate',
+        json={'token': 'not-a-token'},
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    payload = response.json()
+    assert payload['error']['code'] == NEUTRAL_AUTH_ERROR_CODE
 
 
 @pytest.mark.asyncio
