@@ -14,25 +14,27 @@
 
 ### **1. Dynamic Evaluation Forms & Templating**
 
-Inspired by the flexibility of tools like Google Forms, this feature provides University Admins (one of the core entities, canonically known simply as, Admins) with comprehensive control over the faculty evaluation forms used by students and department heads.
+Inspired by the flexibility of tools like Google Forms, this feature provides University Admins with a comprehensive, step-by-step workflow for managing evaluation form templates.
 
--   **Template Creation & Management (CRUD):**
+-   **Form Creation/Editing Workflow:**
 
-    -   **Create:** Admins can build form templates from scratch, defining metadata such as the template name, a descriptive label for easy assignment, and the preferred Likert-scale (4-point, 5-point, or 7-point).
-    -   **Update:** Existing templates can be modified through the same intuitive form-building interface.
-    -   **Delete:** A soft-delete mechanism archives templates, with a hard deletion occurring after 30 days. Strict confirmation (e.g., typing to confirm) is required to prevent accidental deletion (similar to how Github does its confirmation when it comes to deletion of repositories/archiving).
+    -   **Step 1: Define Metadata:** Start by setting the template's name, an intended evaluator label (e.g., "For Students," "For Department Heads") to guide future assignments, and the Likert-scale to be used (4-point, 5-point, or 7-point).
+    -   **Step 2: Build the Form:**
+        -   **Criteria & Weighting:** Structure the evaluation by defining high-level criteria and assigning each a decimal weight. A non-blocking validator provides real-time feedback to help ensure the total weight sums to 100%; this basically refers to when an admin tries to click proceed but the weight doesn't properly equate to a 100, it will warn them and have them correct it, no sort of auto-adjusting mechanism will be in place as that was proven to be annoying and difficult by the stakeholders.
+        -   **Quantitative Questions:** Add Likert-scale questions under each criterion. These are required by default, but their status can be toggled.
+        -   **Qualitative Questions:** Include up to three optional, open-ended questions for general feedback, which are always placed at the end of the form.
+    -   **Step 3: Preview:** Review the complete form exactly as an evaluator will see it, allowing for final checks before saving.
+    -   **Step 4: Save & Confirm:** Upon saving, a confirmation modal appears. Confirming creates the template. The editing process follows the same workflow with pre-filled data.
 
--   **Form Builder & Question Structure:**
-
-    -   **Weighted Criteria:** Define high-level evaluation criteria with specific decimal weights. A non-blocking validator assists admins by checking if the total weight adds up to 100%. If they try to proceed (which would lead them to the preview), this will not allow them and properly warn them if the criteria doesn't properly add up; this should add assistance but not something that is too strict and non-blocking.
-    -   **Quantitative Questions:** Add Likert-scale questions under each criterion. These are required by default.
-    -   **Qualitative Questions:** These questions are statically considered the final questions and are considered more of like general or follow-up questions; meaning they are not part of any criterion/criteria. Include up to three open-ended questions at the end of the form for written feedback. These are optional by default.
-    -   **Dynamic Requirements:** The "required" status of any question can be toggled. This can be through a proper checkbox.
-
--   **Workflow & Safeguards:**
-    -   **Live Preview:** Before finalizing, admins can preview the form to see how it will appear to evaluators and can navigate back to make adjustments.
-    -   **Lifecycle Management:** Templates can only be edited or deleted if they are in a `draft` or `active` state. They are locked from modification or deletion once "assigned" to an active evaluation period/window, ensuring data integrity; there will be further specifications or steps however on editing an "assigned" form (which means its still allowed but follows a more strict and possibly destructive process; e.g., reassigning it and invalidates submissions if the evaluation period was ongoing and received evaluations and notify the evaluators, etc.).
-    -   **User-Friendly Confirmations:** The system provides clear feedback and confirmation messages throughout the creation, update, and deletion processes.
+-   **Template Lifecycle & Management:**
+    -   **Status: `draft` vs. `active`:**
+        -   A template is automatically saved as a `draft` if it's incomplete or abandoned.
+        -   It transitions to `active` only when it meets all validation rules: required metadata is present, criteria weights sum to 100, and each criterion has at least three Likert-type questions; open-ended questions are again not required at default so its not part of the validation rules to make a form `active`.
+        -   Editing an `active` template automatically reverts its status to `draft` until it is re-validated and saved.
+    -   **Archival (Soft Deletion):**
+        -   Admins can archive templates they no longer need. This sets the template's status to `archived` and moves it from the main list to a separate "Archived" view.
+        -   To prevent accidental archival, the system requires a confirmation action similar to GitHub, where the admin must type the template's name to confirm the action (e.g., `UCLM/name-of-evaluation-form-template/delete`).
+    -   **Safeguards:** Templates are locked from editing or archival once they are "assigned" to an active evaluation period, ensuring the integrity of in-progress evaluations. However, there will be a way for admins to be able to edit evaluation forms that are assigned or have the `assigned` status but that is completely different and will involve a more destructive and more strict process.
 
 ### **2. Secure Submissions & Data Integrity**
 
@@ -53,6 +55,79 @@ This feature focuses on creating a secure and user-friendly evaluation submissio
     -   **Low-Confidence Flag:** After submission, an automated check flags evaluations for review if they meet a dual-criteria: (1) the variance of quantitative scores is zero, **AND** (2) no qualitative feedback is provided in any of the open-ended questions.
     -   **Recycled Content Detection:** The system flags evaluations that appear to contain duplicated content across open-ended questions, helping to identify disengaged submissions.
     -   **Tuned for Accuracy:** Both server-side checks are designed with adjustable thresholds to minimize false positives and ensure that only genuinely low-quality submissions are flagged.
+
+Perfect—here’s your original **3. Analysis Pipeline**, kept in the same style but now filled with your chosen options, simplified to avoid over-engineering, and written so both devs and agentic tools can execute it without guesswork.
+
+---
+
+### **3. Analysis Pipeline**
+
+This core feature orchestrates the asynchronous and hybrid processing of evaluation data, combining real-time and batch processing to ensure performance and stability under varying traffic loads.
+**How it runs (concise):** real-time updates target p95 ≤ **1.5s**; an **hourly** batch job recomputes aggregates; automatic cutover to batch-first occurs when **queue depth > 500**, **ingest > 5 req/s**, or **p95 > 1.5s for 5 minutes**.
+
+**Data rules (apply to all layers):**
+
+-   **Cohort / window:** All statistics are computed **per department, per term**.
+-   **Minimum data:** Publish only if a faculty–term has **≥ 12** submissions; compute a per-question stat only if that question has **≥ 8** answers.
+-   **Likert scales:** We accept **4-point, 5-point (default), and 7-point** scales. Before any calculations, we **linearly rescale** all responses to a **1–5** range (so results are comparable). Reverse-coded items are flipped during preprocessing.
+-   **Missing data:** If a question has missing values but **n ≥ 5** for that question, we fill with the **per-question median** for that (faculty, course, term); otherwise we drop that item from that submission.
+-   **Low-effort responses:** We drop obvious straight-lining and very fast completions based on simple thresholds.
+-   **Languages:** Qualitative analysis supports **English, Filipino/Tagalog, and Cebuano**. Unsupported languages are stored but **excluded from qualitative scoring**.
+
+---
+
+-   **1. Quantitative Analysis:**
+
+    -   **Focus:** Likert-type responses from evaluation submissions (rescaled to 1–5 first).
+    -   **Question-Level Analysis:** For each Likert question, compute the **median** across all valid submissions for the given faculty member in the current term.
+    -   **Criterion-Level Analysis:** For each criterion, compute the **mean of those question-level medians**.
+    -   **Overall Quantitative Score:** Use the **policy-defined criterion weights** (which sum to 1) to compute a **weighted mean** of the criterion-level scores.
+    -   **Reliability check (plain-English):** For each criterion, we check internal consistency (Cronbach’s alpha—a 0–1 measure of how well the questions “hang together”). If **alpha < 0.65**, we **exclude that criterion** from aggregation for this term and **flag** it for review.
+    -   **Uncertainty (kept simple):** We compute confidence estimates internally for QA and **do not show** them in the UI.
+
+-   **2. Qualitative Analysis:**
+
+    -   **Focus:** Open-ended responses to qualitative questions (English, Filipino/Tagalog, Cebuano).
+    -   **Sentiment Analysis (XLM-RoBERTa):**
+
+        -   We use an **XLM-RoBERTa** model that we **further fine-tune** on our domain (positive / neutral / negative). We apply simple **probability calibration** so the confidence scores are sensible.
+        -   **Confidence floor:** If the model’s top probability is **< 0.55**, we treat that item as **neutral** (to avoid over-confident mislabels).
+        -   **From probabilities to a single score (centered mapping):**
+            We convert the positive / neutral / negative probabilities into a single **1–5** score by first mapping them to **−1, 0, +1**, taking the expected value, then **rescaling to 1–5**. This centered approach avoids bias if most text is neutral.
+
+    -   **Mixed-polarity handling:** We analyze **by sentence**, and when contrast words like “**but**” / “**however**” appear, we also score the relevant clause so that opposing sentiments are captured correctly.
+    -   **Keyword Extraction (KeyBERT):**
+
+        -   **Purpose:** Analytics and visualization only (e.g., word clouds with color-coding); **keywords do not affect scores**.
+        -   **Model & settings:** Multilingual embeddings with **top-k = 8**, **n-grams = 1–3**, and **deduplication ≈ 0.85**; basic lemmatization/stopwords and **PII redaction** before display.
+        -   **Embedder choice:** Your proposed **`sentence-transformers/paraphrase-xlm-r-multilingual-v1`** is **compatible with KeyBERT** and works well for English/Filipino/Cebuano.
+            _Optional upgrade (drop-in):_ **`sentence-transformers/paraphrase-multilingual-mpnet-base-v2`** generally yields slightly stronger multilingual semantic matches; use it if you want the best quality.
+
+-   **3. Normalization:**
+
+    -   **Method:** **Z-score** within **department and term** (we standardize each score relative to peers in the same department and term).
+    -   **Purpose:** Puts the quantitative and qualitative results on a **comparable scale** before combining them.
+    -   **Refresh:** Baselines are refreshed **weekly**. For new departments/terms with little data, we fall back to the **prior term** or a **global** baseline.
+
+-   **4. Final Aggregation:**
+
+    -   **Method:** **Weighted mean** of the **normalized** components.
+    -   **Weighting:** **60%** quantitative, **40%** qualitative.
+    -   **Rounding:** Display to **2 decimal places**.
+    -   **Edge cases:**
+
+        -   If there’s **no qualitative text** for a faculty–term, we use **100% of the quantitative** component (and note this in the metadata).
+        -   If the faculty–term has **< 12 submissions** (or a question has **< 8** answers), we **withhold** the affected aggregates and **flag** them for data sufficiency.
+
+**When we recompute:** New submissions update real-time; the hourly batch recomputes aggregates. We also recompute when **weights** or **model versions** change, or when late submissions arrive.
+
+---
+
+#### Notes for implementers
+
+-   **Scale support:** 4/5/7-point Likert are accepted; everything is **rescaled to 1–5** first, then follows the steps above.
+-   **Reliability term (“Cronbach’s alpha”)**: a simple 0–1 indicator of whether questions inside a criterion are consistent; values **≥ 0.65** mean “good enough” for aggregation.
+-   **Keep it simple:** Confidence bands are used only for internal checks; the UI shows the clean, rounded results and clear flags where applicable.
 
 ---
 
@@ -128,6 +203,32 @@ Run `make help` for the full list; the most common shortcuts are:
 | `make lint`, `make typecheck`, `make test`, `make ci`                   | Run the quality gates individually or together.                                    |
 | `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services (worker covers RQ jobs).                            |
 | `make db-tz-load` / `make db-tz-check`                                  | Populate and verify MySQL timezone tables in Docker.                               |
+
+---
+
+## Fine-Tuning Workflow (AI/NLP)
+
+1. **Prepare a GPU environment**
+    - Local virtualenv: run `make setup`, activate `backend/.venv`, and you automatically get the CUDA-enabled stack from `backend/requirements-dev.txt`.
+    - Container option: `docker compose -f infra/docker-compose.dev.yml build backend worker --build-arg REQUIREMENTS_FILE=requirements-dev.txt` (or `docker build` with the same arg) to restore the CUDA wheels inside a container. Use this only on GPU-capable hosts.
+2. **Fine-tune the model**
+    - Keep training scripts under `backend/app/ml/` (or similar) so they share utilities/config.
+    - Log the base checkpoint, dataset version, hyperparameters, and training seed; store metrics (TensorBoard, CSV) for reproducibility.
+3. **Export CPU-friendly artifacts**
+    - Move the model to CPU before saving: `model.to("cpu")`; then `torch.save(...)`.
+    - If loading later, always include `map_location="cpu"` (e.g., `torch.load(path, map_location="cpu")`).
+    - Persist tokenizer/config files (e.g., `config.json`, `tokenizer.json`, `special_tokens_map.json`, `vocab.txt`).
+4. **Stage artifacts for the app**
+    - Place the exported files under `backend/app/models/<model-name>/` (already copied during `docker build`). For very large checkpoints consider an external artifact bucket and download at startup.
+    - Update the inference service to read from this directory and fail loudly if assets are missing.
+5. **Verify CPU inference**
+    - Run inference locally inside the CPU-only stack (`make dev-backend` or Docker dev backend). Ensure batch perf is acceptable and add regression tests where possible.
+    - Rebuild the dev images (`docker compose -f infra/docker-compose.dev.yml build`) to confirm the CPU wheels handle the new artifact.
+6. **Ship to production**
+    - Production builds still use `backend/requirements.txt`, so no extra work is required—just ensure the artifact path is included in the repo or retrieved during the image build.
+    - The Hostinger VPS KVM 4 target is CPU-only; the checks above guarantee parity between dev containers and production runtime.
+7. **Keep dependency locks aligned**
+    - When dependencies change, regenerate `backend/requirements-dev.txt` first (`make compile-reqs`), then update `backend/requirements-docker-dev.txt`. The only deltas should be the CPU PyTorch wheel and the absence of CUDA/NVIDIA packages.
 
 ---
 
@@ -252,10 +353,10 @@ Use these quick checks whenever you set up a new machine or refresh the stack:
 
 ## Authentication Flow (Login & Logout)
 
-- **Backend contract** – `/api/v1/auth/login` and `/api/v1/auth/pin/verify` both return a `redirectPath` that reflects the user’s primary role (student, faculty, dept head, university admin, super admin). `/api/v1/auth/session` mirrors the same shape and is the source of truth for role/tenant/redirect data.
-- **Frontend login sequence** – After a successful login or PIN verification, the client calls `clearAuthSessionCache(queryClient)` and `router.clearCache()`, then refetches `sessionQueryOptions()` and navigates with `replace: true` to `session.redirectPath`. This guarantees every redirect is based on the newest session rather than any leftover cache entry.
-- **Logout sequence** – `resetAuthEnvironment({ queryClient, router })` runs immediately after `/api/v1/auth/logout`, cancelling in-flight queries, clearing the QueryClient, and dropping all cached router matches before redirecting to `/login`. This prevents the next user from inheriting a stale dashboard loader.
-- **Caching guardrails** – The `["auth","session"]` query and `/dashboard` routes use `gcTime: 0`, so they are evicted as soon as they become inactive. Always fetch `sessionQueryOptions()` (instead of trusting the login payload) when you need the authoritative redirect.
+-   **Backend contract** – `/api/v1/auth/login` and `/api/v1/auth/pin/verify` both return a `redirectPath` that reflects the user’s primary role (student, faculty, dept head, university admin, super admin). `/api/v1/auth/session` mirrors the same shape and is the source of truth for role/tenant/redirect data.
+-   **Frontend login sequence** – After a successful login or PIN verification, the client calls `clearAuthSessionCache(queryClient)` and `router.clearCache()`, then refetches `sessionQueryOptions()` and navigates with `replace: true` to `session.redirectPath`. This guarantees every redirect is based on the newest session rather than any leftover cache entry.
+-   **Logout sequence** – `resetAuthEnvironment({ queryClient, router })` runs immediately after `/api/v1/auth/logout`, cancelling in-flight queries, clearing the QueryClient, and dropping all cached router matches before redirecting to `/login`. This prevents the next user from inheriting a stale dashboard loader.
+-   **Caching guardrails** – The `["auth","session"]` query and `/dashboard` routes use `gcTime: 0`, so they are evicted as soon as they become inactive. Always fetch `sessionQueryOptions()` (instead of trusting the login payload) when you need the authoritative redirect.
 
 ## Docker (Local Development)
 
@@ -288,100 +389,101 @@ The tables below describe every supported variable so humans (and tooling) know 
 
 #### Database & Core Secrets
 
-| Variable | Description | Example |
-| --- | --- | --- |
-| `DATABASE_URL` | Async SQLAlchemy URL used by the FastAPI app. Use the `mysql+aiomysql` driver. | `mysql+aiomysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4` |
-| `ALEMBIC_DATABASE_URL` | Sync SQLAlchemy URL used by Alembic migrations (`mysql+pymysql`). Must point to the same DB as `DATABASE_URL`. | `mysql+pymysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4` |
-| `SECRET_KEY` | Long random string used for signing/cryptography. Generate with `python -c "import secrets; print(secrets.token_hex(32))"`. | `b1fa...` |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Legacy JWT lifetime (minutes). Keep `>=60` as a fallback for FastAPI Users flows that still mint JWTs. | `60` |
+| Variable                      | Description                                                                                                                 | Example                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `DATABASE_URL`                | Async SQLAlchemy URL used by the FastAPI app. Use the `mysql+aiomysql` driver.                                              | `mysql+aiomysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4` |
+| `ALEMBIC_DATABASE_URL`        | Sync SQLAlchemy URL used by Alembic migrations (`mysql+pymysql`). Must point to the same DB as `DATABASE_URL`.              | `mysql+pymysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4`  |
+| `SECRET_KEY`                  | Long random string used for signing/cryptography. Generate with `python -c "import secrets; print(secrets.token_hex(32))"`. | `b1fa...`                                                                        |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Legacy JWT lifetime (minutes). Keep `>=60` as a fallback for FastAPI Users flows that still mint JWTs.                      | `60`                                                                             |
 
 #### Redis, Auth Cookies, and URLs
 
-| Variable | Description | Example |
-| --- | --- | --- |
-| `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_PASSWORD` | Low-level Redis connection pieces for throttling + session storage. Keep `REDIS_PASSWORD` strong; match Compose values. | `localhost`, `6379`, `0`, `change-me` |
-| `REDIS_URL` | Full DSN that overrides the host/port/db vars when set (useful for Docker). | `redis://:change-me@localhost:6379/0` |
-| `AUTH_COOKIE_SECURE` | `true` in HTTPS environments so cookies require TLS, `false` when testing on `http://localhost`. | `false` |
-| `AUTH_COOKIE_DOMAIN` | Optional domain suffix for cookies (leave blank for host-only). | `.example.edu` |
-| `CORS_ORIGINS` | JSON array or comma-separated list of allowed origins. | `["http://localhost:5173","http://frontend:5173"]` |
-| `FRONTEND_BASE_URL` | Base URL used to build password-reset links and redirects. | `http://localhost:5173` |
+| Variable                                                 | Description                                                                                                             | Example                                            |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_PASSWORD` | Low-level Redis connection pieces for throttling + session storage. Keep `REDIS_PASSWORD` strong; match Compose values. | `localhost`, `6379`, `0`, `change-me`              |
+| `REDIS_URL`                                              | Full DSN that overrides the host/port/db vars when set (useful for Docker).                                             | `redis://:change-me@localhost:6379/0`              |
+| `AUTH_COOKIE_SECURE`                                     | `true` in HTTPS environments so cookies require TLS, `false` when testing on `http://localhost`.                        | `false`                                            |
+| `AUTH_COOKIE_DOMAIN`                                     | Optional domain suffix for cookies (leave blank for host-only).                                                         | `.example.edu`                                     |
+| `CORS_ORIGINS`                                           | JSON array or comma-separated list of allowed origins.                                                                  | `["http://localhost:5173","http://frontend:5173"]` |
+| `FRONTEND_BASE_URL`                                      | Base URL used to build password-reset links and redirects.                                                              | `http://localhost:5173`                            |
 
 #### Mail (fastapi-mail)
 
-| Variable | Description | Example |
-| --- | --- | --- |
-| `MAIL_SERVER` / `MAIL_PORT` | SMTP host/port. Use 587 for STARTTLS or 465 for implicit SSL. | `smtp.gmail.com`, `587` |
-| `MAIL_USERNAME` / `MAIL_PASSWORD` | SMTP credentials. Leave blank for unauthenticated relays. | `noreply@example.com`, `app-password` |
-| `MAIL_FROM` / `MAIL_FROM_NAME` | Default sender email + display name. Required for reset emails. | `no-reply@example.com`, `Proficiency` |
-| `MAIL_TLS` | `true` = STARTTLS, `false` = implicit SSL. | `true` |
+| Variable                          | Description                                                     | Example                               |
+| --------------------------------- | --------------------------------------------------------------- | ------------------------------------- |
+| `MAIL_SERVER` / `MAIL_PORT`       | SMTP host/port. Use 587 for STARTTLS or 465 for implicit SSL.   | `smtp.gmail.com`, `587`               |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` | SMTP credentials. Leave blank for unauthenticated relays.       | `noreply@example.com`, `app-password` |
+| `MAIL_FROM` / `MAIL_FROM_NAME`    | Default sender email + display name. Required for reset emails. | `no-reply@example.com`, `Proficiency` |
+| `MAIL_TLS`                        | `true` = STARTTLS, `false` = implicit SSL.                      | `true`                                |
 
 #### Rate Limiting & Throttling
 
-| Variable | Description | Example |
-| --- | --- | --- |
-| `RATE_LIMIT` | Default SlowAPI ceiling applied globally (format `requests/window`). | `100/minute` |
-| `AUTH_LOGIN_RATE_LIMIT` | SlowAPI rate limit for `/auth/login`. | `10/minute` |
-| `AUTH_FORGOT_PASSWORD_RATE_LIMIT` | SlowAPI rate limit for `/auth/forgot-password`. | `5/minute` |
-| `AUTH_PIN_VERIFY_RATE_LIMIT` | SlowAPI rate limit for `/auth/pin/verify`. | `10/minute` |
-| `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` | Rolling window + max failures per user identifier before delays kick in. | `300`, `5` |
-| `AUTH_LOGIN_IP_WINDOW_SECONDS` / `AUTH_LOGIN_IP_THRESHOLD` | Same concept but keyed by client IP. | `300`, `20` |
-| `AUTH_LOGIN_DELAY_BASE_SECONDS` / `AUTH_LOGIN_DELAY_CAP_SECONDS` | Progressive delay curve (quadratic) and its cap. | `15`, `900` |
-| `AUTH_LOGIN_LOCK_THRESHOLD` / `AUTH_LOGIN_LOCK_DURATION_SECONDS` | Hard-lock trigger count and lock duration (seconds) within the 24h safety window. | `25`, `1800` |
+| Variable                                                               | Description                                                                       | Example      |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------ |
+| `RATE_LIMIT`                                                           | Default SlowAPI ceiling applied globally (format `requests/window`).              | `100/minute` |
+| `AUTH_LOGIN_RATE_LIMIT`                                                | SlowAPI rate limit for `/auth/login`.                                             | `10/minute`  |
+| `AUTH_FORGOT_PASSWORD_RATE_LIMIT`                                      | SlowAPI rate limit for `/auth/forgot-password`.                                   | `5/minute`   |
+| `AUTH_PIN_VERIFY_RATE_LIMIT`                                           | SlowAPI rate limit for `/auth/pin/verify`.                                        | `10/minute`  |
+| `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` | Rolling window + max failures per user identifier before delays kick in.          | `300`, `5`   |
+| `AUTH_LOGIN_IP_WINDOW_SECONDS` / `AUTH_LOGIN_IP_THRESHOLD`             | Same concept but keyed by client IP.                                              | `300`, `20`  |
+| `AUTH_LOGIN_DELAY_BASE_SECONDS` / `AUTH_LOGIN_DELAY_CAP_SECONDS`       | Progressive delay curve (quadratic) and its cap.                                  | `15`, `900`  |
+| `AUTH_LOGIN_LOCK_THRESHOLD` / `AUTH_LOGIN_LOCK_DURATION_SECONDS`       | Hard-lock trigger count and lock duration (seconds) within the 24h safety window. | `25`, `1800` |
 
 #### Session & Remember-me Controls
 
-| Variable | Description | Example |
-| --- | --- | --- |
-| `AUTH_ACCESS_SESSION_TTL_SECONDS` | TTL for the short-lived auth cookie stored in Redis (session token). | `600` |
-| `AUTH_SESSION_REFRESH_TTL_SECONDS` | Sliding TTL for the refresh cookie when "Remember me" is unchecked (keeps idle tabs alive without persisting across browser restarts). | `86400` (24 hours) |
-| `AUTH_PERSISTENT_SESSION_TTL_SECONDS` | TTL for the refresh cookie when "Remember me" is enabled plus the per-user refresh index retention window. | `2592000` (30 days) |
-| `AUTH_LEGACY_COOKIE_GRACE_SECONDS` | Window during which legacy JWT cookies remain valid while users migrate to the Redis-backed session. | `604800` (7 days) |
+| Variable                              | Description                                                                                                                            | Example             |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `AUTH_ACCESS_SESSION_TTL_SECONDS`     | TTL for the short-lived auth cookie stored in Redis (session token).                                                                   | `600`               |
+| `AUTH_SESSION_REFRESH_TTL_SECONDS`    | Sliding TTL for the refresh cookie when "Remember me" is unchecked (keeps idle tabs alive without persisting across browser restarts). | `86400` (24 hours)  |
+| `AUTH_PERSISTENT_SESSION_TTL_SECONDS` | TTL for the refresh cookie when "Remember me" is enabled plus the per-user refresh index retention window.                             | `2592000` (30 days) |
+| `AUTH_LEGACY_COOKIE_GRACE_SECONDS`    | Window during which legacy JWT cookies remain valid while users migrate to the Redis-backed session.                                   | `604800` (7 days)   |
 
 > Non-remember sessions issue a short-lived refresh cookie scoped to the open browser session. The frontend automatically refetches `/api/v1/auth/session` on focus/interval to renew the access cookie before it expires; remember-me sessions reuse the same flow but with the persistent TTL.
 
 #### AI / ML / Model Paths
 
-| Variable | Description | Example |
-| --- | --- | --- |
-| `GOOGLE_GENAI_API_KEY` | API key for Gemini/Google GenAI requests (if enabled). | `ai...` |
-| `GEMINI_DEFAULT_MODEL` | Model name passed to the GenAI client. | `gemini-2.5-flash-lite` |
-| `ONNX_MODEL_DIR` | Directory for ONNX exports. | `backend/models/sentiment/onnx` |
-| `HF_HOME`, `TRANSFORMERS_CACHE` | HuggingFace cache directories (optional). | `.cache/huggingface`, `.cache/transformers` |
-| `SENTIMENT_MODEL_NAME` | Base transformer name for sentiment analysis. | `AmaanP314/youtube-xlm-roberta-base-sentiment-multilingual` |
-| `SENTIMENT_MODEL_CACHE_DIR` / `SENTIMENT_FINETUNE_OUTPUT_DIR` / `SENTIMENT_TRAINING_DATA_DIR` | Local folders for checkpoints, fine-tuning output, and training datasets. | `backend/models/sentiment/...` |
-| `SENTIMENT_ONNX_MODEL_PATH` / `SENTIMENT_ONNX_QUANTIZED_PATH` | Absolute or relative paths to ONNX exports. | `backend/models/sentiment/onnx/model.onnx` |
-| `KEYWORD_MODEL_NAME` | Optional keyword extractor identifier. | *(blank or model name)* |
-| `KEYWORD_EMBEDDER_MODEL_NAME` | Sentence-transformer used for keyword embeddings. | `sentence-transformers/paraphrase-xlm-r-multilingual-v1` |
+| Variable                                                                                      | Description                                                               | Example                                                     |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `GOOGLE_GENAI_API_KEY`                                                                        | API key for Gemini/Google GenAI requests (if enabled).                    | `ai...`                                                     |
+| `GEMINI_DEFAULT_MODEL`                                                                        | Model name passed to the GenAI client.                                    | `gemini-2.5-flash-lite`                                     |
+| `ONNX_MODEL_DIR`                                                                              | Directory for ONNX exports.                                               | `backend/models/sentiment/onnx`                             |
+| `HF_HOME`, `TRANSFORMERS_CACHE`                                                               | HuggingFace cache directories (optional).                                 | `.cache/huggingface`, `.cache/transformers`                 |
+| `SENTIMENT_MODEL_NAME`                                                                        | Base transformer name for sentiment analysis.                             | `AmaanP314/youtube-xlm-roberta-base-sentiment-multilingual` |
+| `SENTIMENT_MODEL_CACHE_DIR` / `SENTIMENT_FINETUNE_OUTPUT_DIR` / `SENTIMENT_TRAINING_DATA_DIR` | Local folders for checkpoints, fine-tuning output, and training datasets. | `backend/models/sentiment/...`                              |
+| `SENTIMENT_ONNX_MODEL_PATH` / `SENTIMENT_ONNX_QUANTIZED_PATH`                                 | Absolute or relative paths to ONNX exports.                               | `backend/models/sentiment/onnx/model.onnx`                  |
+| `KEYWORD_MODEL_NAME`                                                                          | Optional keyword extractor identifier.                                    | _(blank or model name)_                                     |
+| `KEYWORD_EMBEDDER_MODEL_NAME`                                                                 | Sentence-transformer used for keyword embeddings.                         | `sentence-transformers/paraphrase-xlm-r-multilingual-v1`    |
 
 #### Logging
 
-| Variable | Description | Example |
-| --- | --- | --- |
-| `LOG_LEVEL` | Python logging level for the API. | `INFO` |
+| Variable    | Description                       | Example |
+| ----------- | --------------------------------- | ------- |
+| `LOG_LEVEL` | Python logging level for the API. | `INFO`  |
 
 ### Frontend (`frontend/.env`)
 
-| Variable | Description | Example |
-| --- | --- | --- |
-| `VITE_API_BASE_URL` | Base URL for API requests. Append `/api` if your backend exposes the prefix. | `http://localhost:8000` |
-| `VITE_APP_NAME` | Text label shown in public components (footer, titles). | `Proficiency` |
-| `VITE_ENABLE_QUERY_DEVTOOLS` | `true` to include the TanStack Query DevTools overlay in dev builds. | `false` |
-| `VITE_ENABLE_ROUTER_DEVTOOLS` | `true` to include the TanStack Router DevTools overlay. | `false` |
+| Variable                      | Description                                                                  | Example                 |
+| ----------------------------- | ---------------------------------------------------------------------------- | ----------------------- |
+| `VITE_API_BASE_URL`           | Base URL for API requests. Append `/api` if your backend exposes the prefix. | `http://localhost:8000` |
+| `VITE_APP_NAME`               | Text label shown in public components (footer, titles).                      | `Proficiency`           |
+| `VITE_ENABLE_QUERY_DEVTOOLS`  | `true` to include the TanStack Query DevTools overlay in dev builds.         | `false`                 |
+| `VITE_ENABLE_ROUTER_DEVTOOLS` | `true` to include the TanStack Router DevTools overlay.                      | `false`                 |
 
 ### Docker Compose / Infra (`infra/.env`)
 
-| Variable | Description | Example |
-| --- | --- | --- |
-| `MYSQL_ROOT_PASSWORD` | Root password for the dev MySQL container. Needed for `make db-tz-load`. | `root` |
-| `MYSQL_DATABASE` | Default schema created in the container. Must match the DB names referenced in backend `.env`. | `proficiency_database` |
-| `MYSQL_USER` / `MYSQL_PASSWORD` | Application-level DB credentials. Mirror them in `DATABASE_URL`. | `proficiency`, `proficiency` |
-| `REDIS_PASSWORD` | Password injected into the Redis container. Copy the same value to `backend/.env`. | `change-me` |
+| Variable                        | Description                                                                                    | Example                      |
+| ------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------- |
+| `MYSQL_ROOT_PASSWORD`           | Root password for the dev MySQL container. Needed for `make db-tz-load`.                       | `root`                       |
+| `MYSQL_DATABASE`                | Default schema created in the container. Must match the DB names referenced in backend `.env`. | `proficiency_database`       |
+| `MYSQL_USER` / `MYSQL_PASSWORD` | Application-level DB credentials. Mirror them in `DATABASE_URL`.                               | `proficiency`, `proficiency` |
+| `REDIS_PASSWORD`                | Password injected into the Redis container. Copy the same value to `backend/.env`.             | `change-me`                  |
 
 ### Additional Notes
 
-- Docker MySQL images in `infra/db` already contain timezone data. If you reuse an old volume, run `make db-tz-load` then `make db-tz-check`.
-- The Redis service requires authentication. Keep `REDIS_PASSWORD`/`REDIS_URL` in sync across backend, worker, and infra files.
-- Secrets shown in any example files are placeholders—never commit real credentials.
+-   Docker MySQL images in `infra/db` already contain timezone data. If you reuse an old volume, run `make db-tz-load` then `make db-tz-check`.
+-   The Redis service requires authentication. Keep `REDIS_PASSWORD`/`REDIS_URL` in sync across backend, worker, and infra files.
+-   Secrets shown in any example files are placeholders—never commit real credentials.
+-   Regenerate backend requirement locks with `make compile-reqs`; the target runs `pip-compile` inside a container pinned to `pip==25.0.1` + `pip-tools==7.5.1` so it stays aligned with our Docker images.
 
 ---
 
@@ -513,11 +615,3 @@ volumes: { db: {}, redis: {} }
 ## Observability
 
 -   Structured logs (backend) at INFO; error-level alerts
-
-## To Do
-
--   Create and complete the login/signup page (authentication and proper authorization) page. Ensure proper utilization of the frontend stack, especially that of TailwindCSSv4 + shadcn/ui components; also properly utilized the sample template for the login page found in temp/login2.tsx. This page's design will look like the one found within temp/sign-up-page-mockup-1.PNG for the sign up page; however it will have differences of course where the "Sign up with Google" will be changed into "Register University" and the "Sign up with email" will be changed into "Manual Sign-Up into your University". Additionally, it will have another link or button (whatever looks more proper and logical in terms of proper UI/UX principles) below that which will be saying: "Already have an account? Click Here to Login"
-    -   If a user clicks Register University, they will be taken to a placeholder or blank university registration page; we will tackle and complete this later.
-    -   If a user clicks Manual Sign-Up into your University, they will be taken to another placeholder or blank manual-sign up page; we will tackle and complete thi slater.
-    -   If they instead choose Already have an account? Click Here to Login, they will be redirected to the login page that should be designed looking like the one found in temp/login-page-mockup-1.PNG, however it is missing a proper link that will be designated for "Forgot Password". Also, instead of just "Email" it will be "Email/Username".
-    -   This should include properly creating placeholder dashboards/homes for each individual user entities upon successful login: (1) Student, (2) Faculty, (3) Department Head, (4) Admin, and (5) Super Admin. There is a crucial unique step only for admins and super admins, wherein: (1) if upon proper submission of their username/email and of password (meaning valid and does exist in the database, not blank username/email and password, not incorrect credentials, etc.) it will have a check on what role does the user have, if it detects thats it is an admin or a super admin, this will have a pop-up modal, that can be easily exited as well and well visible, that tells the admin or super admin logging in to provide their six-digit PIN Code. Then (2) upon valid provision of their PIN Code, this will then allow them to arrive at the proper dashboard or home. We need to ensure proper separation and to avoid any leaks (e.g., student1 seems to be seeing student2, a student gets sent into the admin dashboard, etc.)

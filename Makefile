@@ -7,7 +7,7 @@ BACKEND_VENV_BIN := backend/.venv/bin
 FRONTEND_DIR := frontend
 MYSQL_ROOT_PASSWORD ?= root
 
-.PHONY: help setup dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci
+.PHONY: help setup compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -15,9 +15,13 @@ help: ## Show common commands
 
 setup: ## Install backend and frontend dependencies
 	python3 -m venv backend/.venv
-	$(BACKEND_VENV_BIN)/python -m pip install --upgrade pip pip-tools
+	# Keep pip-tools compatible with pip internals used by pip-compile.
+	$(BACKEND_VENV_BIN)/python -m pip install pip==25.0.1 pip-tools==7.5.1
 	$(BACKEND_VENV_BIN)/pip-sync backend/requirements-dev.txt
 	npm --prefix $(FRONTEND_DIR) ci
+
+compile-reqs: ## Regenerate requirements*.txt inside pinned toolchain container
+	docker run --rm -v "$(PWD)/backend:/app" -w /app python:3.12.10-slim bash -lc "python -m pip install pip==25.0.1 pip-tools==7.5.1 && pip-compile --output-file=requirements.txt requirements-prod.in && pip-compile --output-file=requirements-dev.txt requirements-dev.in"
 
 dev-backend: ## Start FastAPI dev server (requires make setup)
 	cd backend && source .venv/bin/activate && uvicorn app.main:app --reload --port 8000

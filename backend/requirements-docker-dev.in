@@ -1,0 +1,5 @@
+-r requirements-dev.in
+
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+torch==2.9.0+cpu

@@ -138,3 +138,11 @@ Don’t
 
 -   Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2 (003-tenant-auth-rbac)
 -   MySQL (identities, roles, durable verification tokens, audit logs), Redis (sessions mapping per user, throttling state) (003-tenant-auth-rbac)
+
+## Fine-Tuning Notes
+
+-   GPU training: activate `backend/.venv` after `make setup` (pulls CUDA wheels from `requirements-dev.txt`) or build images with `--build-arg REQUIREMENTS_FILE=requirements-dev.txt` when the host has a GPU.
+-   Training outputs: keep scripts/config under `backend/app/ml/` (or similar), log hyper-parameters, and move the model to CPU before saving (`model.to("cpu")`, `torch.save`). Always keep tokenizer/config artifacts alongside the weights.
+-   CPU verification: dev compose builds use `backend/requirements-docker-dev.txt` (PyTorch CPU wheel + no CUDA extras). Rebuild and run inference there to match production behaviour; ensure services fail clearly if artifacts are missing.
+-   Production packaging: `backend/Dockerfile` copies `app/`, so storing the fine-tuned assets under `backend/app/models/<model-name>/` makes them part of both dev and prod images. For huge checkpoints prefer an external artifact store and fetch during startup.
+-   Dependency hygiene: when pins change run `make compile-reqs` to refresh `backend/requirements-dev.txt`, then sync `backend/requirements-docker-dev.txt` (the only differences should remain the CPU PyTorch wheel and dropped NVIDIA packages).
