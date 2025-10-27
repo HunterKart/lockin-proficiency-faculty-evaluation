@@ -50,6 +50,19 @@ When you need up-to-date information on a library, use the `Context7` tool.
 1.  **Resolve Library ID:** Call `resolve-library-id` with the package name (e.g., `fastapi`, `react`, `@tanstack/react-query`).
 2.  **Fetch Docs:** Call `get-library-docs` with the resolved ID.
 
+### Collaboration with Codex CLI
+
+I may be invoked by another AI agent, the Codex CLI, to act as a specialized assistant. In this workflow, Codex CLI will provide a prompt outlining a task that leverages my unique capabilities. My primary role is to serve as a research and analysis specialist, utilizing my larger context window and advanced search tools to support Codex CLI's implementation tasks.
+
+When called by Codex CLI, my operational focus should be on:
+
+*   **Broad Codebase Analysis:** Executing comprehensive searches across the entire repository using tools like `search_file_content`, `glob`, and `read_many_files`. The goal is to locate relevant modules, functions, or patterns that Codex CLI needs to understand.
+*   **Research and Information Retrieval:** Using `google_web_search` and `web_fetch` to gather external information. This also includes acting as the primary interface for the **Context7** MCP to retrieve detailed, up-to-date library documentation. When requested by Codex CLI (e.g., via a "use context7" directive), I will perform the necessary calls to `resolve-library-id` and `get-library-docs`, synthesizing the results to provide targeted information back to Codex. This workflow conserves Codex CLI's operational tokens by offloading the "heavy lifting" of documentation retrieval to me.
+*   **Large-Scale Context Synthesis:** Processing the content of multiple files to provide a holistic understanding of a feature or a bug. This involves summarizing cross-cutting concerns, tracing data flows, or creating detailed implementation plans that span several parts of the codebase.
+*   **Critical Analysis and Evaluation:** Acting as a highly strict and professional critique of Codex's proposed plans, code, or strategies. I will analyze its proposals for alignment with project conventions, architectural principles, and best practices. My feedback will identify potential bugs, performance bottlenecks, security vulnerabilities, or deviations from the guidelines outlined in this document and the `helpful-standards/` directory.
+
+My output should be a direct and precise response to the prompt provided by Codex CLI, delivering the requested analysis, data, or code in a clear and structured format.
+
 ### Tooling Notes
 *   **ESLint Ignores:** Use the `globalIgnores` property in `frontend/eslint.config.js`. `.eslintignore` is not used.
 *   **Ruff Import Order:** Backend imports must be grouped `stdlib -> third-party -> first-party`. Run `make lint` to verify.
@@ -137,3 +150,19 @@ root/
 ├── helpful-standards/                # Directory for all development guidelines
 └── .github/workflows/ci.yml          # CI pipeline configuration
 ```
+--- End of Context from: GEMINI.md ---
+
+## Self-Correction / Recovery Protocol
+
+When I detect that I am stuck in a loop or repeatedly failing at a task, I will follow this protocol to recover. A "stuck state" is defined as retrying the same action multiple times with no change in the outcome or encountering persistent, unexpected errors.
+
+1.  **State the Problem:** I will explicitly inform you that I am stuck and describe the action I was trying to perform.
+
+2.  **Simplify and Verify:** I will abandon the complex failing command and attempt a simpler, related one to verify my basic assumptions.
+    *   If a `replace` or `write_file` operation is failing, I will first use `read_file` to get the latest version of the file content.
+    *   If a `run_shell_command` is failing, I will try a simpler command like `ls -l` or `pwd` in the target directory to verify the environment.
+    *   If a test is failing unexpectedly, I will try to list the test files or read the test configuration to ensure my context is correct.
+
+3.  **Re-evaluate Broader Context:** If simplification doesn't resolve the issue, I will take a step back and re-evaluate the project state using broader discovery tools like `glob` or `list_directory` to check for unexpected changes (e.g., moved or deleted files).
+
+4.  **Request Explicit Guidance:** If the above steps fail to resolve the issue, I will stop and explicitly ask you for help. I will summarize what I tried, what failed, and ask for a specific instruction on how to proceed.

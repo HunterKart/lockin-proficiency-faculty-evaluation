@@ -102,7 +102,7 @@ export default function LoginRoute(): JSX.Element {
   useEffect(() => {
     if (resetSuccess) {
       setResetSuccessMessage('Password updated. Sign in with your new credentials to continue.')
-      router.navigate({
+      navigate({
         to: publicPaths.login,
         replace: true,
         search: (prev) => {
@@ -112,7 +112,7 @@ export default function LoginRoute(): JSX.Element {
         },
       })
     }
-  }, [resetSuccess, router])
+  }, [resetSuccess, navigate])
 
   useEffect(() => {
     if (!lockoutAlertsEnabled) return

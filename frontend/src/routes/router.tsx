@@ -1,25 +1,26 @@
 import type { RouterHistory } from '@tanstack/history'
 import type { QueryClient } from '@tanstack/react-query'
 import { redirect, Route, Router, createRootRouteWithContext } from '@tanstack/react-router'
+import { lazy } from 'react'
 
 import AppShell from '@/App'
 import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/auth'
-import DashboardLayout from '@/routes/app/dashboard-layout'
-import DashboardRoleView from '@/routes/app/dashboard-role'
 import { publicPaths } from '@/routes/paths'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 
-import AboutRoute from './public/about'
-import ContactRoute from './public/contact'
-import ForgotPasswordRoute from './public/forgot-password'
-import LoginRoute from './public/login'
-import PublicHomeRoute from './public/home'
-import ResetPasswordRoute from './public/reset-password'
-import RegisterUniversityRoute from './public/signup/register-university'
-import SignUpRoute from './public/signup'
-import SignUpUniversityRoute from './public/signup/university'
-import UniversityMissingRoute from './public/signup/university-missing'
-import UniversityRegisterRoute from './public/signup/university-register'
+const AboutRoute = lazy(() => import('./public/about'))
+const ContactRoute = lazy(() => import('./public/contact'))
+const ForgotPasswordRoute = lazy(() => import('./public/forgot-password'))
+const LoginRoute = lazy(() => import('./public/login'))
+const PublicHomeRoute = lazy(() => import('./public/home'))
+const ResetPasswordRoute = lazy(() => import('./public/reset-password'))
+const RegisterUniversityRoute = lazy(() => import('./public/signup/register-university'))
+const SignUpRoute = lazy(() => import('./public/signup'))
+const SignUpUniversityRoute = lazy(() => import('./public/signup/university'))
+const UniversityMissingRoute = lazy(() => import('./public/signup/university-missing'))
+const UniversityRegisterRoute = lazy(() => import('./public/signup/university-register'))
+const DashboardLayout = lazy(() => import('./app/dashboard-layout'))
+const DashboardRoleView = lazy(() => import('./app/dashboard-role'))
 
 export type RouterContext = {
   queryClient: QueryClient | null
