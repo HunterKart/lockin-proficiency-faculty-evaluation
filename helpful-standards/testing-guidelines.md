@@ -53,4 +53,5 @@ description: Project-specific testing guidelines for Proficiency across backend 
 - Backend dev deps: `backend/requirements-dev.txt`
 - Frontend test config: `frontend/vitest.config.ts`
 - Frontend setup: `frontend/src/test/setup.ts`
+- Backend rate limiting tests run with `REDIS_URL=memory://` (see `backend/tests/conftest.py` and CI); do not depend on a live Redis service.
 ---

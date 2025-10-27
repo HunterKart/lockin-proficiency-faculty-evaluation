@@ -9,6 +9,7 @@ pytest-cov
 pytest-asyncio
 httpx
 respx
+aiosqlite
 factory_boy
 
 #### Linting

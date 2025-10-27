@@ -42,8 +42,9 @@ services:
     build:
       context: ../backend
       dockerfile: Dockerfile
+      network: host
       args:
-        REQUIREMENTS_FILE: requirements-dev.txt
+        REQUIREMENTS_FILE: requirements-docker-dev.txt
     working_dir: /app
     env_file:
       - ./.env
@@ -65,8 +66,9 @@ services:
     build:
       context: ../backend
       dockerfile: Dockerfile
+      network: host
       args:
-        REQUIREMENTS_FILE: requirements-dev.txt
+        REQUIREMENTS_FILE: requirements-docker-dev.txt
     working_dir: /app
     env_file:
       - ./.env

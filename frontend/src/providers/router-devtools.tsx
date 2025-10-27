@@ -1,16 +1,40 @@
 import type { AnyRouter } from '@tanstack/react-router'
-import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
+import { useEffect, useState } from 'react'
 
 type RouterDevtoolsProps = {
   router: AnyRouter
 }
 
-const enableDevtools = String(import.meta.env.VITE_ENABLE_ROUTER_DEVTOOLS).toLowerCase() === 'true'
+type RouterDevtoolsComponent =
+  (typeof import('@tanstack/react-router-devtools'))['TanStackRouterDevtools']
+
+const enableDevtools =
+  import.meta.env.DEV &&
+  String(import.meta.env.VITE_ENABLE_ROUTER_DEVTOOLS ?? 'false').toLowerCase() === 'true'
 
 export function RouterDevtools({ router }: RouterDevtoolsProps) {
-  if (!enableDevtools) {
+  const [Devtools, setDevtools] = useState<RouterDevtoolsComponent | null>(null)
+
+  useEffect(() => {
+    if (!enableDevtools) {
+      return
+    }
+
+    let mounted = true
+    void import('@tanstack/react-router-devtools').then(({ TanStackRouterDevtools }) => {
+      if (mounted) {
+        setDevtools(() => TanStackRouterDevtools)
+      }
+    })
+
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  if (!enableDevtools || !Devtools) {
     return null
   }
 
-  return <TanStackRouterDevtools router={router} position="bottom-left" />
+  return <Devtools router={router} position="bottom-left" />
 }

@@ -143,6 +143,24 @@ ENV/
 env.bak/
 venv.bak/
 
+# Node / frontend artifacts
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+**/build/
+.vite/
+**/.vite/
+.turbo/
+coverage/
+**/coverage/
+*.log
+*.log.*
+npm-debug.log*
+yarn-debug.log*
+pnpm-lock.yaml
+
 # Spyder project settings
 .spyderproject
 .spyproject
@@ -198,6 +216,13 @@ cython_debug/
 #  exclude from AI features like autocomplete and code analysis. Recommended for sensitive data
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
 .cursorindexingignore
 
 # Marimo

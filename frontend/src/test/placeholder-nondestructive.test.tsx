@@ -4,10 +4,11 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 
-import LoginRoute from '@/routes/public/login'
 import UniversityRegisterRoute from '@/routes/public/signup/university-register'
 
 const navigateMock = vi.fn()
+const invalidateMock = vi.fn().mockResolvedValue(undefined)
+const clearCacheMock = vi.fn()
 const routerStateMock = { location: { state: undefined as { from?: string } | undefined } }
 
 vi.mock('@tanstack/react-router', () => ({
@@ -18,11 +19,14 @@ vi.mock('@tanstack/react-router', () => ({
   ),
   useNavigate: () => navigateMock,
   useRouterState: () => routerStateMock,
+  useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
 describe('Placeholder primary actions remain non-destructive', () => {
   beforeEach(() => {
     navigateMock.mockClear()
+    invalidateMock.mockClear()
+    clearCacheMock.mockClear()
     routerStateMock.location.state = undefined
   })
 
@@ -34,15 +38,5 @@ describe('Placeholder primary actions remain non-destructive', () => {
 
     expect(screen.getByText(/Coming soon/i)).toBeInTheDocument()
     expect(navigateMock).not.toHaveBeenCalled()
-  })
-
-  it('keeps login submission as a coming soon placeholder', async () => {
-    const user = userEvent.setup()
-    render(<LoginRoute />)
-
-    await user.click(screen.getByRole('button', { name: /^Log in$/i }))
-
-    expect(screen.getByText(/Coming soon/i)).toBeInTheDocument()
-    expect(navigateMock).not.toHaveBeenCalledWith({ to: expect.any(String) })
   })
 })

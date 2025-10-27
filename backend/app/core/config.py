@@ -36,8 +36,30 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60
     rate_limit: str = '100/minute'
     public_contact_rate_limit: str = '5/minute'
+    auth_login_rate_limit: str = '10/minute'
+    auth_forgot_password_rate_limit: str = '5/minute'
+    auth_pin_verify_rate_limit: str = '10/minute'
+    auth_login_username_window_seconds: int = 300
+    auth_login_username_threshold: int = 5
+    auth_login_ip_window_seconds: int = 300
+    auth_login_ip_threshold: int = 20
+    auth_login_delay_base_seconds: int = 15
+    auth_login_delay_cap_seconds: int = 900
+    auth_login_lock_threshold: int = 15
+    auth_login_lock_duration_seconds: int = 24 * 60 * 60
+    auth_login_lockout_schedule_seconds: list[int] = Field(
+        default_factory=lambda: [30, 60, 24 * 60 * 60]
+    )
+    auth_login_lockout_payload_enabled: bool = True
+    auth_access_session_ttl_seconds: int = 600
+    auth_session_refresh_ttl_seconds: int = 24 * 60 * 60
+    auth_persistent_session_ttl_seconds: int = 30 * 24 * 60 * 60
+    auth_legacy_cookie_grace_seconds: int = 7 * 24 * 60 * 60
 
     frontend_base_url: str | None = 'http://localhost:5173'
+    auth_cookie_secure: bool = True
+    auth_cookie_domain: str | None = None
+    auth_email_logo_url: str | None = None
 
     mail_server: str | None = None
     mail_port: int | None = None
@@ -45,6 +67,7 @@ class Settings(BaseSettings):
     mail_password: str | None = None
     mail_from: str | None = None
     mail_from_name: str | None = None
+    mail_tls: bool | None = True
 
     google_genai_api_key: str | None = None
     gemini_default_model: str | None = 'gemini-2.5-flash-lite'
