@@ -28,7 +28,7 @@ describe('Protected dashboard routing', () => {
     userId: 1,
     role: 'student' as const,
     tenantId: 1,
-    redirectPath: '/dashboard/student',
+    redirectPath: '/student/dashboard',
   }
 
   it('redirects unauthenticated users to the login route', async () => {
@@ -45,7 +45,7 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter('/dashboard/student', queryClient)
+    renderWithRouter('/student/dashboard', queryClient)
 
     await screen.findByRole('heading', { name: /log in/i })
   })
@@ -88,10 +88,10 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/dashboard/faculty', queryClient)
+    const router = renderWithRouter('/faculty/dashboard', queryClient)
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/dashboard/student')
+      expect(router.state.location.pathname).toBe('/student/dashboard')
     })
     await screen.findByText(/Student Dashboard/i)
   })
@@ -118,7 +118,7 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/dashboard/student', queryClient)
+    const router = renderWithRouter('/student/dashboard', queryClient)
     const user = userEvent.setup()
 
     const logoutButton = await screen.findByRole('button', { name: /Log out/i })
@@ -146,7 +146,7 @@ describe('Protected dashboard routing', () => {
         const router = renderWithRouter('/', queryClient)
 
         await waitFor(() => {
-          expect(router.state.location.pathname).toBe('/dashboard/student')
+          expect(router.state.location.pathname).toBe('/student/dashboard')
         })
         await screen.findByText(/Student Dashboard/i)
       })
@@ -164,7 +164,7 @@ describe('Protected dashboard routing', () => {
     const router = renderWithRouter('/login', queryClient)
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/dashboard/student')
+      expect(router.state.location.pathname).toBe('/student/dashboard')
     })
     await screen.findByText(/Student Dashboard/i)
   })
@@ -188,7 +188,7 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/dashboard/student', queryClient)
+    const router = renderWithRouter('/student/dashboard', queryClient)
 
     await screen.findByText(/Student Dashboard/i)
 
