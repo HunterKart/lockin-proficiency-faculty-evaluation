@@ -1,0 +1,364 @@
+/* Evaluation Form styling */
+.evaluation-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+.evaluation-form-container {
+  background-color: white;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  width: 100%;
+  max-width: 800px;
+  max-height: 90vh;
+  margin: 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.evaluation-form-header {
+  padding: 20px 24px;
+  border-bottom: 1px solid #e5e7eb;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  background-color: white;
+  z-index: 10;
+}
+
+.evaluation-form-title {
+  font-size: 22px;
+  font-weight: 600;
+  color: #1a56db;
+  margin: 0 0 4px 0;
+}
+
+.evaluation-form-subtitle {
+  font-size: 16px;
+  color: #6b7280;
+  margin: 0;
+}
+
+.close-button {
+  background: none;
+  border: none;
+  color: #9ca3af;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.close-button:hover {
+  background-color: #f3f4f6;
+  color: #4b5563;
+}
+
+.timer-banner {
+  background-color: #e6f0fd;
+  color: #1a56db;
+  padding: 12px 24px;
+  font-size: 14px;
+  border-left: 4px solid #1a56db;
+  margin-bottom: 16px;
+}
+
+.error-banner {
+  background-color: #fee2e2;
+  color: #dc2626;
+  padding: 12px 24px;
+  font-size: 14px;
+  border-left: 4px solid #dc2626;
+  margin-bottom: 16px;
+}
+
+.evaluation-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+}
+
+.evaluation-form-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 24px 24px;
+}
+
+.evaluation-section {
+  margin-bottom: 32px;
+}
+
+.section-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #1a56db;
+  margin: 24px 0 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.criterion-group {
+  margin-bottom: 24px;
+  padding: 16px;
+  background-color: #f9fafb;
+  border-radius: 8px;
+  border-left: 3px solid #1a56db;
+}
+
+.criterion-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: #1a56db;
+  margin-top: 0;
+  margin-bottom: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed #d1d5db;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.criterion-weight {
+  font-size: 14px;
+  font-weight: 400;
+  color: #4b5563;
+  background-color: #e5e7eb;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.rating-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.rating-question {
+  padding-bottom: 20px;
+  border-bottom: 1px dashed #e5e7eb;
+}
+
+.rating-question:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.question-text {
+  font-size: 16px;
+  font-weight: 500;
+  color: #374151;
+  margin-bottom: 16px;
+  display: block;
+}
+
+.rating-scale {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.scale-label {
+  font-size: 14px;
+  color: #6b7280;
+  width: 70px;
+}
+
+.rating-options {
+  display: flex;
+  justify-content: space-between;
+  flex: 1;
+}
+
+.rating-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+
+.rating-option input[type="radio"] {
+  margin-bottom: 6px;
+  cursor: pointer;
+  accent-color: #1a56db;
+  height: 18px;
+  width: 18px;
+}
+
+.rating-value {
+  font-size: 14px;
+  font-weight: 500;
+  color: #374151;
+}
+
+.open-ended-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.open-ended-question {
+  margin-bottom: 16px;
+}
+
+.open-ended-textarea {
+  width: 100%;
+  min-height: 120px;
+  padding: 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 14px;
+  resize: vertical;
+  margin-top: 8px;
+}
+
+.open-ended-textarea:focus {
+  outline: none;
+  border-color: #1a56db;
+  box-shadow: 0 0 0 2px rgba(26, 86, 219, 0.2);
+}
+
+.word-count {
+  font-size: 13px;
+  color: #6b7280;
+  margin-top: 8px;
+  text-align: right;
+}
+
+.word-count-error {
+  color: #dc2626;
+  margin-left: 8px;
+}
+
+.required-marker {
+  color: #dc2626;
+  font-weight: bold;
+  font-size: 16px;
+  margin-left: 4px;
+}
+
+.required-question {
+  font-weight: 500;
+  border-left: 2px solid #dc2626;
+  padding-left: 8px;
+}
+
+.question-text .required-marker {
+  color: #dc2626;
+  font-size: 14px;
+  margin-left: 2px;
+}
+
+.required-info-text .required-marker {
+  color: #dc2626;
+  margin: 0 2px;
+}
+
+textarea.required {
+  border: 2px solid #dc2626;
+  background-color: #fff5f5;
+}
+
+textarea.required:focus {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.2);
+}
+
+.evaluation-form-actions {
+  padding: 16px 24px;
+  border-top: 1px solid #e5e7eb;
+  background-color: #f9fafb;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  position: sticky;
+  bottom: 0;
+}
+
+.cancel-button {
+  padding: 10px 16px;
+  border: 1px solid #d1d5db;
+  background-color: white;
+  color: #4b5563;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cancel-button:hover {
+  background-color: #f3f4f6;
+}
+
+.submit-button {
+  padding: 10px 20px;
+  background-color: #1a56db;
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.submit-button:hover {
+  background-color: #164db5;
+}
+
+.submit-button.disabled {
+  background-color: #93c5fd;
+  cursor: not-allowed;
+}
+
+.evaluation-loading {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 200px;
+}
+
+.spinner {
+  border: 4px solid rgba(0, 0, 0, 0.1);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border-left-color: #1a56db;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.required-info-banner {
+  background-color: #f9fafb;
+  border-bottom: 1px solid #e5e7eb;
+  padding: 8px 16px;
+  margin-bottom: 16px;
+  border-radius: 4px;
+}
+
+.required-info-text {
+  font-size: 14px;
+  color: #4b5563;
+  display: flex;
+  align-items: center;
+} 

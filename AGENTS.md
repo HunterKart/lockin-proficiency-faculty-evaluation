@@ -20,12 +20,12 @@ Key references in this repo:
 
 ## Use Context7 for Up‑to‑Date Library Docs
 
-When adding features or integrating libraries/frameworks/components, `use context7` to fetch current documentation for the project’s dependencies.
+When adding features or integrating libraries/frameworks/components, prefer calling the Gemini CLI to run `use context7` prompts on your behalf. Gemini has the larger context window and integrates with the Context7 MCP server for us; only fall back to direct Context7 calls yourself if Gemini is unavailable or errors out.
 
 Procedure:
 
-1. Resolve the library ID: call “resolve-library-id” with the package name (e.g., `fastapi`, `sqlalchemy`, `alembic`, `redis`, `rq`, `fastapi-users`, `pydantic`, `pydantic-settings`, `react`, `@tanstack/react-query`, `@tanstack/react-router`, `tailwindcss`, `shadcn/ui`, `echarts`, `vitest`, `@testing-library/react`).
-2. Fetch docs: call “get-library-docs” with the resolved ID; optionally provide a topic (e.g., `hooks`, `routing`, `forms`, `migrations`, `asyncio`, `cli`). Keep tokens focused.
+1. Provide Gemini with the dependency name(s) and any topic focus; instruct it to resolve the library ID via Context7 (`use context7`) and summarize the relevant docs. Capture Gemini’s response and cite that it came from Gemini/Context7 before applying.
+2. Only if Gemini cannot complete the request (e.g., CLI failure, repeated errors) should you directly call `resolve-library-id` / `get-library-docs` yourself using the standard flow: resolve the ID, fetch focused docs, then apply guidance.
 3. Apply guidance that is compatible with our pinned versions and existing patterns in this repo.
 
 Notes:
@@ -61,6 +61,7 @@ Do
 -   Use TanStack Query for data fetching/caching and Router for navigation.
 -   Write tests for new code and fixes (pytest on backend; Vitest + Testing Library + MSW on frontend).
 -   Keep placeholder text subtle by applying the muted foreground token defined in `frontend/src/styles/globals.css` (e.g., `placeholder:text-muted-foreground`).
+-   When touching authentication flows, always clear the `["auth","session"]` query via `clearAuthSessionCache` (login/PIN) or `resetAuthEnvironment` (logout) and refetch `sessionQueryOptions()` before navigating so role redirects reflect the latest session.
 
 Don’t
 
@@ -98,6 +99,13 @@ Don’t
     -   Prefer local patterns already in `backend/app/*` and `frontend/src/*` over introducing new ones.
     -   Keep changes focused and minimal; run `make ci` locally.
 
+## Tooling Notes
+
+-   **ESLint ignores**: the frontend uses the flat `eslint.config.js`. Maintain ignore patterns via `globalIgnores` in that file; `.eslintignore` is not respected and will trigger warnings.
+-   **TanStack Router tests**: components may rely on `useRouterState` (e.g., login flows). When mocking `@tanstack/react-router` in Vitest, expose both `useNavigate` and `useRouterState` to avoid runtime errors.
+-   **Ruff import order**: back-end files must keep imports grouped `stdlib → third-party → first-party`. Run `ruff check --select I` (or `make lint`) after touching auth services/migrations to stay aligned with the canonical layout.
+-   **pip / pip-tools pin**: local `make setup` and GitHub Actions both install `pip==25.0.1` with `pip-tools==7.5.1`. Keep that combo until a newer `pip-tools` release restores compatibility with pip 25.1+; upgrading only one side breaks `pip-sync`.
+
 ## Quick File Map
 
 -   Backend
@@ -122,11 +130,20 @@ Don’t
 
 ## Recent Changes
 
+-   003-tenant-auth-rbac: Added Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2
+
 -   002-login-signup-pages: Added Frontend: TypeScript (React 19, Node.js 22.20+); Backend: Python 3.12.10 (no changes this phase) + Frontend: TanStack Router, shadcn/ui, Tailwind CSS v4, Testing Library + Vitest; Backend stack present but unused here (FastAPI, SQLAlchemy, MySQL, Alembic, Redis, RQ)
 -   001-add-public-landing: Documented stack details (Python 3.12.10 backend, Node.js 22.20+ frontend) and associated frameworks/components.
--   001-add-public-landing: Noted MySQL 8 usage for storing public contact inquiries.
 
 ## Active Technologies
 
--   Frontend: TypeScript (React 19, Node.js 22.20+); Backend: Python 3.12.10 (no changes this phase) + Frontend: TanStack Router, shadcn/ui, Tailwind CSS v4, Testing Library + Vitest; Backend stack present but unused here (FastAPI, SQLAlchemy, MySQL, Alembic, Redis, RQ) (002-login-signup-pages)
--   N/A for this phase (no data persisted) (002-login-signup-pages)
+-   Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2 (003-tenant-auth-rbac)
+-   MySQL (identities, roles, durable verification tokens, audit logs), Redis (sessions mapping per user, throttling state) (003-tenant-auth-rbac)
+
+## Fine-Tuning Notes
+
+-   GPU training: activate `backend/.venv` after `make setup` (pulls CUDA wheels from `requirements-dev.txt`) or build images with `--build-arg REQUIREMENTS_FILE=requirements-dev.txt` when the host has a GPU.
+-   Training outputs: keep scripts/config under `backend/app/ml/` (or similar), log hyper-parameters, and move the model to CPU before saving (`model.to("cpu")`, `torch.save`). Always keep tokenizer/config artifacts alongside the weights.
+-   CPU verification: dev compose builds use `backend/requirements-docker-dev.txt` (PyTorch CPU wheel + no CUDA extras). Rebuild and run inference there to match production behaviour; ensure services fail clearly if artifacts are missing.
+-   Production packaging: `backend/Dockerfile` copies `app/`, so storing the fine-tuned assets under `backend/app/models/<model-name>/` makes them part of both dev and prod images. For huge checkpoints prefer an external artifact store and fetch during startup.
+-   Dependency hygiene: when pins change run `make compile-reqs` to refresh `backend/requirements-dev.txt`, then sync `backend/requirements-docker-dev.txt` (the only differences should remain the CPU PyTorch wheel and dropped NVIDIA packages).

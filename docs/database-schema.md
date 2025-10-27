@@ -6,6 +6,41 @@ All tables use the `InnoDB` storage engine to support transactions and foreign k
 
 ---
 
+### Auth & Verification Extension (New)
+
+To support signed, expiring, single-use email verification tokens that are reusable across flows (reset-password, verify-email, future high-risk approvals) with durable auditability, we add a minimal `verification_tokens` table. Sessions remain cookie-transported JWTs with global invalidation via `users.token_version`; no dedicated `sessions` table is introduced.
+
+```sql
+-- =================================================================
+-- Auth & Verification Extension
+-- =================================================================
+
+-- -----------------------------------------------------------------
+-- Table: verification_tokens
+-- Purpose: Durable, single-use tokens bound to a user + tenant + intent.
+-- -----------------------------------------------------------------
+CREATE TABLE `verification_tokens` (
+    `id` CHAR(36) NOT NULL PRIMARY KEY COMMENT 'UUID v4 string',
+    `user_id` INT NOT NULL,
+    `university_id` INT NOT NULL,
+    `intent` ENUM('RESET_PASSWORD','VERIFY_EMAIL','HIGH_RISK_APPROVAL') NOT NULL,
+    `jti` CHAR(36) NOT NULL UNIQUE COMMENT 'JWT ID embedded in the signed token',
+    `expires_at` DATETIME NOT NULL,
+    `used_at` DATETIME NULL,
+    `metadata` JSON NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_verif_tokens_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_verif_tokens_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
+    INDEX `idx_verif_tokens_user_intent` (`user_id`, `intent`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+```
+
+Notes:
+
+-   Tokens are signed (e.g., PyJWT) and embed `sub` (user), `jti` (mapped to this table), `intent`, and standard `exp`.
+-   Single-use is enforced by setting `used_at` at verification and rejecting subsequent attempts.
+-   All send/verify outcomes should be recorded in `audit_logs` for observability.
+
 ### **Group 1: Core Identity & Tenancy Tables**
 
 This group of tables forms the foundational layer for multi-tenancy and user identity management. It includes the core entities for universities (tenants), user accounts, roles, and the university registration process.
@@ -81,22 +116,7 @@ CREATE TABLE `documents` (
 -- -----------------------------------------------------------------
 CREATE TABLE `roles` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `name` VARCHAR(50) NOT NULL UNIQUE COMMENT 'e.g., Student, Faculty, Department Head, Admin, Super Admin'
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- -----------------------------------------------------------------
--- Table: super_admins
--- Purpose: Manages platform-level administrator accounts.
--- -----------------------------------------------------------------
-CREATE TABLE `super_admins` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `email` VARCHAR(255) NOT NULL UNIQUE,
-    `password_hash` VARCHAR(255) NOT NULL,
-    `pin_hash` VARCHAR(255) NOT NULL COMMENT 'Hashed 6-digit PIN for MFA.',
-    `status` ENUM('active', 'locked') NOT NULL DEFAULT 'active',
-    `token_version` INT NOT NULL DEFAULT 1 COMMENT 'Incremented to invalidate all active JWTs for this user.',
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    `name` VARCHAR(50) NOT NULL UNIQUE COMMENT 'Seeded values: student, faculty, department_head, university_admin, super_admin'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
@@ -132,14 +152,19 @@ CREATE TABLE `users` (
     `username` VARCHAR(50) NOT NULL COMMENT 'At default, it is automated and based on the university acronym plus the school id (e.g., uclm-23210792) and later can be modified by the user to any username they want',
     `email` VARCHAR(255) NOT NULL UNIQUE,
     `password_hash` VARCHAR(255) NOT NULL,
-    `pin_hash` VARCHAR(255) NULL COMMENT 'Hashed 6-digit PIN for MFA; only for admins.',
+    `is_active` TINYINT(1) NOT NULL DEFAULT 1 COMMENT 'FastAPI Users active flag.',
+    `is_superuser` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Platform-level privileges for super admins.',
+    `is_verified` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Marks email/identity verification.',
+    `pin_hash` VARCHAR(255) NULL COMMENT 'Hashed 6-digit PIN for MFA; only for admins and super admins.',
     `status` ENUM('active', 'inactive', 'unverified', 'locked') NOT NULL DEFAULT 'unverified',
-    `program_id` INT NULL COMMENT 'Foreign key to programs table; for students.',
+    `program_id` INT NULL COMMENT 'Foreign key to programs table; for students; this will also be a way to gather information as well on what department the student belongs to through JOINS.',
     `registration_code_id` INT NULL COMMENT 'The registration code used to sign up, if any.',
     `token_version` INT NOT NULL DEFAULT 1 COMMENT 'Incremented to invalidate all active JWTs for this user.',
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY `uk_university_school_id` (`university_id`, `school_id`),
+    UNIQUE KEY `uq_users_university_school_id` (`university_id`, `school_id`),
+    UNIQUE KEY `uq_users_university_username` (`university_id`, `username`),
+    UNIQUE KEY `uq_users_email` (`email`),
     CONSTRAINT `fk_users_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
     -- Note: fk_users_program_id will be added after Group 2 tables are defined.
     CONSTRAINT `fk_users_reg_code_id` FOREIGN KEY (`registration_code_id`) REFERENCES `registration_codes` (`id`) ON DELETE SET NULL,
@@ -265,7 +290,7 @@ CREATE TABLE `assessment_periods` (
 -- -----------------------------------------------------------------
 CREATE TABLE `modalities` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `name` ENUM('Online', 'Face-to-Face', 'Hybrid', 'Modular') NOT NULL UNIQUE
+    `name` ENUM('Online', 'Face-to-Face', 'Hybrid') NOT NULL UNIQUE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------

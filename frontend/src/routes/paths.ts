@@ -8,6 +8,7 @@ export const publicPaths = {
   signupUniversityRegister: '/signup/university/register',
   login: '/login',
   forgotPassword: '/forgot-password',
+  resetPassword: '/reset-password',
   contact: '/contact',
 } as const
 

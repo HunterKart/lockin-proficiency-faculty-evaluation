@@ -5,8 +5,22 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
+const IGNORE_PATTERNS = [
+  '**/node_modules/**',
+  'dist/**',
+  'build/**',
+  'coverage/**',
+  '**/*.min.js',
+  '**/*.config.js',
+  '**/*.config.cjs',
+  '**/*.config.mjs',
+  '**/*.config.ts',
+  '**/*.d.ts',
+  'public/**',
+]
+
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(IGNORE_PATTERNS),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
