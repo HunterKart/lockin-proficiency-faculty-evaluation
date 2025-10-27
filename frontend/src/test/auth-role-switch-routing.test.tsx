@@ -16,7 +16,7 @@ type SessionFixture = {
   userId: number
   role: 'student' | 'faculty'
   tenantId: number
-  redirectPath: `/dashboard/${string}`
+  redirectPath: string
 }
 
 const studentSession: SessionFixture = {
@@ -103,7 +103,7 @@ describe('Role-sensitive routing', () => {
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/dashboard/student')
+      expect(router.state.location.pathname).toBe('/student/dashboard')
     })
     await screen.findByText(/Student Dashboard/i)
 
@@ -124,7 +124,7 @@ describe('Role-sensitive routing', () => {
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/dashboard/faculty')
+      expect(router.state.location.pathname).toBe('/faculty/dashboard')
     })
     await screen.findByText(/Faculty Dashboard/i)
 
@@ -140,7 +140,7 @@ describe('Role-sensitive routing', () => {
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/dashboard/student')
+      expect(router.state.location.pathname).toBe('/student/dashboard')
     })
     await screen.findByText(/Student Dashboard/i)
   })
