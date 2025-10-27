@@ -114,6 +114,7 @@ Don’t
 -   Treat Gemini’s output as advisory: validate ideas against AGENTS.md, helpful-standards, and local code before making changes. If Gemini cites external sources, mention they originate from Gemini CLI and confirm compatibility with our stack.
 -   When Gemini identifies risks or alternative approaches, summarize them back to the user so decisions remain transparent. This also satisfies the “pair of new eyes” expectation for plan critiques.
 -   If Gemini returns errors, becomes unavailable, or you observe repeated failures that risk looping/wasting tokens, stop relying on it for that task and perform the work yourself (including Context7 calls). Document the fallback so there’s a clear handoff.
+-   Be mindful of Gemini’s rate limits. If requests are throttled or rate-limited, do not retry endlessly—switch to doing the work directly to avoid wasted time/tokens or hitting global caps.
 
 ## Quick File Map
 
