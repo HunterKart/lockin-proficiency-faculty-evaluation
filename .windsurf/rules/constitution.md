@@ -1,0 +1,80 @@
+---
+trigger: model_decision
+description: This shall be called and also highly referenced to (in addition to the other rules, especially that of AGENTS.md) when dealing with the speckit workflows and commands as this is the constitutional guidelines for it.
+---
+
+<!--
+Sync Impact Report:
+- Version change: 1.1.0 → 1.1.1 (patch: documented Ruff import order + TanStack router mock guardrail)
+- Modified principles: III. Rigorous Testing and Quality Assurance; Development Workflow
+- Added sections: N/A
+- Removed sections: N/A
+- Templates requiring updates:
+  - ✅ .specify/templates/plan-template.md (no changes needed)
+  - ✅ .specify/templates/spec-template.md (no changes needed)
+  - ✅ .specify/templates/tasks-template.md (no changes needed)
+- Follow-up TODOs: None
+-->
+
+# Proficiency Constitution
+
+## Core Principles
+
+### I. Simplicity and Maintainability
+
+Every feature and implementation must prioritize simplicity and maintainability. We favor lean, clear, and direct solutions over complex or over-engineered alternatives. Adherence to existing patterns, as found in `backend/app/*` and `frontend/src/*`, is mandatory to ensure consistency.
+
+### II. Consistent and High-Quality User Experience
+
+The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
+
+### III. Rigorous Testing and Quality Assurance
+
+All new code and bug fixes must be accompanied by tests. The project enforces a strict quality gate through `make ci`, which includes formatting, linting, type-checking, and running the test suites for both frontend and backend. Backend testing uses `pytest` with `pytest-asyncio`, and frontend testing uses `Vitest` with `Testing Library`. Follow `helpful-standards/testing-guidelines.md`; prefer `httpx.ASGITransport` and `respx` for backend external HTTP, and MSW for frontend API mocks.
+
+### IV. Secure and Configuration-Driven Development
+
+Follow the 12-factor app methodology. Manage configuration via `.env` (never commit real secrets). Enforce rate limiting with `slowapi`. Validate inputs and use parameterized SQLAlchemy queries. Include a `requestId` in error responses and logs, and never log secrets or PII.
+
+### V. Asynchronous and Performant Backend
+
+The backend is built on FastAPI and must remain highly performant. All I/O-bound operations, especially database access and external API calls, must be asynchronous to avoid blocking the event loop. Long-running or computationally expensive tasks should be offloaded to background workers using RQ.
+
+### VI. Modular and Reusable Architecture
+
+Features must be designed as modular, role-agnostic building blocks to maximize reuse and speed of delivery.
+
+-   Backend: implement shared domain services and utilities once; express role-specific behavior via configuration, policy/permissions, and adapters instead of forking per role. Keep services pure and testable; mount them behind slim API handlers.
+-   Frontend: favor headless hooks and composition-friendly components (CVA/variants) derived from shadcn/ui primitives. Pass role capabilities and display rules via props/config rather than duplicating screens.
+-   Cross-cutting features (e.g., evaluation forms, submissions, analytics): maintain a single canonical flow with role gates and presentation differences layered on top.
+-   Testing: cover shared modules with role-variant scenarios to prevent drift while avoiding copy-pasted tests per role.
+
+## Technology Stack
+
+This project has a defined technology stack that must be adhered to. Additions or changes require justification and approval.
+
+-   **Backend:** FastAPI (async), SQLAlchemy (asyncio), MySQL 8, Alembic, Redis, RQ, Pydantic v2.
+-   **Frontend:** React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, TanStack Router, TanStack Query, ECharts.
+-   **Infrastructure:** Docker Compose, Nginx, Caddy.
+
+## Development Workflow
+
+Development must follow the established workflows to ensure consistency and quality.
+
+-   **Commands:** Use `Makefile` targets (`make setup`, `make dev-backend`, `make ci`, etc.) for all common development tasks.
+-   **Frontend Components:** Use the `shadcn/ui` CLI to add new UI components. Do not manually copy or fork components.
+-   **API Development:** Backend endpoints are added under `backend/app/api/v1/endpoints/` and mounted in the main router. The frontend interacts with the API via the pre-configured Axios client in `frontend/src/api/client.ts`.
+-   **Database Migrations:** All schema changes must be managed through Alembic migrations.
+-   **Environment and Docs:** Configure `VITE_API_BASE_URL`. Fetch dependency docs via Context7 and align with pinned versions.
+-   **Linting:** Maintain Ruff’s import grouping (`stdlib → third-party → first-party`) so `ruff check --select I` and `make lint` stay clean.
+-   **Frontend Tests:** Keep Vitest mocks aligned with runtime hooks—`@tanstack/react-router` mocks must expose `useNavigate` and `useRouterState` for login/signup flows.
+
+## Governance
+
+This Constitution is the authoritative guide for the project. All development, reviews, and contributions must align with these principles.
+
+-   **Compliance:** All pull requests must be reviewed for compliance with this constitution.
+-   **Amendments:** Changes to this constitution require a pull request, discussion, and approval. Approved changes must be reflected in a version bump.
+-   **Versioning:** MAJOR for incompatible governance/principle removals or redefinitions; MINOR for new sections or materially expanded guidance; PATCH for clarifications, wording, and non-semantic refinements.
+
+**Version**: 1.1.2 | **Ratified**: 2025-10-23 | **Last Amended**: 2025-10-28
