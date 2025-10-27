@@ -31,6 +31,10 @@ export type ResetPasswordPayload = {
   password: string
 }
 
+export type ResetPasswordValidatePayload = {
+  token: string
+}
+
 export type LoginSuccessResponse = {
   role: RoleName
   tenantId: number
@@ -104,6 +108,16 @@ export async function requestPasswordReset(payload: ForgotPasswordPayload): Prom
 export async function resetPassword(payload: ResetPasswordPayload): Promise<void> {
   try {
     await apiClient.post('/api/v1/auth/reset-password', payload)
+  } catch (error) {
+    throw toApiError(error)
+  }
+}
+
+export async function validateResetPasswordToken(
+  payload: ResetPasswordValidatePayload,
+): Promise<void> {
+  try {
+    await apiClient.post('/api/v1/auth/reset-password/validate', payload)
   } catch (error) {
     throw toApiError(error)
   }

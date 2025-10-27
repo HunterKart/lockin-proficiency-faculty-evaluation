@@ -89,3 +89,9 @@ class ResetPasswordRequest(BaseModel):
     )
 
     model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class ResetPasswordValidateRequest(BaseModel):
+    token: str = Field(..., min_length=1, description='Signed reset password token to validate')
+
+    model_config = ConfigDict(str_strip_whitespace=True)

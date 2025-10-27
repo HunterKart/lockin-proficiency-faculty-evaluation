@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     frontend_base_url: str | None = 'http://localhost:5173'
     auth_cookie_secure: bool = True
     auth_cookie_domain: str | None = None
+    auth_email_logo_url: str | None = None
 
     mail_server: str | None = None
     mail_port: int | None = None
