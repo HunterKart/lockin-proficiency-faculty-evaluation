@@ -91,6 +91,7 @@ jobs:
               env:
                   DATABASE_URL: mysql+aiomysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
                   ALEMBIC_DATABASE_URL: mysql+pymysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
+                  REDIS_URL: memory://
               run: pytest -q backend/tests
 
             - name: Byte-compile backend sources
