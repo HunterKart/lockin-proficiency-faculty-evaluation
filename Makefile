@@ -37,7 +37,7 @@ typecheck: ## Type-check frontend
 	npm --prefix $(FRONTEND_DIR) run typecheck
 
 test: ## Run backend pytest and frontend vitest suites
-	$(BACKEND_VENV_BIN)/pytest -q backend/tests
+	REDIS_URL=memory:// $(BACKEND_VENV_BIN)/pytest -q backend/tests
 	npm --prefix $(FRONTEND_DIR) run test -- --run
 
 fmt: ## Apply formatters (Ruff + Prettier write mode)

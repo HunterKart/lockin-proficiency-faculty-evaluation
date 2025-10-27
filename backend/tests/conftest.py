@@ -21,7 +21,7 @@ from sqlalchemy.pool import StaticPool
 
 os.environ.setdefault('DATABASE_URL', 'sqlite+aiosqlite:///:memory:')
 os.environ.setdefault('ALEMBIC_DATABASE_URL', 'sqlite+aiosqlite:///:memory:')
-os.environ.setdefault('REDIS_URL', 'redis://localhost:6379/0')
+os.environ.setdefault('REDIS_URL', 'memory://')
 os.environ.setdefault('SECRET_KEY', 'test-secret')
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
