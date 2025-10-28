@@ -40,6 +40,12 @@ describe('Role menu routing & unauthorized view redirects', () => {
           { status: 200 },
         ),
       ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({ pending: false, new_email: null }, { status: 200 }),
+      ),
+      http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({}, { status: 200 }),
+      ),
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -95,6 +101,12 @@ describe('Role menu routing & unauthorized view redirects', () => {
           },
           { status: 200 },
         ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({ pending: false, new_email: null }, { status: 200 }),
+      ),
+      http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({}, { status: 200 }),
       ),
     )
 
