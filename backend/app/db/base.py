@@ -16,6 +16,7 @@ def import_all_models() -> None:
     import app.models.role  # noqa: F401
     import app.models.university  # noqa: F401
     import app.models.user  # noqa: F401
+    import app.models.user_preferences  # noqa: F401
     import app.models.user_role  # noqa: F401
     import app.models.verification_token  # noqa: F401
 

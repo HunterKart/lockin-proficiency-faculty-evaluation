@@ -1,4 +1,4 @@
-import axios from 'axios'
+import axios, { type AxiosError } from 'axios'
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
 import { apiClient } from '@/api/client'
@@ -58,13 +58,16 @@ export type PinVerifyPayload = {
 export type ApiError = {
   status: number
   data: unknown
+  requestId?: string
 }
 
 function toApiError(error: unknown): ApiError {
   if (axios.isAxiosError(error) && error.response) {
+    const requestId = (error as AxiosError & { requestId?: string }).requestId
     return {
       status: error.response.status,
       data: error.response.data,
+      requestId,
     }
   }
 
@@ -190,6 +193,25 @@ export async function logout(): Promise<LogoutResult> {
     if (axios.isAxiosError(error) && error.response?.status === 401) {
       return 'expired'
     }
+    throw toApiError(error)
+  }
+}
+
+export type CurrentUserProfile = {
+  university_id: number
+  school_id: string
+  first_name: string
+  last_name: string
+  middle_name?: string | null
+  username: string
+  token_version: number
+}
+
+export async function fetchCurrentUserProfile(): Promise<CurrentUserProfile> {
+  try {
+    const response = await apiClient.get<CurrentUserProfile>('/api/v1/auth/me')
+    return response.data
+  } catch (error) {
     throw toApiError(error)
   }
 }

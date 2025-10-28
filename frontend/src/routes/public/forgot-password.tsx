@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 
 import { requestPasswordReset } from '@/api/auth'
-import { AuthShell } from '@/components/layout/AuthShell'
+import { AuthFormShell } from '@/components/layout/AuthFormShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { publicPaths } from '@/routes/paths'
@@ -60,7 +60,7 @@ export default function ForgotPasswordRoute(): JSX.Element {
   }
 
   return (
-    <AuthShell
+    <AuthFormShell
       className="max-w-md"
       backLink={{ label: 'Back to Log in', onClick: () => navigate({ to: publicPaths.login }) }}
     >
@@ -101,6 +101,6 @@ export default function ForgotPasswordRoute(): JSX.Element {
           </div>
         </form>
       </div>
-    </AuthShell>
+    </AuthFormShell>
   )
 }

@@ -107,10 +107,14 @@ export default function AppShell() {
     }
     logoutRedirectRef.current = true
     ;(async () => {
+      try {
+        await router.navigate({ to: publicPaths.login, replace: true })
+      } catch (error) {
+        console.error('failed to navigate to login after logout', error)
+      }
+      router.clearCache()
       await clearAuthSessionCache(queryClient)
       await resetAuthEnvironment(queryClient)
-      await navigate({ to: publicPaths.login, replace: true })
-      router.clearCache()
     })()
   }, [authStatus, isDashboardRoute, location.pathname, navigate, queryClient, router])
 
@@ -147,7 +151,7 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background font-sans text-foreground">
-      {!isAuthRoute ? <PublicHeader /> : null}
+      {!isAuthRoute && !isDashboardRoute ? <PublicHeader /> : null}
       <main className={`flex-1 ${isAuthRoute ? 'bg-muted/20' : ''}`}>
         <div key={location.pathname} className="page-transition">
           {shouldGateDashboard ? (
@@ -165,8 +169,12 @@ export default function AppShell() {
           )}
         </div>
       </main>
-      {!isAuthRoute ? <PublicFooter termsOpen={termsOpen} onOpenTerms={openTerms} /> : null}
-      {!isAuthRoute ? <TermsModal open={termsOpen} onOpenChange={setTermsOpen} /> : null}
+      {!isAuthRoute && !isDashboardRoute ? (
+        <PublicFooter termsOpen={termsOpen} onOpenTerms={openTerms} />
+      ) : null}
+      {!isAuthRoute && !isDashboardRoute ? (
+        <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />
+      ) : null}
     </div>
   )
 }

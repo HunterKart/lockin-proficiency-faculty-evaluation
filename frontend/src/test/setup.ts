@@ -7,3 +7,31 @@ import { server } from './msw/server'
 beforeAll(() => server.listen())
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
+
+// jsdom: polyfill matchMedia for components that use responsive hooks
+// Some environments define the property but not as a function.
+if (typeof (window as Window & typeof globalThis).matchMedia !== 'function') {
+  ;(window as Window & typeof globalThis).matchMedia = (query: string): MediaQueryList => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })
+}
+
+// jsdom: polyfill ResizeObserver used by some UI components/animations
+if (!(globalThis as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver) {
+  class ResizeObserverMock implements ResizeObserver {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+    // @ts-expect-error - jsdom compatibility surface
+    callback?: ResizeObserverCallback
+  }
+  ;(globalThis as unknown as { ResizeObserver: typeof ResizeObserver }).ResizeObserver =
+    ResizeObserverMock as unknown as typeof ResizeObserver
+}
