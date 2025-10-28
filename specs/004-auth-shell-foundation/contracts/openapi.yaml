@@ -1,0 +1,278 @@
+openapi: 3.1.0
+info:
+  title: Authenticated Shell Foundation API Extensions
+  version: 0.1.0
+  description: |
+    Proposed API additions for 004-auth-shell-foundation. Aligns with README.md guardrails,
+    helpful-standards, and Constitution. Existing /auth/session, /auth/login, /auth/logout,
+    /auth/reset-password* remain as-is.
+servers:
+  - url: http://localhost:8000
+    description: Local dev
+paths:
+  /api/v1/users/me:
+    patch:
+      summary: Update current user's profile
+      description: Edit name fields and username (unique per university). Requires authentication.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                first_name:
+                  type: string
+                last_name:
+                  type: string
+                middle_name:
+                  type: string
+                  nullable: true
+                username:
+                  type: string
+              additionalProperties: false
+      responses:
+        '200':
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Validation error (friendly message)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401': { description: Unauthorized }
+  /api/v1/users/me/preferences:
+    get:
+      summary: Read user preferences
+      responses:
+        '200':
+          description: Preferences payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPreferences'
+        '401': { description: Unauthorized }
+    put:
+      summary: Upsert user preferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPreferences'
+      responses:
+        '200':
+          description: Saved preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPreferences'
+        '401': { description: Unauthorized }
+  /api/v1/users/me/profile-image:
+    post:
+      summary: Upload/replace profile image
+      description: Accepts PNG or JPEG only. Max 5 MB. Recommended source 1024×1024 (min 512×512).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Image stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                    description: Public URL or app-served path to the profile image
+                required: [url]
+        '400':
+          description: Invalid file type/size
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401': { description: Unauthorized }
+    delete:
+      summary: Remove current profile image
+      responses:
+        '204': { description: Removed }
+        '401': { description: Unauthorized }
+  /api/v1/auth/password/change:
+    post:
+      summary: Change password (re-auth)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                current_password:
+                  type: string
+                new_password:
+                  type: string
+              required: [current_password, new_password]
+              additionalProperties: false
+      responses:
+        '204': { description: Changed }
+        '400':
+          description: Neutral failure (invalid current password, policy violation)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401': { description: Unauthorized }
+  /api/v1/users/me/email/change-initiate:
+    post:
+      summary: Initiate email change (verification required)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                new_email:
+                  type: string
+                  format: email
+              required: [new_email]
+              additionalProperties: false
+      responses:
+        '202': { description: Verification sent (pending state recorded) }
+        '400':
+          description: Validation error (friendly message)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401': { description: Unauthorized }
+  /api/v1/users/me/email/change-confirm:
+    post:
+      summary: Confirm email change with token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+              required: [token]
+              additionalProperties: false
+      responses:
+        '200':
+          description: Email updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  email:
+                    type: string
+                    format: email
+                required: [email]
+        '400':
+          description: Invalid/expired/used token (neutral)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401': { description: Unauthorized }
+  /api/v1/users/me/email/change-status:
+    get:
+      summary: Get pending email change status
+      description: Returns whether an email change is pending verification for the current user.
+      responses:
+        '200':
+          description: Pending status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pending:
+                    type: boolean
+                  new_email:
+                    type: string
+                    format: email
+                    nullable: true
+                required: [pending]
+        '401': { description: Unauthorized }
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+          required: [code, message]
+        requestId:
+          type: string
+      required: [error]
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        university_id:
+          type: integer
+        school_id:
+          type: string
+        first_name:
+          type: string
+        last_name:
+          type: string
+        middle_name:
+          type: string
+          nullable: true
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        is_active:
+          type: boolean
+        is_superuser:
+          type: boolean
+        is_verified:
+          type: boolean
+        status:
+          type: string
+        token_version:
+          type: integer
+        profile_image_url:
+          type: string
+          nullable: true
+      required: [id, university_id, username, email]
+    UserPreferences:
+      type: object
+      properties:
+        theme_mode:
+          type: string
+          enum: [light, dark, system]
+          default: system
+        panel_collapsed:
+          type: boolean
+          default: false
+        admin_group_state:
+          type: object
+          additionalProperties: true

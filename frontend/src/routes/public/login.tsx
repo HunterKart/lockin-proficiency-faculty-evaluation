@@ -5,7 +5,7 @@ import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { login as loginRequest, verifyPin, sessionQueryOptions } from '@/api/auth'
-import { AuthShell } from '@/components/layout/AuthShell'
+import { AuthFormShell } from '@/components/layout/AuthFormShell'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -383,7 +383,7 @@ export default function LoginRoute(): JSX.Element {
   }
 
   return (
-    <AuthShell className="max-w-md">
+    <AuthFormShell className="max-w-md">
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Log in</h1>
         {resetSuccessMessage ? (
@@ -570,7 +570,7 @@ export default function LoginRoute(): JSX.Element {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </AuthShell>
+    </AuthFormShell>
   )
 }
 

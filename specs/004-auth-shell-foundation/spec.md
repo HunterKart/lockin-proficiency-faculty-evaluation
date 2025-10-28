@@ -70,16 +70,17 @@ Users toggle light/dark theme in the shell. The change applies instantly across 
 
 ### User Story 5 - Notifications overlay anchor (Priority: P2)
 
-The notifications button in the side panel opens an in-shell overlay with a clear title and a “No notifications yet” empty state. It does not fetch or store data in this phase.
+Notifications are accessible from two places inside the shell: (1) the account footer dropdown (options: Account, Notifications, Log out) and (2) a bell icon at the upper‑right of the main content header. Clicking either opens the same in‑shell overlay with a clear title and a “No notifications yet” empty state. No data is fetched or stored in this phase.
 
 **Why this priority**: Establishes a stable UI anchor for future notifications without backend coupling.
 
-**Independent Test**: Open and close the overlay; confirm no navigation occurs and the current page state is preserved.
+**Independent Test**: Open and close the overlay from both the account footer dropdown and the top‑right bell; confirm no navigation occurs and the current page state is preserved.
 
 **Acceptance Scenarios**:
 
-1. Given any authenticated page, When clicking Notifications, Then an overlay opens in place with the benign empty state.
-2. Given the overlay is open, When closing it, Then the user returns to the same page state with no route changes.
+1. Given any authenticated page, When selecting Notifications from the account footer dropdown, Then an overlay opens in place with the benign empty state.
+2. Given any authenticated page, When clicking the top‑right bell, Then the same overlay opens in place with the benign empty state.
+3. Given the overlay is open from either trigger, When closing it, Then the user returns to the same page state with no route changes.
 
 ---
 
@@ -129,7 +130,7 @@ The side panel is expanded by default, collapsible to a narrow rail with icons a
 -   **FR-001**: All authenticated pages MUST render inside one application shell with a left side panel and main content area; the public-site navbar and footer MUST NOT render within the shell.
 -   **FR-002**: The side panel MUST be expanded by default, be collapsible to a narrow rail that shows clear icons and a compact avatar, and MUST never fully disappear.
 -   **FR-003**: The side panel collapsed/expanded state MUST persist per account and restore on subsequent visits and devices; if account sync is unavailable, a local fallback MUST be used and reconciled later.
--   **FR-004**: The panel header MUST show the user’s circular avatar (or default), full name, school ID, and role; the entire header MUST be a single click target that routes to Manage Profile.
+-   **FR-004**: The panel header MUST surface the branded dashboard entry point. The account footer block MUST show the user’s circular avatar (or default), full name, and school ID with a dropdown for Account/Notifications/Log out. The active role label MUST appear in the main dashboard header just below the page title so it remains visible even when the sidebar is collapsed.
 -   **FR-005**: Navigation content MUST be role-aware per the enumerated menus and MUST bind labels to existing route names via a centralized role-to-menu configuration; destinations without pages MUST render a standard placeholder.
 -   **FR-006**: Unknown or unauthorized routes MUST send the user to their Dashboard and show a short, plain-language explanation.
 -   **FR-007**: University admin navigation groups (“Evaluation Results”, “Evaluation Management”) MUST be expandable/collapsible and remember last open/closed state per user.
@@ -141,7 +142,7 @@ The side panel is expanded by default, collapsible to a narrow rail with icons a
 -   **FR-013**: Manage Profile MUST support profile image upload/replacement with constraints: PNG or JPEG only; recommended 1024×1024 source (accept down to 512×512); maximum file size 5 MB; files > 2 MB trigger a soft warning suggesting compression.
 -   **FR-014**: A safe default avatar MUST be displayed if no profile image exists.
 -   **FR-015**: The theme switcher in the side panel MUST toggle light/dark instantly across the shell and content and MUST persist per account; if account persistence is unavailable, a local fallback MUST apply and reconcile when possible.
--   **FR-016**: The notifications entry in the side panel MUST open an in-shell overlay titled appropriately that shows a benign “No notifications yet” empty state and MUST NOT perform backend calls in this phase; closing MUST restore the prior page state without navigation.
+-   **FR-016**: The account footer dropdown MUST include three options in this order: Account, Notifications, Log out. Selecting Notifications MUST open an in‑shell overlay titled “Notifications” with a benign “No notifications yet” state and MUST NOT perform backend calls in this phase; closing MUST restore the prior page state without navigation. A second trigger — a bell icon placed at the upper‑right of the main content header — MUST open the same overlay without navigation.
 -   **FR-017**: The Contact Us control (for all roles except super admin) MUST open the existing public contact page in place, prefill name and email for authenticated users, include an obvious “Back to Dashboard,” and reliably return to the Dashboard after submit or cancel while preserving the session.
 -   **FR-018**: Submissions from authenticated users MUST be visible only to super admins within Tickets; university admins MUST NOT see these submissions in this phase.
 -   **FR-019**: A Log out control MUST be present at the bottom of the panel and MUST reuse existing sign-out behavior to end the session and return the user to the login screen.
@@ -158,7 +159,7 @@ The side panel is expanded by default, collapsible to a narrow rail with icons a
 
 #### Role Menu → Route Bindings (no new paths)
 
-All items below bind to the same route: the role dashboard route at `/$role/dashboard` with a `view` search parameter. No new route paths are introduced in this phase. Placeholders are rendered for views that do not yet have pages. The header profile block routes to `?view=profile`.
+All items below bind to the same route: the role dashboard route at `/$role/dashboard` with a `view` search parameter. No new route paths are introduced in this phase. Placeholders are rendered for views that do not yet have pages. The header profile block routes to `?view=profile`. Notifications is not a route; it opens an overlay via the account footer dropdown or the top‑right bell.
 
 -   Student
 
@@ -233,7 +234,7 @@ All items below bind to the same route: the role dashboard route at `/$role/dash
 -   **SC-003**: Side panel collapsed/expanded state persists across reloads and devices for 95% of tests; current route remains visibly indicated in collapsed mode.
 -   **SC-004**: Manage Profile supports all flows: edit name/username, password change with re-auth and policy validation, profile image upload within constraints, and email change with a clear pending state and successful verification; each flow succeeds end-to-end in ≥ 95% of attempts in test runs.
 -   **SC-005**: Theme toggle applies within 100 ms across shell and content and persists with the account across reloads/devices; during simulated backend unavailability, local fallback keeps the theme consistent and later reconciles.
--   **SC-006**: Notifications overlay opens/closes without navigation and shows the benign empty state in 100% of interactions.
+-   **SC-006**: Notifications overlay opens/closes from both triggers (account footer dropdown and top‑right bell) without navigation and shows the benign empty state in 100% of interactions.
 -   **SC-007**: Contact Us from the shell prefills name/email for authenticated users and reliably returns to the Dashboard after submit or cancel with no re-authentication required in 100% of tests (for roles where it is present).
 -   **SC-008**: RBAC prevents cross-role access; unauthorized or unknown routes consistently redirect to Dashboard with a short explanation in 100% of attempts.
 -   **SC-009**: In quick usability checks, ≥ 90% of first-time users find Manage Profile, Contact Us (where applicable), and Log out within 10 seconds without instructions and correctly understand placeholder pages.

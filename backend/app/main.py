@@ -1,9 +1,11 @@
 import logging
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
@@ -29,6 +31,12 @@ app.add_middleware(
 
 app.state.limiter = limiter
 app.add_middleware(SlowAPIMiddleware)
+
+_STATIC_ROOT = Path(__file__).resolve().parent / 'static'
+_PROFILE_IMAGE_DIR = _STATIC_ROOT / 'uploads' / 'profile_images'
+_PROFILE_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+app.mount('/static', StaticFiles(directory=str(_STATIC_ROOT)), name='static')
 
 
 @app.get('/', tags=['Root'], summary='API metadata')
