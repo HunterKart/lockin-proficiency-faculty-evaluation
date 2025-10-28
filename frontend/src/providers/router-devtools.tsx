@@ -10,7 +10,7 @@ type RouterDevtoolsComponent =
 
 const enableDevtools =
   import.meta.env.DEV &&
-  String(import.meta.env.VITE_ENABLE_ROUTER_DEVTOOLS ?? 'false').toLowerCase() === 'false'
+  String(import.meta.env.VITE_ENABLE_ROUTER_DEVTOOLS ?? 'false').toLowerCase() === 'true'
 
 export function RouterDevtools({ router }: RouterDevtoolsProps) {
   const [Devtools, setDevtools] = useState<RouterDevtoolsComponent | null>(null)
