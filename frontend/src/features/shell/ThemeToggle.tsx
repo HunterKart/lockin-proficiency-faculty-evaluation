@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Moon, Sun } from 'lucide-react'
@@ -226,7 +226,11 @@ export default function ThemeToggle(): JSX.Element {
     setLocalTheme(currentMode)
     firstRender.current = false
 
-    if (currentMode === 'system' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    if (
+      currentMode === 'system' &&
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function'
+    ) {
       const mql = window.matchMedia('(prefers-color-scheme: dark)')
       const handler = () => applyTheme('system', true)
       try {
@@ -265,11 +269,7 @@ export default function ThemeToggle(): JSX.Element {
     }
   }
 
-  const icon = isDark ? (
-    <Moon className="size-4" />
-  ) : (
-    <Sun className="size-4" />
-  )
+  const icon = isDark ? <Moon className="size-4" /> : <Sun className="size-4" />
 
   return (
     <div className="flex items-center gap-2">
