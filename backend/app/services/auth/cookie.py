@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Response
 
@@ -24,16 +24,17 @@ def set_auth_cookie(
 ) -> None:
     """Apply authentication cookie configuration to the response."""
 
-    if expires_at is None and max_age is not None:
-        expires_at = now() + timedelta(seconds=max_age)
-    elif expires_at is not None:
-        expires_at = ensure_timezone(expires_at)
+    expires_value = expires_at
+    if expires_value is None and max_age is not None:
+        expires_value = now() + timedelta(seconds=max_age)
+    if expires_value is not None:
+        expires_value = ensure_timezone(expires_value, UTC)
 
     response.set_cookie(
         AUTH_COOKIE_NAME,
         token,
         max_age=max_age,
-        expires=expires_at,
+        expires=expires_value,
         path=cookie_transport.cookie_path,
         domain=cookie_transport.cookie_domain,
         secure=cookie_transport.cookie_secure,
@@ -66,7 +67,7 @@ def set_refresh_cookie(
 ) -> None:
     """Set the refresh cookie that backs silent auth renewals."""
 
-    resolved_expires = ensure_timezone(expires_at) if expires_at is not None else None
+    resolved_expires = ensure_timezone(expires_at, UTC) if expires_at is not None else None
     resolved_max_age = max_age
     if expires_at is not None and max_age is None:
         resolved_max_age = int((resolved_expires - now()).total_seconds())

@@ -160,7 +160,11 @@ function setLocalTheme(mode: ThemeMode): void {
   if (typeof window === 'undefined') return
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, mode)
-  } catch {}
+  } catch (error) {
+    if (import.meta.env.DEV) {
+      console.warn('Failed to persist theme locally', error)
+    }
+  }
 }
 
 function getPendingTheme(): ThemeMode | null {
@@ -179,7 +183,11 @@ function setPendingTheme(mode: ThemeMode | null): void {
   try {
     if (mode) window.localStorage.setItem(THEME_PENDING_KEY, mode)
     else window.localStorage.removeItem(THEME_PENDING_KEY)
-  } catch {}
+  } catch (error) {
+    if (import.meta.env.DEV) {
+      console.warn('Failed to persist pending theme reference', error)
+    }
+  }
 }
 
 export default function ThemeToggle(): JSX.Element {
@@ -236,8 +244,10 @@ export default function ThemeToggle(): JSX.Element {
       try {
         mql.addEventListener?.('change', handler)
         return () => mql.removeEventListener?.('change', handler)
-      } catch {
-        // ignore
+      } catch (error) {
+        if (import.meta.env.DEV) {
+          console.warn('Theme preference listener setup failed', error)
+        }
       }
     }
     return
@@ -251,8 +261,10 @@ export default function ThemeToggle(): JSX.Element {
     ;(async () => {
       try {
         await saveTheme(pending)
-      } catch {
-        // keep pending
+      } catch (error) {
+        if (import.meta.env.DEV) {
+          console.warn('Failed to reconcile pending theme preference', error)
+        }
       }
     })()
   }, [saveTheme, isPending])
