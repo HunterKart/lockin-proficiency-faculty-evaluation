@@ -3,17 +3,21 @@ import logging
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import Response
 from fastapi_users import exceptions as user_exceptions
+from fastapi_users.exceptions import InvalidPasswordException
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import neutral_auth_error_response
 from app.core.config import settings
 from app.core.rate_limiter import limiter
+from app.models.user import User
 from app.schemas.auth import (
     ForgotPasswordRequest,
     ResetPasswordRequest,
     ResetPasswordValidateRequest,
 )
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
+from app.services.auth.dependencies import require_session_user
 from app.services.auth.throttling import AuthThrottlingService, get_auth_throttling_service
 from app.services.auth.user_manager import (
     ResetPasswordReuseError,
@@ -211,6 +215,68 @@ def _client_ip(request: Request) -> str:
     if request.client:
         return request.client.host or ''
     return ''
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8, max_length=16)
+
+
+@router.post(
+    '/password/change',
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary='Change password (re-auth)',
+)
+@limiter.limit(settings.rate_limit)
+async def change_password(
+    request: Request,
+    payload: PasswordChangeRequest,
+    user: User = Depends(require_session_user),  # noqa: B008
+    user_manager: UserManager = Depends(get_user_manager),  # noqa: B008
+) -> Response:
+    request_id = getattr(request.state, 'request_id', None)
+
+    verified, updated_hash = user_manager.password_helper.verify_and_update(
+        payload.current_password,
+        user.hashed_password,
+    )
+    if not verified:
+        return neutral_auth_error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            request_id=request_id,
+        )
+    if updated_hash is not None:
+        user.hashed_password = updated_hash
+        await user_manager.user_db.session.flush()
+
+    try:
+        await user_manager.validate_password(payload.new_password, user)
+    except InvalidPasswordException:
+        return neutral_auth_error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            request_id=request_id,
+        )
+
+    same_as_current, _ = user_manager.password_helper.verify_and_update(
+        payload.new_password,
+        user.hashed_password,
+    )
+    if same_as_current:
+        return neutral_auth_error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            request_id=request_id,
+        )
+
+    updated_user = await user_manager._update(  # noqa: SLF001
+        user,
+        {
+            'password': payload.new_password,
+            'token_version': user.token_version + 1,
+        },
+    )
+    await user_manager.clear_user_sessions(updated_user.id)
+    await user_manager.user_db.session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 async def _log_reset_event(

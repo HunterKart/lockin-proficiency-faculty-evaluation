@@ -1,0 +1,153 @@
+import type { JSX } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { confirmEmailChange, getEmailChangeStatus, initiateEmailChange } from '@/api/users'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+
+export default function EmailChange(): JSX.Element {
+  const router = useRouter()
+  const navigate = useNavigate()
+  const location = useRouterState({ select: (s) => s.location })
+  const queryClient = useQueryClient()
+  const { data: status } = useQuery({
+    queryKey: ['users', 'email-change-status'],
+    queryFn: getEmailChangeStatus,
+    staleTime: 0,
+  })
+
+  const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const initiate = useMutation({
+    mutationFn: initiateEmailChange,
+    onSuccess: async () => {
+      setNotice('Check your inbox for a confirmation link or token. Pending change created.')
+      setError(null)
+      await queryClient.invalidateQueries({ queryKey: ['users', 'email-change-status'] })
+    },
+    onError: () => {
+      setNotice(null)
+      setError('We could not initiate the email change. Please try a different email.')
+    },
+  })
+
+  const confirm = useMutation({
+    mutationFn: (token: string) => confirmEmailChange(token),
+    onSuccess: async () => {
+      setNotice('Your email has been updated.')
+      setError(null)
+      await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
+      await queryClient.invalidateQueries({ queryKey: ['users', 'email-change-status'] })
+    },
+    onError: () => {
+      setNotice(null)
+      setError('The confirmation token is invalid or expired.')
+    },
+  })
+
+  // Auto-consume email_change_token from URL (e.g., from email CTA)
+  const handledRef = useRef(false)
+  useEffect(() => {
+    if (handledRef.current) return
+    const search = location.search as Record<string, unknown>
+    const token = typeof search?.email_change_token === 'string' ? search.email_change_token : null
+    if (!token) return
+    handledRef.current = true
+    ;(async () => {
+      try {
+        await confirm.mutateAsync(token)
+      } finally {
+        // Remove token from the URL while preserving other search params
+        const params = new URLSearchParams(window.location.search)
+        params.delete('email_change_token')
+        const base = router.state.location.pathname
+        const suffix = params.toString()
+        const to = suffix ? `${base}?${suffix}` : base
+        navigate({ to } as { to: string })
+      }
+    })()
+  }, [confirm, location.search, navigate, router.state.location.pathname])
+
+  const onInitiate = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const formEl = e.currentTarget
+    const formData = new FormData(formEl)
+    const old_email = String(formData.get('old_email') || '')
+    const new_email = String(formData.get('new_email') || '')
+    try {
+      await initiate.mutateAsync({ old_email, new_email })
+    } catch {
+      // handled in onError
+    } finally {
+      formEl.reset()
+    }
+  }
+
+  const onConfirm = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const formEl = e.currentTarget
+    const formData = new FormData(formEl)
+    const token = String(formData.get('token') || '')
+    try {
+      await confirm.mutateAsync(token)
+    } catch {
+      // handled in onError
+    } finally {
+      formEl.reset()
+    }
+  }
+
+  return (
+    <div className="grid gap-4">
+      <div>
+        <form onSubmit={onInitiate} className="grid gap-3">
+          <Input name="old_email" type="email" placeholder="Current email" required />
+          <Input name="new_email" type="email" placeholder="New email" required />
+          <div>
+            <Button type="submit" disabled={initiate.isPending}>
+              {initiate.isPending ? 'Submitting…' : 'Initiate email change'}
+            </Button>
+          </div>
+        </form>
+      </div>
+
+      <div>
+        <p className="text-sm text-muted-foreground">Pending status:</p>
+        <p className="text-sm">
+          {status?.pending ? (
+            <>
+              Pending — new email: <span className="font-medium">{status.new_email}</span>
+            </>
+          ) : (
+            <>None</>
+          )}
+        </p>
+      </div>
+
+      <div>
+        <form onSubmit={onConfirm} className="grid gap-3">
+          <Input name="token" placeholder="Confirmation token" required />
+          <div>
+            <Button type="submit" disabled={confirm.isPending}>
+              {confirm.isPending ? 'Confirming…' : 'Confirm email change'}
+            </Button>
+          </div>
+        </form>
+      </div>
+
+      {notice ? (
+        <p className="text-sm text-foreground" role="status">
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}

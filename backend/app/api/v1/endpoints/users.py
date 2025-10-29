@@ -5,6 +5,456 @@ implementations will be introduced in later phases of the Authenticated Shell
 Foundation feature.
 """
 
-from fastapi import APIRouter
+import hashlib
+import logging
+from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, UploadFile, status
+from PIL import Image
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import and_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.responses import error_response
+from app.db.session import get_session
+from app.models.user import User
+from app.models.verification_token import VerificationIntent, VerificationToken
+from app.schemas.user import UserRead, UserUpdate
+from app.services.auth.dependencies import require_session_user
+from app.services.auth.email import MailSenderUnavailableError, get_auth_email_sender
 
 router = APIRouter(prefix='/users', tags=['users'])
+logger = logging.getLogger(__name__)
+
+
+@router.patch(
+    '/me',
+    response_model=UserRead,
+    status_code=status.HTTP_200_OK,
+    summary='Update current user profile',
+)
+async def update_current_user(
+    request: Request,
+    payload: UserUpdate,
+    user: User = Depends(require_session_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> UserRead:
+    """Update the authenticated user's basic profile fields.
+
+    Allowed fields: first_name, last_name, middle_name, username.
+    """
+
+    request_id = getattr(request.state, 'request_id', None)
+
+    # Only allow specific fields from the payload.
+    allowed_fields = {'first_name', 'last_name', 'middle_name', 'username'}
+    update_data = {
+        key: value
+        for key, value in payload.model_dump(exclude_none=True).items()
+        if key in allowed_fields
+    }
+
+    # Enforce username uniqueness within the same university tenant.
+    new_username = update_data.get('username')
+    if new_username and new_username != user.username:
+        exists_stmt = select(User).where(
+            User.university_id == user.university_id,
+            User.username == new_username,
+            User.id != user.id,
+        )
+        result = await session.execute(exists_stmt)
+        conflict = result.scalar_one_or_none()
+        if conflict is not None:
+            return error_response(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code='USER_USERNAME_TAKEN',
+                message='This username is already taken. Choose a different one.',
+                request_id=request_id,
+            )
+
+    for field, value in update_data.items():
+        setattr(user, field, value)
+
+    session.add(user)
+    await session.flush()
+    await session.commit()
+
+    return UserRead.model_validate(user)
+
+
+class EmailChangeInitiateRequest(BaseModel):
+    old_email: EmailStr = Field(..., alias='old_email')
+    new_email: EmailStr = Field(..., alias='new_email')
+
+
+class EmailChangeConfirmRequest(BaseModel):
+    token: str
+
+
+@router.post(
+    '/me/email/change-initiate',
+    status_code=status.HTTP_202_ACCEPTED,
+    summary='Initiate email change (verification required)',
+)
+async def initiate_email_change(
+    request: Request,
+    payload: EmailChangeInitiateRequest,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(require_session_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> None:
+    request_id = getattr(request.state, 'request_id', None)
+    db_user = await session.get(User, user.id)
+    if db_user is None:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='USER_NOT_FOUND',
+            message='The user could not be found.',
+            request_id=request_id,
+        )
+    user = db_user
+    old_email = str(payload.old_email).strip().lower()
+    new_email = str(payload.new_email).strip().lower()
+    user_id = db_user.id
+
+    # Verify old_email matches current
+    if old_email != (user.email or '').lower():
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='EMAIL_OLD_MISMATCH',
+            message='The current email you entered does not match your account.',
+            request_id=request_id,
+        )
+
+    # Reject if same as current
+    if new_email == (user.email or '').lower():
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='EMAIL_SAME_AS_CURRENT',
+            message='Use a different email address than your current one.',
+            request_id=request_id,
+        )
+
+    # Reject if email taken by another user
+    exists_stmt = select(User).where(and_(User.email == new_email, User.id != user.id))
+    if (await session.execute(exists_stmt)).scalar_one_or_none() is not None:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='EMAIL_TAKEN',
+            message='This email is already in use. Try a different one.',
+            request_id=request_id,
+        )
+
+    # Mark prior pending email-change tokens as used to ensure a single pending request.
+    await session.execute(
+        update(VerificationToken)
+        .where(
+            VerificationToken.user_id == user.id,
+            VerificationToken.intent == VerificationIntent.VERIFY_EMAIL,
+            VerificationToken.used_at.is_(None),
+        )
+        .values(used_at=datetime.now(tz=UTC))
+    )
+
+    expires_at = datetime.now(tz=UTC) + timedelta(hours=24)
+    record = VerificationToken(
+        user_id=user.id,
+        university_id=user.university_id,
+        intent=VerificationIntent.VERIFY_EMAIL,
+        jti=str(uuid4()),
+        expires_at=expires_at,
+        metadata_json={'new_email': new_email},
+    )
+    session.add(record)
+    await session.flush()
+
+    # Send verification email with the token id to the new email address
+    try:
+        sender = get_auth_email_sender()
+        # Send synchronously to match forgot-password behavior and surface failures
+        await sender.send_email_change_verification(
+            recipient=new_email, token=record.id, new_email=new_email, background_tasks=None
+        )
+    except MailSenderUnavailableError as exc:
+        await session.rollback()
+        logger.warning(
+            'email_change.mail_unavailable',
+            extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
+        )
+        return error_response(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code='EMAIL_DELIVERY_FAILED',
+            message='We could not send the verification email. Try again later.',
+            request_id=request_id,
+        )
+    except Exception as exc:  # pragma: no cover - defensive: do not fail the request
+        await session.rollback()
+        logger.warning(
+            'email_change.email_send_failed',
+            extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
+        )
+        return error_response(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code='EMAIL_DELIVERY_FAILED',
+            message='We could not send the verification email. Try again later.',
+            request_id=request_id,
+        )
+
+    await session.commit()
+    return None
+
+
+@router.post(
+    '/me/email/change-confirm',
+    status_code=status.HTTP_200_OK,
+    summary='Confirm email change with token',
+)
+async def confirm_email_change(
+    request: Request,
+    payload: EmailChangeConfirmRequest,
+    user: User = Depends(require_session_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, str]:
+    request_id = getattr(request.state, 'request_id', None)
+    db_user = await session.get(User, user.id)
+    if db_user is None:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='USER_NOT_FOUND',
+            message='The user could not be found.',
+            request_id=request_id,
+        )
+    user = db_user
+    token_id = payload.token.strip()
+
+    token = await session.get(VerificationToken, token_id)
+    if token is None:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='EMAIL_CHANGE_TOKEN_INVALID',
+            message='The email change link is invalid or has expired.',
+            request_id=request_id,
+        )
+    now = datetime.now(tz=UTC)
+    expires_at = token.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    if (
+        token.user_id != user.id
+        or token.intent != VerificationIntent.VERIFY_EMAIL
+        or token.used_at is not None
+        or expires_at <= now
+        or not token.metadata_json
+        or 'new_email' not in token.metadata_json
+    ):
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='EMAIL_CHANGE_TOKEN_INVALID',
+            message='The email change link is invalid or has expired.',
+            request_id=request_id,
+        )
+
+    new_email = str(token.metadata_json.get('new_email', '')).strip().lower()
+    if not new_email:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='EMAIL_CHANGE_TOKEN_INVALID',
+            message='The email change link is invalid or has expired.',
+            request_id=request_id,
+        )
+
+    # Enforce uniqueness at confirmation time as well.
+    exists_stmt = select(User).where(and_(User.email == new_email, User.id != user.id))
+    if (await session.execute(exists_stmt)).scalar_one_or_none() is not None:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='EMAIL_TAKEN',
+            message='This email is already in use. Try a different one.',
+            request_id=request_id,
+        )
+
+    user.email = new_email
+    token.used_at = now
+    session.add_all([user, token])
+    await session.commit()
+    return {'email': new_email}
+
+
+@router.get(
+    '/me/email/change-status',
+    status_code=status.HTTP_200_OK,
+    summary='Get pending email change status',
+)
+async def email_change_status(
+    user: User = Depends(require_session_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, object]:
+    now = datetime.now(tz=UTC)
+    stmt = (
+        select(VerificationToken)
+        .where(
+            VerificationToken.user_id == user.id,
+            VerificationToken.intent == VerificationIntent.VERIFY_EMAIL,
+            VerificationToken.used_at.is_(None),
+            VerificationToken.expires_at > now,
+        )
+        .limit(1)
+    )
+    result = await session.execute(stmt)
+    token = result.scalar_one_or_none()
+
+    if token and token.metadata_json and 'new_email' in token.metadata_json:
+        return {'pending': True, 'new_email': token.metadata_json.get('new_email')}
+    return {'pending': False}
+
+
+def _profile_images_dir() -> Path:
+    # endpoints/users.py → v1 → api → app
+    app_dir = Path(__file__).resolve().parents[3]
+    target = app_dir / 'static' / 'uploads' / 'profile_images'
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def _normalized_profile_url(filename: str) -> str:
+    return f'/static/uploads/profile_images/{filename}'
+
+
+@router.post(
+    '/me/profile-image',
+    status_code=status.HTTP_201_CREATED,
+    summary='Upload/replace profile image',
+)
+async def upload_profile_image(
+    request: Request,
+    file: UploadFile = File(...),  # noqa: B008
+    user: User = Depends(require_session_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, str]:
+    request_id = getattr(request.state, 'request_id', None)
+    db_user = await session.get(User, user.id)
+    if db_user is None:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='USER_NOT_FOUND',
+            message='The user could not be found.',
+            request_id=request_id,
+        )
+    user = db_user
+
+    content_type = (file.content_type or '').lower()
+    if content_type not in {'image/png', 'image/jpeg', 'image/jpg'}:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='PROFILE_IMAGE_TYPE_INVALID',
+            message='Only PNG or JPEG images are allowed.',
+            request_id=request_id,
+        )
+
+    raw = await file.read()
+    logger.info(
+        'profile_image.upload_attempt',
+        extra={
+            'user_id': user.id,
+            'size': len(raw),
+            'content_type': content_type,
+            'request_id': request_id,
+        },
+    )
+    max_bytes = 5 * 1024 * 1024
+    if len(raw) > max_bytes:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='PROFILE_IMAGE_TOO_LARGE',
+            message='The image is too large. Maximum size is 5 MB.',
+            request_id=request_id,
+        )
+
+    # Validate via Pillow and normalize extension
+    try:
+        img = Image.open(BytesIO(raw))
+        img.verify()  # type: ignore[attr-defined]
+    except Exception:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='PROFILE_IMAGE_INVALID',
+            message='We could not read the image file. Try a different PNG or JPEG.',
+            request_id=request_id,
+        )
+
+    fmt = (getattr(img, 'format', None) or '').upper()
+    ext = '.jpg' if fmt == 'JPEG' else '.png' if fmt == 'PNG' else None
+    if ext is None:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='PROFILE_IMAGE_TYPE_INVALID',
+            message='Only PNG or JPEG images are allowed.',
+            request_id=request_id,
+        )
+
+    digest = hashlib.sha1(raw).hexdigest()[:12]
+    filename = f'{user.id}-{digest}{ext}'
+    rel_path = f'uploads/profile_images/{filename}'
+
+    images_dir = _profile_images_dir()
+    target_path = images_dir / filename
+
+    if user.profile_image_path:
+        existing_name = Path(user.profile_image_path).name
+        existing_path = images_dir / existing_name
+        if existing_path != target_path:
+            try:
+                existing_path.unlink(missing_ok=True)
+                logger.info(
+                    'profile_image.previous_removed',
+                    extra={
+                        'user_id': user.id,
+                        'path': str(existing_path),
+                        'request_id': request_id,
+                    },
+                )
+            except Exception as exc:  # pragma: no cover - best-effort cleanup
+                logger.warning(
+                    'profile_image.previous_remove_failed',
+                    extra={'user_id': user.id, 'path': str(existing_path), 'reason': str(exc)},
+                )
+
+    target_path.write_bytes(raw)
+    logger.info(
+        'profile_image.upload_success',
+        extra={'user_id': user.id, 'path': str(target_path), 'request_id': request_id},
+    )
+
+    user.profile_image_path = rel_path
+    session.add(user)
+    await session.commit()
+
+    return {'url': _normalized_profile_url(filename)}
+
+
+@router.delete(
+    '/me/profile-image',
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary='Remove current profile image',
+)
+async def delete_profile_image(
+    user: User = Depends(require_session_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> None:
+    db_user = await session.get(User, user.id)
+    if db_user is None:
+        return None
+    user = db_user
+    images_dir = _profile_images_dir()
+    if user.profile_image_path:
+        try:
+            (images_dir / Path(user.profile_image_path).name).unlink(missing_ok=True)  # type: ignore[arg-type]
+        except Exception:
+            pass
+        user.profile_image_path = None
+        session.add(user)
+        await session.commit()
+    return None

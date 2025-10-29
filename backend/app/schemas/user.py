@@ -15,6 +15,7 @@ class UserRead(schemas.BaseUser[int]):
     username: str
     status: UserStatus
     token_version: int
+    profile_image_path: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

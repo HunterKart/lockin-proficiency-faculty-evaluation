@@ -60,11 +60,11 @@ Independent Test: Update each field; validate image constraints; initiate email 
 
 Backend
 
--   [ ] T019 [US3] Implement `PATCH /api/v1/users/me` (first_name, last_name, middle_name?, username) in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py`; mount in router at `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/router.py`.
--   [ ] T020 [US3] Implement `POST /api/v1/auth/password/change` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/auth.py` with neutral errors and SlowAPI limits; mount in router.
--   [ ] T021 [US3] Implement `POST /api/v1/users/me/email/change-initiate` and `POST /api/v1/users/me/email/change-confirm` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py` using `verification_tokens`.
--   [ ] T022 [US3] Implement `GET /api/v1/users/me/email/change-status` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py` returning `{ pending, new_email? }`.
--   [ ] T023 [US3] Implement `POST /api/v1/users/me/profile-image` and `DELETE /api/v1/users/me/profile-image` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py` with PNG/JPEG and ≤5 MB validation; store to `app/static/uploads/profile_images/` and persist `profile_image_path`.
+-   [x] T019 [US3] Implement `PATCH /api/v1/users/me` (first_name, last_name, middle_name?, username) in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py`; mount in router at `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/router.py`.
+-   [x] T020 [US3] Implement `POST /api/v1/auth/password/change` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/auth.py` with neutral errors and SlowAPI limits; mount in router.
+-   [x] T021 [US3] Implement `POST /api/v1/users/me/email/change-initiate` and `POST /api/v1/users/me/email/change-confirm` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py` using `verification_tokens`.
+-   [x] T022 [US3] Implement `GET /api/v1/users/me/email/change-status` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py` returning `{ pending, new_email? }`.
+-   [x] T023 [US3] Implement `POST /api/v1/users/me/profile-image` and `DELETE /api/v1/users/me/profile-image` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py` with PNG/JPEG and ≤5 MB validation; store to `app/static/uploads/profile_images/` and persist `profile_image_path`.
 
 Frontend
 
