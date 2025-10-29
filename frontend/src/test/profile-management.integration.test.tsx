@@ -1,0 +1,185 @@
+import { http, HttpResponse } from 'msw'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+
+import { createAppRouter } from '@/routes/router'
+import { server } from './msw/server'
+
+const API_BASE_URL = 'http://localhost:8000'
+
+function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
+  const history = createMemoryHistory({ initialEntries: [initialEntry] })
+  const router = createAppRouter(queryClient, { history })
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+
+  return router
+}
+
+describe('Manage Profile (US3) end-to-end UI', () => {
+  it('edits profile fields, changes password, initiates/confirms email change, and uploads/removes avatar', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    type TestProfile = {
+      university_id: number
+      school_id: string
+      first_name: string
+      last_name: string
+      middle_name: string | null
+      username: string
+      token_version: number
+      profile_image_path: string | null
+      email?: string
+    }
+
+    let currentProfile: TestProfile = {
+      university_id: 1,
+      school_id: 'S-2000',
+      first_name: 'Alice',
+      last_name: 'Anderson',
+      middle_name: null as string | null,
+      username: 'alice.a',
+      token_version: 1,
+      profile_image_path: 'uploads/profile_images/initial.png',
+      email: 'alice.a@example.edu',
+    }
+    let passwordChangeAttempts = 0
+    let pendingEmail: string | null = null
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(
+          { userId: 1, role: 'student', tenantId: 1, redirectPath: '/student/dashboard' },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(currentProfile, { status: 200 }),
+      ),
+      http.patch(`${API_BASE_URL}/api/v1/users/me`, async ({ request }) => {
+        const body = (await request.json()) as Partial<typeof currentProfile>
+        currentProfile = { ...currentProfile, ...body }
+        return HttpResponse.json(currentProfile, { status: 200 })
+      }),
+      http.post(`${API_BASE_URL}/api/v1/auth/password/change`, async () => {
+        passwordChangeAttempts += 1
+        if (passwordChangeAttempts === 1) {
+          return HttpResponse.json(
+            { error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' }, requestId: 'x' },
+            { status: 400 },
+          )
+        }
+        return HttpResponse.text('', { status: 204 })
+      }),
+      http.post(`${API_BASE_URL}/api/v1/users/me/email/change-initiate`, async ({ request }) => {
+        const body = (await request.json()) as { new_email: string }
+        pendingEmail = body.new_email
+        return HttpResponse.text('', { status: 202 })
+      }),
+      http.get(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () => {
+        if (pendingEmail) {
+          return HttpResponse.json({ pending: true, new_email: pendingEmail }, { status: 200 })
+        }
+        return HttpResponse.json({ pending: false }, { status: 200 })
+      }),
+      http.post(`${API_BASE_URL}/api/v1/users/me/email/change-confirm`, async () => {
+        if (!pendingEmail) {
+          return HttpResponse.json(
+            { error: { code: 'EMAIL_CHANGE_TOKEN_INVALID', message: 'Invalid' }, requestId: 'y' },
+            { status: 400 },
+          )
+        }
+        currentProfile = { ...currentProfile, email: pendingEmail }
+        pendingEmail = null
+        return HttpResponse.json({ email: currentProfile.email }, { status: 200 })
+      }),
+      http.post(`${API_BASE_URL}/api/v1/users/me/profile-image`, () => {
+        currentProfile = {
+          ...currentProfile,
+          profile_image_path: 'uploads/profile_images/1-updated.png',
+        }
+        return HttpResponse.json(
+          { url: '/static/uploads/profile_images/1-updated.png' },
+          { status: 201 },
+        )
+      }),
+      http.delete(`${API_BASE_URL}/api/v1/users/me/profile-image`, () => {
+        currentProfile = { ...currentProfile, profile_image_path: null }
+        return HttpResponse.text('', { status: 204 })
+      }),
+    )
+
+    renderWithRouter('/student/dashboard?view=profile', queryClient)
+
+    // ManageProfile fields populated
+    const firstName = await screen.findByPlaceholderText(/first name/i)
+    const lastName = await screen.findByPlaceholderText(/last name/i)
+    const username = await screen.findByPlaceholderText(/username/i)
+    expect((firstName as HTMLInputElement).value).toBe('Alice')
+    expect((lastName as HTMLInputElement).value).toBe('Anderson')
+    expect((username as HTMLInputElement).value).toBe('alice.a')
+
+    // Save profile changes
+    await userEvent.clear(firstName)
+    await userEvent.type(firstName, 'Alicia')
+    const saveBtn = await screen.findByRole('button', { name: /save changes/i })
+    await userEvent.click(saveBtn)
+    await waitFor(() => expect(saveBtn).toBeEnabled())
+
+    // Password change: first attempt error, second success
+    const currentPassword = await screen.findByPlaceholderText(/current password/i)
+    const newPassword = await screen.findByPlaceholderText(/new password/i)
+    const changeBtn = await screen.findByRole('button', { name: /change password/i })
+
+    await userEvent.type(currentPassword, 'WrongPass!1')
+    await userEvent.type(newPassword, 'NewPass!1')
+    await userEvent.click(changeBtn)
+    await screen.findByText(/unable to change password/i)
+
+    await userEvent.clear(currentPassword)
+    await userEvent.clear(newPassword)
+    await userEvent.type(currentPassword, 'ValidPass!1')
+    await userEvent.type(newPassword, 'NewPass!1')
+    await userEvent.click(changeBtn)
+    await screen.findByText(/your password has been changed/i)
+
+    // Email change initiate → pending → confirm
+    const currentEmailInput = await screen.findByPlaceholderText(/current email/i)
+    const emailInput = await screen.findByPlaceholderText(/new email/i)
+    const emailInitBtn = await screen.findByRole('button', { name: /initiate email change/i })
+    await userEvent.type(currentEmailInput, 'change.me@example.edu')
+    await userEvent.type(emailInput, 'new@example.edu')
+    await userEvent.click(emailInitBtn)
+    await screen.findByText(/pending — new email/i)
+
+    const tokenInput = await screen.findByPlaceholderText(/confirmation token/i)
+    const tokenBtn = await screen.findByRole('button', { name: /confirm email change/i })
+    await userEvent.type(tokenInput, 'token-123')
+    await userEvent.click(tokenBtn)
+    await screen.findByText(/your email has been updated/i)
+
+    // Initial avatar uses existing path
+    expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
+
+    // Avatar upload and remove
+    const fileInput = await screen.findByLabelText(/file/i)
+    const file = new File([new Uint8Array([0, 1, 2, 3])], 'avatar.png', { type: 'image/png' })
+    await userEvent.upload(fileInput, file)
+
+    const uploadBtn = await screen.findByRole('button', { name: /upload/i })
+    await userEvent.click(uploadBtn)
+    expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
+
+    const removeBtn = await screen.findByRole('button', { name: /remove/i })
+    await userEvent.click(removeBtn)
+    await screen.findByText(/profile image removed/i)
+    expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
+  })
+})

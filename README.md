@@ -486,6 +486,7 @@ The tables below describe every supported variable so humans (and tooling) know 
 -   Secrets shown in any example files are placeholders—never commit real credentials.
 -   Regenerate backend requirement locks with `make compile-reqs`; the target runs `pip-compile` inside a container pinned to `pip==25.0.1` + `pip-tools==7.5.1` so it stays aligned with our Docker images.
 -   GitHub Actions mirrors that tooling: the backend CI job installs `pip==25.0.1` and `pip-tools==7.5.1` so `pip-sync` stays compatible with the current lock files. Keep those versions until a newer `pip-tools` release supports `pip 25.1+`.
+-   For external media storage (profile images) and temporary import handling expectations, see [`docs/storage-and-imports.md`](docs/storage-and-imports.md).
 
 ---
 

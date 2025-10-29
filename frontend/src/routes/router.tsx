@@ -171,7 +171,14 @@ const legacyDashboardRoute = new Route({
     const session = await queryClient.ensureQueryData(sessionQueryOptions())
     const seg = ROLE_ROUTE_SEGMENTS[session.role]
     if (location.pathname === '/dashboard') {
-      throw redirect({ to: dashboardRoute.to, params: { role: seg }, replace: true })
+      const preservedSearch = location.search as Record<string, unknown>
+      throw redirect({
+        to: dashboardRoute.to,
+        params: { role: seg },
+        // preserve query string (e.g., email_change_token, view)
+        search: preservedSearch,
+        replace: true,
+      })
     }
   },
 })

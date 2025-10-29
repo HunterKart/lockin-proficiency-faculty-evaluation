@@ -205,6 +205,7 @@ export type CurrentUserProfile = {
   middle_name?: string | null
   username: string
   token_version: number
+  profile_image_path?: string | null
 }
 
 export async function fetchCurrentUserProfile(): Promise<CurrentUserProfile> {

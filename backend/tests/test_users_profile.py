@@ -1,0 +1,369 @@
+from __future__ import annotations
+
+from io import BytesIO
+from pathlib import Path
+
+import pytest
+from app.api.v1.endpoints import users as users_endpoints
+from app.models.role import Role, RoleName
+from app.models.university import University
+from app.models.user import User, UserStatus
+from app.models.user_role import UserRole
+from app.models.verification_token import VerificationIntent, VerificationToken
+from fastapi import status
+from fastapi_users.password import PasswordHelper
+from httpx import AsyncClient
+from PIL import Image
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+password_helper = PasswordHelper()
+
+
+@pytest.fixture
+async def university(db_session: AsyncSession) -> University:
+    record = University(name='Test University', acronym='TU')
+    db_session.add(record)
+    await db_session.commit()
+    await db_session.refresh(record)
+    return record
+
+
+@pytest.fixture
+async def roles(db_session: AsyncSession) -> dict[RoleName, Role]:
+    role_map: dict[RoleName, Role] = {}
+    for role_name in RoleName:
+        role = Role(name=role_name.value)
+        db_session.add(role)
+        await db_session.flush()
+        role_map[role_name] = role
+    await db_session.commit()
+    return role_map
+
+
+async def _create_user(
+    db_session: AsyncSession,
+    *,
+    university: University,
+    role: Role,
+    username: str,
+    email: str,
+    password: str,
+) -> User:
+    user = User(
+        university_id=university.id,
+        school_id=f'SCH-{username}',
+        first_name='Test',
+        last_name='User',
+        username=username,
+        email=email,
+        hashed_password=password_helper.hash(password),
+        status=UserStatus.ACTIVE,
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+    )
+    db_session.add(user)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=user.id, role_id=role.id))
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
+
+
+@pytest.mark.asyncio
+async def test_patch_users_me_updates_profile_and_enforces_username_uniqueness(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    # Existing user with taken username
+    other = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='taken_username',
+        email='other@example.edu',
+        password='ValidPass!1',
+    )
+
+    # Subject user
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='original_user',
+        email='subject@example.edu',
+        password='ValidPass!1',
+    )
+
+    # Login
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    # Attempt to set a taken username — expect 400
+    conflict = await api_client.patch(
+        '/api/v1/users/me',
+        json={'username': other.username},
+    )
+    assert conflict.status_code == status.HTTP_400_BAD_REQUEST
+    payload = conflict.json()
+    assert payload['error']['code'] == 'USER_USERNAME_TAKEN'
+    assert payload['requestId']
+
+    # Update to a new unique username and names — expect 200 and reflected values
+    ok = await api_client.patch(
+        '/api/v1/users/me',
+        json={'first_name': 'New', 'last_name': 'Name', 'username': 'new_unique_user'},
+    )
+    assert ok.status_code == status.HTTP_200_OK
+    body = ok.json()
+    assert body['first_name'] == 'New'
+    assert body['last_name'] == 'Name'
+    assert body['username'] == 'new_unique_user'
+
+
+@pytest.mark.asyncio
+async def test_password_change_neutral_errors_and_success(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='pwd_user',
+        email='pwd_user@example.edu',
+        password='ValidPass!1',
+    )
+
+    # Login
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    # Wrong current password should be neutral 400
+    wrong = await api_client.post(
+        '/api/v1/auth/password/change',
+        json={'current_password': 'WrongPass!1', 'new_password': 'NewPass!1'},
+    )
+    assert wrong.status_code == status.HTTP_400_BAD_REQUEST
+    wrong_payload = wrong.json()
+    assert wrong_payload['error']['code'] == 'AUTH_NEUTRAL'
+    assert wrong_payload['requestId']
+
+    # Success path
+    ok = await api_client.post(
+        '/api/v1/auth/password/change',
+        json={'current_password': 'ValidPass!1', 'new_password': 'NewPass!1'},
+    )
+    assert ok.status_code == status.HTTP_204_NO_CONTENT
+
+    # Old password should now fail, new one should work
+    old_login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert old_login.status_code == status.HTTP_401_UNAUTHORIZED
+
+    new_login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'NewPass!1'},
+    )
+    assert new_login.status_code == status.HTTP_200_OK
+
+
+@pytest.mark.asyncio
+async def test_email_change_initiate_validation(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    # two users to exercise uniqueness
+    other = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.FACULTY],
+        username='faculty.two',
+        email='faculty.two@example.edu',
+        password='ValidPass!1',
+    )
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='email.change',
+        email='email.change@example.edu',
+        password='ValidPass!1',
+    )
+
+    # login
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    # same as current
+    same = await api_client.post(
+        '/api/v1/users/me/email/change-initiate',
+        json={'old_email': user.email, 'new_email': user.email},
+    )
+    assert same.status_code == status.HTTP_400_BAD_REQUEST
+    assert same.json()['error']['code'] == 'EMAIL_SAME_AS_CURRENT'
+
+    # taken by another user
+    taken = await api_client.post(
+        '/api/v1/users/me/email/change-initiate',
+        json={'old_email': user.email, 'new_email': other.email},
+    )
+    assert taken.status_code == status.HTTP_400_BAD_REQUEST
+    assert taken.json()['error']['code'] == 'EMAIL_TAKEN'
+
+
+@pytest.mark.asyncio
+async def test_email_change_flow_initiate_status_confirm(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='change.me',
+        email='change.me@example.edu',
+        password='ValidPass!1',
+    )
+
+    class DummySender:
+        async def send_email_change_verification(
+            self, **_: object
+        ) -> None:  # pragma: no cover - stub
+            return None
+
+    monkeypatch.setattr(users_endpoints, 'get_auth_email_sender', lambda: DummySender())
+
+    # login
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    new_email = 'new.address@example.edu'
+    init = await api_client.post(
+        '/api/v1/users/me/email/change-initiate',
+        json={'old_email': user.email, 'new_email': new_email},
+    )
+    assert init.status_code == status.HTTP_202_ACCEPTED
+
+    # status should show pending with new_email
+    status_resp = await api_client.get('/api/v1/users/me/email/change-status')
+    assert status_resp.status_code == status.HTTP_200_OK
+    assert status_resp.json() == {'pending': True, 'new_email': new_email}
+
+    # load token id from DB
+    stmt = (
+        select(VerificationToken)
+        .where(
+            VerificationToken.user_id == user.id,
+            VerificationToken.intent == VerificationIntent.VERIFY_EMAIL,
+            VerificationToken.used_at.is_(None),
+        )
+        .limit(1)
+    )
+    token = (await db_session.execute(stmt)).scalar_one()
+
+    # confirm
+    confirm = await api_client.post(
+        '/api/v1/users/me/email/change-confirm',
+        json={'token': token.id},
+    )
+    assert confirm.status_code == status.HTTP_200_OK
+    assert confirm.json() == {'email': new_email}
+
+    # status should now be pending false
+    status_done = await api_client.get('/api/v1/users/me/email/change-status')
+    assert status_done.status_code == status.HTTP_200_OK
+    assert status_done.json() == {'pending': False}
+
+    # me reflects the new email
+    me = await api_client.get('/api/v1/auth/me')
+    assert me.status_code == status.HTTP_200_OK
+    assert me.json()['email'] == new_email
+
+
+@pytest.mark.asyncio
+async def test_profile_image_validation_and_success(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='avatar.user',
+        email='avatar.user@example.edu',
+        password='ValidPass!1',
+    )
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    # Invalid type
+    resp_type = await api_client.post(
+        '/api/v1/users/me/profile-image',
+        files={'file': ('test.txt', b'hello', 'text/plain')},
+    )
+    assert resp_type.status_code == status.HTTP_400_BAD_REQUEST
+    assert resp_type.json()['error']['code'] == 'PROFILE_IMAGE_TYPE_INVALID'
+
+    # Too large (>5MB), even if content-type claims image
+    big_bytes = b'a' * (5 * 1024 * 1024 + 1)
+    resp_large = await api_client.post(
+        '/api/v1/users/me/profile-image',
+        files={'file': ('big.png', big_bytes, 'image/png')},
+    )
+    assert resp_large.status_code == status.HTTP_400_BAD_REQUEST
+    assert resp_large.json()['error']['code'] == 'PROFILE_IMAGE_TOO_LARGE'
+
+    # Valid small PNG
+    buf = BytesIO()
+    Image.new('RGB', (512, 512), color=(200, 120, 30)).save(buf, format='PNG')
+    png_bytes = buf.getvalue()
+    up = await api_client.post(
+        '/api/v1/users/me/profile-image',
+        files={'file': ('avatar.png', png_bytes, 'image/png')},
+    )
+    assert up.status_code == status.HTTP_201_CREATED
+    url = up.json()['url']
+    assert url.startswith('/static/uploads/profile_images/')
+
+    # File exists on disk
+    images_dir = (
+        Path(__file__).resolve().parents[1] / 'app' / 'static' / 'uploads' / 'profile_images'
+    )
+    saved_candidates = list(images_dir.glob(f'{user.id}-*.png'))
+    assert saved_candidates
+
+    # Delete
+    del_resp = await api_client.delete('/api/v1/users/me/profile-image')
+    assert del_resp.status_code == status.HTTP_204_NO_CONTENT
+    assert not list(images_dir.glob(f'{user.id}-*.png'))

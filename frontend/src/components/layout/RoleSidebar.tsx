@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 
 import { fetchCurrentUserProfile } from '@/api/auth'
+import { getApiBase } from '@/api/base'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   SidebarContent,
@@ -93,6 +94,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
   const { data: profile } = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
   const menu = useMemo(() => getMenuForRole(role), [role])
   const footerItems = useMemo(() => getFooterItemsForRole(role), [role])
+  const apiBase = useMemo(() => getApiBase(), [])
 
   const initials = useMemo(() => {
     const f = (profile?.first_name?.[0] ?? '').toUpperCase()
@@ -107,6 +109,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
     if ('view' in item) {
       const isActive = activeView === item.view
       const Icon = iconForView(item.view)
+
       return (
         <SidebarMenuItem key={item.view}>
           <SidebarMenuButton
@@ -230,7 +233,14 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                   className="justify-start"
                 >
                   <Avatar className="size-9 group-data-[collapsible=icon]:size-8">
-                    <AvatarImage alt="Profile image" />
+                    <AvatarImage
+                      src={
+                        profile?.profile_image_path
+                          ? `${apiBase}/static/${profile.profile_image_path}`
+                          : undefined
+                      }
+                      alt="Profile image"
+                    />
                     <AvatarFallback>{initials}</AvatarFallback>
                   </Avatar>
                   <div className="min-w-0 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:-ml-2 transition-[opacity,margin] duration-200">
@@ -254,7 +264,14 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                 <DropdownMenuLabel className="p-0">
                   <div className="flex items-center gap-2 px-2 py-2">
                     <Avatar className="size-9">
-                      <AvatarImage alt="Profile image" />
+                      <AvatarImage
+                        src={
+                          profile?.profile_image_path
+                            ? `${apiBase}/static/${profile.profile_image_path}`
+                            : undefined
+                        }
+                        alt="Profile image"
+                      />
                       <AvatarFallback>{initials}</AvatarFallback>
                     </Avatar>
                     <div className="min-w-0">

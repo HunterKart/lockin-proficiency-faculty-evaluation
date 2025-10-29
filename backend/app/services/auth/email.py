@@ -8,7 +8,7 @@ from importlib import resources
 from urllib.parse import urljoin
 
 from fastapi import BackgroundTasks
-from pydantic import EmailStr, SecretStr
+from pydantic import SecretStr
 
 if not hasattr(builtins, 'SecretStr'):  # Compatibility patch for fastapi-mail
     builtins.SecretStr = SecretStr
@@ -21,6 +21,11 @@ from app.services.auth._assets import __name__ as assets_package
 logger = logging.getLogger(__name__)
 
 RESET_EMAIL_SUBJECT = 'Reset your Proficiency password'
+EMAIL_CHANGE_SUBJECT = 'Confirm your new Proficiency email'
+
+
+class MailSenderUnavailableError(RuntimeError):
+    """Raised when the mail client is not available or misconfigured."""
 
 
 @lru_cache(1)
@@ -62,18 +67,26 @@ def build_reset_password_link(token: str) -> str:
     return urljoin(base_url.rstrip('/') + '/', path.lstrip('/'))
 
 
+def build_email_change_link(token: str) -> str:
+    """Generate the frontend manage profile URL prefilled with the email-change token."""
+
+    base_url = settings.frontend_base_url or ''
+    path = f'/dashboard?view=profile&email_change_token={token}'
+    return urljoin(base_url.rstrip('/') + '/', path.lstrip('/'))
+
+
 @lru_cache(1)
 def _embedded_logo_data_uri() -> str | None:
     """Load the packaged logo asset and return it as a data URI."""
 
     try:
-        logo_bytes = resources.files(assets_package).joinpath('proficiency-logo.svg').read_bytes()
+        logo_bytes = resources.files(assets_package).joinpath('proficiency-logo.png').read_bytes()
     except (FileNotFoundError, IsADirectoryError):  # pragma: no cover - defensive
         logger.warning('auth_email.logo_missing')
         return None
 
     encoded = base64.b64encode(logo_bytes).decode()
-    return f'data:image/svg+xml;base64,{encoded}'
+    return f'data:image/png;base64,{encoded}'
 
 
 def _resolve_logo_url() -> str | None:
@@ -103,24 +116,34 @@ class AuthEmailSender:
     """Helper for dispatching authentication-related emails via FastMail."""
 
     def __init__(self, mail_client: FastMail | None = None) -> None:
+        self._mail_error_reason: str | None = None
         try:
             self._mail = mail_client or get_fastmail_client()
         except RuntimeError as exc:  # pragma: no cover - configuration guard
             logger.warning('mail_configuration_missing', extra={'reason': str(exc)})
             self._mail = None
+            self._mail_error_reason = str(exc)
+
+    def _ensure_mail(self) -> FastMail:
+        if self._mail is None:
+            reason = self._mail_error_reason or 'mail client not configured'
+            raise MailSenderUnavailableError(reason)
+        return self._mail
 
     async def send_reset_password_email(
         self,
         *,
-        recipient: EmailStr,
+        recipient: str,
         token: str,
         background_tasks: BackgroundTasks | None = None,
     ) -> None:
         """Queue a reset password email with the provided token."""
 
-        if self._mail is None:
-            logger.warning('email_sending_skipped', extra={'reason': 'mail client not configured'})
-            return
+        try:
+            mail = self._ensure_mail()
+        except MailSenderUnavailableError as exc:
+            logger.warning('email_sending_unavailable', extra={'reason': str(exc)})
+            raise
 
         reset_link = build_reset_password_link(token)
         logo_url = _resolve_logo_url()
@@ -198,9 +221,121 @@ class AuthEmailSender:
             subtype='html',
         )
         if background_tasks:
-            background_tasks.add_task(self._mail.send_message, message)
+            background_tasks.add_task(mail.send_message, message)
         else:
-            await self._mail.send_message(message)
+            await mail.send_message(message)
+
+    async def send_email_change_verification(
+        self,
+        *,
+        recipient: str,
+        token: str,
+        new_email: str,
+        background_tasks: BackgroundTasks | None = None,
+    ) -> None:
+        """Queue an email change verification email containing the token.
+
+        This message instructs the user to copy the token into the Manage Profile page to confirm
+        their new email address.
+        """
+
+        try:
+            mail = self._ensure_mail()
+        except MailSenderUnavailableError as exc:
+            logger.warning('email_sending_unavailable', extra={'reason': str(exc)})
+            raise
+
+        logo_url = _resolve_logo_url()
+        confirm_link = build_email_change_link(token)
+        body = f"""\
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <title>Confirm your new Proficiency email</title>
+  </head>
+  <body
+    style="
+      margin:0;
+      padding:24px;
+      background-color:#f4f6f8;
+      font-family:Helvetica,Arial,sans-serif;
+      color:#202124;
+    "
+  >
+    <table
+      role="presentation"
+      cellspacing="0"
+      cellpadding="0"
+      border="0"
+      align="center"
+      style="width:100%; max-width:560px; margin:0 auto;"
+    >
+      <tr>
+        <td style="padding:24px 32px; background-color:#ffffff; border-radius:16px;">
+          <div style="text-align:center; margin-bottom:24px;">
+            {_logo_markup(logo_url)}
+          </div>
+          <h1 style="margin:0 0 16px; font-size:24px; font-weight:600; color:#111827;">
+            Confirm your new email
+          </h1>
+          <p style="margin:0 0 16px; font-size:15px; line-height:1.6; color:#374151;">
+            We received a request to change your Proficiency account email to
+            <strong>{new_email}</strong>.
+          </p>
+          <p style="margin:0 0 16px; font-size:15px; line-height:1.6; color:#374151;">
+            To confirm this change, copy the token below and paste it into the
+            <em>Confirm email change</em> form on your Manage Profile page.
+          </p>
+          <div style="text-align:center; margin:24px 0;">
+            <a
+              href="{confirm_link}"
+              style="
+                display:inline-block;
+                padding:12px 20px;
+                background-color:#2563eb;
+                color:#ffffff;
+                text-decoration:none;
+                font-weight:600;
+                border-radius:999px;
+              "
+            >
+              Confirm email change
+            </a>
+          </div>
+          <div style="text-align:center; margin:24px 0;">
+            <code
+              style="
+                display:inline-block;
+                padding:10px 14px;
+                background:#f3f4f6;
+                border-radius:8px;
+                font-size:16px;
+                color:#111827;
+              "
+            >
+              {token}
+            </code>
+          </div>
+          <p style="margin:0 0 16px; font-size:14px; line-height:1.6; color:#6b7280;">
+            If you didn't request this, you can ignore this message.
+          </p>
+        </td>
+      </tr>
+    </table>
+  </body>
+  </html>
+"""
+        message = MessageSchema(
+            subject=EMAIL_CHANGE_SUBJECT,
+            recipients=[recipient],
+            body=body,
+            subtype='html',
+        )
+        if background_tasks:
+            background_tasks.add_task(mail.send_message, message)
+        else:
+            await mail.send_message(message)
 
 
 def get_auth_email_sender() -> AuthEmailSender:
