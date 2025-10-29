@@ -1,5 +1,6 @@
 import type { AnyRouter } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { enableRouterDevtools } from 'virtual:devtools-flags'
 
 type RouterDevtoolsProps = {
   router: AnyRouter
@@ -8,9 +9,7 @@ type RouterDevtoolsProps = {
 type RouterDevtoolsComponent =
   (typeof import('@tanstack/react-router-devtools'))['TanStackRouterDevtools']
 
-const enableDevtools =
-  import.meta.env.DEV &&
-  String(import.meta.env.VITE_ENABLE_ROUTER_DEVTOOLS ?? 'false').toLowerCase() === 'true'
+const enableDevtools = import.meta.env.DEV && enableRouterDevtools
 
 export function RouterDevtools({ router }: RouterDevtoolsProps) {
   const [Devtools, setDevtools] = useState<RouterDevtoolsComponent | null>(null)
