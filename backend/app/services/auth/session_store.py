@@ -12,6 +12,7 @@ from typing import Any
 from redis import asyncio as redis
 
 from app.core.config import settings
+from app.core.timezone import ensure_timezone, now
 from app.models.role import RoleName
 from app.services.auth.throttling import get_redis_client
 
@@ -42,15 +43,13 @@ def _encode_roles(role_names: Iterable[RoleName]) -> list[str]:
 
 
 def _now() -> datetime:
-    return datetime.now(tz=UTC)
+    return now()
 
 
 def _to_ts(value: datetime | None) -> str:
     if value is None:
         return ''
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    return value.isoformat()
+    return ensure_timezone(value).isoformat()
 
 
 def _from_ts(value: str | None) -> datetime | None:
@@ -60,12 +59,11 @@ def _from_ts(value: str | None) -> datetime | None:
         parsed = datetime.fromisoformat(value)
     except ValueError:
         try:
-            return datetime.fromtimestamp(float(value), tz=UTC)
+            parsed_ts = datetime.fromtimestamp(float(value), tz=UTC)
         except (TypeError, ValueError):  # pragma: no cover - defensive
             return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed
+        return ensure_timezone(parsed_ts)
+    return ensure_timezone(parsed)
 
 
 @dataclass(slots=True)

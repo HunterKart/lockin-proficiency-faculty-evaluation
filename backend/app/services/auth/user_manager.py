@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Annotated, Any
 from uuid import uuid4
 
@@ -20,6 +20,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
 from app.models.user import User, UserStatus
 from app.models.verification_token import VerificationIntent, VerificationToken
@@ -143,7 +144,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
             self.reset_password_token_secret,
             self.reset_password_token_lifetime_seconds,
         )
-        expires_at = datetime.now(tz=UTC) + timedelta(
+        expires_at = now() + timedelta(
             seconds=self.reset_password_token_lifetime_seconds
         )
         record = VerificationToken(
@@ -168,7 +169,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
     async def _invalidate_existing_reset_tokens(self, user_id: int) -> None:
         """Mark any outstanding reset tokens as used to enforce single-use semantics."""
 
-        now = datetime.now(tz=UTC)
+        current_time = now()
         await self.user_db.session.execute(
             update(VerificationToken)
             .where(
@@ -176,7 +177,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
                 VerificationToken.intent == VerificationIntent.RESET_PASSWORD,
                 VerificationToken.used_at.is_(None),
             )
-            .values(used_at=now),
+            .values(used_at=current_time),
         )
 
     async def on_after_register(
@@ -239,7 +240,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
             },
         )
 
-        token_record.mark_used(datetime.now(tz=UTC))
+        token_record.mark_used(now())
         self.user_db.session.add(token_record)
         await self.user_db.session.flush()
 
@@ -302,13 +303,12 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         if token_record is None or token_record.user_id != parsed_id:
             raise user_exceptions.InvalidResetPasswordToken()
 
-        now = datetime.now(tz=UTC)
+        current_time = now()
         if token_record.used_at is not None:
             raise ResetTokenAlreadyUsedError(token_record)
         expires_at = token_record.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at <= now:
+        expires_at = ensure_timezone(expires_at)
+        if expires_at <= current_time:
             raise ResetTokenExpiredError(token_record)
 
         user = await self.get(parsed_id)

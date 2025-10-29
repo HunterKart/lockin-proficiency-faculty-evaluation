@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
@@ -13,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.responses import error_response
 from app.core.config import settings
 from app.core.rate_limiter import limiter
+from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
 from app.models.contact_inquiry import ContactInquiry
 from app.schemas.contact_inquiry import ContactInquiryCreate, ContactInquirySuccessResponse
@@ -89,6 +89,6 @@ async def submit_contact_inquiry(
             request_id=request_id,
         )
 
-    received_at = inquiry.created_at or datetime.utcnow()
+    received_at = ensure_timezone(inquiry.created_at) if inquiry.created_at else now()
     response = ContactInquirySuccessResponse(received_at=received_at)
     return JSONResponse(status_code=status.HTTP_200_OK, content=response.model_dump(by_alias=True))

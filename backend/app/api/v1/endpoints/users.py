@@ -7,7 +7,7 @@ Foundation feature.
 
 import hashlib
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
@@ -19,6 +19,7 @@ from sqlalchemy import and_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
+from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
 from app.models.user import User
 from app.models.user_preferences import ThemeMode, UserPreferences
@@ -157,10 +158,10 @@ async def initiate_email_change(
             VerificationToken.intent == VerificationIntent.VERIFY_EMAIL,
             VerificationToken.used_at.is_(None),
         )
-        .values(used_at=datetime.now(tz=UTC))
+        .values(used_at=now())
     )
 
-    expires_at = datetime.now(tz=UTC) + timedelta(hours=24)
+    expires_at = now() + timedelta(hours=24)
     record = VerificationToken(
         user_id=user.id,
         university_id=user.university_id,
@@ -239,15 +240,13 @@ async def confirm_email_change(
             message='The email change link is invalid or has expired.',
             request_id=request_id,
         )
-    now = datetime.now(tz=UTC)
-    expires_at = token.expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=UTC)
+    current_time = now()
+    expires_at = ensure_timezone(token.expires_at)
     if (
         token.user_id != user.id
         or token.intent != VerificationIntent.VERIFY_EMAIL
         or token.used_at is not None
-        or expires_at <= now
+        or expires_at <= current_time
         or not token.metadata_json
         or 'new_email' not in token.metadata_json
     ):
@@ -278,7 +277,7 @@ async def confirm_email_change(
         )
 
     user.email = new_email
-    token.used_at = now
+    token.used_at = current_time
     session.add_all([user, token])
     await session.commit()
     return {'email': new_email}
@@ -293,14 +292,14 @@ async def email_change_status(
     user: User = Depends(require_session_user),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> dict[str, object]:
-    now = datetime.now(tz=UTC)
+    current_time = now()
     stmt = (
         select(VerificationToken)
         .where(
             VerificationToken.user_id == user.id,
             VerificationToken.intent == VerificationIntent.VERIFY_EMAIL,
             VerificationToken.used_at.is_(None),
-            VerificationToken.expires_at > now,
+            VerificationToken.expires_at > current_time,
         )
         .limit(1)
     )
