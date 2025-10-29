@@ -2,12 +2,13 @@ services:
   db:
     build:
       context: ./db
-    command: ["mysqld", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    command: ["mysqld", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--default-time-zone=+08:00"]
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-proficiency_database}
       MYSQL_USER: ${MYSQL_USER:-proficiency}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-proficiency}
+      TZ: Asia/Manila
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "${MYSQL_USER:-proficiency}", "--password=${MYSQL_PASSWORD:-proficiency}"]
       interval: 10s
@@ -52,6 +53,7 @@ services:
       - ../backend/.env.docker
     environment:
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
+      TZ: Asia/Manila
     restart: unless-stopped
     command: >-
       bash -lc ". /opt/venv/bin/activate &&
@@ -76,6 +78,7 @@ services:
       - ../backend/.env.docker
     environment:
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
+      TZ: Asia/Manila
     command: >-
       bash -lc ". /opt/venv/bin/activate &&
       exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"

@@ -33,6 +33,9 @@ description: Project-specific development guidelines for Proficiency covering ba
   - Async SQLAlchemy engine/session in `backend/app/db/session.py`. Inject sessions via dependency (`get_session`).
   - Use Alembic with `settings.alembic_database_url`. Generate revisions with descriptive names; run `make migrate` locally or `make migrate-dc` in Docker.
   - Prefer migrations over ad-hoc DDL; never modify live schemas without Alembic.
+- Timezone & DateTime handling
+  - All persisted timestamps must use Philippine Standard Time (Asia/Manila, UTC+08:00). Generate current timestamps via `app.core.timezone.now()` and normalize external inputs with `ensure_timezone`.
+  - Docker MySQL instances run with `--default-time-zone=+08:00`; avoid naive datetimes and always store timezone-aware values.
 - Tasks & Caching
   - Redis DSN comes from `settings.redis_dsn`; RQ workers consume the `default` queue. Keep job payloads small and serializable.
   - For long or heavy AI/ML tasks, enqueue via RQ and expose job status endpoints.

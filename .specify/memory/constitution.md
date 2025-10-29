@@ -63,6 +63,7 @@ Development must follow the established workflows to ensure consistency and qual
 -   **Environment and Docs:** Configure `VITE_API_BASE_URL`. Fetch dependency docs via Context7 and align with pinned versions.
 -   **Linting:** Maintain Ruff’s import grouping (`stdlib → third-party → first-party`) so `ruff check --select I` and `make lint` stay clean.
 -   **Frontend Tests:** Keep Vitest mocks aligned with runtime hooks—`@tanstack/react-router` mocks must expose `useNavigate` and `useRouterState` for login/signup flows.
+-   **Timezone Handling:** Persist and compare datetimes using the project helpers in `app.core.timezone`, which enforce Philippine Standard Time (Asia/Manila, UTC+08:00); never rely on naive `datetime.now()`.
 
 ## Governance
 

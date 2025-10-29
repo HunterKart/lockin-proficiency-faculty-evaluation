@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from fastapi import Response
 
+from app.core.timezone import ensure_timezone, now
 from app.services.auth.user_manager import (
     AUTH_COOKIE_NAME,
     REFRESH_COOKIE_NAME,
@@ -24,7 +25,9 @@ def set_auth_cookie(
     """Apply authentication cookie configuration to the response."""
 
     if expires_at is None and max_age is not None:
-        expires_at = datetime.now(tz=UTC) + timedelta(seconds=max_age)
+        expires_at = now() + timedelta(seconds=max_age)
+    elif expires_at is not None:
+        expires_at = ensure_timezone(expires_at)
 
     response.set_cookie(
         AUTH_COOKIE_NAME,
@@ -63,10 +66,10 @@ def set_refresh_cookie(
 ) -> None:
     """Set the refresh cookie that backs silent auth renewals."""
 
-    resolved_expires = expires_at
+    resolved_expires = ensure_timezone(expires_at) if expires_at is not None else None
     resolved_max_age = max_age
     if expires_at is not None and max_age is None:
-        resolved_max_age = int((expires_at - datetime.now(tz=UTC)).total_seconds())
+        resolved_max_age = int((resolved_expires - now()).total_seconds())
 
     response.set_cookie(
         REFRESH_COOKIE_NAME,
