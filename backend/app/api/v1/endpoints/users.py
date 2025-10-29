@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.responses import error_response
 from app.db.session import get_session
 from app.models.user import User
+from app.models.user_preferences import ThemeMode, UserPreferences
 from app.models.verification_token import VerificationIntent, VerificationToken
 from app.schemas.user import UserRead, UserUpdate
 from app.services.auth.dependencies import require_session_user
@@ -309,6 +310,94 @@ async def email_change_status(
     if token and token.metadata_json and 'new_email' in token.metadata_json:
         return {'pending': True, 'new_email': token.metadata_json.get('new_email')}
     return {'pending': False}
+
+
+class PreferencesRead(BaseModel):
+    theme_mode: ThemeMode
+    panel_collapsed: bool
+    admin_group_state: dict[str, object] | None = None
+
+
+class PreferencesUpdate(BaseModel):
+    theme_mode: ThemeMode | None = None
+    panel_collapsed: bool | None = None
+    admin_group_state: dict[str, object] | None = None
+
+
+@router.get(
+    '/me/preferences',
+    response_model=PreferencesRead,
+    status_code=status.HTTP_200_OK,
+    summary='Get current user preferences',
+)
+async def get_preferences(
+    request: Request,
+    user: User = Depends(require_session_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> PreferencesRead:
+    request_id = getattr(request.state, 'request_id', None)
+    db_user = await session.get(User, user.id)
+    if db_user is None:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='USER_NOT_FOUND',
+            message='The user could not be found.',
+            request_id=request_id,
+        )
+    prefs = await session.get(UserPreferences, user.id)
+    if prefs is None:
+        return PreferencesRead(
+            theme_mode=ThemeMode.SYSTEM, panel_collapsed=False, admin_group_state=None
+        )
+    return PreferencesRead(
+        theme_mode=prefs.theme_mode,
+        panel_collapsed=prefs.panel_collapsed,
+        admin_group_state=prefs.admin_group_state,
+    )
+
+
+@router.put(
+    '/me/preferences',
+    response_model=PreferencesRead,
+    status_code=status.HTTP_200_OK,
+    summary='Update current user preferences',
+)
+async def update_preferences(
+    request: Request,
+    payload: PreferencesUpdate,
+    user: User = Depends(require_session_user),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> PreferencesRead:
+    request_id = getattr(request.state, 'request_id', None)
+    db_user = await session.get(User, user.id)
+    if db_user is None:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='USER_NOT_FOUND',
+            message='The user could not be found.',
+            request_id=request_id,
+        )
+
+    prefs = await session.get(UserPreferences, user.id)
+    if prefs is None:
+        prefs = UserPreferences(user_id=user.id)
+
+    data = payload.model_dump(exclude_none=True)
+    if 'theme_mode' in data:
+        prefs.theme_mode = data['theme_mode']
+    if 'panel_collapsed' in data:
+        prefs.panel_collapsed = data['panel_collapsed']
+    if 'admin_group_state' in data:
+        prefs.admin_group_state = data['admin_group_state']
+
+    session.add(prefs)
+    await session.commit()
+
+    return PreferencesRead(
+        theme_mode=prefs.theme_mode,
+        panel_collapsed=prefs.panel_collapsed,
+        admin_group_state=prefs.admin_group_state,
+    )
 
 
 def _profile_images_dir() -> Path:
