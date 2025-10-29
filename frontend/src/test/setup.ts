@@ -29,7 +29,6 @@ if (!(globalThis as unknown as { ResizeObserver?: typeof ResizeObserver }).Resiz
     observe(): void {}
     unobserve(): void {}
     disconnect(): void {}
-    // @ts-expect-error - jsdom compatibility surface
     callback?: ResizeObserverCallback
   }
   ;(globalThis as unknown as { ResizeObserver: typeof ResizeObserver }).ResizeObserver =
