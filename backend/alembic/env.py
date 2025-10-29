@@ -5,13 +5,14 @@ from logging.config import fileConfig
 from pathlib import Path
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 backend_path = Path(__file__).resolve().parents[1]
 if str(backend_path) not in sys.path:
     sys.path.insert(0, str(backend_path))
 
 from app.core.config import settings
+from app.core.timezone import MYSQL_TIMEZONE_OFFSET
 from app.db.base import Base, import_all_models
 
 # this is the Alembic Config object, which provides
@@ -50,6 +51,7 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        connection.execute(text("SET time_zone = :tz"), {'tz': MYSQL_TIMEZONE_OFFSET})
         context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():

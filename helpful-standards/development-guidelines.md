@@ -36,6 +36,7 @@ description: Project-specific development guidelines for Proficiency covering ba
 - Timezone & DateTime handling
   - All persisted timestamps must use Philippine Standard Time (Asia/Manila, UTC+08:00). Generate current timestamps via `app.core.timezone.now()` and normalize external inputs with `ensure_timezone`.
   - Docker MySQL instances run with `--default-time-zone=+08:00`; avoid naive datetimes and always store timezone-aware values.
+  - MySQL provides timezone-aware behavior via session settings; `sa.DateTime(timezone=True)` compiles to `DATETIME` to avoid the 2038 range limit imposed by `TIMESTAMP`. Do not coerce schema columns to `TIMESTAMP` unless a feature critically depends on automatic UTC conversion.
 - Tasks & Caching
   - Redis DSN comes from `settings.redis_dsn`; RQ workers consume the `default` queue. Keep job payloads small and serializable.
   - For long or heavy AI/ML tasks, enqueue via RQ and expose job status endpoints.

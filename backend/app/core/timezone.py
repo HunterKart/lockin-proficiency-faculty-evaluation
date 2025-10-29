@@ -3,7 +3,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timezone
 from zoneinfo import ZoneInfo
 
-PH_TIMEZONE = ZoneInfo('Asia/Manila')
+TIMEZONE_NAME = 'Asia/Manila'
+MYSQL_TIMEZONE_OFFSET = '+08:00'
+
+PH_TIMEZONE = ZoneInfo(TIMEZONE_NAME)
 PREFERRED_TIMEZONE = PH_TIMEZONE
 
 
