@@ -81,3 +81,4 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 
 -   Use TanStack Query for caching and background refresh; avoid duplicate requests.
 -   Code-split heavy routes/components; lazy-load charts and large dependencies when possible.
+-   Craft visual transitions intentionally: scope animations to the elements and properties that need them, keep durations modest (≤ 400 ms), and ensure they do not introduce frame drops or block interactions. Avoid layout-thrashing selectors (e.g., `*`), prefer GPU-friendly transforms/opacities, and always respect `prefers-reduced-motion`.

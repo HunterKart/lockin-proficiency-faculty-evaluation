@@ -23,7 +23,7 @@ export default function PublicHeader(): JSX.Element {
           <img
             src="/proficiency-logo.svg"
             alt=""
-            className="h-11 w-auto transition-all sm:h-[3.1rem]"
+            className="h-11 w-auto transition-[height] duration-200 sm:h-[3.1rem]"
           />
         </Link>
         <div className="ml-auto flex items-center gap-4 sm:gap-6">
