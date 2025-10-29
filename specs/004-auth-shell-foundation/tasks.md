@@ -68,16 +68,16 @@ Backend
 
 Frontend
 
--   [ ] T024 [P] [US3] Create Manage Profile view in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/profile/ManageProfile.tsx` for name/username edits (UI “Display name” composes first+last), wired to PATCH endpoint.
--   [ ] T025 [P] [US3] Add password change form in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/profile/PasswordChangeForm.tsx` calling `/auth/password/change`.
--   [ ] T026 [P] [US3] Add email change initiate UI with pending indicator in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/profile/EmailChange.tsx` calling initiate/confirm/status endpoints.
--   [ ] T027 [US3] Implement avatar uploader with constraints in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/profile/AvatarUploader.tsx`; show default avatar when empty and a soft warning for files > 2 MB.
--   [ ] T028 [US3] Wire panel header “Manage Profile” link to `?view=profile` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx`.
+-   [x] T024 [P] [US3] Create Manage Profile view in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/profile/ManageProfile.tsx` for name/username edits (UI “Display name” composes first+last), wired to PATCH endpoint.
+-   [x] T025 [P] [US3] Add password change form in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/profile/PasswordChangeForm.tsx` calling `/auth/password/change`.
+-   [x] T026 [P] [US3] Add email change initiate UI with pending indicator in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/profile/EmailChange.tsx` calling initiate/confirm/status endpoints.
+-   [x] T027 [US3] Implement avatar uploader with constraints in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/profile/AvatarUploader.tsx`; show default avatar when empty and a soft warning for files > 2 MB.
+-   [x] T028 [US3] Wire panel header “Manage Profile” link to `?view=profile` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx`.
 
 Tests
 
--   [ ] T029 [P] [US3] Backend tests: PATCH /users/me (validations, username uniqueness), password change (neutral errors), email change initiate/confirm/status, profile image constraints in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/tests/test_users_profile.py`.
--   [ ] T030 [P] [US3] Frontend tests: ManageProfile field validation, password change, email change pending indicator, avatar constraints in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/test/manage-profile.test.tsx`.
+-   [x] T029 [P] [US3] Backend tests: PATCH /users/me (validations, username uniqueness), password change (neutral errors), email change initiate/confirm/status, profile image constraints in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/tests/test_users_profile.py`.
+-   [x] T030 [P] [US3] Frontend tests: ManageProfile field validation, password change, email change pending indicator, avatar constraints in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/test/manage-profile.test.tsx`.
 
 ## Phase 6: US4 (P2) Theme switcher with persistence and fallback
 
