@@ -23,11 +23,9 @@ describe('ThemeToggle', () => {
       http.put(`${API_BASE_URL}/api/v1/users/me/preferences`, async ({ request }) => {
         updateCalls += 1
         const raw = await request.json()
-        const body =
-          raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+        const body = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
         lastBody = body
-        const themeMode =
-          typeof body.theme_mode === 'string' ? body.theme_mode : undefined
+        const themeMode = typeof body.theme_mode === 'string' ? body.theme_mode : undefined
         return HttpResponse.json(
           {
             theme_mode: themeMode ?? 'system',
@@ -77,10 +75,8 @@ describe('ThemeToggle', () => {
       http.put(`${API_BASE_URL}/api/v1/users/me/preferences`, async ({ request }) => {
         updateCalls += 1
         const raw = await request.json()
-        const body =
-          raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-        const themeMode =
-          typeof body.theme_mode === 'string' ? body.theme_mode : undefined
+        const body = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+        const themeMode = typeof body.theme_mode === 'string' ? body.theme_mode : undefined
         return HttpResponse.json(
           {
             theme_mode: themeMode ?? 'system',

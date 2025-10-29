@@ -86,13 +86,13 @@ Independent Test: Toggle theme and reload; verify persistence across routes/sess
 
 Backend
 
--   [ ] T031 [US4] Implement `GET /api/v1/users/me/preferences` and `PUT /api/v1/users/me/preferences` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py` returning/saving `theme_mode` and `panel_collapsed`.
+-   [x] T031 [US4] Implement `GET /api/v1/users/me/preferences` and `PUT /api/v1/users/me/preferences` in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py` returning/saving `theme_mode` and `panel_collapsed`.
 
 Frontend
 
--   [ ] T032 [P] [US4] Add Theme toggle control in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/ThemeToggle.tsx`; bind to server; apply CSS tokens.
--   [ ] T033 [US4] Implement local fallback and reconciliation logic in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/ThemeToggle.tsx` and persist to `localStorage` when server write fails.
--   [ ] T034 [P] [US4] Frontend tests: server persistence + local fallback reconciliation in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/test/theme-toggle.test.tsx`.
+-   [x] T032 [P] [US4] Add Theme toggle control in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/ThemeToggle.tsx`; bind to server; apply CSS tokens.
+-   [x] T033 [US4] Implement local fallback and reconciliation logic in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/ThemeToggle.tsx` and persist to `localStorage` when server write fails.
+-   [x] T034 [P] [US4] Frontend tests: server persistence + local fallback reconciliation in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/test/theme-toggle.test.tsx`.
 
 ## Phase 7: US5 (P2) Notifications overlay anchor
 

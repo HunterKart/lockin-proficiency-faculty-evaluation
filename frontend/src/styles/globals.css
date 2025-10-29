@@ -330,8 +330,14 @@ pre {
 :root[data-theme-switching] *,
 :root[data-theme-switching] *::before,
 :root[data-theme-switching] *::after {
-  transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease,
-    fill 220ms ease, stroke 220ms ease, box-shadow 220ms ease, outline-color 220ms ease;
+  transition:
+    background-color 220ms ease,
+    color 220ms ease,
+    border-color 220ms ease,
+    fill 220ms ease,
+    stroke 220ms ease,
+    box-shadow 220ms ease,
+    outline-color 220ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

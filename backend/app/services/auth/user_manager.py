@@ -144,9 +144,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
             self.reset_password_token_secret,
             self.reset_password_token_lifetime_seconds,
         )
-        expires_at = now() + timedelta(
-            seconds=self.reset_password_token_lifetime_seconds
-        )
+        expires_at = now() + timedelta(seconds=self.reset_password_token_lifetime_seconds)
         record = VerificationToken(
             user_id=user.id,
             university_id=user.university_id,
