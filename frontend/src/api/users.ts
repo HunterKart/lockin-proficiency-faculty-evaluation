@@ -66,3 +66,29 @@ export async function uploadProfileImage(file: File): Promise<ProfileImageUpload
 export async function deleteProfileImage(): Promise<void> {
   await apiClient.delete('/api/v1/users/me/profile-image')
 }
+
+export type ThemeMode = 'light' | 'dark' | 'system'
+
+export type UserPreferences = {
+  theme_mode: ThemeMode
+  panel_collapsed: boolean
+  admin_group_state?: Record<string, unknown> | null
+}
+
+export type UserPreferencesUpdate = Partial<{
+  theme_mode: ThemeMode
+  panel_collapsed: boolean
+  admin_group_state: Record<string, unknown> | null
+}>
+
+export async function getMyPreferences(): Promise<UserPreferences> {
+  const response = await apiClient.get<UserPreferences>('/api/v1/users/me/preferences')
+  return response.data
+}
+
+export async function updateMyPreferences(
+  payload: UserPreferencesUpdate,
+): Promise<UserPreferences> {
+  const response = await apiClient.put<UserPreferences>('/api/v1/users/me/preferences', payload)
+  return response.data
+}

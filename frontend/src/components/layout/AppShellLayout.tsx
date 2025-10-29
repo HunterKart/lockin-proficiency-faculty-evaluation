@@ -13,6 +13,7 @@ import {
   SidebarRail,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
+import ThemeToggle from '@/features/shell/ThemeToggle'
 import { publicPaths } from '@/routes/paths'
 import { clearAuthSessionCache, markLogoutPending, resetAuthEnvironment } from '@/lib/auth-cache'
 
@@ -67,7 +68,9 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
           <div className="flex items-center gap-2">
             <SidebarTrigger />
           </div>
-          <div className="flex items-center gap-2" />
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+          </div>
         </header>
         {logoutError ? (
           <p className="mx-3 mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
