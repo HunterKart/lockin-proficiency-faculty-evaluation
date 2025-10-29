@@ -1,29 +1,12 @@
-import { useEffect, useState, type JSX } from 'react'
+import { useState, type JSX } from 'react'
 
 import { Bell } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 
-let setOpenRef: ((v: boolean) => void) | null = null
-
-export function openNotificationsOverlay(): void {
-  setOpenRef?.(true)
-}
-
-export function closeNotificationsOverlay(): void {
-  setOpenRef?.(false)
-}
-
 export default function NotificationsOverlay(): JSX.Element {
   const [open, setOpen] = useState(false)
-
-  useEffect(() => {
-    setOpenRef = setOpen
-    return () => {
-      if (setOpenRef === setOpen) setOpenRef = null
-    }
-  }, [])
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
