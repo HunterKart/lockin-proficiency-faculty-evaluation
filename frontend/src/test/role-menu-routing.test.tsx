@@ -58,7 +58,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
 
     const user = userEvent.setup()
 
@@ -120,7 +120,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
 
     await waitFor(() => {
       expect(router.state.location.search).toMatchObject({ view: 'home', notice: 'invalid_view' })

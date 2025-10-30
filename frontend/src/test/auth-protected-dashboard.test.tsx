@@ -97,7 +97,7 @@ describe('Protected dashboard routing', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     renderWithRouter('/dashboard/student', queryClient)
 
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
     expect(await screen.findByRole('button', { name: /Student One/i })).toBeInTheDocument()
   })
 
@@ -125,7 +125,7 @@ describe('Protected dashboard routing', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
     })
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
   })
 
   it('logs out and routes back to the login screen', async () => {
@@ -185,7 +185,7 @@ describe('Protected dashboard routing', () => {
         await waitFor(() => {
           expect(router.state.location.pathname).toBe('/student/dashboard')
         })
-        await screen.findByText(/Student Dashboard/i)
+        await screen.findByRole('heading', { name: /Overview/i })
       })
     },
   )
@@ -206,7 +206,7 @@ describe('Protected dashboard routing', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
     })
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
   })
 
   it('logs out automatically when the persistent session expires', async () => {
@@ -233,7 +233,7 @@ describe('Protected dashboard routing', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const router = renderWithRouter('/student/dashboard', queryClient)
 
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
 
     await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
 

@@ -101,16 +101,19 @@ export default function ManageProfile(): JSX.Element {
           />
           <AvatarFallback className="text-xl font-semibold">{initials}</AvatarFallback>
         </Avatar>
-        <div className="flex flex-1 flex-col items-start gap-4 sm:gap-5">
+        <div className="min-w-0 flex flex-1 flex-col items-start gap-4 sm:gap-5">
           <div className="space-y-1.5 text-left">
-            <p className="text-xl font-semibold leading-tight text-foreground">
+            <p className="wrap-break-word text-xl font-semibold leading-tight text-foreground">
               {fullName || profile.username}
             </p>
             {secondaryLine ? (
-              <p className="text-sm leading-tight text-muted-foreground">{secondaryLine}</p>
+              <p className="wrap-break-word text-sm leading-tight text-muted-foreground">
+                {secondaryLine}
+              </p>
             ) : null}
             <p className="text-sm font-medium leading-tight text-muted-foreground">
-              Role: <span className="font-semibold text-foreground">{ROLE_LABELS[session.role]}</span>
+              Role:{' '}
+              <span className="font-semibold text-foreground">{ROLE_LABELS[session.role]}</span>
             </p>
           </div>
           <div className="w-full max-w-xs sm:max-w-sm">
@@ -119,8 +122,8 @@ export default function ManageProfile(): JSX.Element {
         </div>
       </header>
 
-      <div className="grid gap-6 md:grid-cols-3">
-        <section className="flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm">
+      <div className="grid min-w-0 gap-6 md:grid-cols-3">
+        <section className="min-w-0 flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm">
           <SectionHeading index={1} title="Profile" />
           <p className="mt-2 text-sm text-muted-foreground">
             Update how your name and username appear to others.
@@ -177,7 +180,7 @@ export default function ManageProfile(): JSX.Element {
           </form>
         </section>
 
-        <section className="flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm">
+        <section className="min-w-0 flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm">
           <SectionHeading index={2} title="Password" />
           <p className="mt-2 text-sm text-muted-foreground">
             Update your password after confirming your current credentials.
@@ -187,7 +190,7 @@ export default function ManageProfile(): JSX.Element {
           </div>
         </section>
 
-        <section className="flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm">
+        <section className="min-w-0 flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm">
           <SectionHeading index={3} title="Email" />
           <p className="mt-2 text-sm text-muted-foreground">
             Start an email change, review the pending status, and confirm with your token.

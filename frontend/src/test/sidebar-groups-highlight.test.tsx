@@ -53,8 +53,8 @@ describe('Sidebar collapsible groups highlight behavior', () => {
 
     setupRouter('/university-admin/dashboard')
 
-    // Wait for dashboard to render
-    await screen.findByText(/University Admin Dashboard/i)
+    // Wait for dashboard home card (new UI shows Overview card)
+    await screen.findByRole('heading', { name: /Overview/i })
 
     const user = userEvent.setup()
 
