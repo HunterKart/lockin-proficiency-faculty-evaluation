@@ -216,7 +216,7 @@ async def test_email_change_initiate_validation(
     # same as current
     same = await api_client.post(
         '/api/v1/users/me/email/change-initiate',
-        json={'old_email': user.email, 'new_email': user.email},
+        json={'old_email': user.email, 'new_email': user.email, 'current_password': 'ValidPass!1'},
     )
     assert same.status_code == status.HTTP_400_BAD_REQUEST
     assert same.json()['error']['code'] == 'EMAIL_SAME_AS_CURRENT'
@@ -224,7 +224,7 @@ async def test_email_change_initiate_validation(
     # taken by another user
     taken = await api_client.post(
         '/api/v1/users/me/email/change-initiate',
-        json={'old_email': user.email, 'new_email': other.email},
+        json={'old_email': user.email, 'new_email': other.email, 'current_password': 'ValidPass!1'},
     )
     assert taken.status_code == status.HTTP_400_BAD_REQUEST
     assert taken.json()['error']['code'] == 'EMAIL_TAKEN'
@@ -265,7 +265,7 @@ async def test_email_change_flow_initiate_status_confirm(
     new_email = 'new.address@example.edu'
     init = await api_client.post(
         '/api/v1/users/me/email/change-initiate',
-        json={'old_email': user.email, 'new_email': new_email},
+        json={'old_email': user.email, 'new_email': new_email, 'current_password': 'ValidPass!1'},
     )
     assert init.status_code == status.HTTP_202_ACCEPTED
 

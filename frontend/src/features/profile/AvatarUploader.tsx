@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { deleteProfileImage, uploadProfileImage } from '@/api/users'
@@ -16,6 +16,7 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [isNoticeVisible, setIsNoticeVisible] = useState(false)
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -32,6 +33,23 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
       setError('We could not upload the image. Ensure it is a PNG/JPEG ≤ 5 MB.')
     },
   })
+
+  // Auto-dismiss success notice with fade-out (mirror Contact success pattern)
+  useEffect(() => {
+    if (!notice) {
+      setIsNoticeVisible(false)
+      return
+    }
+    setIsNoticeVisible(true)
+    const hideTimeout = window.setTimeout(() => setIsNoticeVisible(false), 4500)
+    const resetTimeout = window.setTimeout(() => {
+      setNotice(null)
+    }, 5000)
+    return () => {
+      window.clearTimeout(hideTimeout)
+      window.clearTimeout(resetTimeout)
+    }
+  }, [notice])
 
   const remove = useMutation({
     mutationFn: deleteProfileImage,
@@ -102,7 +120,7 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
       {selectedFileName ? (
         <p
           className={cn(
-            'break-words text-xs text-muted-foreground',
+            'wrap-break-word text-xs text-muted-foreground',
             isInline ? 'sm:text-right' : '',
           )}
         >
@@ -115,7 +133,15 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
         </p>
       ) : null}
       {notice ? (
-        <p className={cn(feedbackClasses, 'text-muted-foreground')} role="status">
+        <p
+          className={cn(
+            feedbackClasses,
+            'text-muted-foreground transition-opacity duration-500',
+            isNoticeVisible ? 'opacity-100' : 'pointer-events-none opacity-0',
+          )}
+          role="status"
+          aria-live="polite"
+        >
           {notice}
         </p>
       ) : null}
@@ -123,7 +149,7 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
         <Button
           type="submit"
           disabled={upload.isPending}
-          className={cn(isInline ? 'min-w-[8rem]' : 'min-w-[8rem]')}
+          className={cn(isInline ? 'min-w-32' : 'min-w-32')}
         >
           {upload.isPending ? 'Uploading…' : 'Upload'}
         </Button>

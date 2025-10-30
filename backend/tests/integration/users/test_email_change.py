@@ -49,7 +49,11 @@ async def test_email_change_initiate_and_confirm_flow(
 
     response = await api_client.post(
         '/api/v1/users/me/email/change-initiate',
-        json={'old_email': user.email, 'new_email': 'new.student@example.edu'},
+        json={
+            'old_email': user.email,
+            'new_email': 'new.student@example.edu',
+            'current_password': password,
+        },
     )
 
     assert response.status_code == status.HTTP_202_ACCEPTED
@@ -108,7 +112,11 @@ async def test_email_change_initiate_mail_failure_rolls_back(
 
     response = await api_client.post(
         '/api/v1/users/me/email/change-initiate',
-        json={'old_email': user.email, 'new_email': 'fail.student@example.edu'},
+        json={
+            'old_email': user.email,
+            'new_email': 'fail.student@example.edu',
+            'current_password': password,
+        },
     )
 
     assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE

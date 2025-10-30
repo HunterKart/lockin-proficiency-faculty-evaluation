@@ -1,5 +1,6 @@
 import type { JSX, ReactNode } from 'react'
 import { useState } from 'react'
+import { Bell } from 'lucide-react'
 
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -14,8 +15,11 @@ import {
   SidebarTrigger,
 } from '@/components/ui/sidebar'
 import ThemeToggle from '@/features/shell/ThemeToggle'
+import NotificationsOverlay from '@/features/shell/NotificationsOverlay'
+import { NotificationsOverlayProvider } from '@/features/shell/NotificationsOverlayProvider'
 import { publicPaths } from '@/routes/paths'
 import { clearAuthSessionCache, markLogoutPending, resetAuthEnvironment } from '@/lib/auth-cache'
+import { Button } from '@/components/ui/button'
 
 type AppShellLayoutProps = {
   session: SessionResponse
@@ -58,32 +62,45 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
   }
 
   return (
-    <SidebarProvider className="[--sidebar-width:19rem] [--sidebar-width-icon:4.5rem]">
-      <Sidebar collapsible="icon" variant="sidebar" side="left">
-        <RoleSidebar role={session.role} onLogout={handleLogout} />
-        <SidebarRail className="before:absolute before:top-1/2 before:-translate-y-1/2 before:right-1 before:h-8 before:w-2.5 before:rounded-md before:bg-sidebar-border hover:before:bg-sidebar-accent" />
-      </Sidebar>
-      <SidebarInset>
-        <header className="flex h-14 items-center justify-between border-b border-border px-3 sm:px-4">
-          <div className="flex items-center gap-2">
-            <SidebarTrigger />
-          </div>
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-          </div>
-        </header>
-        {logoutError ? (
-          <p className="mx-3 mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {logoutError}
-          </p>
-        ) : null}
-        {logoutNotice && !logoutError ? (
-          <p className="mx-3 mt-3 rounded-lg border border-muted bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-            {logoutNotice}
-          </p>
-        ) : null}
-        <div className="p-3 sm:p-4">{children}</div>
-      </SidebarInset>
-    </SidebarProvider>
+    <NotificationsOverlayProvider>
+      <SidebarProvider className="[--sidebar-width:19rem] [--sidebar-width-icon:4.5rem]">
+        <Sidebar collapsible="icon" variant="sidebar" side="left">
+          <RoleSidebar role={session.role} onLogout={handleLogout} />
+          <SidebarRail className="before:absolute before:top-1/2 before:-translate-y-1/2 before:right-1 before:h-8 before:w-2.5 before:rounded-md before:bg-sidebar-border hover:before:bg-sidebar-accent" />
+        </Sidebar>
+        <SidebarInset>
+          <header className="flex h-14 items-center justify-between border-b border-border px-3 sm:px-4">
+            <div className="flex items-center gap-2">
+              <SidebarTrigger />
+            </div>
+            <div className="flex items-center gap-2">
+              <NotificationsOverlay>
+                <Button
+                  id="header-notifications-trigger"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Open notifications"
+                  className="cursor-pointer"
+                >
+                  <Bell className="size-5" />
+                </Button>
+              </NotificationsOverlay>
+              <ThemeToggle />
+            </div>
+          </header>
+          {logoutError ? (
+            <p className="mx-3 mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {logoutError}
+            </p>
+          ) : null}
+          {logoutNotice && !logoutError ? (
+            <p className="mx-3 mt-3 rounded-lg border border-muted bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+              {logoutNotice}
+            </p>
+          ) : null}
+          <div className="p-3 sm:p-4">{children}</div>
+        </SidebarInset>
+      </SidebarProvider>
+    </NotificationsOverlayProvider>
   )
 }

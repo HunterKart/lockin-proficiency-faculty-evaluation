@@ -1,28 +1,42 @@
-import { useState, type JSX } from 'react'
+import type { JSX, ReactNode } from 'react'
 
-import { Bell } from 'lucide-react'
-
-import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { useSidebar } from '@/components/ui/use-sidebar'
+import { useNotificationsOverlay } from '@/features/shell/NotificationsOverlayContext'
 
-export default function NotificationsOverlay(): JSX.Element {
-  const [open, setOpen] = useState(false)
+export default function NotificationsOverlay({ children }: { children: ReactNode }): JSX.Element {
+  const { isMobile } = useSidebar()
+  const { open, setOpen, suppressOutsideUntil } = useNotificationsOverlay()
+
+  if (isMobile) {
+    return (
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>{children}</SheetTrigger>
+        <SheetContent side="right" aria-label="Notifications">
+          <SheetHeader>
+            <SheetTitle>Notifications</SheetTitle>
+          </SheetHeader>
+          <div className="mt-4 text-sm text-muted-foreground">No notifications yet</div>
+        </SheetContent>
+      </Sheet>
+    )
+  }
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      {/* Hidden trigger for accessibility parity; header/footer use programmatic open */}
-      <SheetTrigger asChild>
-        <Button className="sr-only" aria-hidden>
-          <Bell className="size-4" />
-          <span className="ml-2">Notifications</span>
-        </Button>
-      </SheetTrigger>
-      <SheetContent side="right" aria-label="Notifications">
-        <SheetHeader>
-          <SheetTitle>Notifications</SheetTitle>
-        </SheetHeader>
-        <div className="mt-4 text-sm text-muted-foreground">No notifications yet</div>
-      </SheetContent>
-    </Sheet>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent
+        align="end"
+        sideOffset={8}
+        aria-label="Notifications"
+        onInteractOutside={(e: Event) => {
+          if (Date.now() < suppressOutsideUntil) e.preventDefault()
+        }}
+      >
+        <h3 className="text-sm font-medium text-foreground">Notifications</h3>
+        <div className="mt-2 text-sm text-muted-foreground">No notifications yet</div>
+      </PopoverContent>
+    </Popover>
   )
 }

@@ -99,11 +99,11 @@ Frontend
 Goal: An in‑shell Notifications overlay opens from two triggers: (1) the account footer dropdown item “Notifications” and (2) a bell icon at the upper‑right of the main content header. No backend calls; closing restores prior page state without navigation.
 Independent Test: Open/close overlay from both triggers without navigation; empty state visible; accessible labels/roles present.
 
--   [ ] T035 [P] [US5] Implement shared Notifications overlay component (shadcn/ui Popover, `npx shadcn@latest add popover`; Sheet fallback on small screens) in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/NotificationsOverlay.tsx`.
--   [ ] T036 [P] [US5] Add header bell trigger at the upper‑right of the main content header and connect it to the shared overlay.
--   [ ] T037 [P] [US5] Update account footer dropdown: change “Notifications” action to open the shared overlay (remove navigation to any route).
--   [ ] T038 [P] [US5] Remove/retire route-based notifications view (e.g., `?view=notifications`) and adjust allowed view guards/tests accordingly.
--   [ ] T039 [P] [US5] Frontend test: both triggers open the same overlay; ESC and outside‑click close; ARIA roles/labels are present; URL does not change in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/test/notifications-overlay.test.tsx`.
+-   [x] T035 [P] [US5] Implement shared Notifications overlay component (shadcn/ui Popover, `npx shadcn@latest add popover`; Sheet fallback on small screens) in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/NotificationsOverlay.tsx`.
+-   [x] T036 [P] [US5] Add header bell trigger at the upper‑right of the main content header and connect it to the shared overlay.
+-   [x] T037 [P] [US5] Update account footer dropdown: change “Notifications” action to open the shared overlay (remove navigation to any route).
+-   [x] T038 [P] [US5] Remove/retire route-based notifications view (e.g., `?view=notifications`) and adjust allowed view guards/tests accordingly.
+-   [x] T039 [P] [US5] Frontend test: both triggers open the same overlay; ESC and outside‑click close; ARIA roles/labels are present; URL does not change in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/test/notifications-overlay.test.tsx`.
 
 ## Phase 8: US6 (P2) Contact Us round-trip
 
@@ -117,7 +117,7 @@ Independent Test: From shell, open Contact; fields prefilled; submit/cancel retu
 
 ## Phase 9: US7 (P3) Collapsible panel and admin groups remember state
 
-Goal: Side panel collapses/expands; admin groups remember expansion state; persist via preferences with local fallback; collapsed mode shows current route icon highlight + tooltip.
+Goal: Side panel collapses/expands (this is already complete and already implemented/developed); admin groups remember expansion/collapsed state; persist via preferences with local fallback; collapsed mode shows current route icon highlight + tooltip.
 Independent Test: Toggle panel; reload; state persists; admin groups remember open/close; collapsed-mode indicator present.
 
 -   [ ] T041 [P] [US7] Implement side panel collapse/expand with pointer cursor in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx`; persist `panel_collapsed` via preferences API.

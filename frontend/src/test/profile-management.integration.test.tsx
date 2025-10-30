@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
@@ -151,15 +151,27 @@ describe('Manage Profile (US3) end-to-end UI', () => {
     await screen.findByText(/your password has been changed/i)
 
     // Email change initiate → pending → confirm
-    const currentEmailInput = await screen.findByPlaceholderText(/current email/i)
-    const emailInput = await screen.findByPlaceholderText(/new email/i)
+    const emailHeading = await screen.findByRole('heading', { name: /^Email$/i })
+    const emailSection = (emailHeading.closest('section') ?? document.body) as HTMLElement
+    const currentEmailInput = await within(emailSection).findByRole('textbox', {
+      name: /^current email$/i,
+    })
+    const emailInput = within(emailSection).getByPlaceholderText(/^New email$/i) as HTMLInputElement
+    const emailConfirmInput = within(emailSection).getByPlaceholderText(
+      /^Confirm new email$/i,
+    ) as HTMLInputElement
     const emailInitBtn = await screen.findByRole('button', { name: /initiate email change/i })
     await userEvent.type(currentEmailInput, 'change.me@example.edu')
     await userEvent.type(emailInput, 'new@example.edu')
+    await userEvent.type(emailConfirmInput, 'new@example.edu')
     await userEvent.click(emailInitBtn)
+    // Modal appears requesting account password
+    const pwdField = await screen.findByLabelText(/account password/i)
+    await userEvent.type(pwdField, 'ValidPass!1')
+    await userEvent.click(screen.getByRole('button', { name: /confirm/i }))
     await screen.findByText(/pending — new email/i)
 
-    const tokenInput = await screen.findByPlaceholderText(/confirmation token/i)
+    const tokenInput = await within(emailSection).findByPlaceholderText(/^Confirmation token$/i)
     const tokenBtn = await screen.findByRole('button', { name: /confirm email change/i })
     await userEvent.type(tokenInput, 'token-123')
     await userEvent.click(tokenBtn)

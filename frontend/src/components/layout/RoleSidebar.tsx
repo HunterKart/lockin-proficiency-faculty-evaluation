@@ -48,6 +48,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { getFooterItemsForRole, getMenuForRole, type RoleMenuItem } from '@/routes/role-menu'
 import { publicPaths } from '@/routes/paths'
+import { useNotificationsOverlay } from '@/features/shell/NotificationsOverlayContext'
 
 type RoleSidebarProps = {
   role: import('@/api/auth').RoleName
@@ -90,6 +91,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
   const location = useRouterState({ select: (s) => s.location })
   const search = location.search as unknown as { view?: string }
   const activeView = (search?.view ?? 'home').toString()
+  const { openOverlay } = useNotificationsOverlay()
 
   const { data: profile } = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
   const menu = useMemo(() => getMenuForRole(role), [role])
@@ -258,7 +260,8 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                 side="right"
                 align="start"
                 sideOffset={6}
-                alignOffset={-6}
+                alignOffset={-32}
+                collisionPadding={{ bottom: 40 }}
                 className="w-64"
               >
                 <DropdownMenuLabel className="p-0">
@@ -295,11 +298,9 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                   Account
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() =>
-                    navigate({ to: `${router.state.location.pathname}?view=notifications` } as {
-                      to: string
-                    })
-                  }
+                  onClick={() => {
+                    setTimeout(() => openOverlay(), 100)
+                  }}
                 >
                   Notifications
                 </DropdownMenuItem>

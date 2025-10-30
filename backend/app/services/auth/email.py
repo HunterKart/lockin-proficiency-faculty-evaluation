@@ -182,7 +182,7 @@ class AuthEmailSender:
           </h1>
           <p style="margin:0 0 16px; font-size:15px; line-height:1.6; color:#374151;">
             We received a request to reset your Proficiency password. Use the secure button below
-            within the next 60 minutes to choose a new one.
+            within the next 30 minutes to choose a new one.
           </p>
           <div style="text-align:center; margin:32px 0;">
             <a
