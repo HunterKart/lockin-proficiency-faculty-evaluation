@@ -73,7 +73,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
 
     reset_password_token_secret = settings.secret_key
     verification_token_secret = settings.secret_key
-    reset_password_token_lifetime_seconds = 60 * 60
+    reset_password_token_lifetime_seconds = 30 * 60
 
     async def validate_password(self, password: str, user: User | None = None) -> None:
         """Enforce password complexity: 8–16 chars with letter, number, and symbol."""

@@ -7,6 +7,14 @@ import { confirmEmailChange, getEmailChangeStatus, initiateEmailChange } from '@
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 export default function EmailChange(): JSX.Element {
   const router = useRouter()
@@ -21,6 +29,11 @@ export default function EmailChange(): JSX.Element {
 
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false)
+  const [pendingOldEmail, setPendingOldEmail] = useState('')
+  const [pendingNewEmail, setPendingNewEmail] = useState('')
+  const [accountPassword, setAccountPassword] = useState('')
+  const [passwordError, setPasswordError] = useState<string | null>(null)
 
   const initiate = useMutation({
     mutationFn: initiateEmailChange,
@@ -79,18 +92,17 @@ export default function EmailChange(): JSX.Element {
     const old_email = String(formData.get('old_email') || '')
     const new_email = String(formData.get('new_email') || '')
     const confirm_new_email = String(formData.get('confirm_new_email') || '')
-    if (confirm_new_email && confirm_new_email !== new_email) {
+    if (confirm_new_email !== new_email) {
       setNotice(null)
       setError('New email and confirmation do not match.')
       return
     }
-    try {
-      await initiate.mutateAsync({ old_email, new_email })
-    } catch {
-      // handled in onError
-    } finally {
-      formEl.reset()
-    }
+    // Open password confirmation dialog instead of direct mutate
+    setPendingOldEmail(old_email)
+    setPendingNewEmail(new_email)
+    setAccountPassword('')
+    setPasswordError(null)
+    setPasswordModalOpen(true)
   }
 
   const onConfirm = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -109,6 +121,63 @@ export default function EmailChange(): JSX.Element {
 
   return (
     <div className="grid gap-5">
+      <Dialog open={passwordModalOpen} onOpenChange={setPasswordModalOpen}>
+        <DialogContent aria-describedby="email-change-password-desc">
+          <DialogHeader>
+            <DialogTitle>Confirm your password</DialogTitle>
+            <DialogDescription id="email-change-password-desc">
+              For your security, please enter your account password to continue initiating the email
+              change.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <Label htmlFor="email-change-password">Account password</Label>
+            <Input
+              id="email-change-password"
+              type="password"
+              placeholder="Enter your password"
+              value={accountPassword}
+              onChange={(e) => {
+                setAccountPassword(e.target.value)
+                setPasswordError(null)
+              }}
+            />
+            {passwordError ? (
+              <p className="text-sm text-destructive" role="alert">
+                {passwordError}
+              </p>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => setPasswordModalOpen(false)}
+              disabled={initiate.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={initiate.isPending || accountPassword.length === 0}
+              onClick={async () => {
+                try {
+                  await initiate.mutateAsync({
+                    old_email: pendingOldEmail,
+                    new_email: pendingNewEmail,
+                    current_password: accountPassword,
+                  })
+                  setPasswordModalOpen(false)
+                } catch {
+                  setPasswordError('We could not verify your password. Please try again.')
+                }
+              }}
+            >
+              Confirm
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div>
         <form onSubmit={onInitiate} className="grid gap-4">
           <div className="grid gap-1.5">
@@ -119,6 +188,7 @@ export default function EmailChange(): JSX.Element {
               type="email"
               placeholder="Current email"
               required
+              aria-label="Current email"
               className="placeholder:text-muted-foreground"
             />
           </div>
@@ -130,6 +200,7 @@ export default function EmailChange(): JSX.Element {
               type="email"
               placeholder="New email"
               required
+              aria-label="New email"
               className="placeholder:text-muted-foreground"
             />
           </div>
@@ -139,7 +210,9 @@ export default function EmailChange(): JSX.Element {
               id="email-confirm"
               name="confirm_new_email"
               type="email"
-              placeholder="Confirm email (optional)"
+              placeholder="Confirm new email"
+              required
+              aria-label="Confirm new email"
               className="placeholder:text-muted-foreground"
             />
           </div>
@@ -173,6 +246,7 @@ export default function EmailChange(): JSX.Element {
               name="token"
               placeholder="Confirmation token"
               required
+              aria-label="Confirmation token"
               className="placeholder:text-muted-foreground"
             />
           </div>

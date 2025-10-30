@@ -27,6 +27,7 @@ from app.models.verification_token import VerificationIntent, VerificationToken
 from app.schemas.user import UserRead, UserUpdate
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.email import MailSenderUnavailableError, get_auth_email_sender
+from app.services.auth.user_manager import UserManager, get_user_manager
 
 router = APIRouter(prefix='/users', tags=['users'])
 logger = logging.getLogger(__name__)
@@ -90,6 +91,7 @@ async def update_current_user(
 class EmailChangeInitiateRequest(BaseModel):
     old_email: EmailStr = Field(..., alias='old_email')
     new_email: EmailStr = Field(..., alias='new_email')
+    current_password: str
 
 
 class EmailChangeConfirmRequest(BaseModel):
@@ -107,6 +109,7 @@ async def initiate_email_change(
     background_tasks: BackgroundTasks,
     user: User = Depends(require_session_user),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
+    user_manager: UserManager = Depends(get_user_manager),  # noqa: B008
 ) -> None:
     request_id = getattr(request.state, 'request_id', None)
     db_user = await session.get(User, user.id)
@@ -140,6 +143,25 @@ async def initiate_email_change(
             request_id=request_id,
         )
 
+    # Verify the user's current password before proceeding
+    provided_password = str(payload.current_password)
+    verified, updated_password_hash = user_manager.password_helper.verify_and_update(
+        provided_password,
+        user.hashed_password,
+    )
+    if not verified:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='EMAIL_CHANGE_PASSWORD_INVALID',
+            message='The password you entered is incorrect.',
+            request_id=request_id,
+        )
+    # If password hash needs upgrading, persist the updated hash.
+    if updated_password_hash is not None:
+        user.hashed_password = updated_password_hash
+        session.add(user)
+        await session.flush()
+
     # Reject if email taken by another user
     exists_stmt = select(User).where(and_(User.email == new_email, User.id != user.id))
     if (await session.execute(exists_stmt)).scalar_one_or_none() is not None:
@@ -161,7 +183,7 @@ async def initiate_email_change(
         .values(used_at=now())
     )
 
-    expires_at = now() + timedelta(hours=24)
+    expires_at = now() + timedelta(minutes=60)
     record = VerificationToken(
         user_id=user.id,
         university_id=user.university_id,

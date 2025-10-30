@@ -15,6 +15,7 @@ export type PasswordChangePayload = {
 export type EmailChangeInitiatePayload = {
   old_email: string
   new_email: string
+  current_password: string
 }
 
 export type EmailChangeStatus = {

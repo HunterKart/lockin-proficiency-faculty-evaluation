@@ -125,8 +125,8 @@ export function allowedViewsForRole(role: RoleName): string[] {
       if ('children' in item) views.push(...item.children.map((c) => c.view))
     }
   }
-  // Always allow profile and notifications from account footer
-  views.push('profile', 'notifications')
+  // Always allow profile from account footer
+  views.push('profile')
   return Array.from(new Set(views))
 }
 
