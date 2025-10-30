@@ -9,14 +9,6 @@ import { dashboardRoute } from '@/routes/router'
 import { allowedViewsForRole } from '@/routes/role-menu'
 import DashboardViewSwitch from '@/routes/app/dashboard-view-switch'
 
-const ROLE_LABELS = {
-  student: 'Student Dashboard',
-  faculty: 'Faculty Dashboard',
-  department_head: 'Department Head Dashboard',
-  university_admin: 'University Admin Dashboard',
-  super_admin: 'Super Admin Dashboard',
-} as const
-
 export default function DashboardRoleView(): JSX.Element {
   const initialSession = dashboardRoute.useLoaderData()
   const { data: session = initialSession } = useQuery({
@@ -24,12 +16,6 @@ export default function DashboardRoleView(): JSX.Element {
     initialData: initialSession,
     enabled: false,
   })
-  const title = ROLE_LABELS[session.role]
-  const roleLabelText = session.role
-    .split('_')
-    .map((s) => (s ? s[0].toUpperCase() + s.slice(1) : s))
-    .join(' ')
-
   const navigate = useNavigate()
   const router = useRouter()
   const location = useRouterState({ select: (s) => s.location })
@@ -54,18 +40,6 @@ export default function DashboardRoleView(): JSX.Element {
 
   return (
     <section className="space-y-4 rounded-3xl border border-border bg-background p-6 shadow-sm">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Role: <span className="font-medium">{roleLabelText}</span>
-        </p>
-        <p className="mt-2 text-sm text-muted-foreground">
-          This area is reserved for authenticated users. Placeholder content appears until the
-          dashboard experience is built for the <code>{session.role}</code> role. You are routed
-          here because your primary role maps to{' '}
-          <span className="font-medium">{session.redirectPath}</span>.
-        </p>
-      </header>
       {(() => {
         const search = location.search as unknown as { notice?: string }
         if (search?.notice === 'invalid_view') {

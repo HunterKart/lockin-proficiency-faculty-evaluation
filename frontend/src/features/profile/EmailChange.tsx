@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { confirmEmailChange, getEmailChangeStatus, initiateEmailChange } from '@/api/users'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 
 export default function EmailChange(): JSX.Element {
   const router = useRouter()
@@ -77,6 +78,12 @@ export default function EmailChange(): JSX.Element {
     const formData = new FormData(formEl)
     const old_email = String(formData.get('old_email') || '')
     const new_email = String(formData.get('new_email') || '')
+    const confirm_new_email = String(formData.get('confirm_new_email') || '')
+    if (confirm_new_email && confirm_new_email !== new_email) {
+      setNotice(null)
+      setError('New email and confirmation do not match.')
+      return
+    }
     try {
       await initiate.mutateAsync({ old_email, new_email })
     } catch {
@@ -101,12 +108,42 @@ export default function EmailChange(): JSX.Element {
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-5">
       <div>
-        <form onSubmit={onInitiate} className="grid gap-3">
-          <Input name="old_email" type="email" placeholder="Current email" required />
-          <Input name="new_email" type="email" placeholder="New email" required />
-          <div>
+        <form onSubmit={onInitiate} className="grid gap-4">
+          <div className="grid gap-1.5">
+            <Label htmlFor="email-current">Current email</Label>
+            <Input
+              id="email-current"
+              name="old_email"
+              type="email"
+              placeholder="Current email"
+              required
+              className="placeholder:text-muted-foreground"
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="email-new">New email</Label>
+            <Input
+              id="email-new"
+              name="new_email"
+              type="email"
+              placeholder="New email"
+              required
+              className="placeholder:text-muted-foreground"
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="email-confirm">Confirm new email</Label>
+            <Input
+              id="email-confirm"
+              name="confirm_new_email"
+              type="email"
+              placeholder="Confirm email (optional)"
+              className="placeholder:text-muted-foreground"
+            />
+          </div>
+          <div className="mt-2 flex">
             <Button type="submit" disabled={initiate.isPending}>
               {initiate.isPending ? 'Submitting…' : 'Initiate email change'}
             </Button>
@@ -128,9 +165,18 @@ export default function EmailChange(): JSX.Element {
       </div>
 
       <div>
-        <form onSubmit={onConfirm} className="grid gap-3">
-          <Input name="token" placeholder="Confirmation token" required />
-          <div>
+        <form onSubmit={onConfirm} className="grid gap-4">
+          <div className="grid gap-1.5">
+            <Label htmlFor="email-token">Confirmation token</Label>
+            <Input
+              id="email-token"
+              name="token"
+              placeholder="Confirmation token"
+              required
+              className="placeholder:text-muted-foreground"
+            />
+          </div>
+          <div className="mt-2 flex">
             <Button type="submit" disabled={confirm.isPending}>
               {confirm.isPending ? 'Confirming…' : 'Confirm email change'}
             </Button>
