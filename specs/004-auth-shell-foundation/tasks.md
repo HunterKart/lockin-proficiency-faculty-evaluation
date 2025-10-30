@@ -99,7 +99,7 @@ Frontend
 Goal: An in‑shell Notifications overlay opens from two triggers: (1) the account footer dropdown item “Notifications” and (2) a bell icon at the upper‑right of the main content header. No backend calls; closing restores prior page state without navigation.
 Independent Test: Open/close overlay from both triggers without navigation; empty state visible; accessible labels/roles present.
 
--   [ ] T035 [P] [US5] Implement shared Notifications overlay component (shadcn/ui Popover; Sheet fallback on small screens) in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/NotificationsOverlay.tsx`.
+-   [ ] T035 [P] [US5] Implement shared Notifications overlay component (shadcn/ui Popover, `npx shadcn@latest add popover`; Sheet fallback on small screens) in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/NotificationsOverlay.tsx`.
 -   [ ] T036 [P] [US5] Add header bell trigger at the upper‑right of the main content header and connect it to the shared overlay.
 -   [ ] T037 [P] [US5] Update account footer dropdown: change “Notifications” action to open the shared overlay (remove navigation to any route).
 -   [ ] T038 [P] [US5] Remove/retire route-based notifications view (e.g., `?view=notifications`) and adjust allowed view guards/tests accordingly.

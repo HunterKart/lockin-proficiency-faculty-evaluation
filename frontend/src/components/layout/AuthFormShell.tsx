@@ -48,9 +48,9 @@ export function AuthFormShell({ children, className, backLink }: AuthFormShellPr
         <img src="/proficiency-logo.svg" alt="" className="h-7 w-auto" />
       </Link>
       <div className="flex min-h-screen flex-col">
-        <div className="flex-1 px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
-          <div className="mx-auto flex h-full w-full max-w-6xl flex-col justify-center">
-            <div className="flex w-full flex-col items-center gap-6">
+        <div className="flex flex-1 items-center justify-center px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+          <div className="mx-auto w-full max-w-6xl">
+            <div className="flex w-full flex-col items-center gap-6 transition-transform duration-200 ease-out md:-translate-y-6 lg:-translate-y-8">
               <div className={contentWidth}>
                 {backLinkNode ? (
                   <div className="flex justify-start">{backLinkNode}</div>
