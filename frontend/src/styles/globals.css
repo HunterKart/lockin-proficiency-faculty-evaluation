@@ -213,7 +213,7 @@ pre {
 
 .page-transition {
   animation: page-fade-in 220ms ease-in-out;
-  will-change: opacity, transform;
+  will-change: opacity;
 }
 
 .auth-logo-float {
