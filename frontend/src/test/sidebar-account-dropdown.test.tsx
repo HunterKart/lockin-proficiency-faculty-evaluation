@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
@@ -53,11 +53,8 @@ describe('Account footer dropdown and role label placement', () => {
 
     setupRouter('/super-admin/dashboard')
 
-    // Page header role label present (scoped within header element)
-    const title = await screen.findByRole('heading', { name: /Super Admin Dashboard/i })
-    const header = title.closest('header') as HTMLElement
-    expect(header).toBeTruthy()
-    expect(within(header).getByText(/Role:/i)).toBeInTheDocument()
+    // Page loads dashboard home card (new UI shows Overview card instead of role-labeled header)
+    await screen.findByRole('heading', { name: /Overview/i })
 
     const user = userEvent.setup()
 

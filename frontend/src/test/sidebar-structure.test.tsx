@@ -53,8 +53,8 @@ describe('Sidebar structure and collapsed behavior', () => {
 
     setupRouter('/super-admin/dashboard')
 
-    // Wait for dashboard
-    await screen.findByText(/Super Admin Dashboard/i)
+    // Wait for dashboard home card
+    await screen.findByRole('heading', { name: /Overview/i })
 
     const user = userEvent.setup()
 

@@ -51,7 +51,7 @@ describe('Authenticated shell landing', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
 
     expect(screen.queryByRole('link', { name: /Log in/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Sign up/i })).not.toBeInTheDocument()

@@ -80,15 +80,15 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
 
   const isInline = layout === 'inline'
   const buttonWrapperClasses = cn(
-    'flex gap-2',
-    isInline ? 'flex-wrap items-center justify-start sm:justify-end' : 'justify-start',
+    'flex gap-2 flex-wrap',
+    isInline ? 'items-center justify-start sm:justify-end' : 'justify-start',
   )
   const feedbackClasses = cn('text-sm', isInline ? 'sm:text-right' : '')
 
   return (
     <form
       onSubmit={onUpload}
-      className={cn('grid gap-3', isInline ? 'gap-2 sm:justify-items-end' : 'gap-2')}
+      className={cn('grid gap-3 min-w-0', isInline ? 'gap-2 sm:justify-items-end' : 'gap-2')}
     >
       <Input
         type="file"
@@ -100,7 +100,12 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
         className="sr-only"
       />
       {selectedFileName ? (
-        <p className={cn('text-xs text-muted-foreground', isInline ? 'sm:text-right' : '')}>
+        <p
+          className={cn(
+            'break-words text-xs text-muted-foreground',
+            isInline ? 'sm:text-right' : '',
+          )}
+        >
           Selected: {selectedFileName}
         </p>
       ) : null}
