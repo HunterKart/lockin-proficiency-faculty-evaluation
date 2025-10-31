@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Home,
   History,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 
 import { fetchCurrentUserProfile } from '@/api/auth'
+import { getMyPreferences, updateMyPreferences } from '@/api/users'
 import { getApiBase } from '@/api/base'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -47,7 +48,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { getFooterItemsForRole, getMenuForRole, type RoleMenuItem } from '@/routes/role-menu'
-import { publicPaths } from '@/routes/paths'
 import { useNotificationsOverlay } from '@/features/shell/NotificationsOverlayContext'
 
 type RoleSidebarProps = {
@@ -94,6 +94,27 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
   const { openOverlay } = useNotificationsOverlay()
 
   const { data: profile } = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
+  const { data: prefs } = useQuery({
+    queryKey: ['users', 'preferences'],
+    queryFn: getMyPreferences,
+  })
+  const queryClient = useQueryClient()
+  const { mutate: saveGroupState } = useMutation({
+    mutationFn: (groups: Record<string, boolean>) =>
+      updateMyPreferences({ admin_group_state: { groups } }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['users', 'preferences'], updated)
+    },
+  })
+  const [groupState, setGroupState] = useState<Record<string, boolean>>({})
+  useEffect(() => {
+    const raw = (prefs?.admin_group_state as Record<string, unknown> | null) ?? null
+    const openMap =
+      (raw && typeof raw === 'object'
+        ? (raw['groups'] as Record<string, boolean> | undefined)
+        : undefined) ?? {}
+    setGroupState(openMap)
+  }, [prefs?.admin_group_state])
   const menu = useMemo(() => getMenuForRole(role), [role])
   const footerItems = useMemo(() => getFooterItemsForRole(role), [role])
   const apiBase = useMemo(() => getApiBase(), [])
@@ -133,9 +154,21 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
     }
     // group with Collapsible
     const isGroupActive = item.children.some((c) => c.view === activeView)
+    const open = groupState[item.label] ?? isGroupActive
     return (
       <SidebarMenuItem key={item.label}>
-        <Collapsible defaultOpen={isGroupActive} className="group/collapsible">
+        <Collapsible
+          open={open}
+          onOpenChange={(next) => {
+            setGroupState((prev) => {
+              const updated = { ...(prev || {}), [item.label]: !!next }
+              // Persist to preferences as JSON under admin_group_state.groups
+              saveGroupState(updated)
+              return updated
+            })
+          }}
+          className="group/collapsible"
+        >
           <CollapsibleTrigger asChild>
             <SidebarMenuButton
               tooltip={item.label}
@@ -218,13 +251,18 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                 tooltip="Contact Us"
                 size="lg"
                 className="text-sm font-medium group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
-                onClick={() => navigate({ to: publicPaths.contact } as { to: string })}
+                onClick={() =>
+                  navigate({ to: `${router.state.location.pathname}?view=contact` } as {
+                    to: string
+                  })
+                }
               >
                 <Inbox />
                 <span className="group-data-[collapsible=icon]:hidden">Contact Us</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           ) : null}
+
           {/* Account block with dropdown */}
           <SidebarMenuItem>
             <DropdownMenu>
@@ -304,11 +342,9 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                 >
                   Notifications
                 </DropdownMenuItem>
-                {footerItems.includes('logout') ? (
-                  <DropdownMenuItem onClick={() => onLogout?.()} className="text-destructive">
-                    Log out
-                  </DropdownMenuItem>
-                ) : null}
+                <DropdownMenuItem onClick={() => onLogout?.()} className="text-destructive">
+                  Log out
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </SidebarMenuItem>

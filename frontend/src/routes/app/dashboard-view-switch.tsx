@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import { useRouterState } from '@tanstack/react-router'
 import ManageProfile from '@/features/profile/ManageProfile'
+import ContactView from '@/features/shell/ContactView'
 
 export default function DashboardViewSwitch(): JSX.Element {
   const location = useRouterState({ select: (s) => s.location })
@@ -18,6 +19,10 @@ export default function DashboardViewSwitch(): JSX.Element {
 
   if (view === 'profile') {
     return <ManageProfile />
+  }
+
+  if (view === 'contact') {
+    return <ContactView />
   }
 
   return (

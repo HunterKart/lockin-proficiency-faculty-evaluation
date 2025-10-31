@@ -34,3 +34,21 @@ if (!(globalThis as unknown as { ResizeObserver?: typeof ResizeObserver }).Resiz
   ;(globalThis as unknown as { ResizeObserver: typeof ResizeObserver }).ResizeObserver =
     ResizeObserverMock as unknown as typeof ResizeObserver
 }
+
+if (!(globalThis as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver) {
+  class MutationObserverMock implements MutationObserver {
+    constructor(callback: MutationCallback) {
+      void callback
+    }
+    disconnect(): void {}
+    observe(target: Node, options?: MutationObserverInit): void {
+      void target
+      void options
+    }
+    takeRecords(): MutationRecord[] {
+      return []
+    }
+  }
+  ;(globalThis as unknown as { MutationObserver: typeof MutationObserver }).MutationObserver =
+    MutationObserverMock as unknown as typeof MutationObserver
+}

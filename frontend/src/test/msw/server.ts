@@ -13,19 +13,22 @@ const defaultProfile = {
   token_version: 1,
 }
 
+let currentPrefs: {
+  theme_mode: 'light' | 'dark' | 'system'
+  panel_collapsed: boolean
+  admin_group_state: Record<string, unknown> | null
+} = {
+  theme_mode: 'system',
+  panel_collapsed: false,
+  admin_group_state: null,
+}
+
 export const server = setupServer(
   http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
     HttpResponse.json(defaultProfile, { status: 200 }),
   ),
   http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
-    HttpResponse.json(
-      {
-        theme_mode: 'system',
-        panel_collapsed: false,
-        admin_group_state: null,
-      },
-      { status: 200 },
-    ),
+    HttpResponse.json(currentPrefs, { status: 200 }),
   ),
   http.put(`${API_BASE_URL}/api/v1/users/me/preferences`, async ({ request }) => {
     try {
@@ -34,11 +37,18 @@ export const server = setupServer(
         panel_collapsed: boolean
         admin_group_state: Record<string, unknown> | null
       }>
-      const theme_mode = body.theme_mode ?? 'system'
-      const panel_collapsed = body.panel_collapsed ?? false
-      const admin_group_state =
-        body.admin_group_state == null ? null : (body.admin_group_state as Record<string, unknown>)
-      return HttpResponse.json({ theme_mode, panel_collapsed, admin_group_state }, { status: 200 })
+      currentPrefs = {
+        theme_mode: body.theme_mode ?? currentPrefs.theme_mode,
+        panel_collapsed:
+          typeof body.panel_collapsed === 'boolean'
+            ? body.panel_collapsed
+            : currentPrefs.panel_collapsed,
+        admin_group_state:
+          body.admin_group_state == null
+            ? currentPrefs.admin_group_state
+            : (body.admin_group_state as Record<string, unknown>),
+      }
+      return HttpResponse.json(currentPrefs, { status: 200 })
     } catch {
       return HttpResponse.json(
         { error: { code: 'BAD_REQUEST', message: 'Invalid' } },
