@@ -8,6 +8,7 @@ import { sessionQueryOptions } from '@/api/auth'
 import { dashboardRoute } from '@/routes/router'
 import { allowedViewsForRole } from '@/routes/role-menu'
 import DashboardViewSwitch from '@/routes/app/dashboard-view-switch'
+import UnauthorizedNotice from '@/features/shell/UnauthorizedNotice'
 
 export default function DashboardRoleView(): JSX.Element {
   const initialSession = dashboardRoute.useLoaderData()
@@ -43,11 +44,7 @@ export default function DashboardRoleView(): JSX.Element {
       {(() => {
         const search = location.search as unknown as { notice?: string }
         if (search?.notice === 'invalid_view') {
-          return (
-            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              The requested view is not available for your role. Showing Home instead.
-            </p>
-          )
+          return <UnauthorizedNotice />
         }
         return null
       })()}

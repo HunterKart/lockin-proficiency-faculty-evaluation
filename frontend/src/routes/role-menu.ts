@@ -127,6 +127,10 @@ export function allowedViewsForRole(role: RoleName): string[] {
   }
   // Always allow profile from account footer
   views.push('profile')
+  // Allow in-shell Contact for all except super admin
+  if (role !== 'super_admin') {
+    views.push('contact')
+  }
   return Array.from(new Set(views))
 }
 

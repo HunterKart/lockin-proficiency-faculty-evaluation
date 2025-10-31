@@ -1,9 +1,9 @@
 import type { JSX, ReactNode } from 'react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Bell } from 'lucide-react'
 
 import { useNavigate, useRouter } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { logout, type LogoutResult, type SessionResponse } from '@/api/auth'
 import RoleSidebar from '@/components/layout/RoleSidebar'
@@ -20,6 +20,7 @@ import { NotificationsOverlayProvider } from '@/features/shell/NotificationsOver
 import { publicPaths } from '@/routes/paths'
 import { clearAuthSessionCache, markLogoutPending, resetAuthEnvironment } from '@/lib/auth-cache'
 import { Button } from '@/components/ui/button'
+import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
 
 type AppShellLayoutProps = {
   session: SessionResponse
@@ -34,6 +35,25 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const router = useRouter()
+
+  const { data: prefs } = useQuery<UserPreferences>({
+    queryKey: ['users', 'preferences'],
+    queryFn: getMyPreferences,
+  })
+
+  const open = useMemo(() => {
+    // Default to expanded when not yet loaded
+    return !(prefs?.panel_collapsed ?? false)
+  }, [prefs?.panel_collapsed])
+
+  const { mutate: persistPanelCollapsed } = useMutation({
+    mutationFn: async (nextOpen: boolean) => {
+      const nextCollapsed = !nextOpen
+      const updated = await updateMyPreferences({ panel_collapsed: nextCollapsed })
+      // Optimistically update cache
+      queryClient.setQueryData<UserPreferences>(['users', 'preferences'], updated)
+    },
+  })
 
   const handleLogout = async () => {
     if (isLoggingOut) return
@@ -63,7 +83,11 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
 
   return (
     <NotificationsOverlayProvider>
-      <SidebarProvider className="[--sidebar-width:19rem] [--sidebar-width-icon:4.5rem]">
+      <SidebarProvider
+        open={open}
+        onOpenChange={(next) => persistPanelCollapsed(next)}
+        className="[--sidebar-width:19rem] [--sidebar-width-icon:4.5rem]"
+      >
         <Sidebar collapsible="icon" variant="sidebar" side="left">
           <RoleSidebar role={session.role} onLogout={handleLogout} />
           <SidebarRail className="before:absolute before:top-1/2 before:-translate-y-1/2 before:right-1 before:h-8 before:w-2.5 before:rounded-md before:bg-sidebar-border hover:before:bg-sidebar-accent" />

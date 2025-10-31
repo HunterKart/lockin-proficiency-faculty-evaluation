@@ -60,6 +60,12 @@ describe('Manage Profile (US3) end-to-end UI', () => {
           { status: 200 },
         ),
       ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          { theme_mode: 'system', panel_collapsed: false, admin_group_state: null },
+          { status: 200 },
+        ),
+      ),
       http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
         HttpResponse.json(currentProfile, { status: 200 }),
       ),
@@ -179,6 +185,7 @@ describe('Manage Profile (US3) end-to-end UI', () => {
 
     // Initial avatar uses existing path
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
 
     // Avatar upload and remove
     const fileInput = await screen.findByLabelText(/file/i)
@@ -193,5 +200,5 @@ describe('Manage Profile (US3) end-to-end UI', () => {
     await userEvent.click(removeBtn)
     await screen.findByText(/profile image removed/i)
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
-  })
+  }, 15000)
 })

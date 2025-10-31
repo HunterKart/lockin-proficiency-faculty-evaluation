@@ -19,6 +19,8 @@ from sqlalchemy import and_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
+from app.core.config import settings
+from app.core.rate_limiter import limiter
 from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
 from app.models.user import User
@@ -103,6 +105,7 @@ class EmailChangeConfirmRequest(BaseModel):
     status_code=status.HTTP_202_ACCEPTED,
     summary='Initiate email change (verification required)',
 )
+@limiter.limit(settings.rate_limit)
 async def initiate_email_change(
     request: Request,
     payload: EmailChangeInitiateRequest,

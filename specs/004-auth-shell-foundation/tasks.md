@@ -110,28 +110,28 @@ Independent Test: Open/close overlay from both triggers without navigation; empt
 Goal: Render existing public Contact inside shell; prefill name/email; include “Back to Dashboard”; reliably return to Dashboard; hidden for super admin.
 Independent Test: From shell, open Contact; fields prefilled; submit/cancel returns to Dashboard; session preserved.
 
--   [ ] T037 [P] [US6] Extract reusable contact form to `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/contact/ContactForm.tsx` from `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/routes/public/contact.tsx`.
--   [ ] T038 [US6] Implement in-shell Contact view at `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/ContactView.tsx` that uses `ContactForm` with prefilled session values and “Back to Dashboard”.
--   [ ] T039 [US6] Hide “Contact Us” in menu for super admin in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/routes/role-menu.ts`.
--   [ ] T040 [US6] Backend test: Tickets visibility RBAC (submissions visible only to super admins) in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/tests/test_tickets_visibility.py`.
+-   [x] T037 [P] [US6] Extract reusable contact form to `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/contact/ContactForm.tsx` from `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/routes/public/contact.tsx`.
+-   [x] T038 [US6] Implement in-shell Contact view at `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/ContactView.tsx` that uses `ContactForm` with prefilled session values and “Back to Dashboard”.
+-   [x] T039 [US6] Hide “Contact Us” in menu for super admin in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/routes/role-menu.ts`.
+-   [x] T040 [US6] Backend test: Tickets visibility RBAC (submissions visible only to super admins) in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/tests/test_tickets_visibility.py`.
 
 ## Phase 9: US7 (P3) Collapsible panel and admin groups remember state
 
 Goal: Side panel collapses/expands (this is already complete and already implemented/developed); admin groups remember expansion/collapsed state; persist via preferences with local fallback; collapsed mode shows current route icon highlight + tooltip.
 Independent Test: Toggle panel; reload; state persists; admin groups remember open/close; collapsed-mode indicator present.
 
--   [ ] T041 [P] [US7] Implement side panel collapse/expand with pointer cursor in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx`; persist `panel_collapsed` via preferences API.
--   [ ] T042 [US7] Persist admin group expansion state (JSON) via preferences in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx` using `admin_group_state`.
--   [ ] T043 [US7] Add collapsed-mode current route indicator (icon highlight + accessible tooltip) in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx`.
--   [ ] T044 [P] [US7] Frontend tests: collapsed indicator + group persistence in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/test/sidebar-collapsed-state.test.tsx`.
+-   [x] T041 [P] [US7] Implement side panel collapse/expand with pointer cursor in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx`; persist `panel_collapsed` via preferences API.
+-   [x] T042 [US7] Persist admin group expansion state (JSON) via preferences in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx` using `admin_group_state`.
+-   [x] T043 [US7] Add collapsed-mode current route indicator (icon highlight + accessible tooltip) in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx`.
+-   [x] T044 [P] [US7] Frontend tests: collapsed indicator + group persistence in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/test/sidebar-collapsed-state.test.tsx`.
 
 ## Final Phase: Polish & Cross‑Cutting Concerns
 
--   [ ] T045 Ensure all interactive controls use pointer cursor, disabled states are consistent in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/styles/globals.css` and related component files.
--   [ ] T046 Add short non-technical explanation component for unauthorized redirects in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/UnauthorizedNotice.tsx` and use in redirect path.
--   [ ] T047 Wire “Log out” control at bottom of panel in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx` to reuse existing sign-out and navigate to `/login`.
--   [ ] T048 Add SlowAPI rate limiting to password change and email-change-initiate endpoints in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/auth.py` and `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py`.
--   [ ] T049 Backend tests: error responses include `requestId` and leak no internals in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/tests/test_error_handling.py`.
+-   [x] T045 Ensure all interactive controls use pointer cursor, disabled states are consistent in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/styles/globals.css` and related component files.
+-   [x] T046 Add short non-technical explanation component for unauthorized redirects in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/features/shell/UnauthorizedNotice.tsx` and use in redirect path.
+-   [x] T047 Wire “Log out” control at bottom of panel in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/frontend/src/components/layout/AuthShell.tsx` to reuse existing sign-out and navigate to `/login`.
+-   [x] T048 Add SlowAPI rate limiting to password change and email-change-initiate endpoints in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/auth.py` and `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/app/api/v1/endpoints/users.py`.
+-   [x] T049 Backend tests: error responses include `requestId` and leak no internals in `/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/backend/tests/test_error_handling.py`.
 
 ---
 
