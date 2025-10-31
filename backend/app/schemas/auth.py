@@ -1,6 +1,9 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.role import RoleName
+from app.schemas.common import CamelCaseModel
 
 
 class LoginRequest(BaseModel):
@@ -75,8 +78,115 @@ class PinVerifyRequest(BaseModel):
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr = Field(..., description='Account email address for password reset')
+    verification_token: str | None = Field(
+        default=None,
+        alias='verificationToken',
+        description='Turnstile verification token when human verification is required',
+        min_length=1,
+    )
+    idempotency_key: str | None = Field(
+        default=None,
+        alias='idempotencyKey',
+        description='Client-provided token to avoid double-counting attempts',
+        min_length=1,
+    )
 
-    model_config = ConfigDict(str_strip_whitespace=True)
+    model_config = ConfigDict(str_strip_whitespace=True, populate_by_name=True)
+
+
+class ForgotPasswordCooldownHint(CamelCaseModel):
+    active: bool = Field(
+        default=False, description='Whether a cooldown is active for this identifier'
+    )
+    seconds_remaining: int | None = Field(
+        default=None,
+        alias='secondsRemaining',
+        ge=0,
+        description='Seconds remaining before another request is allowed',
+    )
+    ends_at: datetime | None = Field(
+        default=None,
+        alias='endsAt',
+        description='ISO timestamp for when the cooldown ends',
+    )
+
+
+class ForgotPasswordDailyHint(CamelCaseModel):
+    limit_reached: bool = Field(
+        default=False,
+        alias='limitReached',
+        description='Whether the rolling daily limit has been reached',
+    )
+    next_allowed_at: datetime | None = Field(
+        default=None,
+        alias='nextAllowedAt',
+        description='Absolute time when a new request can proceed after the daily window advances',
+    )
+
+
+class ForgotPasswordVerificationHint(CamelCaseModel):
+    required: bool = Field(default=False, description='Whether human verification is required')
+    passed: bool | None = Field(
+        default=None,
+        description='Whether the current verification token passed',
+    )
+    provider: str | None = Field(
+        default=None,
+        description='Verification provider identifier (e.g., turnstile)',
+    )
+    error: str | None = Field(
+        default=None,
+        description='Optional error code describing why verification failed',
+    )
+
+
+class ForgotPasswordIPBackstopHint(CamelCaseModel):
+    status: str = Field(
+        default='none',
+        description='IP backstop status: none, friction, or deferred',
+    )
+    retry_after_seconds: int | None = Field(
+        default=None,
+        alias='retryAfterSeconds',
+        ge=0,
+        description='Seconds until the IP backstop allows new attempts when deferred',
+    )
+
+
+class ForgotPasswordPolicyHints(CamelCaseModel):
+    accepted: bool = Field(
+        default=False, description='Whether the request was accepted for dispatch'
+    )
+    attempt_index: int | None = Field(
+        default=None,
+        alias='attemptIndex',
+        ge=1,
+        description='Attempt index within the rolling window if applicable',
+    )
+    cooldown: ForgotPasswordCooldownHint = Field(default_factory=ForgotPasswordCooldownHint)
+    daily: ForgotPasswordDailyHint = Field(default_factory=ForgotPasswordDailyHint)
+    verification: ForgotPasswordVerificationHint = Field(
+        default_factory=ForgotPasswordVerificationHint
+    )
+    ip_backstop: ForgotPasswordIPBackstopHint = Field(
+        default_factory=ForgotPasswordIPBackstopHint,
+        alias='ipBackstop',
+    )
+
+
+class ForgotPasswordResponse(CamelCaseModel):
+    message: str = Field(
+        default='If an account exists for that identifier, instructions will be sent shortly.',
+        description='User-safe message explaining the neutral outcome',
+    )
+    policy: ForgotPasswordPolicyHints = Field(
+        ..., description='Machine-readable hints for rendering client UX states'
+    )
+    request_id: str | None = Field(
+        default=None,
+        alias='requestId',
+        description='Request identifier for troubleshooting',
+    )
 
 
 class ResetPasswordRequest(BaseModel):

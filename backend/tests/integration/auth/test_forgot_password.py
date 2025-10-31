@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.services.auth.audit import AuthAuditAction
+from app.services.auth.forgot_policy import ForgotPasswordPolicyService
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -50,6 +53,8 @@ async def test_forgot_password_known_user_sends_email_and_logs_event(
     )
 
     assert response.status_code == status.HTTP_202_ACCEPTED
+    body = response.json()
+    assert body['policy']['accepted'] is True
     assert calls and calls[0]['recipient'] == user.email
     assert calls[0]['token']
 
@@ -77,6 +82,8 @@ async def test_forgot_password_unknown_email_neutral_response_no_side_effects(
     )
 
     assert response.status_code == status.HTTP_202_ACCEPTED
+    body = response.json()
+    assert body['policy']['accepted'] is True
     assert not calls
 
     result = await db_session.execute(
@@ -91,23 +98,47 @@ async def test_forgot_password_rate_limit_blocks_additional_sends(
     db_session: AsyncSession,
     student_user: tuple[User, str],
     monkeypatch: pytest.MonkeyPatch,
+    forgot_policy_service: ForgotPasswordPolicyService,
 ) -> None:
     user, _password = student_user
     calls: list[EmailCall] = []
     _patch_email_sender(monkeypatch, calls)
 
-    for _attempt in range(4):
-        response = await api_client.post(
-            '/api/v1/auth/forgot-password',
-            json={'email': user.email},
-            headers={'X-Forwarded-For': '198.51.100.30'},
-        )
-        assert response.status_code == status.HTTP_202_ACCEPTED
+    forgot_policy_service._cooldown_seconds = 2
 
-    assert len(calls) == 3
+    first = await api_client.post(
+        '/api/v1/auth/forgot-password',
+        json={'email': user.email},
+        headers={'X-Forwarded-For': '198.51.100.30'},
+    )
+    assert first.status_code == status.HTTP_202_ACCEPTED
+    assert first.json()['policy']['accepted'] is True
+    assert len(calls) == 1
+
+    second = await api_client.post(
+        '/api/v1/auth/forgot-password',
+        json={'email': user.email},
+        headers={'X-Forwarded-For': '198.51.100.30'},
+    )
+    assert second.status_code == status.HTTP_202_ACCEPTED
+    policy = second.json()['policy']
+    assert policy['accepted'] is False
+    assert policy['cooldown']['active'] is True
+    assert len(calls) == 1
+
+    await asyncio.sleep(2.5)
+
+    third = await api_client.post(
+        '/api/v1/auth/forgot-password',
+        json={'email': user.email},
+        headers={'X-Forwarded-For': '198.51.100.30'},
+    )
+    assert third.status_code == status.HTTP_202_ACCEPTED
+    assert third.json()['policy']['accepted'] is True
+    assert len(calls) == 2
 
     result = await db_session.execute(
         select(AuditLog).where(AuditLog.action == AuthAuditAction.FORGOT_PASSWORD_SENT.value)
     )
     records = result.scalars().all()
-    assert len(records) == 3
+    assert len(records) == 2
