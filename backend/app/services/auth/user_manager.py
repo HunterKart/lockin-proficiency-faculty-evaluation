@@ -20,6 +20,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.identifiers import normalize_email
 from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
 from app.models.user import User, UserStatus
@@ -27,6 +28,7 @@ from app.models.verification_token import VerificationIntent, VerificationToken
 from app.services.auth import session_store as session_store_module
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.email import get_auth_email_sender
+from app.services.auth.forgot_policy import ForgotPasswordPolicyService
 from app.services.auth.session_store import AuthSessionStore
 from app.services.auth.strategy import AuthSessionStrategy
 
@@ -356,6 +358,17 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
                 details=details,
             ),
         )
+
+        if settings.auth_forgot_policy_enabled:
+            identifier = normalize_email(user.email)
+            try:
+                policy_service = ForgotPasswordPolicyService()
+                await policy_service.mark_reset_completed(identifier)
+            except Exception as exc:  # pragma: no cover - defensive logging
+                logger.warning(
+                    'forgot_password.cooldown_restart_failed',
+                    extra={'user_id': user.id, 'reason': str(exc)},
+                )
 
     async def on_after_request_verify(
         self, user: User, token: str, request: Request | None = None

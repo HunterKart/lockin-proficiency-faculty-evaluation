@@ -10,6 +10,7 @@ import ForgotPasswordRoute from '@/routes/public/forgot-password'
 import { server } from './msw/server'
 
 const navigateMock = vi.fn()
+const SUCCESS_MESSAGE = 'If the email is registered, you will receive reset instructions shortly.'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -20,6 +21,23 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigateMock,
 }))
 
+vi.mock('@marsidev/react-turnstile', () => ({
+  Turnstile: () => <div data-testid="turnstile" />,
+}))
+
+const basePolicy = {
+  accepted: true,
+  attemptIndex: 1,
+  cooldown: {
+    active: true,
+    secondsRemaining: 900,
+    endsAt: new Date(Date.now() + 900_000).toISOString(),
+  },
+  daily: { limitReached: false, nextAllowedAt: null },
+  verification: { required: false, passed: null, provider: null, error: null },
+  ipBackstop: { status: 'none', retryAfterSeconds: null },
+}
+
 describe('ForgotPassword integration', () => {
   beforeEach(() => {
     navigateMock.mockReset()
@@ -28,7 +46,14 @@ describe('ForgotPassword integration', () => {
   it('shows neutral confirmation when the request succeeds', async () => {
     server.use(
       http.post('http://localhost:8000/api/v1/auth/forgot-password', async () =>
-        HttpResponse.json({}, { status: 202 }),
+        HttpResponse.json(
+          {
+            message: SUCCESS_MESSAGE,
+            requestId: 'req-1',
+            policy: basePolicy,
+          },
+          { status: 202 },
+        ),
       ),
     )
 

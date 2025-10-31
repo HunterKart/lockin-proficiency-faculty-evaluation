@@ -1,7 +1,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, Request, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from fastapi_users import exceptions as user_exceptions
 from fastapi_users.exceptions import InvalidPasswordException
 from pydantic import BaseModel, Field
@@ -9,22 +9,32 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import neutral_auth_error_response
 from app.core.config import settings
+from app.core.identifiers import normalize_email
 from app.core.rate_limiter import limiter
 from app.models.user import User
 from app.schemas.auth import (
+    ForgotPasswordPolicyHints,
     ForgotPasswordRequest,
+    ForgotPasswordResponse,
     ResetPasswordRequest,
     ResetPasswordValidateRequest,
 )
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.dependencies import require_session_user
-from app.services.auth.throttling import AuthThrottlingService, get_auth_throttling_service
+from app.services.auth.forgot_policy import (
+    ForgotPasswordPolicyService,
+    get_forgot_password_policy_service,
+)
 from app.services.auth.user_manager import (
     ResetPasswordReuseError,
     ResetTokenAlreadyUsedError,
     ResetTokenExpiredError,
     UserManager,
     get_user_manager,
+)
+from app.services.security.verification_provider import (
+    TurnstileVerificationService,
+    get_turnstile_verification_service,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,35 +52,41 @@ async def forgot_password(
     request: Request,
     payload: ForgotPasswordRequest,
     user_manager: UserManager = Depends(get_user_manager),  # noqa: B008
-    throttling: AuthThrottlingService = Depends(get_auth_throttling_service),  # noqa: B008
-) -> Response:
-    """Handle forgot-password submissions with neutral response."""
+    policy: ForgotPasswordPolicyService = Depends(get_forgot_password_policy_service),  # noqa: B008
+    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
+) -> JSONResponse:
+    """Handle forgot-password submissions with neutral response and policy hints."""
 
     request_id = getattr(request.state, 'request_id', None)
-    email = payload.email
+    ip = _client_ip(request)
+    normalized_identifier = normalize_email(payload.email)
 
-    try:
-        user = await user_manager.get_by_email(email)
-    except user_exceptions.UserNotExists:
-        return Response(status_code=status.HTTP_202_ACCEPTED)
+    idempotency_key = payload.idempotency_key or request.headers.get('Idempotency-Key')
+    if idempotency_key:
+        idempotency_key = idempotency_key.strip() or None
 
-    allowed = await throttling.register_reset_email_request(user.id)
-    if not allowed:
-        logger.info(
-            'forgot_password.rate_limited',
-            extra={'user_id': user.id, 'request_id': request_id},
-        )
-        return Response(status_code=status.HTTP_202_ACCEPTED)
+    if not settings.auth_forgot_policy_enabled:
+        await _legacy_dispatch(user_manager, payload.email, request, request_id)
+        response = ForgotPasswordResponse(policy=policy_passthrough_hints())
+        response = response.model_copy(update={'request_id': request_id})
+        payload = response.model_dump(by_alias=True, mode='json')
+        return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=payload)
 
-    try:
-        await user_manager.forgot_password(user, request)
-    except user_exceptions.UserInactive:
-        logger.info(
-            'forgot_password.inactive_user',
-            extra={'user_id': user.id, 'request_id': request_id},
-        )
-        return Response(status_code=status.HTTP_202_ACCEPTED)
-    return Response(status_code=status.HTTP_202_ACCEPTED)
+    result = await policy.process_request(
+        normalized_identifier,
+        ip_address=ip,
+        idempotency_key=idempotency_key,
+        verification_token=payload.verification_token,
+        verify=verifier.verify,
+    )
+
+    response = result.response.model_copy(update={'request_id': request_id}, deep=True)
+
+    if result.dispatch:
+        await _dispatch_reset_payload(user_manager, payload.email, request, request_id)
+
+    payload = response.model_dump(by_alias=True, mode='json')
+    return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=payload)
 
 
 @router.post(
@@ -217,6 +233,10 @@ def _client_ip(request: Request) -> str:
     return ''
 
 
+def policy_passthrough_hints() -> ForgotPasswordPolicyHints:
+    return ForgotPasswordPolicyHints(accepted=True, attempt_index=1)
+
+
 class PasswordChangeRequest(BaseModel):
     current_password: str = Field(..., min_length=1)
     new_password: str = Field(..., min_length=8, max_length=16)
@@ -297,3 +317,43 @@ async def _log_reset_event(
         details=details,
     )
     await log_auth_event(session, event)
+
+
+async def _legacy_dispatch(
+    user_manager: UserManager,
+    email: str,
+    request: Request,
+    request_id: str | None,
+) -> None:
+    try:
+        user = await user_manager.get_by_email(email)
+    except user_exceptions.UserNotExists:
+        return
+
+    try:
+        await user_manager.forgot_password(user, request)
+    except user_exceptions.UserInactive:
+        logger.info(
+            'forgot_password.inactive_user',
+            extra={'user_id': user.id, 'request_id': request_id},
+        )
+
+
+async def _dispatch_reset_payload(
+    user_manager: UserManager,
+    email: str,
+    request: Request,
+    request_id: str | None,
+) -> None:
+    try:
+        user = await user_manager.get_by_email(email)
+    except user_exceptions.UserNotExists:
+        return
+
+    try:
+        await user_manager.forgot_password(user, request)
+    except user_exceptions.UserInactive:
+        logger.info(
+            'forgot_password.inactive_user',
+            extra={'user_id': user.id, 'request_id': request_id},
+        )

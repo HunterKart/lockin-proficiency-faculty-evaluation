@@ -24,6 +24,46 @@ export type LoginRequestPayload = {
 
 export type ForgotPasswordPayload = {
   email: string
+  verificationToken?: string
+  idempotencyKey?: string
+}
+
+export type ForgotPasswordCooldownHint = {
+  active: boolean
+  secondsRemaining: number | null
+  endsAt: string | null
+}
+
+export type ForgotPasswordDailyHint = {
+  limitReached: boolean
+  nextAllowedAt: string | null
+}
+
+export type ForgotPasswordVerificationHint = {
+  required: boolean
+  passed: boolean | null
+  provider: string | null
+  error: string | null
+}
+
+export type ForgotPasswordIPBackstopHint = {
+  status: 'none' | 'friction' | 'deferred'
+  retryAfterSeconds: number | null
+}
+
+export type ForgotPasswordPolicyHints = {
+  accepted: boolean
+  attemptIndex: number | null
+  cooldown: ForgotPasswordCooldownHint
+  daily: ForgotPasswordDailyHint
+  verification: ForgotPasswordVerificationHint
+  ipBackstop: ForgotPasswordIPBackstopHint
+}
+
+export type ForgotPasswordResponse = {
+  message: string
+  policy: ForgotPasswordPolicyHints
+  requestId: string | null
 }
 
 export type ResetPasswordPayload = {
@@ -100,9 +140,15 @@ export async function verifyPin(payload: PinVerifyPayload): Promise<LoginSuccess
   }
 }
 
-export async function requestPasswordReset(payload: ForgotPasswordPayload): Promise<void> {
+export async function requestPasswordReset(
+  payload: ForgotPasswordPayload,
+): Promise<ForgotPasswordResponse> {
   try {
-    await apiClient.post('/api/v1/auth/forgot-password', payload)
+    const response = await apiClient.post<ForgotPasswordResponse>(
+      '/api/v1/auth/forgot-password',
+      payload,
+    )
+    return response.data
   } catch (error) {
     throw toApiError(error)
   }
