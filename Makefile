@@ -7,7 +7,7 @@ BACKEND_VENV_BIN := backend/.venv/bin
 FRONTEND_DIR := frontend
 MYSQL_ROOT_PASSWORD ?= root
 
-.PHONY: help setup compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci
+.PHONY: help setup compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci alembic-check
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -48,10 +48,19 @@ fmt-check: ## Check formatting without modifying files
 	$(BACKEND_VENV_BIN)/ruff format --check backend
 	npm --prefix $(FRONTEND_DIR) run format
 
+alembic-check: ## Ensure the Alembic graph has a single head revision
+	@output="$$( $(BACKEND_VENV_BIN)/alembic -c backend/alembic.ini heads )"; \
+	count="$$(printf '%s\n' "$$output" | sed '/^\s*$$/d' | wc -l)"; \
+	if [ "$$count" -ne 1 ]; then \
+	  echo 'Alembic head check failed. Expected exactly one head, found' "$$count"; \
+	  printf '%s\n' "$$output"; \
+	  exit 1; \
+	fi
+
 migrate: ## Run Alembic migrations locally
 	cd backend && source .venv/bin/activate && alembic upgrade head
 
-ci: fmt-check lint typecheck test ## Run the CI suite locally
+ci: fmt-check lint typecheck test alembic-check ## Run the CI suite locally
 
 build: ## Build/update Docker dev images
 	docker compose -f $(COMPOSE_DEV) build

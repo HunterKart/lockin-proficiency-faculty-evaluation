@@ -40,6 +40,7 @@ Notes:
 -   Dev servers: `make dev-backend`, `make dev-frontend`
 -   Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`
 -   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
+-   Graph check: `make alembic-check`
 -   DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
 
 ## Tech Stack Snapshot (align work to these)
@@ -110,6 +111,7 @@ Don’t
 -   **Ruff import order**: back-end files must keep imports grouped `stdlib → third-party → first-party`. Run `ruff check --select I` (or `make lint`) after touching auth services/migrations to stay aligned with the canonical layout.
 -   **pip / pip-tools pin**: local `make setup` and GitHub Actions both install `pip==25.0.1` with `pip-tools==7.5.1`. Keep that combo until a newer `pip-tools` release restores compatibility with pip 25.1+; upgrading only one side breaks `pip-sync`.
 -   **Alembic revision ID length (MySQL)**: The `alembic_version.version_num` column is typically `VARCHAR(32)` in MySQL. Keep Alembic `revision` identifiers ≤ 32 characters (e.g., `0011_user_prefs_profile_image`) to avoid `Data too long for column 'version_num'` errors during `alembic upgrade`. Prefer shortening the slug instead of altering the `alembic_version` column.
+-   **Alembic migrations**: Treat migrations as append-only history. Do not edit or rename existing revisions, and ensure every `down_revision` matches an actual revision id on disk. When seeding data inside a migration, embed deterministic payloads (no imports from app modules) and guard for idempotency. Run `make alembic-check` (single-head guard) before pushing new revisions.
 
 ## Quick File Map
 

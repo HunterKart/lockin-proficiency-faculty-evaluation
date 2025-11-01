@@ -12,24 +12,35 @@ from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Request, UploadFile, status
+from fastapi.responses import JSONResponse
 from PIL import Image
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel
 from sqlalchemy import and_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
 from app.core.config import settings
+from app.core.identifiers import normalize_email
 from app.core.rate_limiter import limiter
 from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
 from app.models.user import User
 from app.models.user_preferences import ThemeMode, UserPreferences
 from app.models.verification_token import VerificationIntent, VerificationToken
+from app.schemas.auth import EmailChangeResponse, EmailChangeStartRequest, ForgotPasswordPolicyHints
 from app.schemas.user import UserRead, UserUpdate
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.email import MailSenderUnavailableError, get_auth_email_sender
+from app.services.auth.email_change_policy import (
+    EmailChangePolicyService,
+    get_email_change_policy_service,
+)
 from app.services.auth.user_manager import UserManager, get_user_manager
+from app.services.security.verification_provider import (
+    TurnstileVerificationService,
+    get_turnstile_verification_service,
+)
 
 router = APIRouter(prefix='/users', tags=['users'])
 logger = logging.getLogger(__name__)
@@ -90,30 +101,26 @@ async def update_current_user(
     return UserRead.model_validate(user)
 
 
-class EmailChangeInitiateRequest(BaseModel):
-    old_email: EmailStr = Field(..., alias='old_email')
-    new_email: EmailStr = Field(..., alias='new_email')
-    current_password: str
-
-
 class EmailChangeConfirmRequest(BaseModel):
     token: str
 
 
 @router.post(
     '/me/email/change-initiate',
+    response_model=EmailChangeResponse,
     status_code=status.HTTP_202_ACCEPTED,
     summary='Initiate email change (verification required)',
 )
-@limiter.limit(settings.rate_limit)
+@limiter.limit(settings.auth_email_change_rate_limit)
 async def initiate_email_change(
     request: Request,
-    payload: EmailChangeInitiateRequest,
-    background_tasks: BackgroundTasks,
+    payload: EmailChangeStartRequest,
     user: User = Depends(require_session_user),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
     user_manager: UserManager = Depends(get_user_manager),  # noqa: B008
-) -> None:
+    policy: EmailChangePolicyService = Depends(get_email_change_policy_service),  # noqa: B008
+    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
+) -> JSONResponse:
     request_id = getattr(request.state, 'request_id', None)
     db_user = await session.get(User, user.id)
     if db_user is None:
@@ -124,12 +131,15 @@ async def initiate_email_change(
             request_id=request_id,
         )
     user = db_user
-    old_email = str(payload.old_email).strip().lower()
-    new_email = str(payload.new_email).strip().lower()
     user_id = db_user.id
+    current_email = normalize_email(user.email) if user.email else None
+    provided_old_email = (
+        normalize_email(str(payload.old_email)) if payload.old_email is not None else None
+    )
+    new_email = normalize_email(str(payload.new_email))
 
-    # Verify old_email matches current
-    if old_email != (user.email or '').lower():
+    # Verify old_email matches current unless no email on file
+    if current_email and provided_old_email != current_email:
         return error_response(
             status_code=status.HTTP_400_BAD_REQUEST,
             code='EMAIL_OLD_MISMATCH',
@@ -138,7 +148,7 @@ async def initiate_email_change(
         )
 
     # Reject if same as current
-    if new_email == (user.email or '').lower():
+    if current_email and new_email == current_email:
         return error_response(
             status_code=status.HTTP_400_BAD_REQUEST,
             code='EMAIL_SAME_AS_CURRENT',
@@ -175,63 +185,94 @@ async def initiate_email_change(
             request_id=request_id,
         )
 
-    # Mark prior pending email-change tokens as used to ensure a single pending request.
-    await session.execute(
-        update(VerificationToken)
-        .where(
-            VerificationToken.user_id == user.id,
-            VerificationToken.intent == VerificationIntent.VERIFY_EMAIL,
-            VerificationToken.used_at.is_(None),
+    ip_address = _client_ip(request)
+    idempotency_key = payload.idempotency_key or request.headers.get('Idempotency-Key')
+    if idempotency_key:
+        idempotency_key = idempotency_key.strip() or None
+
+    policy_hints: ForgotPasswordPolicyHints
+
+    if settings.auth_email_change_policy_enabled:
+        result = await policy.process_request(
+            new_email,
+            ip_address=ip_address or None,
+            idempotency_key=idempotency_key,
+            verification_token=payload.verification_token,
+            verify=verifier.verify,
         )
-        .values(used_at=now())
+        policy_hints = result.response.policy
+        if not result.dispatch:
+            response = EmailChangeResponse(policy=policy_hints, request_id=request_id)
+            return JSONResponse(
+                status_code=status.HTTP_202_ACCEPTED,
+                content=response.model_dump(by_alias=True, mode='json'),
+            )
+    else:
+        policy_hints = ForgotPasswordPolicyHints(accepted=True, attempt_index=1)
+
+    if policy_hints.accepted:
+        # Mark prior pending email-change tokens as used to ensure a single pending request.
+        await session.execute(
+            update(VerificationToken)
+            .where(
+                VerificationToken.user_id == user.id,
+                VerificationToken.intent == VerificationIntent.VERIFY_EMAIL,
+                VerificationToken.used_at.is_(None),
+            )
+            .values(used_at=now())
+        )
+
+        expires_at = now() + timedelta(minutes=60)
+        record = VerificationToken(
+            user_id=user.id,
+            university_id=user.university_id,
+            intent=VerificationIntent.VERIFY_EMAIL,
+            jti=str(uuid4()),
+            expires_at=expires_at,
+            metadata_json={'new_email': new_email},
+        )
+        session.add(record)
+        await session.flush()
+
+        # Send verification email with the token id to the new email address
+        try:
+            sender = get_auth_email_sender()
+            # Send synchronously to match forgot-password behavior and surface failures
+            await sender.send_email_change_verification(
+                recipient=new_email, token=record.id, new_email=new_email, background_tasks=None
+            )
+        except MailSenderUnavailableError as exc:
+            await session.rollback()
+            logger.warning(
+                'email_change.mail_unavailable',
+                extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
+            )
+            return error_response(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                code='EMAIL_DELIVERY_FAILED',
+                message='We could not send the verification email. Try again later.',
+                request_id=request_id,
+            )
+        except Exception as exc:  # pragma: no cover - defensive: do not fail the request
+            await session.rollback()
+            logger.warning(
+                'email_change.email_send_failed',
+                extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
+            )
+            return error_response(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                code='EMAIL_DELIVERY_FAILED',
+                message='We could not send the verification email. Try again later.',
+                request_id=request_id,
+            )
+
+        await session.commit()
+
+    response = EmailChangeResponse(policy=policy_hints, request_id=request_id)
+    return JSONResponse(
+        status_code=status.HTTP_202_ACCEPTED,
+        content=response.model_dump(by_alias=True, mode='json'),
     )
-
-    expires_at = now() + timedelta(minutes=60)
-    record = VerificationToken(
-        user_id=user.id,
-        university_id=user.university_id,
-        intent=VerificationIntent.VERIFY_EMAIL,
-        jti=str(uuid4()),
-        expires_at=expires_at,
-        metadata_json={'new_email': new_email},
-    )
-    session.add(record)
-    await session.flush()
-
-    # Send verification email with the token id to the new email address
-    try:
-        sender = get_auth_email_sender()
-        # Send synchronously to match forgot-password behavior and surface failures
-        await sender.send_email_change_verification(
-            recipient=new_email, token=record.id, new_email=new_email, background_tasks=None
-        )
-    except MailSenderUnavailableError as exc:
-        await session.rollback()
-        logger.warning(
-            'email_change.mail_unavailable',
-            extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
-        )
-        return error_response(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            code='EMAIL_DELIVERY_FAILED',
-            message='We could not send the verification email. Try again later.',
-            request_id=request_id,
-        )
-    except Exception as exc:  # pragma: no cover - defensive: do not fail the request
-        await session.rollback()
-        logger.warning(
-            'email_change.email_send_failed',
-            extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
-        )
-        return error_response(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            code='EMAIL_DELIVERY_FAILED',
-            message='We could not send the verification email. Try again later.',
-            request_id=request_id,
-        )
-
-    await session.commit()
-    return None
 
 
 @router.post(
@@ -244,6 +285,7 @@ async def confirm_email_change(
     payload: EmailChangeConfirmRequest,
     user: User = Depends(require_session_user),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
+    policy: EmailChangePolicyService = Depends(get_email_change_policy_service),  # noqa: B008
 ) -> dict[str, str]:
     request_id = getattr(request.state, 'request_id', None)
     db_user = await session.get(User, user.id)
@@ -303,8 +345,12 @@ async def confirm_email_change(
 
     user.email = new_email
     token.used_at = current_time
+    if not user.is_verified:
+        user.is_verified = True
     session.add_all([user, token])
     await session.commit()
+    if settings.auth_email_change_policy_enabled:
+        await policy.mark_action_completed(normalize_email(new_email))
     return {'email': new_email}
 
 
@@ -334,6 +380,12 @@ async def email_change_status(
     if token and token.metadata_json and 'new_email' in token.metadata_json:
         return {'pending': True, 'new_email': token.metadata_json.get('new_email')}
     return {'pending': False}
+
+
+def _client_ip(request: Request) -> str | None:
+    if request.client:
+        return request.client.host or None
+    return None
 
 
 class PreferencesRead(BaseModel):
