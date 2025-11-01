@@ -57,7 +57,9 @@
 - [ ] T015 [US1] Implement Super Admin requests workbench (tabs, filters, pagination) in `frontend/src/features/super-admin/registration/requests-workbench.tsx`
 - [ ] T016 [US1] Build request detail modal with decision forms and attachment list in `frontend/src/features/super-admin/registration/request-detail-modal.tsx`
 - [ ] T017 [US1] Implement public registration form with attachment uploader in `frontend/src/routes/public/signup/register-university.tsx`
-- [ ] T018 [US1] Wire polling-based notification hook and toast integration in `frontend/src/features/super-admin/notifications/use-super-admin-notifications.ts`
+ - [ ] T018 [US1] Wire polling-based notification hook and toast integration in `frontend/src/features/super-admin/notifications/use-super-admin-notifications.ts`
+ - [ ] T085 [US1] Implement empty-state messages in requests workbench (guidance copy) in `frontend/src/features/super-admin/registration/requests-workbench.tsx`
+ - [ ] T086 [P] [US1] Add empty-state UI tests for requests workbench in `frontend/src/test/features/super-admin/requests-empty-state.test.tsx`
  - [ ] T069 [US1] Add registrant confirmation email template `backend/app/services/registration/_assets/confirmation_email.html` with two-business-day expectation
  - [ ] T070 [US1] Integrate confirmation email send + audit on submission in `backend/app/services/registration/intake.py`
  - [ ] T071 [US1] Add approval email template `backend/app/services/registration/_assets/approval_email.html` and rejection template `backend/app/services/registration/_assets/rejection_email.html`
@@ -88,7 +90,7 @@
 - [ ] T023 [US2] Register claim sweeper with RQ scheduler (update `backend/app/main.py` and `infra/docker-compose.dev.yml` as needed)
 - [ ] T024 [US2] Emit claim expiry notifications in `backend/app/services/registration/notifications.py`
 - [ ] T025 [US2] Create heartbeat hook and timer logic in `frontend/src/features/super-admin/registration/use-claim-heartbeat.ts`
-- [ ] T026 [US2] Update request modal to handle disabled controls and reclaim prompts in `frontend/src/features/super-admin/registration/request-detail-modal.tsx`
+ - [ ] T026 [US2] Update request modal to handle disabled controls and reclaim prompts in `frontend/src/features/super-admin/registration/request-detail-modal.tsx`
  - [ ] T076 [US2] Extend audit logging for claim expiry notifications (success/failure) in `backend/app/services/registration/notifications.py`
 
 **Checkpoint**: Claim lifecycle resilient to inactivity.
@@ -114,9 +116,11 @@
 - [ ] T032 [US3] Implement activation mail sender in `backend/app/services/registration/email.py`
 - [ ] T033 [US3] Update `backend/app/models/verification_token.py` and related schemas to support `UNIVERSITY_ACTIVATION`
 - [ ] T034 [US3] Build activation route UI in `frontend/src/routes/public/signup/university-activation.tsx`
-- [ ] T035 [US3] Add public API client helpers for activation flows in `frontend/src/api/public.ts`
+ - [ ] T035 [US3] Add public API client helpers for activation flows in `frontend/src/api/public.ts`
  - [ ] T077 [US3] Audit activation completion and resend events in `backend/app/services/registration/activation.py`
  - [ ] T078 [US3] Surface non-blocking email failure feedback for resend in `frontend/src/routes/public/signup/university-activation.tsx`
+ - [ ] T096 [US3] Redirect to role dashboard after successful PIN setup in `frontend/src/routes/public/signup/university-activation.tsx`
+ - [ ] T097 [P] [US3] Add routing tests asserting post-activation redirect in `frontend/src/test/routes/public/university-activation-routing.test.tsx`
 
 **Checkpoint**: Approval completes with secure activation loop.
 
@@ -137,8 +141,9 @@
 
 - [ ] T038 [US4] Extend status endpoint logic in `backend/app/api/v1/endpoints/public_university_registration.py` to use hashed lookup tokens and resubmission chains
 - [ ] T039 [US4] Update intake service token issuance and self-linking in `backend/app/services/registration/intake.py`
-- [ ] T040 [US4] Implement status-aware UI (state banners + resubmit toggle) in `frontend/src/routes/public/signup/register-university.tsx` and supporting hook `frontend/src/routes/public/signup/use-registration-status.ts`
+ - [ ] T040 [US4] Implement status-aware UI (state banners + resubmit toggle) in `frontend/src/routes/public/signup/register-university.tsx` and supporting hook `frontend/src/routes/public/signup/use-registration-status.ts`
  - [ ] T079 [US4] Ensure rejected state shows reason and re-enables form; add tests in `frontend/src/test/routes/public/register-university-status.test.tsx`
+ - [ ] T099 [US4] Apply slowapi rate limiting to status and resend endpoints and add throttling tests in `backend/tests/integration/public/test_rate_limits.py`
 
 **Checkpoint**: Public intake experience guides registrants clearly.
 
@@ -160,9 +165,10 @@
 - [ ] T043 [US5] Implement dashboard summary service aggregating counts in `backend/app/services/registration/dashboard.py`
 - [ ] T044 [US5] Expose dashboard summary endpoint in `backend/app/api/v1/endpoints/super_admin_dashboard.py`
 - [ ] T045 [US5] Build dashboard cards and tables with TanStack Query polling in `frontend/src/features/super-admin/dashboard/dashboard-home.tsx`
-- [ ] T046 [US5] Connect dashboard route to summary hook in `frontend/src/routes/app/dashboard-role.tsx`
+ - [ ] T046 [US5] Connect dashboard route to summary hook in `frontend/src/routes/app/dashboard-role.tsx`
  - [ ] T080 [P] [US5] UI responsiveness: enforce ≈25/≈15/≈10 rows and stacked layout on dashboard tables in `frontend/src/features/super-admin/dashboard/dashboard-home.tsx` with tests `frontend/src/test/features/super-admin/dashboard-responsive.test.tsx`
  - [ ] T081 [US5] Centralize polling intervals (15s dashboard/notifications; 30s workbench idle) at `frontend/src/lib/constants/polling.ts` and refactor hooks to consume it
+ - [ ] T102 [P] [US5] Add notifications polling interval test in `frontend/src/test/features/super-admin/notifications-polling.test.ts`
 
 **Checkpoint**: Dashboard delivers situational awareness without manual refresh.
 
@@ -186,8 +192,10 @@
 - [ ] T051 [US6] Ensure audit + notification hooks fire for user actions in `backend/app/services/registration/notifications.py`
 - [ ] T052 [US6] Add Axios client helpers for user admin in `frontend/src/api/admin/users.ts`
 - [ ] T053 [US6] Build user management page with role tabs and filters in `frontend/src/features/super-admin/users/user-management-page.tsx`
-- [ ] T054 [US6] Implement archive confirmation dialog component in `frontend/src/features/super-admin/users/user-archive-dialog.tsx`
+ - [ ] T054 [US6] Implement archive confirmation dialog component in `frontend/src/features/super-admin/users/user-archive-dialog.tsx`
  - [ ] T082 [US6] Audit user create/edit/archive outcomes and email failures in `backend/app/services/super_admin/users.py`
+ - [ ] T090 [P] [US6] Add empty-state UI tests for Users page in `frontend/src/test/features/super-admin/users-empty-state.test.tsx`
+ - [ ] T089 [US6] Implement empty-state messages in Users page in `frontend/src/features/super-admin/users/user-management-page.tsx`
 
 **Checkpoint**: User lifecycle managed safely and auditable.
 
@@ -208,8 +216,10 @@
 
 - [ ] T057 [US7] Implement system log query service in `backend/app/services/super_admin/system_logs.py`
 - [ ] T058 [US7] Add system log endpoints to `backend/app/api/v1/endpoints/super_admin_system_logs.py`
-- [ ] T059 [US7] Build system logs page with filters, pagination, and archive toggle in `frontend/src/features/super-admin/system-logs/system-logs-page.tsx`
+ - [ ] T059 [US7] Build system logs page with filters, pagination, and archive toggle in `frontend/src/features/super-admin/system-logs/system-logs-page.tsx`
  - [ ] T083 [P] [US7] Backend tests verifying required identifiers on newly added audit events in `backend/tests/integration/super_admin/test_audit_completeness.py`
+ - [ ] T092 [P] [US7] Add empty-state UI tests for System Logs in `frontend/src/test/features/super-admin/system-logs-empty-state.test.tsx`
+ - [ ] T091 [US7] Implement empty-state messages in System Logs page in `frontend/src/features/super-admin/system-logs/system-logs-page.tsx`
 
 **Checkpoint**: System logs independently browsable and archivable.
 
@@ -231,8 +241,10 @@
 - [ ] T062 [US8] Implement ticket service helpers in `backend/app/services/super_admin/tickets.py`
 - [ ] T063 [US8] Add Super Admin ticket endpoints in `backend/app/api/v1/endpoints/super_admin_tickets.py`
 - [ ] T064 [US8] Build tickets page with filters and pagination in `frontend/src/features/super-admin/tickets/tickets-page.tsx`
-- [ ] T065 [US8] Implement ticket detail modal with reply composer and history in `frontend/src/features/super-admin/tickets/ticket-detail-modal.tsx`
+ - [ ] T065 [US8] Implement ticket detail modal with reply composer and history in `frontend/src/features/super-admin/tickets/ticket-detail-modal.tsx`
  - [ ] T084 [US8] Audit ticket reply sends/failures and surface non-blocking UI feedback in `backend/app/services/super_admin/tickets.py` and `frontend/src/features/super-admin/tickets/ticket-detail-modal.tsx`
+ - [ ] T094 [P] [US8] Add empty-state UI tests for Tickets page in `frontend/src/test/features/super-admin/tickets-empty-state.test.tsx`
+ - [ ] T093 [US8] Implement empty-state messages in Tickets page in `frontend/src/features/super-admin/tickets/tickets-page.tsx`
 
 **Checkpoint**: Ticket triage operational for Super Admins.
 
@@ -243,6 +255,11 @@
 - [ ] T066 [P] Update `docs/feature-specs-temp/super-admin-and-signup.md` and `/specs/005-super-admin-university-registration/quickstart.md` with final behavior notes
 - [ ] T067 [P] Run `make migrate`, `make dev-backend`, `make dev-frontend`, and `make ci`, capturing results in `progress/#` notes
 - [ ] T068 Perform manual QA checklist from quickstart.md and record findings in `progress/super-admin-university-registration.md`
+ - [ ] T095 [P] Verify filter/search persistence across pagination for Requests workbench in `frontend/src/test/features/super-admin/requests-persistence.test.tsx`
+ - [ ] T098 Apply slowapi rate limiting to `POST /public/university-registration` and add throttling test in `backend/tests/integration/public/test_rate_limits.py`
+ - [ ] T100 Verify or implement scheduled 30‑day permanent deletion for archived logs/users (document in README ops section) and add a minimal verification test in `backend/tests/integration/super_admin/test_retention_cleanup.py`
+ - [ ] T101 [P] Add client-side pre‑upload validation tests for type/size/aggregate limits in `frontend/src/test/routes/public/register-university-attachments.test.tsx`
+ - [ ] T103 [P] Add backend test asserting no reassignment path and claimer-only decisions in `backend/tests/integration/super_admin/test_claim_permissions.py`
 
 ---
 
