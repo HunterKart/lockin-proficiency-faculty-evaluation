@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client'
+import type { ForgotPasswordPolicyHints } from '@/api/auth'
 
 export type UserUpdatePayload = {
   first_name?: string
@@ -10,12 +11,29 @@ export type UserUpdatePayload = {
 export type PasswordChangePayload = {
   current_password: string
   new_password: string
+  verificationToken?: string
+  idempotencyKey?: string
 }
 
-export type EmailChangeInitiatePayload = {
-  old_email: string
+export type PasswordChangeResponse = {
+  message: string
+  policy: ForgotPasswordPolicyHints
+  requestId: string | null
+  changed?: boolean
+}
+
+export type EmailChangeStartPayload = {
   new_email: string
+  old_email?: string
   current_password: string
+  verificationToken?: string
+  idempotencyKey?: string
+}
+
+export type EmailChangeResponse = {
+  message: string
+  policy: ForgotPasswordPolicyHints
+  requestId: string | null
 }
 
 export type EmailChangeStatus = {
@@ -32,12 +50,24 @@ export async function updateMyProfile(payload: UserUpdatePayload) {
   return response.data
 }
 
-export async function changePassword(payload: PasswordChangePayload): Promise<void> {
-  await apiClient.post('/api/v1/auth/password/change', payload)
+export async function changePassword(
+  payload: PasswordChangePayload,
+): Promise<PasswordChangeResponse> {
+  const response = await apiClient.post<PasswordChangeResponse>(
+    '/api/v1/auth/password/change',
+    payload,
+  )
+  return response.data
 }
 
-export async function initiateEmailChange(payload: EmailChangeInitiatePayload): Promise<void> {
-  await apiClient.post('/api/v1/users/me/email/change-initiate', payload)
+export async function startEmailChange(
+  payload: EmailChangeStartPayload,
+): Promise<EmailChangeResponse> {
+  const response = await apiClient.post<EmailChangeResponse>(
+    '/api/v1/users/me/email/change-initiate',
+    payload,
+  )
+  return response.data
 }
 
 export async function getEmailChangeStatus(): Promise<EmailChangeStatus> {

@@ -189,6 +189,81 @@ class ForgotPasswordResponse(CamelCaseModel):
     )
 
 
+class EmailChangeStartRequest(BaseModel):
+    new_email: EmailStr = Field(..., alias='new_email', description='New email to verify and apply')
+    old_email: EmailStr | None = Field(
+        default=None,
+        alias='old_email',
+        description='Current email to verify ownership; may be omitted if no email on file yet',
+    )
+    current_password: str = Field(..., alias='current_password', min_length=1)
+    verification_token: str | None = Field(
+        default=None,
+        alias='verificationToken',
+        min_length=1,
+        description='Turnstile verification token when human verification is required',
+    )
+    idempotency_key: str | None = Field(
+        default=None,
+        alias='idempotencyKey',
+        min_length=1,
+        description='Client-provided token to avoid double-counting attempts',
+    )
+
+    model_config = ConfigDict(populate_by_name=True, str_strip_whitespace=True)
+
+
+class EmailChangeResponse(ForgotPasswordResponse):
+    message: str = Field(
+        default='If this email can be updated, confirmation instructions will be sent shortly.',
+        description='Neutral response for email-change initiation',
+    )
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., alias='current_password', min_length=1)
+    new_password: str = Field(
+        ...,
+        alias='new_password',
+        min_length=8,
+        max_length=16,
+        description='New password that meets policy requirements',
+    )
+    verification_token: str | None = Field(
+        default=None,
+        alias='verificationToken',
+        min_length=1,
+        description='Turnstile verification token when human verification is required',
+    )
+    idempotency_key: str | None = Field(
+        default=None,
+        alias='idempotencyKey',
+        min_length=1,
+        description='Client-provided token to avoid double-counting attempts',
+    )
+
+    model_config = ConfigDict(populate_by_name=True, str_strip_whitespace=True)
+
+
+class PasswordChangeResponse(CamelCaseModel):
+    message: str = Field(
+        default='If the change can proceed, your password will be updated shortly.',
+        description='Neutral response envelope for password change requests',
+    )
+    policy: ForgotPasswordPolicyHints = Field(
+        ..., description='Machine-readable hints for rendering client UX states'
+    )
+    request_id: str | None = Field(
+        default=None,
+        alias='requestId',
+        description='Request identifier for troubleshooting',
+    )
+    changed: bool = Field(
+        default=False,
+        description='Indicates whether the password was updated during this response',
+    )
+
+
 class ResetPasswordRequest(BaseModel):
     token: str = Field(..., min_length=1, description='Signed reset password token')
     password: str = Field(

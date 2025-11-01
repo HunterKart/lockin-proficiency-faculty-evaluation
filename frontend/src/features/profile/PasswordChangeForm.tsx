@@ -1,8 +1,11 @@
 import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 
+import type { ForgotPasswordPolicyHints } from '@/api/auth'
 import { changePassword } from '@/api/users'
+import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -17,8 +20,8 @@ import {
 import { requirementsList, validatePassword } from '@/lib/password-policy'
 import { logout } from '@/api/auth'
 import { clearAuthSessionCache, markLogoutPending, resetAuthEnvironment } from '@/lib/auth-cache'
-import { useNavigate } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
+
+const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
 
 export default function PasswordChangeForm(): JSX.Element {
   const navigate = useNavigate()
@@ -31,25 +34,110 @@ export default function PasswordChangeForm(): JSX.Element {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmNewPassword, setConfirmNewPassword] = useState('')
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())
+  const [policy, setPolicy] = useState<ForgotPasswordPolicyHints | null>(null)
+  const [requestId, setRequestId] = useState<string | null>(null)
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
+  const [turnstileReset, setTurnstileReset] = useState(0)
+  const [cooldownSeconds, setCooldownSeconds] = useState<number | null>(null)
+
   const requirements = useMemo(() => requirementsList(newPassword), [newPassword])
   const policyOk = validatePassword(newPassword).isValid
   const confirmMismatch = confirmNewPassword.length > 0 && confirmNewPassword !== newPassword
 
+  const requiresVerification = policy?.verification.required === true
+  const verificationPassed = policy?.verification.passed === true
+  const showTurnstile = requiresVerification && !verificationPassed
+  const isIpDeferred = policy?.ipBackstop.status === 'deferred'
+
+  useEffect(() => {
+    if (!policy?.cooldown.active || !policy.cooldown.endsAt) {
+      setCooldownSeconds(null)
+      return
+    }
+
+    const expiry = new Date(policy.cooldown.endsAt).getTime()
+    const updateCountdown = () => {
+      const remaining = Math.max(0, Math.floor((expiry - Date.now()) / 1000))
+      setCooldownSeconds(remaining)
+    }
+
+    updateCountdown()
+    const interval = window.setInterval(updateCountdown, 1000)
+    return () => window.clearInterval(interval)
+  }, [policy?.cooldown.active, policy?.cooldown.endsAt])
+
+  const cooldownLabel = useMemo(() => {
+    if (!policy?.cooldown.active) return null
+    if (cooldownSeconds === null && policy.cooldown.secondsRemaining == null) return null
+    const seconds = cooldownSeconds ?? policy.cooldown.secondsRemaining ?? 0
+    if (seconds <= 0) return null
+    return `You can attempt another change in ${formatDuration(seconds)}.`
+  }, [policy?.cooldown.active, policy?.cooldown.secondsRemaining, cooldownSeconds])
+
+  const dailyLabel = useMemo(() => {
+    if (!policy?.daily.limitReached || !policy.daily.nextAllowedAt) return null
+    const date = new Date(policy.daily.nextAllowedAt)
+    const formatted = new Intl.DateTimeFormat(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      month: 'short',
+      day: '2-digit',
+    }).format(date)
+    return `Daily limit reached. Try again after ${formatted}.`
+  }, [policy?.daily.limitReached, policy?.daily.nextAllowedAt])
+
+  const ipBackstopLabel = useMemo(() => {
+    if (!policy) return null
+    if (policy.ipBackstop.status === 'deferred') {
+      const seconds = policy.ipBackstop.retryAfterSeconds ?? 60
+      return `We received many requests from your network. Please try again in ${formatDuration(seconds)}.`
+    }
+    if (policy.ipBackstop.status === 'friction' && showTurnstile) {
+      return 'Please complete the verification to continue.'
+    }
+    return null
+  }, [policy, showTurnstile])
+
   const mutation = useMutation({
     mutationFn: changePassword,
     onError: () => {
+      setPolicy(null)
       setSuccess(null)
+      setRequestId(null)
       setError('Unable to change password. Please check your current password and try again.')
     },
-    onSuccess: () => {
+    onSuccess: (response) => {
+      setPolicy(response.policy)
+      setRequestId(response.requestId ?? null)
       setError(null)
-      setSuccess('Your password has been changed.')
-      if (process.env.NODE_ENV !== 'test') {
-        setPostSuccessOpen(true)
-        setCountdown(5)
+      if (response.changed) {
+        setSuccess('Your password has been changed.')
+      } else {
+        setSuccess(response.message)
+      }
+      if (response.changed) {
+        if (process.env.NODE_ENV !== 'test') {
+          setPostSuccessOpen(true)
+          setCountdown(5)
+        }
       }
     },
+    onSettled: () => {
+      setTurnstileToken(null)
+      setTurnstileReset((value) => value + 1)
+      setIdempotencyKey(crypto.randomUUID())
+    },
   })
+
+  const performPasswordChange = async () => {
+    await mutation.mutateAsync({
+      current_password: currentPassword,
+      new_password: newPassword,
+      idempotencyKey,
+      ...(showTurnstile && turnstileToken ? { verificationToken: turnstileToken } : {}),
+    })
+  }
 
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -63,12 +151,15 @@ export default function PasswordChangeForm(): JSX.Element {
       setError('Password must meet all requirements.')
       return
     }
+    if (isIpDeferred || (showTurnstile && (!turnstileToken || turnstileToken.length === 0))) {
+      return
+    }
     if (process.env.NODE_ENV !== 'test') {
       setPreConfirmOpen(true)
       return
     }
     try {
-      await mutation.mutateAsync({ current_password: currentPassword, new_password: newPassword })
+      await performPasswordChange()
     } catch {
       // handled in onError
     }
@@ -99,6 +190,16 @@ export default function PasswordChangeForm(): JSX.Element {
     }
   }, [postSuccessOpen, countdown, navigate, queryClient])
 
+  const submitDisabled =
+    mutation.isPending ||
+    !policyOk ||
+    confirmMismatch ||
+    isIpDeferred ||
+    (showTurnstile && (!turnstileToken || turnstileToken.length === 0))
+
+  const confirmDisabled =
+    mutation.isPending || (showTurnstile && (!turnstileToken || turnstileToken.length === 0))
+
   return (
     <>
       <Dialog open={preConfirmOpen} onOpenChange={setPreConfirmOpen}>
@@ -116,13 +217,11 @@ export default function PasswordChangeForm(): JSX.Element {
             </Button>
             <Button
               type="button"
+              disabled={confirmDisabled}
               onClick={async () => {
                 setPreConfirmOpen(false)
                 try {
-                  await mutation.mutateAsync({
-                    current_password: currentPassword,
-                    new_password: newPassword,
-                  })
+                  await performPasswordChange()
                 } catch {
                   /* handled by onError */
                 }
@@ -211,6 +310,27 @@ export default function PasswordChangeForm(): JSX.Element {
             onChange={(e) => setConfirmNewPassword(e.target.value)}
           />
         </div>
+        {showTurnstile ? (
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              Complete the verification step to continue.
+            </p>
+            {SITE_KEY ? (
+              <div className="flex justify-center">
+                <CaptchaTurnstile
+                  siteKey={SITE_KEY}
+                  onVerify={setTurnstileToken}
+                  onExpire={() => setTurnstileToken(null)}
+                  resetSignal={turnstileReset}
+                />
+              </div>
+            ) : (
+              <p className="rounded-md border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
+                Verification is temporarily unavailable. Please try again later.
+              </p>
+            )}
+          </div>
+        ) : null}
         {error ? (
           <p className="text-sm text-destructive" role="alert">
             {error}
@@ -222,11 +342,33 @@ export default function PasswordChangeForm(): JSX.Element {
           </p>
         ) : null}
         <div className="mt-2 flex">
-          <Button type="submit" disabled={mutation.isPending || !policyOk || confirmMismatch}>
+          <Button type="submit" disabled={submitDisabled}>
             {mutation.isPending ? 'Changing…' : 'Change password'}
           </Button>
         </div>
+        {policy ? (
+          <div className="space-y-1 text-sm text-muted-foreground" aria-live="polite">
+            {cooldownLabel ? <p>{cooldownLabel}</p> : null}
+            {dailyLabel ? <p>{dailyLabel}</p> : null}
+            {ipBackstopLabel ? <p>{ipBackstopLabel}</p> : null}
+            {policy.verification.required && !policy.verification.passed ? (
+              <p>Please finish the verification step to continue.</p>
+            ) : null}
+            {requestId ? (
+              <p className="text-xs text-muted-foreground/80">Reference ID: {requestId}</p>
+            ) : null}
+          </div>
+        ) : null}
       </form>
     </>
   )
+}
+
+function formatDuration(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  if (minutes <= 0) {
+    return `${seconds}s`
+  }
+  return `${minutes}m ${seconds.toString().padStart(2, '0')}s`
 }

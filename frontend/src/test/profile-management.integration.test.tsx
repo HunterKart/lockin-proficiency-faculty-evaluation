@@ -82,12 +82,50 @@ describe('Manage Profile (US3) end-to-end UI', () => {
             { status: 400 },
           )
         }
-        return HttpResponse.text('', { status: 204 })
+        return HttpResponse.json(
+          {
+            message: 'If the change can proceed, your password will be updated shortly.',
+            policy: {
+              accepted: true,
+              attemptIndex: 1,
+              cooldown: {
+                active: true,
+                secondsRemaining: 900,
+                endsAt: new Date(Date.now() + 900_000).toISOString(),
+              },
+              daily: { limitReached: false, nextAllowedAt: null },
+              verification: { required: false, passed: true, provider: null, error: null },
+              ipBackstop: { status: 'none', retryAfterSeconds: null },
+            },
+            requestId: 'pw-change',
+            changed: true,
+          },
+          { status: 200 },
+        )
       }),
       http.post(`${API_BASE_URL}/api/v1/users/me/email/change-initiate`, async ({ request }) => {
         const body = (await request.json()) as { new_email: string }
         pendingEmail = body.new_email
-        return HttpResponse.text('', { status: 202 })
+        return HttpResponse.json(
+          {
+            message:
+              'If this email can be updated, confirmation instructions will be sent shortly.',
+            policy: {
+              accepted: true,
+              attemptIndex: 1,
+              cooldown: {
+                active: true,
+                secondsRemaining: 900,
+                endsAt: new Date(Date.now() + 900_000).toISOString(),
+              },
+              daily: { limitReached: false, nextAllowedAt: null },
+              verification: { required: false, passed: true, provider: null, error: null },
+              ipBackstop: { status: 'none', retryAfterSeconds: null },
+            },
+            requestId: 'email-change',
+          },
+          { status: 202 },
+        )
       }),
       http.get(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () => {
         if (pendingEmail) {

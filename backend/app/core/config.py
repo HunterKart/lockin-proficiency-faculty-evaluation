@@ -49,6 +49,28 @@ class Settings(BaseSettings):
     auth_forgot_ip_defer_threshold: int = 50
     auth_forgot_ip_defer_seconds: int = 60
     auth_forgot_ip_allowlist: list[str] = Field(default_factory=list)
+    auth_email_change_policy_enabled: bool = True
+    auth_email_change_daily_limit: int = 5
+    auth_email_change_cooldown_seconds: int = 15 * 60
+    auth_email_change_verification_start_index: int = 3
+    auth_email_change_verification_end_index: int = 5
+    auth_email_change_ip_window_seconds: int = 120
+    auth_email_change_ip_friction_threshold: int = 20
+    auth_email_change_ip_defer_threshold: int = 50
+    auth_email_change_ip_defer_seconds: int = 60
+    auth_email_change_ip_allowlist: list[str] = Field(default_factory=list)
+    auth_email_change_rate_limit: str = '20/minute'
+    auth_password_change_policy_enabled: bool = True
+    auth_password_change_daily_limit: int = 5
+    auth_password_change_cooldown_seconds: int = 15 * 60
+    auth_password_change_verification_start_index: int = 3
+    auth_password_change_verification_end_index: int = 5
+    auth_password_change_ip_window_seconds: int = 120
+    auth_password_change_ip_friction_threshold: int = 20
+    auth_password_change_ip_defer_threshold: int = 50
+    auth_password_change_ip_defer_seconds: int = 60
+    auth_password_change_ip_allowlist: list[str] = Field(default_factory=list)
+    auth_password_change_rate_limit: str = '20/minute'
     auth_login_username_window_seconds: int = 300
     auth_login_username_threshold: int = 5
     auth_login_ip_window_seconds: int = 300
@@ -108,7 +130,12 @@ class Settings(BaseSettings):
             return [str(origin) for origin in value]
         return []
 
-    @field_validator('auth_forgot_ip_allowlist', mode='before')
+    @field_validator(
+        'auth_forgot_ip_allowlist',
+        'auth_email_change_ip_allowlist',
+        'auth_password_change_ip_allowlist',
+        mode='before',
+    )
     @classmethod
     def parse_ip_allowlist(cls, value: Any) -> list[str]:
         if value is None:

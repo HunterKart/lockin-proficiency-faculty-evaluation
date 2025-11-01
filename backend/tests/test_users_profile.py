@@ -5,17 +5,28 @@ from pathlib import Path
 
 import pytest
 from app.api.v1.endpoints import users as users_endpoints
+from app.main import app
 from app.models.role import Role, RoleName
 from app.models.university import University
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.models.verification_token import VerificationIntent, VerificationToken
+from app.services.auth.email_change_policy import (
+    EmailChangePolicyService,
+    get_email_change_policy_service,
+)
+from app.services.auth.password_change_policy import (
+    PasswordChangePolicyService,
+    get_password_change_policy_service,
+)
 from fastapi import status
 from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
 from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from tests.conftest import FakeRedis
 
 password_helper = PasswordHelper()
 
@@ -127,12 +138,29 @@ async def test_patch_users_me_updates_profile_and_enforces_username_uniqueness(
     assert body['username'] == 'new_unique_user'
 
 
+@pytest.fixture()
+def password_policy_override() -> None:
+    service = PasswordChangePolicyService(client=FakeRedis())
+    app.dependency_overrides[get_password_change_policy_service] = lambda: service
+    yield
+    app.dependency_overrides.pop(get_password_change_policy_service, None)
+
+
+@pytest.fixture()
+def email_policy_override() -> None:
+    service = EmailChangePolicyService(client=FakeRedis())
+    app.dependency_overrides[get_email_change_policy_service] = lambda: service
+    yield
+    app.dependency_overrides.pop(get_email_change_policy_service, None)
+
+
 @pytest.mark.asyncio
 async def test_password_change_neutral_errors_and_success(
     api_client: AsyncClient,
     db_session: AsyncSession,
     university: University,
     roles: dict[RoleName, Role],
+    password_policy_override: None,  # noqa: ARG001
 ) -> None:
     user = await _create_user(
         db_session,
@@ -165,7 +193,11 @@ async def test_password_change_neutral_errors_and_success(
         '/api/v1/auth/password/change',
         json={'current_password': 'ValidPass!1', 'new_password': 'NewPass!1'},
     )
-    assert ok.status_code == status.HTTP_204_NO_CONTENT
+    assert ok.status_code == status.HTTP_200_OK
+    ok_payload = ok.json()
+    assert ok_payload['changed'] is True
+    assert ok_payload['policy']['accepted'] is True
+    assert ok_payload['requestId']
 
     # Old password should now fail, new one should work
     old_login = await api_client.post(
@@ -187,6 +219,7 @@ async def test_email_change_initiate_validation(
     db_session: AsyncSession,
     university: University,
     roles: dict[RoleName, Role],
+    email_policy_override: None,  # noqa: ARG001
 ) -> None:
     # two users to exercise uniqueness
     other = await _create_user(
@@ -237,6 +270,7 @@ async def test_email_change_flow_initiate_status_confirm(
     university: University,
     roles: dict[RoleName, Role],
     monkeypatch: pytest.MonkeyPatch,
+    email_policy_override: None,  # noqa: ARG001
 ) -> None:
     user = await _create_user(
         db_session,
@@ -268,6 +302,9 @@ async def test_email_change_flow_initiate_status_confirm(
         json={'old_email': user.email, 'new_email': new_email, 'current_password': 'ValidPass!1'},
     )
     assert init.status_code == status.HTTP_202_ACCEPTED
+    init_payload = init.json()
+    assert init_payload['policy']['accepted'] is True
+    assert init_payload['policy']['attemptIndex'] == 1
 
     # status should show pending with new_email
     status_resp = await api_client.get('/api/v1/users/me/email/change-status')

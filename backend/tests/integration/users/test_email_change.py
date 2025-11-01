@@ -2,13 +2,19 @@ from __future__ import annotations
 
 import pytest
 from app.api.v1.endpoints import users as users_module
+from app.main import app
 from app.models.user import User
 from app.models.verification_token import VerificationIntent, VerificationToken
 from app.services.auth.email import MailSenderUnavailableError
+from app.services.auth.email_change_policy import (
+    EmailChangePolicyService,
+    get_email_change_policy_service,
+)
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import FakeRedis
 
 
 async def _login(api_client: AsyncClient, user: User, password: str) -> None:
@@ -20,12 +26,21 @@ async def _login(api_client: AsyncClient, user: User, password: str) -> None:
     assert response.status_code == status.HTTP_200_OK
 
 
+@pytest.fixture()
+def email_policy_override() -> None:
+    service = EmailChangePolicyService(client=FakeRedis())
+    app.dependency_overrides[get_email_change_policy_service] = lambda: service
+    yield
+    app.dependency_overrides.pop(get_email_change_policy_service, None)
+
+
 @pytest.mark.asyncio
 async def test_email_change_initiate_and_confirm_flow(
     api_client: AsyncClient,
     student_user: tuple[User, str],
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
+    email_policy_override: None,  # noqa: ARG001
 ) -> None:
     user, password = student_user
     await _login(api_client, user, password)
@@ -57,6 +72,10 @@ async def test_email_change_initiate_and_confirm_flow(
     )
 
     assert response.status_code == status.HTTP_202_ACCEPTED
+    payload = response.json()
+    assert payload['policy']['accepted'] is True
+    assert payload['policy']['attemptIndex'] == 1
+    assert payload['policy']['verification']['required'] is False
     assert len(sender.calls) == 1
     token_id = sender.calls[0]['token']
 
@@ -100,6 +119,7 @@ async def test_email_change_initiate_mail_failure_rolls_back(
     student_user: tuple[User, str],
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
+    email_policy_override: None,  # noqa: ARG001
 ) -> None:
     user, password = student_user
     await _login(api_client, user, password)
@@ -135,6 +155,7 @@ async def test_email_change_initiate_mail_failure_rolls_back(
 async def test_email_change_confirm_invalid_token_returns_error(
     api_client: AsyncClient,
     student_user: tuple[User, str],
+    email_policy_override: None,  # noqa: ARG001
 ) -> None:
     user, password = student_user
     await _login(api_client, user, password)
