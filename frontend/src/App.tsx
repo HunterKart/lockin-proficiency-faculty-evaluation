@@ -13,6 +13,7 @@ import {
   isLogoutPending,
   resetAuthEnvironment,
 } from '@/lib/auth-cache'
+import { logger } from '@/lib/logger'
 import { publicPaths } from '@/routes/paths'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 
@@ -110,7 +111,7 @@ export default function AppShell() {
       try {
         await router.navigate({ to: publicPaths.login, replace: true })
       } catch (error) {
-        console.error('failed to navigate to login after logout', error)
+        logger.error('failed to navigate to login after logout', error)
       }
       router.clearCache()
       await clearAuthSessionCache(queryClient)

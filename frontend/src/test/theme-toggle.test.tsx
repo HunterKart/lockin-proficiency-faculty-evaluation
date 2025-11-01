@@ -4,10 +4,11 @@ import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 
 import ThemeToggle from '@/features/shell/ThemeToggle'
+import { getTestApiBase } from '@/test/api'
 import { server } from '@/test/msw/server'
 import { renderWithQueryClient } from '@/test/utils'
 
-const API_BASE_URL = 'http://localhost:8000'
+const API_BASE_URL = getTestApiBase()
 
 describe('ThemeToggle', () => {
   afterEach(() => {

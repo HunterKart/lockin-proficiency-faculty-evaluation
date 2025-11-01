@@ -1,5 +1,7 @@
 import axios, { type AxiosError, type AxiosRequestConfig } from 'axios'
 
+import { logger } from '@/lib/logger'
+
 const DEFAULT_BASE_URL = 'http://localhost:8000'
 const REQUEST_ID_HEADER = 'x-request-id'
 
@@ -13,7 +15,7 @@ function resolveBaseURL(): string {
   }
 
   if (import.meta.env.DEV) {
-    console.warn('VITE_API_BASE_URL is not set; falling back to http://localhost:8000')
+    logger.warn('VITE_API_BASE_URL is not set; falling back to http://localhost:8000')
   }
 
   return DEFAULT_BASE_URL

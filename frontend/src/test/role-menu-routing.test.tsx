@@ -7,10 +7,11 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
+import { getTestApiBase } from '@/test/api'
 
 import { server } from './msw/server'
 
-const API_BASE_URL = 'http://localhost:8000'
+const API_BASE_URL = getTestApiBase()
 
 describe('Role menu routing & unauthorized view redirects', () => {
   it('renders student menu items and navigates by setting view=', async () => {

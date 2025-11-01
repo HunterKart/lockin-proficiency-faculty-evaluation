@@ -7,7 +7,7 @@ BACKEND_VENV_BIN := backend/.venv/bin
 FRONTEND_DIR := frontend
 MYSQL_ROOT_PASSWORD ?= root
 
-.PHONY: help setup compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci alembic-check
+.PHONY: help setup compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -49,13 +49,20 @@ fmt-check: ## Check formatting without modifying files
 	npm --prefix $(FRONTEND_DIR) run format
 
 alembic-check: ## Ensure the Alembic graph has a single head revision
-	@output="$$( $(BACKEND_VENV_BIN)/alembic -c backend/alembic.ini heads )"; \
+	@output="$$( cd backend && source .venv/bin/activate && alembic -c alembic.ini heads )"; \
 	count="$$(printf '%s\n' "$$output" | sed '/^\s*$$/d' | wc -l)"; \
 	if [ "$$count" -ne 1 ]; then \
 	  echo 'Alembic head check failed. Expected exactly one head, found' "$$count"; \
 	  printf '%s\n' "$$output"; \
 	  exit 1; \
 	fi
+
+alembic-status: ## Show current Alembic revision and head(s)
+	cd backend && source .venv/bin/activate && alembic -c alembic.ini current
+	cd backend && source .venv/bin/activate && alembic -c alembic.ini heads
+
+alembic-upgrade-debug: ## Run Alembic upgrade head with error raising enabled
+	cd backend && source .venv/bin/activate && alembic -c alembic.ini -x raiseerr=true upgrade head
 
 migrate: ## Run Alembic migrations locally
 	cd backend && source .venv/bin/activate && alembic upgrade head

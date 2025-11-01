@@ -17,6 +17,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { fetchCurrentUserProfile } from '@/api/auth'
 
 const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
 
@@ -29,6 +31,11 @@ export default function EmailChange(): JSX.Element {
     queryKey: ['users', 'email-change-status'],
     queryFn: getEmailChangeStatus,
     staleTime: 0,
+  })
+
+  const { data: profile } = useQuery({
+    queryKey: ['auth', 'me'],
+    queryFn: fetchCurrentUserProfile,
   })
 
   const [notice, setNotice] = useState<string | null>(null)
@@ -44,6 +51,8 @@ export default function EmailChange(): JSX.Element {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const [turnstileReset, setTurnstileReset] = useState(0)
   const [cooldownSeconds, setCooldownSeconds] = useState<number | null>(null)
+  const [manualOpen, setManualOpen] = useState(false)
+  const tokenInputRef = useRef<HTMLInputElement | null>(null)
 
   const requiresVerification = policy?.verification.required === true
   const verificationPassed = policy?.verification.passed === true
@@ -160,6 +169,13 @@ export default function EmailChange(): JSX.Element {
     })()
   }, [confirm, location.search, navigate, router.state.location.pathname])
 
+  useEffect(() => {
+    if (manualOpen) {
+      // Ensure focus moves to the token input when the collapsible opens
+      setTimeout(() => tokenInputRef.current?.focus(), 0)
+    }
+  }, [manualOpen])
+
   const onInitiate = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const formEl = e.currentTarget
@@ -206,78 +222,82 @@ export default function EmailChange(): JSX.Element {
   return (
     <div className="grid gap-5">
       <Dialog open={passwordModalOpen} onOpenChange={setPasswordModalOpen}>
-        <DialogContent aria-describedby="email-change-password-desc">
-          <DialogHeader>
-            <DialogTitle>Confirm your password</DialogTitle>
-            <DialogDescription id="email-change-password-desc">
-              For your security, please enter your account password to continue initiating the email
-              change.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-2">
-            <Label htmlFor="email-change-password">Account password</Label>
-            <Input
-              id="email-change-password"
-              type="password"
-              placeholder="Enter your password"
-              value={accountPassword}
-              onChange={(e) => {
-                setAccountPassword(e.target.value)
-                setPasswordError(null)
-              }}
-            />
-            {passwordError ? (
-              <p className="text-sm text-destructive" role="alert">
-                {passwordError}
-              </p>
-            ) : null}
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              type="button"
-              onClick={() => setPasswordModalOpen(false)}
-              disabled={initiate.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={confirmDisabled}
-              onClick={async () => {
-                const payload = {
-                  new_email: pendingNewEmail,
-                  current_password: accountPassword,
-                  idempotencyKey,
-                  ...(pendingOldEmail ? { old_email: pendingOldEmail } : {}),
-                  ...(showTurnstile && turnstileToken ? { verificationToken: turnstileToken } : {}),
-                }
-                try {
-                  await initiate.mutateAsync(payload)
-                } catch {
-                  setPasswordError('We could not verify your password. Please try again.')
-                }
-              }}
-            >
-              Confirm
-            </Button>
-          </DialogFooter>
+        <DialogContent>
+          <form
+            className="grid gap-4"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              const payload = {
+                new_email: pendingNewEmail,
+                current_password: accountPassword,
+                idempotencyKey,
+                ...(pendingOldEmail ? { old_email: pendingOldEmail } : {}),
+                ...(showTurnstile && turnstileToken ? { verificationToken: turnstileToken } : {}),
+              }
+              try {
+                await initiate.mutateAsync(payload)
+              } catch {
+                setPasswordError('We could not verify your password. Please try again.')
+              }
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Confirm your password</DialogTitle>
+              <DialogDescription>
+                For your security, please enter your account password to continue initiating the
+                email change.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-2">
+              <Label htmlFor="email-change-password">Account password</Label>
+              <Input
+                id="email-change-password"
+                type="password"
+                placeholder="Enter your password"
+                value={accountPassword}
+                onChange={(e) => {
+                  setAccountPassword(e.target.value)
+                  setPasswordError(null)
+                }}
+              />
+              {passwordError ? (
+                <p className="text-sm text-destructive" role="alert">
+                  {passwordError}
+                </p>
+              ) : null}
+            </div>
+            <DialogFooter className="mt-2">
+              <Button
+                variant="outline"
+                type="button"
+                onClick={() => setPasswordModalOpen(false)}
+                disabled={initiate.isPending}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={confirmDisabled}>
+                {initiate.isPending ? 'Submitting…' : 'Confirm'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
       <div>
         <form onSubmit={onInitiate} className="grid gap-4">
-          <div className="grid gap-1.5">
-            <Label htmlFor="email-current">Current email</Label>
-            <Input
-              id="email-current"
-              name="old_email"
-              type="email"
-              placeholder="Current email"
-              required
-              aria-label="Current email"
-              className="placeholder:text-muted-foreground"
-            />
-          </div>
+          {profile?.email ? (
+            <div className="grid gap-1.5">
+              <Label htmlFor="email-current">Current email</Label>
+              <Input
+                id="email-current"
+                name="old_email"
+                type="email"
+                placeholder="Current email"
+                required
+                aria-label="Current email"
+                className="placeholder:text-muted-foreground"
+              />
+            </div>
+          ) : null}
           <div className="grid gap-1.5">
             <Label htmlFor="email-new">New email</Label>
             <Input
@@ -358,24 +378,34 @@ export default function EmailChange(): JSX.Element {
       </div>
 
       <div>
-        <form onSubmit={onConfirm} className="grid gap-4">
-          <div className="grid gap-1.5">
-            <Label htmlFor="email-token">Confirmation token</Label>
-            <Input
-              id="email-token"
-              name="token"
-              placeholder="Confirmation token"
-              required
-              aria-label="Confirmation token"
-              className="placeholder:text-muted-foreground"
-            />
-          </div>
-          <div className="mt-2 flex">
-            <Button type="submit" disabled={confirm.isPending}>
-              {confirm.isPending ? 'Confirming…' : 'Confirm email change'}
+        <Collapsible open={manualOpen} onOpenChange={setManualOpen}>
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="ghost" className="p-0 h-auto font-medium">
+              Enter token manually
             </Button>
-          </div>
-        </form>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <form onSubmit={onConfirm} className="mt-3 grid gap-4">
+              <div className="grid gap-1.5">
+                <Label htmlFor="email-token">Confirmation token</Label>
+                <Input
+                  id="email-token"
+                  name="token"
+                  placeholder="Confirmation token"
+                  required
+                  aria-label="Confirmation token"
+                  className="placeholder:text-muted-foreground"
+                  ref={tokenInputRef}
+                />
+              </div>
+              <div className="mt-2 flex">
+                <Button type="submit" disabled={confirm.isPending}>
+                  {confirm.isPending ? 'Confirming…' : 'Confirm email change'}
+                </Button>
+              </div>
+            </form>
+          </CollapsibleContent>
+        </Collapsible>
       </div>
 
       {notice ? (

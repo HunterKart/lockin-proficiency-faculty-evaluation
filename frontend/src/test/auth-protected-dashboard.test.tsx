@@ -7,10 +7,11 @@ import { describe, expect, it } from 'vitest'
 
 import { SESSION_QUERY_KEY } from '@/api/auth'
 import { createAppRouter } from '@/routes/router'
+import { getTestApiBase } from '@/test/api'
 
 import { server } from './msw/server'
 
-const API_BASE_URL = 'http://localhost:8000'
+const API_BASE_URL = getTestApiBase()
 
 const studentProfile = {
   university_id: 1,
@@ -50,7 +51,7 @@ describe('Protected dashboard routing', () => {
 
   it('redirects unauthenticated users to the login route', async () => {
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
           {
             error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
@@ -78,7 +79,7 @@ describe('Protected dashboard routing', () => {
 
   it('renders the student dashboard placeholder when authenticated', async () => {
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
           {
             userId: 1,
@@ -103,7 +104,7 @@ describe('Protected dashboard routing', () => {
 
   it('redirects users to their primary role dashboard when visiting another role path', async () => {
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
           {
             userId: 1,
@@ -131,7 +132,7 @@ describe('Protected dashboard routing', () => {
   it('logs out and routes back to the login screen', async () => {
     let loggedOut = false
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () => {
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () => {
         if (loggedOut) {
           return HttpResponse.json(
             {
@@ -143,7 +144,7 @@ describe('Protected dashboard routing', () => {
         }
         return HttpResponse.json(rememberedSession, { status: 200 })
       }),
-      http.post('http://localhost:8000/api/v1/auth/logout', () => {
+      http.post(`${API_BASE_URL}/api/v1/auth/logout`, () => {
         loggedOut = true
         return HttpResponse.text('', { status: 204 })
       }),
@@ -171,7 +172,7 @@ describe('Protected dashboard routing', () => {
     (scenarioLabel) => {
       it(`lands the user on their dashboard (${scenarioLabel})`, async () => {
         server.use(
-          http.get('http://localhost:8000/api/v1/auth/session', () =>
+          http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
             HttpResponse.json(rememberedSession, { status: 200 }),
           ),
           http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
@@ -192,7 +193,7 @@ describe('Protected dashboard routing', () => {
 
   it('redirects remembered users away from the login page', async () => {
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(rememberedSession, { status: 200 }),
       ),
       http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
@@ -212,7 +213,7 @@ describe('Protected dashboard routing', () => {
   it('logs out automatically when the persistent session expires', async () => {
     let callCount = 0
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () => {
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () => {
         callCount += 1
         if (callCount === 1) {
           return HttpResponse.json(rememberedSession, { status: 200 })

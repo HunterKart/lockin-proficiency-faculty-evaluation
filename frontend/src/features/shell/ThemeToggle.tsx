@@ -10,6 +10,7 @@ import {
   type UserPreferences,
 } from '@/api/users'
 import { Switch } from '@/components/ui/switch'
+import { logger } from '@/lib/logger'
 
 const THEME_STORAGE_KEY = 'proficiency:themeMode'
 const THEME_PENDING_KEY = 'proficiency:themeMode:pending'
@@ -162,7 +163,7 @@ function setLocalTheme(mode: ThemeMode): void {
     window.localStorage.setItem(THEME_STORAGE_KEY, mode)
   } catch (error) {
     if (import.meta.env.DEV) {
-      console.warn('Failed to persist theme locally', error)
+      logger.warn('Failed to persist theme locally', error)
     }
   }
 }
@@ -185,7 +186,7 @@ function setPendingTheme(mode: ThemeMode | null): void {
     else window.localStorage.removeItem(THEME_PENDING_KEY)
   } catch (error) {
     if (import.meta.env.DEV) {
-      console.warn('Failed to persist pending theme reference', error)
+      logger.warn('Failed to persist pending theme reference', error)
     }
   }
 }
@@ -246,7 +247,7 @@ export default function ThemeToggle(): JSX.Element {
         return () => mql.removeEventListener?.('change', handler)
       } catch (error) {
         if (import.meta.env.DEV) {
-          console.warn('Theme preference listener setup failed', error)
+          logger.warn('Theme preference listener setup failed', error)
         }
       }
     }
@@ -263,7 +264,7 @@ export default function ThemeToggle(): JSX.Element {
         await saveTheme(pending)
       } catch (error) {
         if (import.meta.env.DEV) {
-          console.warn('Failed to reconcile pending theme preference', error)
+          logger.warn('Failed to reconcile pending theme preference', error)
         }
       }
     })()

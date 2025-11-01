@@ -6,9 +6,10 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
+import { getTestApiBase } from '@/test/api'
 import { server } from './msw/server'
 
-const API_BASE_URL = 'http://localhost:8000'
+const API_BASE_URL = getTestApiBase()
 
 function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
   const history = createMemoryHistory({ initialEntries: [initialEntry] })
@@ -178,19 +179,28 @@ describe('Manage Profile (US3) end-to-end UI', () => {
     await waitFor(() => expect(saveBtn).toBeEnabled())
 
     // Password change: first attempt error, second success
-    const currentPassword = await screen.findByPlaceholderText(/current password/i)
-    const newPassword = await screen.findByPlaceholderText(/new password/i)
-    const changeBtn = await screen.findByRole('button', { name: /change password/i })
+    const passwordHeading = await screen.findByRole('heading', { name: /^Password$/i })
+    const passwordSection = (passwordHeading.closest('section') ?? document.body) as HTMLElement
+    const currentPassword = await within(passwordSection).findByPlaceholderText(/current password/i)
+    const [newPassword] = await screen.findAllByLabelText(/new password/i)
+    const confirmNewPassword =
+      await within(passwordSection).findByPlaceholderText(/confirm new password/i)
+    const changeBtn = await within(passwordSection).findByRole('button', {
+      name: /change password/i,
+    })
 
     await userEvent.type(currentPassword, 'WrongPass!1')
     await userEvent.type(newPassword, 'NewPass!1')
+    await userEvent.type(confirmNewPassword, 'NewPass!1')
     await userEvent.click(changeBtn)
     await screen.findByText(/unable to change password/i)
 
     await userEvent.clear(currentPassword)
     await userEvent.clear(newPassword)
+    await userEvent.clear(confirmNewPassword)
     await userEvent.type(currentPassword, 'ValidPass!1')
     await userEvent.type(newPassword, 'NewPass!1')
+    await userEvent.type(confirmNewPassword, 'NewPass!1')
     await userEvent.click(changeBtn)
     await screen.findByText(/your password has been changed/i)
 
@@ -215,8 +225,14 @@ describe('Manage Profile (US3) end-to-end UI', () => {
     await userEvent.click(screen.getByRole('button', { name: /confirm/i }))
     await screen.findByText(/pending — new email/i)
 
+    // Reveal the manual token input (now hidden behind a collapsible)
+    await userEvent.click(
+      within(emailSection).getByRole('button', { name: /enter token manually/i }),
+    )
     const tokenInput = await within(emailSection).findByPlaceholderText(/^Confirmation token$/i)
-    const tokenBtn = await screen.findByRole('button', { name: /confirm email change/i })
+    const tokenBtn = await within(emailSection).findByRole('button', {
+      name: /confirm email change/i,
+    })
     await userEvent.type(tokenInput, 'token-123')
     await userEvent.click(tokenBtn)
     await screen.findByText(/your email has been updated/i)

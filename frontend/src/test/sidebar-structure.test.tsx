@@ -6,10 +6,11 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
+import { getTestApiBase } from '@/test/api'
 import { http, HttpResponse } from 'msw'
 import { server } from './msw/server'
 
-const API_BASE_URL = 'http://localhost:8000'
+const API_BASE_URL = getTestApiBase()
 
 function setupRouter(initial: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

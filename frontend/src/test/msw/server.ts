@@ -1,7 +1,9 @@
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 
-const API_BASE_URL = 'http://localhost:8000'
+import { getTestApiBase } from '@/test/api'
+
+const API_BASE_URL = getTestApiBase()
 
 const defaultProfile = {
   university_id: 1,
@@ -13,7 +15,7 @@ const defaultProfile = {
   token_version: 1,
 }
 
-let currentPrefs: {
+const defaultPrefs: {
   theme_mode: 'light' | 'dark' | 'system'
   panel_collapsed: boolean
   admin_group_state: Record<string, unknown> | null
@@ -22,6 +24,8 @@ let currentPrefs: {
   panel_collapsed: false,
   admin_group_state: null,
 }
+
+let currentPrefs = { ...defaultPrefs }
 
 export const server = setupServer(
   http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
@@ -57,3 +61,7 @@ export const server = setupServer(
     }
   }),
 )
+
+export function resetServerState(): void {
+  currentPrefs = { ...defaultPrefs }
+}
