@@ -2,10 +2,22 @@ import '@testing-library/jest-dom/vitest'
 
 import { afterAll, afterEach, beforeAll } from 'vitest'
 
-import { server } from './msw/server'
+import { resetServerState, server } from './msw/server'
 
-beforeAll(() => server.listen())
-afterEach(() => server.resetHandlers())
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => {
+  server.resetHandlers()
+  resetServerState()
+  const root = document.documentElement
+  if (root && root.dataset && root.dataset.themeSwitching !== undefined) {
+    delete root.dataset.themeSwitching
+  }
+  const overlay = document.getElementById('theme-transition-overlay')
+  if (overlay) {
+    overlay.dataset.state = 'hidden'
+    overlay.removeAttribute('style')
+  }
+})
 afterAll(() => server.close())
 
 // jsdom: polyfill matchMedia for components that use responsive hooks

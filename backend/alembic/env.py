@@ -28,6 +28,36 @@ import_all_models()
 target_metadata = Base.metadata
 
 
+def _configure_online_context(connection) -> None:
+    dialect_name = connection.dialect.name
+    is_mysql = dialect_name.startswith('mysql')
+
+    kwargs: dict[str, object] = {'connection': connection, 'target_metadata': target_metadata}
+    if is_mysql:
+        kwargs['transaction_per_migration'] = False
+
+    context.configure(**kwargs)
+
+    if is_mysql:
+        revision = context.get_context().get_current_revision()
+        connection.execute(text("SET time_zone = :tz"), {'tz': MYSQL_TIMEZONE_OFFSET})
+        if revision == '0011_user_prefs_profile_image':
+            email_nullable = connection.execute(
+                text(
+                    "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
+                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'email'"
+                )
+            ).scalar_one_or_none()
+            if email_nullable == 'YES':
+                context.log.warn(
+                    "Detected schema drift: users.email is nullable but alembic_version is still "
+                    "at 0011_user_prefs_profile_image. Run `alembic stamp 0012_make_users_email_nullable` "
+                    "to realign before upgrading."
+                )
+    else:
+        connection.execute(text("SET time_zone = :tz"), {'tz': MYSQL_TIMEZONE_OFFSET})
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode."""
     context.configure(
@@ -51,11 +81,16 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        connection.execute(text("SET time_zone = :tz"), {'tz': MYSQL_TIMEZONE_OFFSET})
-        context.configure(connection=connection, target_metadata=target_metadata)
+        if connection.dialect.name.startswith('mysql'):
+            connection = connection.execution_options(isolation_level='AUTOCOMMIT')
 
-        with context.begin_transaction():
+        _configure_online_context(connection)
+
+        if connection.dialect.name.startswith('mysql'):
             context.run_migrations()
+        else:
+            with context.begin_transaction():
+                context.run_migrations()
 
     connectable.dispose()
 

@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionResponse } from '@/api/auth'
 import { SESSION_QUERY_KEY } from '@/api/auth'
 import LoginRoute from '@/routes/public/login'
+import { getTestApiBase } from '@/test/api'
 
 import { server } from './msw/server'
 import { renderWithQueryClient } from './utils'
@@ -21,6 +22,8 @@ const routerStateMock = {
     search: {} as Record<string, unknown>,
   },
 }
+
+const API_BASE_URL = getTestApiBase()
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -80,13 +83,13 @@ describe('LoginRoute authentication flow', () => {
 
   it('routes standard users to their dashboard path on success', async () => {
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>
         HttpResponse.json(
           { role: 'student', tenantId: 1, redirectPath: '/dashboard/student' },
           { status: 200 },
         ),
       ),
-      http.get('http://localhost:8000/api/v1/auth/session', async () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, async () =>
         HttpResponse.json(
           {
             userId: 1,
@@ -120,7 +123,7 @@ describe('LoginRoute authentication flow', () => {
 
   it('shows neutral error message on invalid credentials', async () => {
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>
         HttpResponse.json(
           {
             error: {
@@ -149,13 +152,13 @@ describe('LoginRoute authentication flow', () => {
     routerStateMock.location.search = { redirect: '/dashboard/faculty?tab=grades#section' }
 
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>
         HttpResponse.json(
           { role: 'student', tenantId: 1, redirectPath: '/dashboard/student' },
           { status: 200 },
         ),
       ),
-      http.get('http://localhost:8000/api/v1/auth/session', async () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, async () =>
         HttpResponse.json(
           {
             userId: 1,
@@ -182,7 +185,7 @@ describe('LoginRoute authentication flow', () => {
 
   it('surfaces server validation feedback when provided', async () => {
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>
         HttpResponse.json(
           {
             error: {
@@ -209,7 +212,7 @@ describe('LoginRoute authentication flow', () => {
 
   it('shows a countdown message when the server reports a lockout', async () => {
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>
         HttpResponse.json(
           {
             error: {

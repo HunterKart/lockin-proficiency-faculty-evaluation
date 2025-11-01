@@ -6,10 +6,11 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
+import { getTestApiBase } from '@/test/api'
 
 import { server } from './msw/server'
 
-const API_BASE_URL = 'http://localhost:8000'
+const API_BASE_URL = getTestApiBase()
 
 describe('Authenticated shell landing', () => {
   it('hides public header/footer and lands by role', async () => {

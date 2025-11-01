@@ -111,7 +111,15 @@ Don’t
 -   **Ruff import order**: back-end files must keep imports grouped `stdlib → third-party → first-party`. Run `ruff check --select I` (or `make lint`) after touching auth services/migrations to stay aligned with the canonical layout.
 -   **pip / pip-tools pin**: local `make setup` and GitHub Actions both install `pip==25.0.1` with `pip-tools==7.5.1`. Keep that combo until a newer `pip-tools` release restores compatibility with pip 25.1+; upgrading only one side breaks `pip-sync`.
 -   **Alembic revision ID length (MySQL)**: The `alembic_version.version_num` column is typically `VARCHAR(32)` in MySQL. Keep Alembic `revision` identifiers ≤ 32 characters (e.g., `0011_user_prefs_profile_image`) to avoid `Data too long for column 'version_num'` errors during `alembic upgrade`. Prefer shortening the slug instead of altering the `alembic_version` column.
+-   **Alembic on MySQL autocommit**: The Alembic environment enforces `AUTOCOMMIT` for MySQL so schema changes and version stamps stay in sync. Do not wrap MySQL migrations in explicit transactions; rely on the existing env.py hook and prefer `alembic upgrade head` (not `--sql`) when targeting MySQL.
 -   **Alembic migrations**: Treat migrations as append-only history. Do not edit or rename existing revisions, and ensure every `down_revision` matches an actual revision id on disk. When seeding data inside a migration, embed deterministic payloads (no imports from app modules) and guard for idempotency. Run `make alembic-check` (single-head guard) before pushing new revisions.
+
+### Frontend Tests & Logging
+
+-   Use the headless logger in `frontend/src/lib/logger.ts` for all runtime logging; it automatically no-ops when `import.meta.env.TEST` is true so Vitest output stays clean. Avoid calling `console.*` directly in components, hooks, or API utilities.
+-   In tests, derive HTTP handler URLs from `getTestApiBase()` in `frontend/src/test/api.ts` instead of hardcoding `http://localhost:8000`. This keeps MSW handlers aligned with `apiClient` baseURL and environment overrides.
+-   MSW is configured with `onUnhandledRequest: 'error'`; add explicit handlers (or mocks) for every network call a test triggers so regressions surface immediately.
+-   Theme transition helpers add temporary DOM attributes—tests don’t need custom cleanup beyond what `frontend/src/test/setup.ts` already handles. If you manipulate theme state manually, clear `document.documentElement.dataset.themeSwitching` and remove overlay styling before assertions.
 
 ## Quick File Map
 

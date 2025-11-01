@@ -150,7 +150,7 @@ CREATE TABLE `users` (
     `last_name` VARCHAR(100) NOT NULL,
     `middle_name` VARCHAR(100),
     `username` VARCHAR(50) NOT NULL COMMENT 'At default, it is automated and based on the university acronym plus the school id (e.g., uclm-23210792) and later can be modified by the user to any username they want',
-    `email` VARCHAR(255) NOT NULL UNIQUE,
+    `email` VARCHAR(255) NULL UNIQUE,
     `password_hash` VARCHAR(255) NOT NULL,
     `is_active` TINYINT(1) NOT NULL DEFAULT 1 COMMENT 'FastAPI Users active flag.',
     `is_superuser` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Platform-level privileges for super admins.',

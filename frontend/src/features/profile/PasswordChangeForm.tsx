@@ -194,6 +194,7 @@ export default function PasswordChangeForm(): JSX.Element {
     mutation.isPending ||
     !policyOk ||
     confirmMismatch ||
+    confirmNewPassword.length === 0 ||
     isIpDeferred ||
     (showTurnstile && (!turnstileToken || turnstileToken.length === 0))
 
@@ -204,32 +205,33 @@ export default function PasswordChangeForm(): JSX.Element {
     <>
       <Dialog open={preConfirmOpen} onOpenChange={setPreConfirmOpen}>
         <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Confirm password change</DialogTitle>
-            <DialogDescription>
-              Proceed with changing your password? You will be logged out to secure your session
-              after the change.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" type="button" onClick={() => setPreConfirmOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={confirmDisabled}
-              onClick={async () => {
-                setPreConfirmOpen(false)
-                try {
-                  await performPasswordChange()
-                } catch {
-                  /* handled by onError */
-                }
-              }}
-            >
-              Proceed
-            </Button>
-          </DialogFooter>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              setPreConfirmOpen(false)
+              try {
+                await performPasswordChange()
+              } catch {
+                /* handled by onError */
+              }
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Confirm password change</DialogTitle>
+              <DialogDescription>
+                Proceed with changing your password? You will be logged out to secure your session
+                after the change.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={() => setPreConfirmOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={confirmDisabled}>
+                Proceed
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
       <Dialog open={postSuccessOpen} onOpenChange={setPostSuccessOpen}>
@@ -304,12 +306,18 @@ export default function PasswordChangeForm(): JSX.Element {
             id="password-confirm"
             name="confirm_new_password"
             type="password"
-            placeholder="Confirm password (optional)"
+            placeholder="Confirm new password"
+            required
             className="placeholder:text-muted-foreground"
             value={confirmNewPassword}
             onChange={(e) => setConfirmNewPassword(e.target.value)}
           />
         </div>
+        {confirmNewPassword.length > 0 && confirmMismatch ? (
+          <p className="-mt-2 text-sm text-destructive" role="alert" aria-live="polite">
+            Passwords do not match
+          </p>
+        ) : null}
         {showTurnstile ? (
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">

@@ -6,11 +6,13 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ForgotPasswordRoute from '@/routes/public/forgot-password'
+import { getTestApiBase } from '@/test/api'
 
 import { server } from './msw/server'
 
 const navigateMock = vi.fn()
 const SUCCESS_MESSAGE = 'If the email is registered, you will receive reset instructions shortly.'
+const API_BASE_URL = getTestApiBase()
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -45,7 +47,7 @@ describe('ForgotPassword integration', () => {
 
   it('shows neutral confirmation when the request succeeds', async () => {
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/forgot-password', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/forgot-password`, async () =>
         HttpResponse.json(
           {
             message: SUCCESS_MESSAGE,
@@ -75,7 +77,7 @@ describe('ForgotPassword integration', () => {
 
   it('maintains neutral copy when rate limits respond', async () => {
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/forgot-password', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/forgot-password`, async () =>
         HttpResponse.json(
           {
             error: {

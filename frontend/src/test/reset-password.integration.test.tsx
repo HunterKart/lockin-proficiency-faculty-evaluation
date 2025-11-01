@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ResetPasswordRoute from '@/routes/public/reset-password'
+import { getTestApiBase } from '@/test/api'
 
 import { server } from './msw/server'
 
@@ -18,6 +19,8 @@ const routerStateMock = {
     state: undefined,
   },
 }
+
+const API_BASE_URL = getTestApiBase()
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -38,10 +41,10 @@ describe('ResetPasswordRoute', () => {
     routerStateMock.location.search = '?token=test-token'
     routerStateMock.location.state = undefined
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/reset-password/validate', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/reset-password/validate`, async () =>
         HttpResponse.json({}, { status: 204 }),
       ),
-      http.post('http://localhost:8000/api/v1/auth/reset-password', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/reset-password`, async () =>
         HttpResponse.json({}, { status: 200 }),
       ),
     )
@@ -108,7 +111,7 @@ describe('ResetPasswordRoute', () => {
   })
   it('shows neutral error messaging when the server rejects during submission', async () => {
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/reset-password', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/reset-password`, async () =>
         HttpResponse.json({}, { status: 400 }),
       ),
     )
@@ -165,7 +168,7 @@ describe('ResetPasswordRoute', () => {
 
   it('renders an invalid-link view when token validation fails', async () => {
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/reset-password/validate', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/reset-password/validate`, async () =>
         HttpResponse.json({}, { status: 400 }),
       ),
     )
@@ -181,7 +184,7 @@ describe('ResetPasswordRoute', () => {
 
   it('renders a neutral error view when validation encounters an unexpected error', async () => {
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/reset-password/validate', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/reset-password/validate`, async () =>
         HttpResponse.json({}, { status: 500 }),
       ),
     )
