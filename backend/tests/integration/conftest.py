@@ -38,9 +38,11 @@ async def _create_user(
     university: University,
     role: Role,
     username: str,
-    email: str,
+    email: str | None,
     password: str,
     pin: str | None = None,
+    status: UserStatus = UserStatus.ACTIVE,
+    is_verified: bool = True,
 ) -> User:
     user = User(
         university_id=university.id,
@@ -50,9 +52,9 @@ async def _create_user(
         username=username,
         email=email,
         hashed_password=password_helper.hash(password),
-        status=UserStatus.ACTIVE,
+        status=status,
         is_active=True,
-        is_verified=True,
+        is_verified=is_verified,
         token_version=1,
         pin_hash=password_helper.hash(pin) if pin else None,
     )
