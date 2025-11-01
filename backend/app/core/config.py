@@ -39,6 +39,38 @@ class Settings(BaseSettings):
     auth_login_rate_limit: str = '10/minute'
     auth_forgot_password_rate_limit: str = '5/minute'
     auth_pin_verify_rate_limit: str = '10/minute'
+    auth_forgot_policy_enabled: bool = True
+    auth_forgot_daily_limit: int = 5
+    auth_forgot_cooldown_seconds: int = 15 * 60
+    auth_forgot_verification_start_index: int = 3
+    auth_forgot_verification_end_index: int = 5
+    auth_forgot_ip_window_seconds: int = 120
+    auth_forgot_ip_friction_threshold: int = 20
+    auth_forgot_ip_defer_threshold: int = 50
+    auth_forgot_ip_defer_seconds: int = 60
+    auth_forgot_ip_allowlist: list[str] = Field(default_factory=list)
+    auth_email_change_policy_enabled: bool = True
+    auth_email_change_daily_limit: int = 5
+    auth_email_change_cooldown_seconds: int = 15 * 60
+    auth_email_change_verification_start_index: int = 3
+    auth_email_change_verification_end_index: int = 5
+    auth_email_change_ip_window_seconds: int = 120
+    auth_email_change_ip_friction_threshold: int = 20
+    auth_email_change_ip_defer_threshold: int = 50
+    auth_email_change_ip_defer_seconds: int = 60
+    auth_email_change_ip_allowlist: list[str] = Field(default_factory=list)
+    auth_email_change_rate_limit: str = '20/minute'
+    auth_password_change_policy_enabled: bool = True
+    auth_password_change_daily_limit: int = 5
+    auth_password_change_cooldown_seconds: int = 15 * 60
+    auth_password_change_verification_start_index: int = 3
+    auth_password_change_verification_end_index: int = 5
+    auth_password_change_ip_window_seconds: int = 120
+    auth_password_change_ip_friction_threshold: int = 20
+    auth_password_change_ip_defer_threshold: int = 50
+    auth_password_change_ip_defer_seconds: int = 60
+    auth_password_change_ip_allowlist: list[str] = Field(default_factory=list)
+    auth_password_change_rate_limit: str = '20/minute'
     auth_login_username_window_seconds: int = 300
     auth_login_username_threshold: int = 5
     auth_login_ip_window_seconds: int = 300
@@ -71,6 +103,9 @@ class Settings(BaseSettings):
 
     google_genai_api_key: str | None = None
     gemini_default_model: str | None = 'gemini-2.5-flash-lite'
+    environment: str = 'development'
+    turnstile_enabled: bool = False
+    turnstile_secret_key: str | None = None
 
     @field_validator('cors_origins', mode='before')
     @classmethod
@@ -94,6 +129,32 @@ class Settings(BaseSettings):
         if isinstance(value, (list, tuple, set)):
             return [str(origin) for origin in value]
         return []
+
+    @field_validator(
+        'auth_forgot_ip_allowlist',
+        'auth_email_change_ip_allowlist',
+        'auth_password_change_ip_allowlist',
+        mode='before',
+    )
+    @classmethod
+    def parse_ip_allowlist(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, (list, tuple, set)):
+            return [str(entry).strip() for entry in value if str(entry).strip()]
+        if isinstance(value, str):
+            candidate = value.strip()
+            if not candidate:
+                return []
+            if candidate.startswith('['):
+                try:
+                    parsed = json.loads(candidate)
+                    if isinstance(parsed, list):
+                        return [str(entry).strip() for entry in parsed if str(entry).strip()]
+                except json.JSONDecodeError:
+                    return []
+            return [entry.strip() for entry in candidate.split(',') if entry.strip()]
+        raise TypeError('auth_forgot_ip_allowlist must be string or list-like')
 
     @property
     def redis_dsn(self) -> str:

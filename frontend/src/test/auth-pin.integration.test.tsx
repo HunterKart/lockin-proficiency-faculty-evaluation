@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionResponse } from '@/api/auth'
 import { SESSION_QUERY_KEY } from '@/api/auth'
 import LoginRoute from '@/routes/public/login'
+import { getTestApiBase } from '@/test/api'
 
 import { server } from './msw/server'
 import { renderWithQueryClient } from './utils'
@@ -18,6 +19,8 @@ const clearCacheMock = vi.fn()
 const routerStateMock = {
   location: { state: undefined, search: {} },
 }
+
+const API_BASE_URL = getTestApiBase()
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -43,19 +46,19 @@ describe('Elevated login PIN flow', () => {
     const pinChallengeId = 'challenge-token'
 
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>
         HttpResponse.json(
           { pin_required: true, pin_challenge_id: pinChallengeId },
           { status: 202 },
         ),
       ),
-      http.post('http://localhost:8000/api/v1/auth/pin/verify', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/pin/verify`, async () =>
         HttpResponse.json(
           { role: 'super_admin', tenantId: 1, redirectPath: '/dashboard/super-admin' },
           { status: 200 },
         ),
       ),
-      http.get('http://localhost:8000/api/v1/auth/session', async () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, async () =>
         HttpResponse.json(
           {
             userId: 10,
@@ -98,10 +101,10 @@ describe('Elevated login PIN flow', () => {
 
   it('shows neutral error when PIN verification fails', async () => {
     server.use(
-      http.post('http://localhost:8000/api/v1/auth/login', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>
         HttpResponse.json({ pin_required: true, pin_challenge_id: 'pin-token' }, { status: 202 }),
       ),
-      http.post('http://localhost:8000/api/v1/auth/pin/verify', async () =>
+      http.post(`${API_BASE_URL}/api/v1/auth/pin/verify`, async () =>
         HttpResponse.json(
           {
             error: {

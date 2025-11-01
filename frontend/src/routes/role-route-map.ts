@@ -11,12 +11,12 @@ export const ROLE_ROUTE_SEGMENTS = {
 export type RoleRouteSegment = (typeof ROLE_ROUTE_SEGMENTS)[RoleName]
 
 export const ROLE_ROUTE_MAP = {
-  student: `/dashboard/${ROLE_ROUTE_SEGMENTS.student}`,
-  faculty: `/dashboard/${ROLE_ROUTE_SEGMENTS.faculty}`,
-  department_head: `/dashboard/${ROLE_ROUTE_SEGMENTS.department_head}`,
-  university_admin: `/dashboard/${ROLE_ROUTE_SEGMENTS.university_admin}`,
-  super_admin: `/dashboard/${ROLE_ROUTE_SEGMENTS.super_admin}`,
-} as const satisfies Record<RoleName, `/dashboard/${string}`>
+  student: `/${ROLE_ROUTE_SEGMENTS.student}/dashboard`,
+  faculty: `/${ROLE_ROUTE_SEGMENTS.faculty}/dashboard`,
+  department_head: `/${ROLE_ROUTE_SEGMENTS.department_head}/dashboard`,
+  university_admin: `/${ROLE_ROUTE_SEGMENTS.university_admin}/dashboard`,
+  super_admin: `/${ROLE_ROUTE_SEGMENTS.super_admin}/dashboard`,
+} as const satisfies Record<RoleName, `/${string}/dashboard`>
 
 export type RoleDashboardPath = (typeof ROLE_ROUTE_MAP)[RoleName]
 

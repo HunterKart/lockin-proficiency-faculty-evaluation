@@ -14,6 +14,7 @@ from fastapi_users.authentication.strategy import Strategy
 from fastapi_users.jwt import decode_jwt
 
 from app.core.config import settings
+from app.core.timezone import now
 from app.services.auth import session_store as session_store_module
 from app.services.auth.session_store import AuthSessionStore, SessionRecord
 
@@ -54,7 +55,7 @@ def reset_session_context() -> None:
 
 
 def _now() -> datetime:
-    return datetime.now(tz=UTC)
+    return now()
 
 
 class AuthSessionStrategy(Strategy):

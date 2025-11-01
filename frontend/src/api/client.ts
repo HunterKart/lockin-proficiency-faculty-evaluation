@@ -1,6 +1,27 @@
-import axios, { type AxiosRequestConfig } from 'axios'
+import axios, { type AxiosError, type AxiosRequestConfig } from 'axios'
 
-const baseURL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
+import { logger } from '@/lib/logger'
+
+const DEFAULT_BASE_URL = 'http://localhost:8000'
+const REQUEST_ID_HEADER = 'x-request-id'
+
+function resolveBaseURL(): string {
+  const envValue =
+    typeof import.meta.env.VITE_API_BASE_URL === 'string'
+      ? import.meta.env.VITE_API_BASE_URL.trim()
+      : ''
+  if (envValue.length > 0) {
+    return envValue
+  }
+
+  if (import.meta.env.DEV) {
+    logger.warn('VITE_API_BASE_URL is not set; falling back to http://localhost:8000')
+  }
+
+  return DEFAULT_BASE_URL
+}
+
+const baseURL = resolveBaseURL()
 
 export const apiClient = axios.create({
   baseURL,
@@ -39,6 +60,35 @@ function shouldSkipAuthRefresh(config?: RefreshableAxiosConfig | null): boolean 
   return AUTH_REFRESH_SKIP_PATHS.some((path) => config.url?.includes(path))
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function captureRequestId(error: AxiosError): void {
+  const headers = error.response?.headers
+  const headerValue =
+    typeof headers?.[REQUEST_ID_HEADER] === 'string'
+      ? headers[REQUEST_ID_HEADER]
+      : Array.isArray(headers?.[REQUEST_ID_HEADER])
+        ? headers?.[REQUEST_ID_HEADER][0]
+        : undefined
+  const data = error.response?.data
+  const dataValue =
+    isRecord(data) && typeof data.requestId === 'string' ? data.requestId : undefined
+  const requestId = dataValue ?? headerValue
+
+  if (!requestId) {
+    return
+  }
+
+  const enhancedError = error as AxiosError & { requestId?: string }
+  enhancedError.requestId = requestId
+
+  if (isRecord(data) && data.requestId == null) {
+    data.requestId = requestId
+  }
+}
+
 apiClient.interceptors.request.use((config) => {
   // Future auth tokens can be appended here.
   return config
@@ -50,6 +100,8 @@ apiClient.interceptors.response.use(
     if (!axios.isAxiosError(error) || !error.response) {
       return Promise.reject(error)
     }
+
+    captureRequestId(error)
 
     const originalRequest = error.config as RefreshableAxiosConfig | undefined
     if (error.response.status !== 401 || shouldSkipAuthRefresh(originalRequest)) {

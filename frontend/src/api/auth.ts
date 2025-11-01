@@ -1,4 +1,4 @@
-import axios from 'axios'
+import axios, { type AxiosError } from 'axios'
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
 import { apiClient } from '@/api/client'
@@ -24,6 +24,46 @@ export type LoginRequestPayload = {
 
 export type ForgotPasswordPayload = {
   email: string
+  verificationToken?: string
+  idempotencyKey?: string
+}
+
+export type ForgotPasswordCooldownHint = {
+  active: boolean
+  secondsRemaining: number | null
+  endsAt: string | null
+}
+
+export type ForgotPasswordDailyHint = {
+  limitReached: boolean
+  nextAllowedAt: string | null
+}
+
+export type ForgotPasswordVerificationHint = {
+  required: boolean
+  passed: boolean | null
+  provider: string | null
+  error: string | null
+}
+
+export type ForgotPasswordIPBackstopHint = {
+  status: 'none' | 'friction' | 'deferred'
+  retryAfterSeconds: number | null
+}
+
+export type ForgotPasswordPolicyHints = {
+  accepted: boolean
+  attemptIndex: number | null
+  cooldown: ForgotPasswordCooldownHint
+  daily: ForgotPasswordDailyHint
+  verification: ForgotPasswordVerificationHint
+  ipBackstop: ForgotPasswordIPBackstopHint
+}
+
+export type ForgotPasswordResponse = {
+  message: string
+  policy: ForgotPasswordPolicyHints
+  requestId: string | null
 }
 
 export type ResetPasswordPayload = {
@@ -58,13 +98,16 @@ export type PinVerifyPayload = {
 export type ApiError = {
   status: number
   data: unknown
+  requestId?: string
 }
 
 function toApiError(error: unknown): ApiError {
   if (axios.isAxiosError(error) && error.response) {
+    const requestId = (error as AxiosError & { requestId?: string }).requestId
     return {
       status: error.response.status,
       data: error.response.data,
+      requestId,
     }
   }
 
@@ -97,9 +140,15 @@ export async function verifyPin(payload: PinVerifyPayload): Promise<LoginSuccess
   }
 }
 
-export async function requestPasswordReset(payload: ForgotPasswordPayload): Promise<void> {
+export async function requestPasswordReset(
+  payload: ForgotPasswordPayload,
+): Promise<ForgotPasswordResponse> {
   try {
-    await apiClient.post('/api/v1/auth/forgot-password', payload)
+    const response = await apiClient.post<ForgotPasswordResponse>(
+      '/api/v1/auth/forgot-password',
+      payload,
+    )
+    return response.data
   } catch (error) {
     throw toApiError(error)
   }
@@ -190,6 +239,27 @@ export async function logout(): Promise<LogoutResult> {
     if (axios.isAxiosError(error) && error.response?.status === 401) {
       return 'expired'
     }
+    throw toApiError(error)
+  }
+}
+
+export type CurrentUserProfile = {
+  university_id: number
+  school_id: string
+  first_name: string
+  last_name: string
+  middle_name?: string | null
+  username: string
+  token_version: number
+  profile_image_path?: string | null
+  email?: string
+}
+
+export async function fetchCurrentUserProfile(): Promise<CurrentUserProfile> {
+  try {
+    const response = await apiClient.get<CurrentUserProfile>('/api/v1/auth/me')
+    return response.data
+  } catch (error) {
     throw toApiError(error)
   }
 }

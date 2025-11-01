@@ -7,8 +7,21 @@ import { describe, expect, it } from 'vitest'
 
 import { SESSION_QUERY_KEY } from '@/api/auth'
 import { createAppRouter } from '@/routes/router'
+import { getTestApiBase } from '@/test/api'
 
 import { server } from './msw/server'
+
+const API_BASE_URL = getTestApiBase()
+
+const studentProfile = {
+  university_id: 1,
+  school_id: 'S-1001',
+  first_name: 'Student',
+  last_name: 'One',
+  middle_name: null,
+  username: 'student.one',
+  token_version: 1,
+}
 
 function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
   const history = createMemoryHistory({ initialEntries: [initialEntry] })
@@ -23,17 +36,22 @@ function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
   return router
 }
 
+async function clickLogout(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: /Student One/i }))
+  await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
+}
+
 describe('Protected dashboard routing', () => {
   const rememberedSession = {
     userId: 1,
     role: 'student' as const,
     tenantId: 1,
-    redirectPath: '/dashboard/student',
+    redirectPath: '/student/dashboard',
   }
 
   it('redirects unauthenticated users to the login route', async () => {
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
           {
             error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
@@ -42,17 +60,26 @@ describe('Protected dashboard routing', () => {
           { status: 401 },
         ),
       ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(
+          {
+            error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
+            requestId: 'test-unauth-profile',
+          },
+          { status: 401 },
+        ),
+      ),
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter('/dashboard/student', queryClient)
+    renderWithRouter('/student/dashboard', queryClient)
 
     await screen.findByRole('heading', { name: /log in/i })
   })
 
   it('renders the student dashboard placeholder when authenticated', async () => {
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
           {
             userId: 1,
@@ -62,19 +89,22 @@ describe('Protected dashboard routing', () => {
           },
           { status: 200 },
         ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(studentProfile, { status: 200 }),
       ),
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     renderWithRouter('/dashboard/student', queryClient)
 
-    await screen.findByText(/Student Dashboard/i)
-    await screen.findByRole('button', { name: /Log out/i })
+    await screen.findByRole('heading', { name: /Overview/i })
+    expect(await screen.findByRole('button', { name: /Student One/i })).toBeInTheDocument()
   })
 
   it('redirects users to their primary role dashboard when visiting another role path', async () => {
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
           {
             userId: 1,
@@ -85,21 +115,24 @@ describe('Protected dashboard routing', () => {
           { status: 200 },
         ),
       ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(studentProfile, { status: 200 }),
+      ),
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/dashboard/faculty', queryClient)
+    const router = renderWithRouter('/faculty/dashboard', queryClient)
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/dashboard/student')
+      expect(router.state.location.pathname).toBe('/student/dashboard')
     })
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
   })
 
   it('logs out and routes back to the login screen', async () => {
     let loggedOut = false
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () => {
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () => {
         if (loggedOut) {
           return HttpResponse.json(
             {
@@ -111,18 +144,20 @@ describe('Protected dashboard routing', () => {
         }
         return HttpResponse.json(rememberedSession, { status: 200 })
       }),
-      http.post('http://localhost:8000/api/v1/auth/logout', () => {
+      http.post(`${API_BASE_URL}/api/v1/auth/logout`, () => {
         loggedOut = true
         return HttpResponse.text('', { status: 204 })
       }),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(studentProfile, { status: 200 }),
+      ),
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/dashboard/student', queryClient)
+    const router = renderWithRouter('/student/dashboard', queryClient)
     const user = userEvent.setup()
 
-    const logoutButton = await screen.findByRole('button', { name: /Log out/i })
-    await user.click(logoutButton)
+    await clickLogout(user)
     await waitFor(() => {
       expect(loggedOut).toBe(true)
     })
@@ -137,8 +172,11 @@ describe('Protected dashboard routing', () => {
     (scenarioLabel) => {
       it(`lands the user on their dashboard (${scenarioLabel})`, async () => {
         server.use(
-          http.get('http://localhost:8000/api/v1/auth/session', () =>
+          http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
             HttpResponse.json(rememberedSession, { status: 200 }),
+          ),
+          http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+            HttpResponse.json(studentProfile, { status: 200 }),
           ),
         )
 
@@ -146,17 +184,20 @@ describe('Protected dashboard routing', () => {
         const router = renderWithRouter('/', queryClient)
 
         await waitFor(() => {
-          expect(router.state.location.pathname).toBe('/dashboard/student')
+          expect(router.state.location.pathname).toBe('/student/dashboard')
         })
-        await screen.findByText(/Student Dashboard/i)
+        await screen.findByRole('heading', { name: /Overview/i })
       })
     },
   )
 
   it('redirects remembered users away from the login page', async () => {
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () =>
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(rememberedSession, { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(studentProfile, { status: 200 }),
       ),
     )
 
@@ -164,15 +205,15 @@ describe('Protected dashboard routing', () => {
     const router = renderWithRouter('/login', queryClient)
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/dashboard/student')
+      expect(router.state.location.pathname).toBe('/student/dashboard')
     })
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
   })
 
   it('logs out automatically when the persistent session expires', async () => {
     let callCount = 0
     server.use(
-      http.get('http://localhost:8000/api/v1/auth/session', () => {
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () => {
         callCount += 1
         if (callCount === 1) {
           return HttpResponse.json(rememberedSession, { status: 200 })
@@ -185,12 +226,15 @@ describe('Protected dashboard routing', () => {
           { status: 401 },
         )
       }),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(studentProfile, { status: 200 }),
+      ),
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/dashboard/student', queryClient)
+    const router = renderWithRouter('/student/dashboard', queryClient)
 
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
 
     await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -9,6 +9,7 @@ from sqlalchemy import JSON, DateTime, ForeignKey, String, func
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.timezone import now
 from app.db.base import Base
 
 if TYPE_CHECKING:
@@ -61,4 +62,4 @@ class VerificationToken(Base):
 
     def mark_used(self, at: datetime | None = None) -> None:
         """Convenience helper to mark token as used."""
-        self.used_at = at or datetime.now(UTC)
+        self.used_at = at or now()

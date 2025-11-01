@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from fastapi_users import schemas
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, EmailStr, Field
 
 from app.models.user import UserStatus
 
 
 class UserRead(schemas.BaseUser[int]):
+    email: EmailStr | None = None
     university_id: int
     school_id: str
     first_name: str
@@ -15,6 +16,7 @@ class UserRead(schemas.BaseUser[int]):
     username: str
     status: UserStatus
     token_version: int
+    profile_image_path: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

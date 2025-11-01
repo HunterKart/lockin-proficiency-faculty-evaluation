@@ -1,6 +1,6 @@
 import type { RouterHistory } from '@tanstack/history'
 import type { QueryClient } from '@tanstack/react-query'
-import { redirect, Route, Router, createRootRouteWithContext } from '@tanstack/react-router'
+import { redirect, Route, Router, createRootRouteWithContext, Outlet } from '@tanstack/react-router'
 import { lazy } from 'react'
 
 import AppShell from '@/App'
@@ -110,21 +110,34 @@ const requireQueryClient = (context: RouterContext): QueryClient => {
   return context.queryClient
 }
 
-const dashboardRoute = new Route({
+// New canonical structure: /$role/dashboard
+const roleRoute = new Route({
   getParentRoute: () => rootRoute,
-  path: '/dashboard',
+  path: '$role',
+  component: () => <Outlet />,
+  gcTime: 0,
+  beforeLoad: async ({ params, context }) => {
+    const queryClient = requireQueryClient(context)
+    const session = await queryClient.ensureQueryData(sessionQueryOptions())
+    const expectedSegment = ROLE_ROUTE_SEGMENTS[session.role]
+    if (!isRoleRouteSegment(expectedSegment)) {
+      throw redirect({ to: '/', replace: true })
+    }
+    if (params.role !== expectedSegment) {
+      throw redirect({ to: dashboardRoute.to, params: { role: expectedSegment }, replace: true })
+    }
+  },
+})
+
+const dashboardRoute = new Route({
+  getParentRoute: () => roleRoute,
+  path: 'dashboard',
   component: DashboardLayout,
   gcTime: 0,
   beforeLoad: async ({ context, location }) => {
     try {
       const queryClient = requireQueryClient(context)
-      const session = await ensureSession(queryClient)
-      if (location.pathname === '/dashboard') {
-        throw redirect({
-          to: session.redirectPath,
-          replace: true,
-        })
-      }
+      await ensureSession(queryClient)
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         throw redirect({
@@ -141,30 +154,44 @@ const dashboardRoute = new Route({
   loader: ({ context }) => requireQueryClient(context).ensureQueryData(sessionQueryOptions()),
 })
 
-const dashboardRoleRoute = new Route({
+const dashboardIndexRoute = new Route({
   getParentRoute: () => dashboardRoute,
-  path: '$role',
+  path: '/',
   component: DashboardRoleView,
   gcTime: 0,
-  beforeLoad: async ({ params, context }) => {
+})
+
+// Backward compatibility: redirect old paths to the new structure
+const legacyDashboardRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: '/dashboard',
+  component: () => null,
+  beforeLoad: async ({ context, location }) => {
     const queryClient = requireQueryClient(context)
     const session = await queryClient.ensureQueryData(sessionQueryOptions())
-    const expectedPath = session.redirectPath
-    const expectedSegment = expectedPath.split('/').pop()
-
-    if (!expectedSegment || !isRoleRouteSegment(expectedSegment)) {
+    const seg = ROLE_ROUTE_SEGMENTS[session.role]
+    if (location.pathname === '/dashboard') {
+      const preservedSearch = location.search as Record<string, unknown>
       throw redirect({
-        to: expectedPath,
+        to: dashboardRoute.to,
+        params: { role: seg },
+        // preserve query string (e.g., email_change_token, view)
+        search: preservedSearch,
         replace: true,
       })
     }
+  },
+})
 
-    if (params.role !== expectedSegment) {
-      throw redirect({
-        to: expectedPath,
-        replace: true,
-      })
-    }
+const legacyDashboardRoleRoute = new Route({
+  getParentRoute: () => legacyDashboardRoute,
+  path: '$role',
+  component: () => null,
+  beforeLoad: async ({ context }) => {
+    const queryClient = requireQueryClient(context)
+    const session = await queryClient.ensureQueryData(sessionQueryOptions())
+    const seg = ROLE_ROUTE_SEGMENTS[session.role]
+    throw redirect({ to: dashboardRoute.to, params: { role: seg }, replace: true })
   },
 })
 
@@ -180,7 +207,10 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   forgotPasswordRoute,
   resetPasswordRoute,
-  dashboardRoute.addChildren([dashboardRoleRoute]),
+  // Legacy redirects first so they catch old paths
+  legacyDashboardRoute.addChildren([legacyDashboardRoleRoute]),
+  // New canonical routes
+  roleRoute.addChildren([dashboardRoute.addChildren([dashboardIndexRoute])]),
 ])
 
 export function createAppRouter(

@@ -20,12 +20,12 @@ Key references in this repo:
 
 ## Use Context7 for Up‑to‑Date Library Docs
 
-When adding features or integrating libraries/frameworks/components, prefer calling the Gemini CLI to run `use context7` prompts on your behalf. Gemini has the larger context window and integrates with the Context7 MCP server for us; only fall back to direct Context7 calls yourself if Gemini is unavailable or errors out.
+When adding features or integrating or dealing with libraries/frameworks/components, `use context7` to fetch current documentation for the project’s dependencies.
 
 Procedure:
 
-1. Provide Gemini with the dependency name(s) and any topic focus; instruct it to resolve the library ID via Context7 (`use context7`) and summarize the relevant docs. Capture Gemini’s response and cite that it came from Gemini/Context7 before applying.
-2. Only if Gemini cannot complete the request (e.g., CLI failure, repeated errors) should you directly call `resolve-library-id` / `get-library-docs` yourself using the standard flow: resolve the ID, fetch focused docs, then apply guidance.
+1. Resolve the library ID: call “resolve-library-id” with the package name (e.g., `fastapi`, `sqlalchemy`, `alembic`, `redis`, `rq`, `fastapi-users`, `pydantic`, `pydantic-settings`, `react`, `@tanstack/react-query`, `@tanstack/react-router`, `tailwindcss`, `shadcn/ui`, `echarts`, `vitest`, `@testing-library/react`).
+2. Fetch docs: call “get-library-docs” with the resolved ID; optionally provide a topic (e.g., `hooks`, `routing`, `forms`, `migrations`, `asyncio`, `cli`). Keep tokens focused.
 3. Apply guidance that is compatible with our pinned versions and existing patterns in this repo.
 
 Notes:
@@ -40,6 +40,7 @@ Notes:
 -   Dev servers: `make dev-backend`, `make dev-frontend`
 -   Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`
 -   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
+-   Graph check: `make alembic-check`
 -   DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
 
 ## Tech Stack Snapshot (align work to these)
@@ -62,6 +63,9 @@ Do
 -   Use TanStack Query for data fetching/caching and Router for navigation.
 -   Write tests for new code and fixes (pytest on backend; Vitest + Testing Library + MSW on frontend).
 -   Keep placeholder text subtle by applying the muted foreground token defined in `frontend/src/styles/globals.css` (e.g., `placeholder:text-muted-foreground`).
+-   Generate and normalize timestamps through `app.core.timezone` so all persisted values follow Philippine Standard Time (Asia/Manila, UTC+08:00); avoid naive datetimes or ad-hoc `datetime.now()` calls.
+-   SQLAlchemy engines automatically issue `SET time_zone = '+08:00'` for MySQL connections—do not remove this hook, and prefer `DATETIME(timezone=True)` over `TIMESTAMP` unless a feature demands automatic UTC conversion.
+-   When introducing animations or transitions, follow `helpful-standards/ui-ux-principles.md`: limit them to the required elements/properties, respect `prefers-reduced-motion`, and avoid patterns that trigger layout thrash or jank.
 -   When touching authentication flows, always clear the `["auth","session"]` query via `clearAuthSessionCache` (login/PIN) or `resetAuthEnvironment` (logout) and refetch `sessionQueryOptions()` before navigating so role redirects reflect the latest session.
 
 Don’t
@@ -106,6 +110,18 @@ Don’t
 -   **TanStack Router tests**: components may rely on `useRouterState` (e.g., login flows). When mocking `@tanstack/react-router` in Vitest, expose both `useNavigate` and `useRouterState` to avoid runtime errors.
 -   **Ruff import order**: back-end files must keep imports grouped `stdlib → third-party → first-party`. Run `ruff check --select I` (or `make lint`) after touching auth services/migrations to stay aligned with the canonical layout.
 -   **pip / pip-tools pin**: local `make setup` and GitHub Actions both install `pip==25.0.1` with `pip-tools==7.5.1`. Keep that combo until a newer `pip-tools` release restores compatibility with pip 25.1+; upgrading only one side breaks `pip-sync`.
+-   **Alembic revision ID length (MySQL)**: The `alembic_version.version_num` column is typically `VARCHAR(32)` in MySQL. Keep Alembic `revision` identifiers ≤ 32 characters (e.g., `0011_user_prefs_profile_image`) to avoid `Data too long for column 'version_num'` errors during `alembic upgrade`. Prefer shortening the slug instead of altering the `alembic_version` column.
+-   **Alembic on MySQL autocommit**: The Alembic environment enforces `AUTOCOMMIT` for MySQL so schema changes and version stamps stay in sync. Do not wrap MySQL migrations in explicit transactions; rely on the existing env.py hook and prefer `alembic upgrade head` (not `--sql`) when targeting MySQL.
+-   **User profile reads**: `/api/v1/auth/me` and `/api/v1/users/me` may return `email: null` for accounts enrolled via username-only flows. Keep read models and frontend consumers resilient to missing email addresses; only creation/update flows should enforce a required email when business rules demand it.
+-   **Email verification**: `/api/v1/users/me/email/change-confirm` promotes `status` from `unverified`→`active` once the new email is confirmed. Locked/inactive users remain in their existing state.
+-   **Alembic migrations**: Treat migrations as append-only history. Do not edit or rename existing revisions, and ensure every `down_revision` matches an actual revision id on disk. When seeding data inside a migration, embed deterministic payloads (no imports from app modules) and guard for idempotency. Run `make alembic-check` (single-head guard) before pushing new revisions.
+
+### Frontend Tests & Logging
+
+-   Use the headless logger in `frontend/src/lib/logger.ts` for all runtime logging; it automatically no-ops when `import.meta.env.TEST` is true so Vitest output stays clean. Avoid calling `console.*` directly in components, hooks, or API utilities.
+-   In tests, derive HTTP handler URLs from `getTestApiBase()` in `frontend/src/test/api.ts` instead of hardcoding `http://localhost:8000`. This keeps MSW handlers aligned with `apiClient` baseURL and environment overrides.
+-   MSW is configured with `onUnhandledRequest: 'error'`; add explicit handlers (or mocks) for every network call a test triggers so regressions surface immediately.
+-   Theme transition helpers add temporary DOM attributes—tests don’t need custom cleanup beyond what `frontend/src/test/setup.ts` already handles. If you manipulate theme state manually, clear `document.documentElement.dataset.themeSwitching` and remove overlay styling before assertions.
 
 ## Quick File Map
 
@@ -131,20 +147,15 @@ Don’t
 
 ## Recent Changes
 
+-   004-auth-shell-foundation: Added Backend: Python 3.12.10; Frontend: Node 22.20+ with TypeScript (React 19) + Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic, Redis, RQ, slowapi, fastapi-users 14.0.1, Pydantic v2, fastapi-mail, email-validator; Frontend: React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod
+
 -   003-tenant-auth-rbac: Added Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2
 
 -   002-login-signup-pages: Added Frontend: TypeScript (React 19, Node.js 22.20+); Backend: Python 3.12.10 (no changes this phase) + Frontend: TanStack Router, shadcn/ui, Tailwind CSS v4, Testing Library + Vitest; Backend stack present but unused here (FastAPI, SQLAlchemy, MySQL, Alembic, Redis, RQ)
--   001-add-public-landing: Documented stack details (Python 3.12.10 backend, Node.js 22.20+ frontend) and associated frameworks/components.
 
 ## Active Technologies
 
--   Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2 (003-tenant-auth-rbac)
--   MySQL (identities, roles, durable verification tokens, audit logs), Redis (sessions mapping per user, throttling state) (003-tenant-auth-rbac)
+-   Backend: Python 3.12.10; Frontend: Node 22.20+ with TypeScript (React 19) + Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic, Redis, RQ, slowapi, fastapi-users 14.0.1, Pydantic v2, fastapi-mail, email-validator; Frontend: React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod (004-auth-shell-foundation)
+-   MySQL 8 (core/identity + new `user_preferences`), Redis (sessions/throttling); local disk for profile images in dev/Compose (004-auth-shell-foundation)
 
 ## Fine-Tuning Notes
-
--   GPU training: activate `backend/.venv` after `make setup` (pulls CUDA wheels from `requirements-dev.txt`) or build images with `--build-arg REQUIREMENTS_FILE=requirements-dev.txt` when the host has a GPU.
--   Training outputs: keep scripts/config under `backend/app/ml/` (or similar), log hyper-parameters, and move the model to CPU before saving (`model.to("cpu")`, `torch.save`). Always keep tokenizer/config artifacts alongside the weights.
--   CPU verification: dev compose builds use `backend/requirements-docker-dev.txt` (PyTorch CPU wheel + no CUDA extras). Rebuild and run inference there to match production behaviour; ensure services fail clearly if artifacts are missing.
--   Production packaging: `backend/Dockerfile` copies `app/`, so storing the fine-tuned assets under `backend/app/models/<model-name>/` makes them part of both dev and prod images. For huge checkpoints prefer an external artifact store and fetch during startup.
--   Dependency hygiene: when pins change run `make compile-reqs` to refresh `backend/requirements-dev.txt`, then sync `backend/requirements-docker-dev.txt` (the only differences should remain the CPU PyTorch wheel and dropped NVIDIA packages).

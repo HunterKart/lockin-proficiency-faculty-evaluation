@@ -5,6 +5,18 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 
+def _to_camel(value: str) -> str:
+    segments = value.split('_')
+    if not segments:
+        return value
+    head, *tail = segments
+    return head + ''.join(part.capitalize() for part in tail)
+
+
+class CamelCaseModel(BaseModel):
+    model_config = ConfigDict(alias_generator=_to_camel, populate_by_name=True)
+
+
 class ErrorDetail(BaseModel):
     code: str = Field(
         ...,
