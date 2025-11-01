@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+from datetime import timedelta
+from uuid import uuid4
+
 import pytest
 from app.api.v1.endpoints import users as users_module
+from app.core.rate_limiter import limiter
+from app.core.timezone import now
 from app.main import app
-from app.models.user import User
+from app.models.role import Role, RoleName
+from app.models.university import University
+from app.models.user import User, UserStatus
+from app.models.user_role import UserRole
 from app.models.verification_token import VerificationIntent, VerificationToken
 from app.services.auth.email import MailSenderUnavailableError
 from app.services.auth.email_change_policy import (
@@ -11,6 +19,7 @@ from app.services.auth.email_change_policy import (
     get_email_change_policy_service,
 )
 from fastapi import status
+from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -111,6 +120,72 @@ async def test_email_change_initiate_and_confirm_flow(
     status_after = await api_client.get('/api/v1/users/me/email/change-status')
     assert status_after.status_code == status.HTTP_200_OK
     assert status_after.json() == {'pending': False}
+
+
+@pytest.mark.asyncio
+async def test_email_change_confirm_activates_unverified_user(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+    session_factory: async_sessionmaker[AsyncSession],
+    email_policy_override: None,  # noqa: ARG001
+) -> None:
+    password = 'ValidPass!1'
+    password_helper = PasswordHelper()
+    user = User(
+        university_id=university.id,
+        school_id='SCH-pending.email',
+        first_name='Pending',
+        last_name='User',
+        username='pending.email',
+        email=None,
+        hashed_password=password_helper.hash(password),
+        status=UserStatus.UNVERIFIED,
+        is_active=True,
+        is_verified=False,
+        token_version=1,
+    )
+    db_session.add(user)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=user.id, role_id=roles[RoleName.STUDENT].id))
+    await db_session.commit()
+    await db_session.refresh(user)
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.username, 'password': password},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    new_email = 'activate.me@example.edu'
+    token = VerificationToken(
+        user_id=user.id,
+        university_id=user.university_id,
+        intent=VerificationIntent.VERIFY_EMAIL,
+        jti=str(uuid4()),
+        expires_at=now() + timedelta(minutes=60),
+        metadata_json={'new_email': new_email},
+    )
+    db_session.add(token)
+    await db_session.commit()
+    token_id = token.id
+
+    confirm = await api_client.post(
+        '/api/v1/users/me/email/change-confirm',
+        json={'token': token_id},
+    )
+    assert confirm.status_code == status.HTTP_200_OK
+    assert confirm.json() == {'email': new_email}
+
+    async with session_factory() as verify_session:
+        refreshed = await verify_session.get(User, user.id)
+        assert refreshed is not None
+        assert refreshed.email == new_email
+        assert refreshed.is_verified is True
+        assert refreshed.status == UserStatus.ACTIVE
+
+    limiter.reset()
 
 
 @pytest.mark.asyncio

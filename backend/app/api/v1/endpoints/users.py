@@ -25,7 +25,7 @@ from app.core.identifiers import normalize_email
 from app.core.rate_limiter import limiter
 from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
-from app.models.user import User
+from app.models.user import User, UserStatus
 from app.models.user_preferences import ThemeMode, UserPreferences
 from app.models.verification_token import VerificationIntent, VerificationToken
 from app.schemas.auth import EmailChangeResponse, EmailChangeStartRequest, ForgotPasswordPolicyHints
@@ -347,6 +347,8 @@ async def confirm_email_change(
     token.used_at = current_time
     if not user.is_verified:
         user.is_verified = True
+    if user.status == UserStatus.UNVERIFIED:
+        user.status = UserStatus.ACTIVE
     session.add_all([user, token])
     await session.commit()
     if settings.auth_email_change_policy_enabled:

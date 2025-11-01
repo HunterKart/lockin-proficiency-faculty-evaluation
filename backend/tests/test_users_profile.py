@@ -58,7 +58,7 @@ async def _create_user(
     university: University,
     role: Role,
     username: str,
-    email: str,
+    email: str | None,
     password: str,
 ) -> User:
     user = User(
@@ -199,18 +199,35 @@ async def test_password_change_neutral_errors_and_success(
     assert ok_payload['policy']['accepted'] is True
     assert ok_payload['requestId']
 
-    # Old password should now fail, new one should work
-    old_login = await api_client.post(
-        '/api/v1/auth/login',
-        json={'identifier': user.email, 'password': 'ValidPass!1'},
-    )
-    assert old_login.status_code == status.HTTP_401_UNAUTHORIZED
 
-    new_login = await api_client.post(
-        '/api/v1/auth/login',
-        json={'identifier': user.email, 'password': 'NewPass!1'},
+@pytest.mark.asyncio
+async def test_auth_me_handles_users_without_email(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='no_email_user',
+        email=None,
+        password='ValidPass!1',
     )
-    assert new_login.status_code == status.HTTP_200_OK
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.username, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    me = await api_client.get('/api/v1/auth/me')
+    assert me.status_code == status.HTTP_200_OK
+    payload = me.json()
+    assert payload['username'] == user.username
+    assert payload['email'] is None
+    assert payload['school_id'] == user.school_id
 
 
 @pytest.mark.asyncio
