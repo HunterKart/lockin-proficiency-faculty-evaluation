@@ -112,3 +112,5 @@ No constitution violations identified at this stage; table intentionally left em
 - Responsive data tables: Enforce FR‑026 responsive behavior (≈25 rows desktop / ≈15 tablet / ≈10 phone) and stacked layout for narrow screens on both the Requests workbench and Dashboard tables; include UI tests at multiple breakpoints.
 - Audit coverage completeness: Extend audit logging to ticket replies, activation completion and resend, and email send failures to satisfy FR‑018.
 - Polling config alignment: Centralize front‑end polling intervals (15s dashboard/notifications; 30s workbench idle) in a shared constant and align with back‑end defaults.
+- Rate limiting on public endpoints: Apply `slowapi` throttling to public submission, status, and resend endpoints to protect availability per constitution guidelines; add throttling tests.
+- Retention cleanup verification: Confirm (or implement) scheduled permanent deletion for archived users/logs after 30 days; document ops expectations and add a minimal verification test.
