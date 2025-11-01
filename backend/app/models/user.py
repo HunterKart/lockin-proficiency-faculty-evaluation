@@ -14,6 +14,7 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.models.audit_log import AuditLog  # pragma: no cover
     from app.models.university import University  # pragma: no cover
+    from app.models.user_preferences import UserPreferences  # pragma: no cover
     from app.models.user_role import UserRole  # pragma: no cover
     from app.models.verification_token import VerificationToken  # pragma: no cover
 
@@ -45,7 +46,7 @@ class User(Base):
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
     middle_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     username: Mapped[str] = mapped_column(String(50), nullable=False)
-    email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True, index=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True, index=True)
     hashed_password: Mapped[str] = mapped_column('password_hash', String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(
         Boolean,
@@ -81,6 +82,7 @@ class User(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    profile_image_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
     program_id: Mapped[int | None] = mapped_column(
         nullable=True, comment='FK to programs table when available'
     )
@@ -117,4 +119,10 @@ class User(Base):
     audit_logs: Mapped[list[AuditLog]] = relationship(
         back_populates='user',
         cascade='all, delete-orphan',
+    )
+    preferences: Mapped[UserPreferences | None] = relationship(
+        back_populates='user',
+        uselist=False,
+        cascade='all, delete-orphan',
+        single_parent=True,
     )

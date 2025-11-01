@@ -13,7 +13,9 @@ import {
   isLogoutPending,
   resetAuthEnvironment,
 } from '@/lib/auth-cache'
+import { logger } from '@/lib/logger'
 import { publicPaths } from '@/routes/paths'
+import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 
 export default function AppShell() {
   const SESSION_REFRESH_INTERVAL_MS = 5 * 60 * 1000
@@ -39,7 +41,11 @@ export default function AppShell() {
 
   const authPrefixes = useMemo(() => ['/login', '/signup', '/forgot-password'], [])
   const isAuthRoute = authPrefixes.some((prefix) => location.pathname.startsWith(prefix))
-  const isDashboardRoute = location.pathname.startsWith('/dashboard')
+  const dashboardPrefixes = useMemo(
+    () => ['/dashboard', ...Object.values(ROLE_ROUTE_SEGMENTS).map((seg) => `/${seg}/dashboard`)],
+    [],
+  )
+  const isDashboardRoute = dashboardPrefixes.some((prefix) => location.pathname.startsWith(prefix))
   const shouldGateDashboard = isDashboardRoute && authStatus === 'checking'
   const landingRedirectRef = useRef(false)
   const logoutRedirectRef = useRef(false)
@@ -93,7 +99,7 @@ export default function AppShell() {
   }, [authStatus, sessionQuery.data, sessionQuery.dataUpdatedAt, location.pathname, navigate])
 
   useEffect(() => {
-    if (authStatus !== 'unauthenticated' || !location.pathname.startsWith('/dashboard')) {
+    if (authStatus !== 'unauthenticated' || !isDashboardRoute) {
       logoutRedirectRef.current = false
       return
     }
@@ -102,12 +108,16 @@ export default function AppShell() {
     }
     logoutRedirectRef.current = true
     ;(async () => {
+      try {
+        await router.navigate({ to: publicPaths.login, replace: true })
+      } catch (error) {
+        logger.error('failed to navigate to login after logout', error)
+      }
+      router.clearCache()
       await clearAuthSessionCache(queryClient)
       await resetAuthEnvironment(queryClient)
-      await navigate({ to: publicPaths.login, replace: true })
-      router.clearCache()
     })()
-  }, [authStatus, location.pathname, navigate, queryClient, router])
+  }, [authStatus, isDashboardRoute, location.pathname, navigate, queryClient, router])
 
   useEffect(() => {
     if (authStatus !== 'authenticated') {
@@ -142,7 +152,7 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background font-sans text-foreground">
-      {!isAuthRoute ? <PublicHeader /> : null}
+      {!isAuthRoute && !isDashboardRoute ? <PublicHeader /> : null}
       <main className={`flex-1 ${isAuthRoute ? 'bg-muted/20' : ''}`}>
         <div key={location.pathname} className="page-transition">
           {shouldGateDashboard ? (
@@ -160,8 +170,12 @@ export default function AppShell() {
           )}
         </div>
       </main>
-      {!isAuthRoute ? <PublicFooter termsOpen={termsOpen} onOpenTerms={openTerms} /> : null}
-      {!isAuthRoute ? <TermsModal open={termsOpen} onOpenChange={setTermsOpen} /> : null}
+      {!isAuthRoute && !isDashboardRoute ? (
+        <PublicFooter termsOpen={termsOpen} onOpenTerms={openTerms} />
+      ) : null}
+      {!isAuthRoute && !isDashboardRoute ? (
+        <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />
+      ) : null}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from json import JSONDecodeError
 from typing import Any
 
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.responses import error_response, neutral_auth_error_response
 from app.core.config import settings
 from app.core.rate_limiter import limiter
+from app.core.timezone import now
 from app.db.session import get_session
 from app.models.user import User, UserStatus
 from app.schemas.auth import LoginRequest, LoginSuccessResponse, PinChallengeResponse
@@ -561,7 +562,7 @@ async def _maybe_unlock_bruteforce_lock(
     locked_until = getattr(user, 'bruteforce_locked_until', None)
     if locked_until is None:
         return user
-    if locked_until > datetime.now(tz=UTC):
+    if locked_until > now():
         return user
 
     user.status = UserStatus.ACTIVE
@@ -594,7 +595,7 @@ def _lockout_error_payload(decision: ThrottleDecision) -> tuple[str, dict[str, A
 
     lock_expires_at = decision.lock_until.isoformat() if decision.lock_until is not None else None
     if lock_expires_at is None and wait_seconds:
-        lock_expires_at = (datetime.now(tz=UTC) + timedelta(seconds=wait_seconds)).isoformat()
+        lock_expires_at = (now() + timedelta(seconds=wait_seconds)).isoformat()
 
     lockout_meta = {
         'failedAttempts': attempts,

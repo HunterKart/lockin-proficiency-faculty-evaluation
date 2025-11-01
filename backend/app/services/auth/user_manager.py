@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Annotated, Any
 from uuid import uuid4
 
@@ -20,12 +20,15 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.identifiers import normalize_email
+from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
 from app.models.user import User, UserStatus
 from app.models.verification_token import VerificationIntent, VerificationToken
 from app.services.auth import session_store as session_store_module
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.email import get_auth_email_sender
+from app.services.auth.forgot_policy import ForgotPasswordPolicyService
 from app.services.auth.session_store import AuthSessionStore
 from app.services.auth.strategy import AuthSessionStrategy
 
@@ -72,7 +75,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
 
     reset_password_token_secret = settings.secret_key
     verification_token_secret = settings.secret_key
-    reset_password_token_lifetime_seconds = 60 * 60
+    reset_password_token_lifetime_seconds = 30 * 60
 
     async def validate_password(self, password: str, user: User | None = None) -> None:
         """Enforce password complexity: 8–16 chars with letter, number, and symbol."""
@@ -143,9 +146,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
             self.reset_password_token_secret,
             self.reset_password_token_lifetime_seconds,
         )
-        expires_at = datetime.now(tz=UTC) + timedelta(
-            seconds=self.reset_password_token_lifetime_seconds
-        )
+        expires_at = now() + timedelta(seconds=self.reset_password_token_lifetime_seconds)
         record = VerificationToken(
             user_id=user.id,
             university_id=user.university_id,
@@ -168,7 +169,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
     async def _invalidate_existing_reset_tokens(self, user_id: int) -> None:
         """Mark any outstanding reset tokens as used to enforce single-use semantics."""
 
-        now = datetime.now(tz=UTC)
+        current_time = now()
         await self.user_db.session.execute(
             update(VerificationToken)
             .where(
@@ -176,7 +177,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
                 VerificationToken.intent == VerificationIntent.RESET_PASSWORD,
                 VerificationToken.used_at.is_(None),
             )
-            .values(used_at=now),
+            .values(used_at=current_time),
         )
 
     async def on_after_register(
@@ -239,7 +240,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
             },
         )
 
-        token_record.mark_used(datetime.now(tz=UTC))
+        token_record.mark_used(now())
         self.user_db.session.add(token_record)
         await self.user_db.session.flush()
 
@@ -302,13 +303,12 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         if token_record is None or token_record.user_id != parsed_id:
             raise user_exceptions.InvalidResetPasswordToken()
 
-        now = datetime.now(tz=UTC)
+        current_time = now()
         if token_record.used_at is not None:
             raise ResetTokenAlreadyUsedError(token_record)
         expires_at = token_record.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at <= now:
+        expires_at = ensure_timezone(expires_at)
+        if expires_at <= current_time:
             raise ResetTokenExpiredError(token_record)
 
         user = await self.get(parsed_id)
@@ -358,6 +358,17 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
                 details=details,
             ),
         )
+
+        if settings.auth_forgot_policy_enabled:
+            identifier = normalize_email(user.email)
+            try:
+                policy_service = ForgotPasswordPolicyService()
+                await policy_service.mark_reset_completed(identifier)
+            except Exception as exc:  # pragma: no cover - defensive logging
+                logger.warning(
+                    'forgot_password.cooldown_restart_failed',
+                    extra={'user_id': user.id, 'reason': str(exc)},
+                )
 
     async def on_after_request_verify(
         self, user: User, token: str, request: Request | None = None

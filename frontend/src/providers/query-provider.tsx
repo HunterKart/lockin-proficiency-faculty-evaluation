@@ -2,13 +2,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { type PropsWithChildren, useEffect, useMemo, useState } from 'react'
 
 import { router } from '@/routes/router'
+import { enableQueryDevtools } from 'virtual:devtools-flags'
 
 type ReactQueryDevtoolsComponent =
   (typeof import('@tanstack/react-query-devtools'))['ReactQueryDevtools']
 
-const enableDevtools =
-  import.meta.env.DEV &&
-  String(import.meta.env.VITE_ENABLE_QUERY_DEVTOOLS ?? 'false').toLowerCase() === 'true'
+const enableDevtools = import.meta.env.DEV && enableQueryDevtools
 
 export function QueryProvider({ children }: PropsWithChildren) {
   const [Devtools, setDevtools] = useState<ReactQueryDevtoolsComponent | null>(null)

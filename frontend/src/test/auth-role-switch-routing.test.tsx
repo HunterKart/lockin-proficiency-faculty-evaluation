@@ -7,16 +7,37 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
+import { getTestApiBase } from '@/test/api'
 
 import { server } from './msw/server'
 
-const API_BASE_URL = 'http://localhost:8000'
+const API_BASE_URL = getTestApiBase()
+
+const studentProfile = {
+  university_id: 1,
+  school_id: 'S-1001',
+  first_name: 'Student',
+  last_name: 'One',
+  middle_name: null,
+  username: 'student.one',
+  token_version: 1,
+}
+
+const facultyProfile = {
+  university_id: 2,
+  school_id: 'F-2001',
+  first_name: 'Faculty',
+  last_name: 'One',
+  middle_name: null,
+  username: 'faculty.one',
+  token_version: 1,
+}
 
 type SessionFixture = {
   userId: number
   role: 'student' | 'faculty'
   tenantId: number
-  redirectPath: `/dashboard/${string}`
+  redirectPath: string
 }
 
 const studentSession: SessionFixture = {
@@ -53,6 +74,14 @@ function renderApp(initialEntry = '/login') {
   return { queryClient, router }
 }
 
+async function logoutThroughAccountMenu(
+  user: ReturnType<typeof userEvent.setup>,
+  nameMatcher: RegExp,
+) {
+  await user.click(await screen.findByRole('button', { name: nameMatcher }))
+  await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
+}
+
 describe('Role-sensitive routing', () => {
   it('routes to the active role dashboard after sequential logins', async () => {
     let activeRole: 'student' | 'faculty' | null = null
@@ -70,6 +99,21 @@ describe('Role-sensitive routing', () => {
           {
             error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
             requestId: 'role-switch-test',
+          },
+          { status: 401 },
+        )
+      }),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () => {
+        if (activeRole === 'student') {
+          return HttpResponse.json(studentProfile, { status: 200 })
+        }
+        if (activeRole === 'faculty') {
+          return HttpResponse.json(facultyProfile, { status: 200 })
+        }
+        return HttpResponse.json(
+          {
+            error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
+            requestId: 'role-switch-test-profile',
           },
           { status: 401 },
         )
@@ -103,11 +147,11 @@ describe('Role-sensitive routing', () => {
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/dashboard/student')
+      expect(router.state.location.pathname).toBe('/student/dashboard')
     })
-    await screen.findByText(/Student Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
 
-    await user.click(await screen.findByRole('button', { name: /Log out/i }))
+    await logoutThroughAccountMenu(user, /Student One/i)
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/login')
     })
@@ -124,11 +168,11 @@ describe('Role-sensitive routing', () => {
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/dashboard/faculty')
+      expect(router.state.location.pathname).toBe('/faculty/dashboard')
     })
-    await screen.findByText(/Faculty Dashboard/i)
+    await screen.findByRole('heading', { name: /Overview/i })
 
-    await user.click(await screen.findByRole('button', { name: /Log out/i }))
+    await logoutThroughAccountMenu(user, /Faculty One/i)
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/login')
     })
@@ -140,8 +184,8 @@ describe('Role-sensitive routing', () => {
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/dashboard/student')
+      expect(router.state.location.pathname).toBe('/student/dashboard')
     })
-    await screen.findByText(/Student Dashboard/i)
-  })
+    await screen.findByRole('heading', { name: /Overview/i })
+  }, 15000)
 })

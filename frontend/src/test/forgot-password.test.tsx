@@ -18,11 +18,41 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigateMock,
 }))
 
+vi.mock('@marsidev/react-turnstile', () => ({
+  Turnstile: () => <div data-testid="turnstile" />,
+}))
+
 vi.mock('@/api/auth', async (importOriginal) => {
   const actual = (await importOriginal()) as object
   return {
     ...actual,
-    requestPasswordReset: vi.fn().mockResolvedValue(undefined),
+    requestPasswordReset: vi.fn().mockResolvedValue({
+      message: 'If the email is registered, you will receive reset instructions shortly.',
+      requestId: 'req-test',
+      policy: {
+        accepted: true,
+        attemptIndex: 1,
+        cooldown: {
+          active: true,
+          secondsRemaining: 900,
+          endsAt: new Date(Date.now() + 900_000).toISOString(),
+        },
+        daily: {
+          limitReached: false,
+          nextAllowedAt: null,
+        },
+        verification: {
+          required: false,
+          passed: null,
+          provider: null,
+          error: null,
+        },
+        ipBackstop: {
+          status: 'none',
+          retryAfterSeconds: null,
+        },
+      },
+    }),
   }
 })
 
@@ -41,9 +71,10 @@ describe('Forgot password route', () => {
     await user.type(screen.getByLabelText(/Email/i), '  student.one@example.edu  ')
     await user.click(screen.getByRole('button', { name: /Send reset instructions/i }))
 
-    await waitFor(() =>
-      expect(requestPasswordResetMock).toHaveBeenCalledWith({ email: 'student.one@example.edu' }),
-    )
+    await waitFor(() => expect(requestPasswordResetMock).toHaveBeenCalledTimes(1))
+    const payload = requestPasswordResetMock.mock.calls[0][0]
+    expect(payload.email).toEqual('student.one@example.edu')
+    expect(typeof payload.idempotencyKey).toBe('string')
     expect(
       screen.getByText(/If the email is registered, you will receive reset instructions shortly/i),
     ).toBeInTheDocument()

@@ -5,6 +5,7 @@ Revises: 0006_add_audit_logs
 Create Date: 2025-10-24 00:00:00.000000
 
 """
+
 from __future__ import annotations
 
 from alembic import op
@@ -20,6 +21,11 @@ depends_on = None
 def upgrade() -> None:
     bind = op.get_bind()
     dialect = bind.dialect.name
+
+    inspector = sa.inspect(bind)
+    existing_tables = {name.lower() for name in inspector.get_table_names()}
+    if 'verification_tokens' in existing_tables:
+        return
 
     verification_intent = sa.Enum(
         'RESET_PASSWORD',

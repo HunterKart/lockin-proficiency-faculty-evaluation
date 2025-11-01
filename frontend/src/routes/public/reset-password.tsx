@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 
 import { resetPassword, validateResetPasswordToken } from '@/api/auth'
+import { requirementsList } from '@/lib/password-policy'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,25 +29,7 @@ function getConfirmError(password: string, confirm: string): string | null {
   return password === confirm ? null : CONFIRM_ERROR_MESSAGE
 }
 
-type PasswordRequirement = {
-  id: string
-  label: string
-  met: boolean
-}
-
-function deriveRequirements(password: string): PasswordRequirement[] {
-  const hasLetter = /[A-Za-z]/.test(password)
-  const hasNumber = /[0-9]/.test(password)
-  const hasSymbol = /[^A-Za-z0-9]/.test(password)
-  const withinLength = password.length >= 8 && password.length <= 16
-
-  return [
-    { id: 'length', label: '8 to 16 characters', met: withinLength },
-    { id: 'letter', label: 'At least one letter', met: hasLetter },
-    { id: 'number', label: 'At least one number', met: hasNumber },
-    { id: 'symbol', label: 'At least one symbol', met: hasSymbol },
-  ]
-}
+// derive requirements using shared password policy (8 to 25 characters)
 
 export default function ResetPasswordRoute(): JSX.Element {
   const navigate = useNavigate()
@@ -78,7 +61,7 @@ export default function ResetPasswordRoute(): JSX.Element {
     return { status: 'checking' }
   })
 
-  const requirements = useMemo(() => deriveRequirements(password), [password])
+  const requirements = useMemo(() => requirementsList(password), [password])
   const meetsPolicy = requirements.every((requirement) => requirement.met)
 
   useEffect(() => {

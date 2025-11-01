@@ -10,6 +10,8 @@ from typing import Any
 from redis import asyncio as redis
 
 from app.core.config import settings
+from app.core.timezone import ensure_timezone
+from app.core.timezone import now as tz_now
 
 THROTTLE_KEY_PREFIX = 'auth:throttle'
 RESET_EMAIL_HOURLY_LIMIT = 3
@@ -82,7 +84,7 @@ class AuthThrottlingService:
     ) -> ThrottleDecision:
         """Return the throttling state without mutating counters."""
 
-        now = datetime.now(tz=UTC)
+        current_time = tz_now()
         lock_until = None
         retry_after_seconds = 0
         sources: dict[str, Any] = {}
@@ -94,9 +96,9 @@ class AuthThrottlingService:
 
         if user_identifier:
             entry: dict[str, Any] = {}
-            lock_until = await self._read_lock(user_identifier, now)
+            lock_until = await self._read_lock(user_identifier, current_time)
             if lock_until:
-                wait_seconds = max(int((lock_until - now).total_seconds()), 0)
+                wait_seconds = max(int((lock_until - current_time).total_seconds()), 0)
                 retry_after_seconds = max(retry_after_seconds, wait_seconds)
                 entry['retry_after'] = wait_seconds
                 entry['lock_until'] = lock_until.isoformat()
@@ -110,8 +112,8 @@ class AuthThrottlingService:
                 next_allowed_at = None
                 if user_state.get('next_allowed_at'):
                     next_allowed_at = self._parse_ts(user_state['next_allowed_at'])
-                if next_allowed_at and next_allowed_at > now:
-                    delta = int((next_allowed_at - now).total_seconds())
+                if next_allowed_at and next_allowed_at > current_time:
+                    delta = int((next_allowed_at - current_time).total_seconds())
                     retry_after_seconds = max(retry_after_seconds, delta)
                     entry['retry_after'] = max(int(entry.get('retry_after', 0) or 0), delta)
                 parsed_stage = int(user_state.get('lockout_stage', 0) or 0)
@@ -142,8 +144,8 @@ class AuthThrottlingService:
             ip_state = await self._read_window_state('login:ip', ip_identifier)
             if ip_state and ip_state['next_allowed_at']:
                 next_allowed_at = self._parse_ts(ip_state['next_allowed_at'])
-                if next_allowed_at and next_allowed_at > now:
-                    delta = int((next_allowed_at - now).total_seconds())
+                if next_allowed_at and next_allowed_at > current_time:
+                    delta = int((next_allowed_at - current_time).total_seconds())
                     retry_after_seconds = max(retry_after_seconds, delta)
                     sources['ip'] = {
                         'retry_after': delta,
@@ -170,7 +172,7 @@ class AuthThrottlingService:
     ) -> ThrottleDecision:
         """Register a failed login attempt and return the new throttling state."""
 
-        now = datetime.now(tz=UTC)
+        current_time = tz_now()
         retry_after_seconds = 0
         lock_until = None
         sources: dict[str, Any] = {}
@@ -183,7 +185,7 @@ class AuthThrottlingService:
         if user_identifier:
             retry_after_seconds, lock_until, user_state = await self._update_username_window(
                 user_identifier,
-                now,
+                current_time,
                 retry_after_seconds,
             )
             if user_state:
@@ -200,14 +202,14 @@ class AuthThrottlingService:
         if ip_identifier:
             retry_after_seconds, ip_state = await self._update_ip_window(
                 ip_identifier,
-                now,
+                current_time,
                 retry_after_seconds,
             )
             if ip_state:
                 sources['ip'] = ip_state
 
         if lock_until:
-            wait_seconds = max(int((lock_until - now).total_seconds()), 0)
+            wait_seconds = max(int((lock_until - current_time).total_seconds()), 0)
             retry_after_seconds = max(retry_after_seconds, wait_seconds)
             entry = sources.setdefault('username', {})
             entry['lock_until'] = lock_until.isoformat()
@@ -447,9 +449,10 @@ class AuthThrottlingService:
         if not value:
             return None
         try:
-            return datetime.fromtimestamp(float(value), tz=UTC)
+            parsed = datetime.fromtimestamp(float(value), tz=UTC)
         except (ValueError, TypeError):  # pragma: no cover - defensive
             return None
+        return ensure_timezone(parsed)
 
 
 def get_auth_throttling_service() -> AuthThrottlingService:

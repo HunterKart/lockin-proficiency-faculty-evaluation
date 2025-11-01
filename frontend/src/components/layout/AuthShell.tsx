@@ -42,15 +42,15 @@ export function AuthShell({ children, className, backLink }: AuthShellProps) {
       <Link
         to={publicPaths.home}
         preload="intent"
-        className="absolute left-4 top-4 z-10 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border/60 bg-background/85 shadow-[0_0_20px_rgba(59,130,246,0.15)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_0_28px_rgba(59,130,246,0.25)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer sm:left-6 sm:top-6"
+        className="absolute left-4 top-4 z-10 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border/60 bg-background/85 shadow-[0_0_20px_rgba(59,130,246,0.15)] transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[0_0_28px_rgba(59,130,246,0.25)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer sm:left-6 sm:top-6"
         aria-label="Go to Home"
       >
         <img src="/proficiency-logo.svg" alt="" className="h-7 w-auto" />
       </Link>
       <div className="flex min-h-screen flex-col">
-        <div className="flex-1 px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
-          <div className="mx-auto flex h-full w-full max-w-6xl flex-col justify-center">
-            <div className="flex w-full flex-col items-center gap-6">
+        <div className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
+          <div className="mx-auto w-full max-w-6xl">
+            <div className="flex w-full flex-col items-center gap-6 transition-transform duration-200 ease-out md:-translate-y-6 lg:-translate-y-8">
               <div className={contentWidth}>
                 {backLinkNode ? (
                   <div className="flex justify-start">{backLinkNode}</div>

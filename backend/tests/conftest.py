@@ -35,6 +35,10 @@ from app.db.base import Base  # noqa: E402
 from app.db.session import get_session  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.auth import user_manager as user_manager_module  # noqa: E402
+from app.services.auth.forgot_policy import (  # noqa: E402
+    ForgotPasswordPolicyService,
+    get_forgot_password_policy_service,
+)
 from app.services.auth.session_store import AuthSessionStore, get_session_store  # noqa: E402
 from app.services.auth.strategy import AuthSessionStrategy  # noqa: E402
 from app.services.auth.throttling import (  # noqa: E402
@@ -48,6 +52,10 @@ from app.services.auth.throttling_legacy import (  # noqa: E402
     THROTTLE_STORAGE_TTL_SECONDS,
     THROTTLE_WINDOW_SECONDS,
     LegacyThrottleState,
+)
+from app.services.security.models import VerificationOutcome  # noqa: E402
+from app.services.security.verification_provider import (  # noqa: E402
+    get_turnstile_verification_service,
 )
 
 HARD_LOCK_AFTER = len(THROTTLE_LADDER) + 1
@@ -70,13 +78,24 @@ class FakeRedis:
         self.hash_store: dict[str, dict[str, str]] = {}
         self.string_store: dict[str, str] = {}
         self.set_store: dict[str, set[str]] = {}
+        self.zset_store: dict[str, list[tuple[str, float]]] = {}
 
     async def hgetall(self, key: str) -> dict[str, str]:
         return self.hash_store.get(key, {}).copy()
 
-    async def hset(self, key: str, mapping: dict[str, object]) -> None:
+    async def hget(self, key: str, field: str) -> str | None:
+        bucket = self.hash_store.get(key, {})
+        return bucket.get(field)
+
+    async def hset(self, key: str, *args, mapping: dict[str, object] | None = None) -> None:
         bucket = self.hash_store.setdefault(key, {})
-        bucket.update({field: str(value) for field, value in mapping.items()})
+        if mapping:
+            bucket.update({field: str(value) for field, value in mapping.items()})
+        elif len(args) == 2:
+            field, value = args
+            bucket[str(field)] = str(value)
+        else:  # pragma: no cover - defensive
+            raise ValueError('FakeRedis.hset expects mapping or field/value pair')
 
     async def expire(self, key: str, ttl: int) -> None:  # pragma: no cover - noop
         bucket = self.hash_store.setdefault(key, {})
@@ -117,6 +136,43 @@ class FakeRedis:
     async def smembers(self, key: str) -> set[str]:
         return self.set_store.get(key, set()).copy()
 
+    async def zadd(self, key: str, mapping: dict[str, float]) -> None:
+        bucket = self.zset_store.setdefault(key, [])
+        existing = {member: score for member, score in bucket}
+        for member, score in mapping.items():
+            existing[str(member)] = float(score)
+        bucket[:] = sorted(existing.items(), key=lambda item: (item[1], item[0]))
+        self.zset_store[key] = [(member, score) for member, score in bucket]
+
+    async def zremrangebyscore(self, key: str, minimum: float, maximum: float) -> int:
+        bucket = self.zset_store.get(key)
+        if not bucket:
+            return 0
+        original = len(bucket)
+        self.zset_store[key] = [entry for entry in bucket if not (minimum <= entry[1] <= maximum)]
+        return original - len(self.zset_store[key])
+
+    async def zcard(self, key: str) -> int:
+        return len(self.zset_store.get(key, []))
+
+    async def zrange(
+        self,
+        key: str,
+        start: int,
+        end: int,
+        *,
+        withscores: bool = False,
+    ) -> list[tuple[str, float]] | list[str]:
+        bucket = self.zset_store.get(key, [])
+        if end == -1:
+            slice_end = None
+        else:
+            slice_end = end + 1
+        selection = bucket[start:slice_end]
+        if withscores:
+            return selection.copy()
+        return [member for member, _ in selection]
+
     def pipeline(self) -> FakeRedisPipeline:
         return FakeRedisPipeline(self)
 
@@ -134,6 +190,22 @@ class FakeRedisPipeline:
         self.operations.append(('expire', (key, ttl)))
         return self
 
+    def setex(self, key: str, ttl: int, value: object) -> FakeRedisPipeline:
+        self.operations.append(('setex', (key, ttl, value)))
+        return self
+
+    def zadd(self, key: str, mapping: dict[str, float]) -> FakeRedisPipeline:
+        self.operations.append(('zadd', (key, mapping)))
+        return self
+
+    def zremrangebyscore(self, key: str, minimum: float, maximum: float) -> FakeRedisPipeline:
+        self.operations.append(('zremrangebyscore', (key, minimum, maximum)))
+        return self
+
+    def zcard(self, key: str) -> FakeRedisPipeline:
+        self.operations.append(('zcard', (key,)))
+        return self
+
     async def execute(self) -> list[object]:
         results: list[object] = []
         for op, args in self.operations:
@@ -143,6 +215,18 @@ class FakeRedisPipeline:
             elif op == 'expire':
                 await self.redis.expire(args[0], int(args[1]))
                 results.append(True)
+            elif op == 'setex':
+                await self.redis.setex(args[0], int(args[1]), args[2])
+                results.append(True)
+            elif op == 'zadd':
+                await self.redis.zadd(args[0], args[1])
+                results.append(True)
+            elif op == 'zremrangebyscore':
+                removed = await self.redis.zremrangebyscore(args[0], float(args[1]), float(args[2]))
+                results.append(removed)
+            elif op == 'zcard':
+                count = await self.redis.zcard(args[0])
+                results.append(count)
         self.operations.clear()
         return results
 
@@ -463,6 +547,36 @@ def override_throttling(throttle_service: InMemoryThrottlingService) -> AsyncIte
     app.dependency_overrides[get_auth_throttling_service] = lambda: throttle_service
     yield
     app.dependency_overrides.pop(get_auth_throttling_service, None)
+
+
+@pytest.fixture
+def forgot_policy_service() -> ForgotPasswordPolicyService:
+    return ForgotPasswordPolicyService(client=FakeRedis())
+
+
+@pytest.fixture(autouse=True)
+def override_forgot_policy(
+    forgot_policy_service: ForgotPasswordPolicyService,
+) -> AsyncIterator[None]:
+    app.dependency_overrides[get_forgot_password_policy_service] = lambda: forgot_policy_service
+    yield
+    app.dependency_overrides.pop(get_forgot_password_policy_service, None)
+
+
+class StubTurnstileVerificationService:
+    async def verify(self, token: str | None, ip_address: str | None) -> VerificationOutcome:  # noqa: ARG002
+        if token:
+            return VerificationOutcome(passed=True)
+        return VerificationOutcome(passed=False, error='missing-token')
+
+
+@pytest.fixture(autouse=True)
+def override_turnstile_verifier() -> AsyncIterator[None]:
+    app.dependency_overrides[get_turnstile_verification_service] = (
+        lambda: StubTurnstileVerificationService()
+    )
+    yield
+    app.dependency_overrides.pop(get_turnstile_verification_service, None)
 
 
 @pytest.fixture

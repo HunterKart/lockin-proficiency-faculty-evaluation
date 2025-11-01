@@ -424,6 +424,16 @@ The tables below describe every supported variable so humans (and tooling) know 
 | `RATE_LIMIT`                                                           | Default SlowAPI ceiling applied globally (format `requests/window`).              | `100/minute` |
 | `AUTH_LOGIN_RATE_LIMIT`                                                | SlowAPI rate limit for `/auth/login`.                                             | `10/minute`  |
 | `AUTH_FORGOT_PASSWORD_RATE_LIMIT`                                      | SlowAPI rate limit for `/auth/forgot-password`.                                   | `5/minute`   |
+| `AUTH_FORGOT_POLICY_ENABLED`                                           | Toggle the identifier-based limiter + Turnstile integration on/off per environment. | `true`        |
+| `AUTH_FORGOT_DAILY_LIMIT`                                              | Rolling 24h cap per identifier.                                                  | `5`           |
+| `AUTH_FORGOT_COOLDOWN_SECONDS`                                         | Cooldown duration between accepted attempts (seconds).                           | `900`         |
+| `AUTH_FORGOT_VERIFICATION_START_INDEX` / `_END_INDEX`                  | Attempt index (inclusive) range requiring human verification before dispatch.    | `3` / `5`     |
+| `AUTH_FORGOT_IP_WINDOW_SECONDS`                                        | Sliding window (seconds) for the IP backstop counter.                            | `120`         |
+| `AUTH_FORGOT_IP_FRICTION_THRESHOLD` / `_DEFER_THRESHOLD`               | Attempt counts that trigger verification friction or a defer message for the IP. | `20` / `50`   |
+| `AUTH_FORGOT_IP_DEFER_SECONDS`                                         | Deferral duration (seconds) when an IP is temporarily throttled.                 | `60`          |
+| `AUTH_FORGOT_IP_ALLOWLIST`                                             | Comma-separated CIDRs/IPs exempt from the backstop (support tools, corporate).   | `203.0.113.0/24` |
+| `TURNSTILE_ENABLED`                                                    | Enables server-side Turnstile validation (requires `TURNSTILE_SECRET_KEY`).     | `true`        |
+| `TURNSTILE_SECRET_KEY`                                                 | Cloudflare Turnstile secret key used to validate tokens.                         | `0x000…`      |
 | `AUTH_PIN_VERIFY_RATE_LIMIT`                                           | SlowAPI rate limit for `/auth/pin/verify`.                                        | `10/minute`  |
 | `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` | Rolling window + max failures per user identifier before delays kick in.          | `300`, `5`   |
 | `AUTH_LOGIN_IP_WINDOW_SECONDS` / `AUTH_LOGIN_IP_THRESHOLD`             | Same concept but keyed by client IP.                                              | `300`, `20`  |
@@ -469,6 +479,7 @@ The tables below describe every supported variable so humans (and tooling) know 
 | `VITE_APP_NAME`               | Text label shown in public components (footer, titles).                      | `Proficiency`           |
 | `VITE_ENABLE_QUERY_DEVTOOLS`  | `true` to include the TanStack Query DevTools overlay in dev builds.         | `false`                 |
 | `VITE_ENABLE_ROUTER_DEVTOOLS` | `true` to include the TanStack Router DevTools overlay.                      | `false`                 |
+| `VITE_TURNSTILE_SITE_KEY`     | Cloudflare Turnstile site key used to render the verification widget.        | `0x0000000000000000000` |
 
 ### Docker Compose / Infra (`infra/.env`)
 
@@ -486,6 +497,7 @@ The tables below describe every supported variable so humans (and tooling) know 
 -   Secrets shown in any example files are placeholders—never commit real credentials.
 -   Regenerate backend requirement locks with `make compile-reqs`; the target runs `pip-compile` inside a container pinned to `pip==25.0.1` + `pip-tools==7.5.1` so it stays aligned with our Docker images.
 -   GitHub Actions mirrors that tooling: the backend CI job installs `pip==25.0.1` and `pip-tools==7.5.1` so `pip-sync` stays compatible with the current lock files. Keep those versions until a newer `pip-tools` release supports `pip 25.1+`.
+-   For external media storage (profile images) and temporary import handling expectations, see [`docs/storage-and-imports.md`](docs/storage-and-imports.md).
 
 ---
 
