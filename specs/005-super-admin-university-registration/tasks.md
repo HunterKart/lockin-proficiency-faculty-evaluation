@@ -169,6 +169,8 @@
  - [ ] T080 [P] [US5] UI responsiveness: enforce ≈25/≈15/≈10 rows and stacked layout on dashboard tables in `frontend/src/features/super-admin/dashboard/dashboard-home.tsx` with tests `frontend/src/test/features/super-admin/dashboard-responsive.test.tsx`
  - [ ] T081 [US5] Centralize polling intervals (15s dashboard/notifications; 30s workbench idle) at `frontend/src/lib/constants/polling.ts` and refactor hooks to consume it
  - [ ] T102 [P] [US5] Add notifications polling interval test in `frontend/src/test/features/super-admin/notifications-polling.test.ts`
+ - [ ] T104 [US5] Implement empty-state messages for dashboard requests/logs tables in `frontend/src/features/super-admin/dashboard/dashboard-home.tsx`
+ - [ ] T105 [P] [US5] Add dashboard empty-state UI tests in `frontend/src/test/features/super-admin/dashboard-empty-state.test.tsx`
 
 **Checkpoint**: Dashboard delivers situational awareness without manual refresh.
 
@@ -220,6 +222,7 @@
  - [ ] T083 [P] [US7] Backend tests verifying required identifiers on newly added audit events in `backend/tests/integration/super_admin/test_audit_completeness.py`
  - [ ] T092 [P] [US7] Add empty-state UI tests for System Logs in `frontend/src/test/features/super-admin/system-logs-empty-state.test.tsx`
  - [ ] T091 [US7] Implement empty-state messages in System Logs page in `frontend/src/features/super-admin/system-logs/system-logs-page.tsx`
+ - [ ] T106 [P] [US7] Add filter/search persistence tests across pagination for System Logs in `frontend/src/test/features/super-admin/system-logs-persistence.test.tsx`
 
 **Checkpoint**: System logs independently browsable and archivable.
 
