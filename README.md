@@ -417,6 +417,22 @@ The tables below describe every supported variable so humans (and tooling) know 
 | `MAIL_FROM` / `MAIL_FROM_NAME`    | Default sender email + display name. Required for reset emails. | `no-reply@example.com`, `Proficiency` |
 | `MAIL_TLS`                        | `true` = STARTTLS, `false` = implicit SSL.                      | `true`                                |
 
+#### Super Admin Registration & Notifications
+
+| Variable                                          | Description                                                                                                   | Example                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `REGISTRATION_PUBLIC_STATUS_URL`                  | Frontend URL shared with registrants for status-aware messaging and resubmission guidance.                    | `http://localhost:5173/signup/register-university`            |
+| `REGISTRATION_ACTIVATION_URL_TEMPLATE`            | Format string (must include `{token}`) used to build activation links sent in approval emails.                | `http://localhost:5173/signup/university-activation/{token}`  |
+| `REGISTRATION_DASHBOARD_POLL_INTERVAL_SECONDS`    | Polling cadence (seconds) for Super Admin dashboard summaries.                                               | `15`                                                          |
+| `REGISTRATION_NOTIFICATIONS_POLL_INTERVAL_SECONDS`| Polling cadence (seconds) for in-app Super Admin notifications.                                              | `15`                                                          |
+| `REGISTRATION_WORKBENCH_POLL_INTERVAL_SECONDS`    | Polling cadence (seconds) for the requests workbench when idle.                                              | `30`                                                          |
+| `REGISTRATION_CLAIM_HEARTBEAT_INTERVAL_SECONDS`   | Interval (seconds) between claim heartbeat updates while a Super Admin keeps the request modal open.         | `60`                                                          |
+| `REGISTRATION_CLAIM_EXPIRY_MINUTES`               | Minutes of inactivity before an active claim automatically expires.                                          | `15`                                                          |
+| `REGISTRATION_CONFIRMATION_SUBJECT`               | Subject line for the initial submission confirmation email sent to registrants.                              | `We received your university registration`                    |
+| `REGISTRATION_APPROVAL_SUBJECT`                   | Subject line for approval decision emails sent to registrants.                                               | `Your university registration was approved`                   |
+| `REGISTRATION_REJECTION_SUBJECT`                  | Subject line for rejection decision emails sent to registrants.                                              | `Update on your university registration`                      |
+| `REGISTRATION_ACTIVATION_SUBJECT`                 | Subject line for activation emails (initial + resend) guiding registrants to set their PIN.                  | `Activate your Proficiency university account`                |
+
 #### Rate Limiting & Throttling
 
 | Variable                                                               | Description                                                                       | Example      |

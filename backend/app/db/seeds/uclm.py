@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from typing import Final, NamedTuple
 
@@ -35,11 +36,9 @@ SEED_ROLE_NAMES: Final[tuple[str, ...]] = (
     'super_admin',
 )
 
-REGISTRATION_REQUEST_DATA: Final[dict[str, str]] = {
+REGISTRATION_REQUEST_BASE: Final[dict[str, str]] = {
     'university_name': 'University of Cebu: Lapu-Lapu and Mandaue',
     'acronym': 'UCLM',
-    'contact_person_name': 'Arlene Mendoza',
-    'contact_person_email': 'arlene.mendoza@uclm.edu.ph',
     'street': 'A. C. Cortes Avenue',
     'city': 'Mandaue City',
     'country': 'Philippines',
@@ -290,21 +289,33 @@ def _ensure_registration_request(session: Session, tables: SeedTables) -> dict[s
     existing = (
         session.execute(
             sa.select(reg_table.c.id).where(
-                reg_table.c.acronym == REGISTRATION_REQUEST_DATA['acronym']
+                reg_table.c.acronym == REGISTRATION_REQUEST_BASE['acronym']
             )
         )
         .mappings()
         .first()
     )
+    values = {
+        **REGISTRATION_REQUEST_BASE,
+        'registrant_first_name': 'Arlene',
+        'registrant_last_name': 'Mendoza',
+        'registrant_job_title': 'Administrator',
+        'registrant_email': 'arlene.mendoza@uclm.edu.ph',
+        'has_authority': True,
+        'accepted_terms': True,
+        'resubmission_sequence': 1,
+        'public_lookup_hash': hashlib.sha256(b'UCLM-SEED-PUBLIC-LOOKUP').hexdigest(),
+    }
     if existing is None:
-        result = session.execute(reg_table.insert().values(**REGISTRATION_REQUEST_DATA))
+        result = session.execute(reg_table.insert().values(**values))
         record_id = int(result.inserted_primary_key[0])
     else:
         record_id = int(existing['id'])
+        # Preserve existing public_lookup_hash on update to avoid churn.
+        values_no_lookup = dict(values)
+        values_no_lookup.pop('public_lookup_hash', None)
         session.execute(
-            reg_table.update()
-            .where(reg_table.c.id == record_id)
-            .values(**REGISTRATION_REQUEST_DATA)
+            reg_table.update().where(reg_table.c.id == record_id).values(**values_no_lookup)
         )
     return {'id': record_id}
 

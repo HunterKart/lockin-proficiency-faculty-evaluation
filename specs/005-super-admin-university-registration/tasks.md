@@ -17,8 +17,8 @@
 
 **Purpose**: Shared configuration updates required by multiple stories
 
-- [ ] T001 Update `backend/app/core/config.py` to add settings for registration activation URLs, polling cadence, and mail subjects referenced across stories
-- [ ] T002 [P] Add environment documentation for registration notifications/activation to `README.md` under backend configuration
+- [X] T001 Update `backend/app/core/config.py` to add settings for registration activation URLs, polling cadence, and mail subjects referenced across stories
+- [X] T002 [P] Add environment documentation for registration notifications/activation to `README.md` under backend configuration
 
 ---
 
@@ -26,9 +26,9 @@
 
 **Purpose**: Core data and shared utilities that all user stories depend on
 
-- [ ] T003 Create Alembic migration under `backend/alembic/versions/` implementing data-model.md changes for registration requests, documents, universities, and verification tokens
-- [ ] T004 Update `backend/app/models/university.py` and `backend/app/models/verification_token.py` to match new columns/enums introduced by the migration
-- [ ] T005 [P] Add shared registration schemas and reason constants in `backend/app/schemas/university_registration.py` and `backend/app/services/registration/reasons.py`
+- [X] T003 Create Alembic migration under `backend/alembic/versions/` implementing data-model.md changes for registration requests, documents, universities, and verification tokens
+- [X] T004 Update `backend/app/models/university.py` and `backend/app/models/verification_token.py` to match new columns/enums introduced by the migration
+- [X] T005 [P] Add shared registration schemas and reason constants in `backend/app/schemas/university_registration.py` and `backend/app/services/registration/reasons.py`
 
 **Checkpoint**: Foundation ready — user story implementation can begin.
 
