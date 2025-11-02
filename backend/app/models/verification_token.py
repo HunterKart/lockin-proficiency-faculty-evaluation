@@ -21,6 +21,7 @@ class VerificationIntent(str, Enum):
     RESET_PASSWORD = 'RESET_PASSWORD'
     VERIFY_EMAIL = 'VERIFY_EMAIL'
     HIGH_RISK_APPROVAL = 'HIGH_RISK_APPROVAL'
+    UNIVERSITY_ACTIVATION = 'UNIVERSITY_ACTIVATION'
 
 
 class VerificationToken(Base):

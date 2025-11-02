@@ -58,6 +58,8 @@ from app.services.security.verification_provider import (  # noqa: E402
     get_turnstile_verification_service,
 )
 
+from ._sqlite_utils import drop_all_tables  # noqa: E402
+
 HARD_LOCK_AFTER = len(THROTTLE_LADDER) + 1
 
 
@@ -519,7 +521,9 @@ async def db_session(
 @pytest_asyncio.fixture(autouse=True)
 async def clean_database(engine: AsyncEngine) -> AsyncGenerator[None, None]:
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await conn.exec_driver_sql('PRAGMA foreign_keys = OFF')
+        await conn.run_sync(drop_all_tables)
+        await conn.exec_driver_sql('PRAGMA foreign_keys = ON')
         await conn.run_sync(Base.metadata.create_all)
     yield
 

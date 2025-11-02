@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import Enum
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
     ForeignKey,
+    Integer,
     String,
     Text,
     func,
@@ -24,6 +27,24 @@ if TYPE_CHECKING:
     from app.models.verification_token import VerificationToken
 
 
+class RegistrationRequestStatus(str, Enum):
+    SUBMITTED = 'submitted'
+    IN_REVIEW = 'in_review'
+    APPROVED = 'approved'
+    REJECTED = 'rejected'
+
+
+class RegistrationClaimStatus(str, Enum):
+    UNCLAIMED = 'unclaimed'
+    ACTIVE = 'active'
+    EXPIRED = 'expired'
+
+
+class RegistrationDecisionOutcome(str, Enum):
+    APPROVED = 'approved'
+    REJECTED = 'rejected'
+
+
 class UniversityRegistrationRequest(Base):
     """Tracks onboarding requests for new university tenants."""
 
@@ -32,21 +53,85 @@ class UniversityRegistrationRequest(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     university_name: Mapped[str] = mapped_column(String(255), nullable=False)
     acronym: Mapped[str] = mapped_column(String(30), nullable=False)
-    contact_person_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    contact_person_email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    registrant_first_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    registrant_last_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    registrant_job_title: Mapped[str] = mapped_column(String(150), nullable=False)
+    registrant_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    registrant_phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    has_authority: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    accepted_terms: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    public_lookup_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     street: Mapped[str | None] = mapped_column(String(255), nullable=True)
     city: Mapped[str | None] = mapped_column(String(100), nullable=True)
     country: Mapped[str | None] = mapped_column(String(100), nullable=True)
     postal_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
     status: Mapped[str] = mapped_column(
         SAEnum(
-            'submitted', 'in_review', 'approved', 'rejected', name='registration_request_status'
+            RegistrationRequestStatus,
+            name='registration_request_status',
+            values_callable=lambda e: [m.value for m in e],
         ),
         nullable=False,
-        default='submitted',
-        server_default='submitted',
+        default=RegistrationRequestStatus.SUBMITTED.value,
+        server_default=RegistrationRequestStatus.SUBMITTED.value,
     )
-    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    claim_status: Mapped[str] = mapped_column(
+        SAEnum(
+            RegistrationClaimStatus,
+            name='registration_claim_status',
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        nullable=False,
+        default=RegistrationClaimStatus.UNCLAIMED.value,
+        server_default=RegistrationClaimStatus.UNCLAIMED.value,
+    )
+    claimed_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey('users.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+    claim_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    claim_last_active_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    decision_outcome: Mapped[str | None] = mapped_column(
+        SAEnum(
+            RegistrationDecisionOutcome,
+            name='registration_decision_outcome',
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        nullable=True,
+    )
+    decision_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decision_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey('users.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+    decision_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    resubmission_of_request_id: Mapped[int | None] = mapped_column(
+        ForeignKey('university_registration_requests.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+    latest_child_request_id: Mapped[int | None] = mapped_column(
+        ForeignKey('university_registration_requests.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+    resubmission_sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    approval_email_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    activation_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -63,6 +148,26 @@ class UniversityRegistrationRequest(Base):
     university: Mapped[University | None] = relationship(
         back_populates='registration_request',
         uselist=False,
+    )
+    claimed_by: Mapped[User | None] = relationship(
+        'User',
+        foreign_keys=[claimed_by_user_id],
+    )
+    decided_by: Mapped[User | None] = relationship(
+        'User',
+        foreign_keys=[decision_by_user_id],
+    )
+    parent_request: Mapped[UniversityRegistrationRequest | None] = relationship(
+        'UniversityRegistrationRequest',
+        remote_side=[id],
+        foreign_keys=[resubmission_of_request_id],
+        post_update=True,
+    )
+    latest_child_request: Mapped[UniversityRegistrationRequest | None] = relationship(
+        'UniversityRegistrationRequest',
+        remote_side=[id],
+        foreign_keys=[latest_child_request_id],
+        post_update=True,
     )
 
 
@@ -99,6 +204,10 @@ class University(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+    activated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     registration_request: Mapped[UniversityRegistrationRequest | None] = relationship(
