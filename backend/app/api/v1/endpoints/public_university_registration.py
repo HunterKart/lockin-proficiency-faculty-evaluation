@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
+from fastapi import APIRouter, Depends, Request, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
+from app.core.config import settings
+from app.core.rate_limiter import limiter
 from app.db.session import get_session
 from app.services.registration.intake import (
     IntakeAttachment,
@@ -54,45 +55,76 @@ async def _consume_attachments(files: Sequence[UploadFile] | None) -> list[Intak
     summary='Submit a new university registration request',
     status_code=status.HTTP_201_CREATED,
 )
+@limiter.limit(settings.registration_public_submission_rate_limit)
 async def create_university_registration(
     request: Request,
-    university_name: Annotated[str, Form(..., alias='universityName')],
-    acronym: Annotated[str, Form(...)],
-    website: Annotated[str, Form(...)],
-    street: Annotated[str, Form(...)],
-    city: Annotated[str, Form(...)],
-    country: Annotated[str, Form(...)],
-    registrant_first_name: Annotated[str, Form(..., alias='registrantFirstName')],
-    registrant_last_name: Annotated[str, Form(..., alias='registrantLastName')],
-    registrant_job_title: Annotated[str, Form(..., alias='registrantJobTitle')],
-    registrant_email: Annotated[str, Form(..., alias='registrantEmail')],
-    has_authority_raw: Annotated[str, Form(..., alias='hasAuthority')],
-    accepted_terms_raw: Annotated[str, Form(..., alias='acceptedTerms')],
-    postal_code: Annotated[str | None, Form(alias='postalCode')] = None,
-    registrant_phone: Annotated[str | None, Form(alias='registrantPhone')] = None,
-    attachments: Annotated[list[UploadFile] | None, File()] = None,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
     request_id = getattr(request.state, 'request_id', None)
     client_ip = request.client.host if request.client else '0.0.0.0'
 
     try:
-        attachments_payload = await _consume_attachments(attachments)
+        form_data = await request.form()
+
+        def _require(field: str) -> str:
+            value = form_data.get(field)
+            if value is None:
+                raise RegistrationIntakeError(
+                    'MISSING_FIELD',
+                    'Please complete all required fields before submitting.',
+                )
+            if isinstance(value, UploadFile):
+                raise RegistrationIntakeError(
+                    'INVALID_FIELD',
+                    'Attachments must be uploaded using the file input provided.',
+                )
+            text = str(value).strip()
+            if not text:
+                raise RegistrationIntakeError(
+                    'MISSING_FIELD',
+                    'Please complete all required fields before submitting.',
+                )
+            return text
+
+        def _optional(field: str) -> str | None:
+            value = form_data.get(field)
+            if value is None:
+                return None
+            if isinstance(value, UploadFile):
+                raise RegistrationIntakeError(
+                    'INVALID_FIELD',
+                    'Attachments must be uploaded using the file input provided.',
+                )
+            text = str(value).strip()
+            return text or None
+
+        raw_items: list[UploadFile] = []
+        if hasattr(form_data, 'getlist'):
+            raw_items = form_data.getlist('attachments')
+        file_items: list[UploadFile] = [
+            item for item in raw_items if hasattr(item, 'filename') and hasattr(item, 'read')
+        ]
+        if not file_items:
+            maybe_file = form_data.get('attachments')
+            if hasattr(maybe_file, 'filename') and hasattr(maybe_file, 'read'):
+                file_items = [maybe_file]
+
+        attachments_payload = await _consume_attachments(file_items or None)
         payload = RegistrationSubmissionPayload(
-            university_name=university_name.strip(),
-            acronym=acronym.strip(),
-            website=website.strip(),
-            street=street.strip(),
-            city=city.strip(),
-            country=country.strip(),
-            postal_code=postal_code.strip() if postal_code else None,
-            registrant_first_name=registrant_first_name.strip(),
-            registrant_last_name=registrant_last_name.strip(),
-            registrant_job_title=registrant_job_title.strip(),
-            registrant_email=registrant_email.strip(),
-            registrant_phone=registrant_phone.strip() if registrant_phone else None,
-            has_authority=_parse_bool(has_authority_raw, field='hasAuthority'),
-            accepted_terms=_parse_bool(accepted_terms_raw, field='acceptedTerms'),
+            university_name=_require('universityName'),
+            acronym=_require('acronym'),
+            website=_require('website'),
+            street=_require('street'),
+            city=_require('city'),
+            country=_require('country'),
+            postal_code=_optional('postalCode'),
+            registrant_first_name=_require('registrantFirstName'),
+            registrant_last_name=_require('registrantLastName'),
+            registrant_job_title=_require('registrantJobTitle'),
+            registrant_email=_require('registrantEmail'),
+            registrant_phone=_optional('registrantPhone'),
+            has_authority=_parse_bool(_require('hasAuthority'), field='hasAuthority'),
+            accepted_terms=_parse_bool(_require('acceptedTerms'), field='acceptedTerms'),
         )
         registration, lookup_token = await submit_registration(
             session,

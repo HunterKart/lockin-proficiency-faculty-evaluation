@@ -1,20 +1,28 @@
 from __future__ import annotations
 
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
+from app.core.timezone import ensure_timezone
 from app.db.session import get_session
 from app.models.role import RoleName
-from app.models.university import UniversityRegistrationRequest
 from app.models.user import User
+from app.schemas.university_registration import (
+    PagedRegistrationRequestList,
+    RegistrationRequestDetail,
+)
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
+from app.services.registration.queries import (
+    get_registration_request_detail,
+    list_registration_requests,
+)
 from app.services.registration.triage import (
     RegistrationTriageError,
     approve_request,
@@ -39,6 +47,43 @@ class RejectRequestPayload(BaseModel):
     custom_note: str | None = Field(None, alias='customNote')
 
 
+class ListRequestsQueryParams(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra='forbid')
+
+    status: Literal['submitted', 'in_review', 'completed'] | None = None
+    decision: Literal['approved', 'rejected'] | None = None
+    search: str | None = None
+    page: int = Field(1, ge=1)
+    page_size: int = Field(25, alias='pageSize', ge=1, le=100)
+    requested_between: tuple[datetime | None, datetime | None] | None = Field(
+        None, alias='requestedBetween'
+    )
+    decided_between: tuple[datetime | None, datetime | None] | None = Field(
+        None, alias='decidedBetween'
+    )
+
+    @field_validator('requested_between', 'decided_between', mode='before')
+    @classmethod
+    def _parse_between(cls, value: object) -> tuple[datetime | None, datetime | None] | None:
+        if value in (None, '', []):
+            return None
+        components: list[datetime | None] = []
+        raw_items: list[object]
+        if isinstance(value, (list, tuple)):
+            raw_items = list(value)
+        else:
+            raw_items = [value]
+        for item in raw_items[:2]:
+            if item in (None, ''):
+                components.append(None)
+                continue
+            parsed = datetime.fromisoformat(str(item))
+            components.append(ensure_timezone(parsed))
+        while len(components) < 2:
+            components.append(None)
+        return (components[0], components[1])
+
+
 async def _ensure_super_admin(
     session: AsyncSession,
     user: User,
@@ -56,38 +101,57 @@ def _not_authorized_response(request_id: str | None) -> JSONResponse:
     )
 
 
-@router.get('', summary='List university registration requests')
+@router.get(
+    '',
+    summary='List university registration requests',
+    response_model=PagedRegistrationRequestList,
+)
 async def list_requests(
     request: Request,
     user: SessionUser,
+    params: Annotated[ListRequestsQueryParams, Depends()],
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> JSONResponse:
+) -> PagedRegistrationRequestList | JSONResponse:
     request_id = getattr(request.state, 'request_id', None)
     if not await _ensure_super_admin(session, user):
         return _not_authorized_response(request_id)
 
-    result = await session.execute(
-        select(UniversityRegistrationRequest).order_by(
-            UniversityRegistrationRequest.created_at.desc()
-        )
+    return await list_registration_requests(
+        session,
+        status_filter=params.status,
+        decision_filter=params.decision,
+        search=params.search,
+        requested_between=params.requested_between,
+        decided_between=params.decided_between,
+        page=params.page,
+        page_size=params.page_size,
     )
-    items = []
-    for record in result.scalars().all():
-        items.append(
-            {
-                'id': record.id,
-                'universityName': record.university_name,
-                'acronym': record.acronym,
-                'status': record.status,
-                'requestedAt': record.created_at.isoformat() if record.created_at else None,
-                'claimedBy': (
-                    {'id': record.claimed_by_user_id}
-                    if record.claimed_by_user_id is not None
-                    else None
-                ),
-            }
+
+
+@router.get(
+    '/{request_id}',
+    summary='Retrieve registration request detail',
+    response_model=RegistrationRequestDetail,
+)
+async def get_request_detail(
+    request_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> RegistrationRequestDetail | JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    detail = await get_registration_request_detail(session, request_id=request_id)
+    if detail is None:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='REQUEST_NOT_FOUND',
+            message='Registration request not found.',
+            request_id=req_id,
         )
-    return JSONResponse(status_code=status.HTTP_200_OK, content={'items': items})
+    return detail
 
 
 @router.post('/{request_id}/claim', summary='Claim a registration request')

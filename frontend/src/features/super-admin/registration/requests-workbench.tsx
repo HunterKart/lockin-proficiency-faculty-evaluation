@@ -8,10 +8,11 @@ import {
   listRegistrationRequests,
   type RegistrationListItem,
   type RegistrationStatus,
+  type ListRegistrationRequestsParams,
 } from '@/api/admin/registration'
 import RequestDetailModal from '@/features/super-admin/registration/request-detail-modal'
 
-type StatusFilter = RegistrationStatus | 'all'
+type StatusFilter = RegistrationStatus | 'all' | 'completed'
 
 const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: 'submitted', label: 'Pending' },
@@ -52,18 +53,18 @@ export default function RequestsWorkbench(): JSX.Element {
   const { data, isLoading } = useQuery({
     queryKey: ['registrationRequests', statusFilter],
     queryFn: () => {
-      const params =
-        statusFilter === 'all' ? {} : statusFilter === 'completed' ? {} : { status: statusFilter }
+      const params: ListRegistrationRequestsParams = {}
+      if (statusFilter !== 'all') {
+        params.status = statusFilter
+      }
       return listRegistrationRequests(params)
     },
     staleTime: 30_000,
   })
 
   const items = useMemo(() => {
-    if (!data) return []
-    if (statusFilter !== 'completed') return data
-    return data.filter((item) => ['approved', 'rejected'].includes(item.status))
-  }, [data, statusFilter])
+    return data?.items ?? []
+  }, [data])
 
   const openDetail = (id: number) => {
     setSelectedRequestId(id)

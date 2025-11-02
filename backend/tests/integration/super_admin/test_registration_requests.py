@@ -143,6 +143,57 @@ async def test_public_submission_creates_request_and_artifacts(
 
 
 @pytest.mark.asyncio
+async def test_request_list_returns_paged_shape(
+    api_client: AsyncClient,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    request_id, _ = await _submit_registration(api_client, suffix='301')
+
+    user, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+
+    response = await api_client.get('/api/v1/super-admin/requests')
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+
+    assert payload['page'] == 1
+    assert payload['pageSize'] == 25
+    assert payload['total'] >= 1
+    assert isinstance(payload['items'], list)
+    found = next((item for item in payload['items'] if item['id'] == request_id), None)
+    assert found is not None
+    assert found['status'] == 'submitted'
+    assert found['claimedBy'] is None
+    assert found['requestedAt']
+
+
+@pytest.mark.asyncio
+async def test_request_detail_includes_attachments_and_claim_summary(
+    api_client: AsyncClient,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    request_id, _ = await _submit_registration(api_client, suffix='302')
+
+    user, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+
+    detail_response = await api_client.get(f'/api/v1/super-admin/requests/{request_id}')
+    assert detail_response.status_code == status.HTTP_200_OK
+    detail = detail_response.json()
+
+    assert detail['id'] == request_id
+    assert detail['status'] == 'submitted'
+    assert detail['registrant']['email'].endswith('@sample.edu')
+    assert detail['university']['website'].startswith('https://')
+    assert detail['claim']['status'] == 'unclaimed'
+    assert detail['decision']['outcome'] is None
+    assert isinstance(detail['attachments'], list)
+    if detail['attachments']:
+        first = detail['attachments'][0]
+        assert first['downloadUrl'].startswith('/static/')
+
+
+@pytest.mark.asyncio
 async def test_super_admin_claim_and_approve_flow(
     api_client: AsyncClient,
     db_session: AsyncSession,

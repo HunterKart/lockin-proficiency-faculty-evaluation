@@ -48,7 +48,7 @@ export default function DashboardRoleView(): JSX.Element {
         }
         return null
       })()}
-      <DashboardViewSwitch />
+      <DashboardViewSwitch role={session.role} />
     </section>
   )
 }

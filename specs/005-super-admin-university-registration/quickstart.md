@@ -51,6 +51,7 @@ Action checklist to implement the Super Admin workspace and public university re
    - Approve/reject flows (reason validation, email + notification side effects, activation token TTL).
    - Public status/resend endpoints (cookie context, approved vs rejected messages).
    - Dashboard metrics queries (counts align with sample fixtures).
+   - Rate limiting keeps public submission within `REGISTRATION_PUBLIC_SUBMISSION_RATE_LIMIT` (expect 429 once threshold exceeded).
 
 ---
 
@@ -68,6 +69,7 @@ Action checklist to implement the Super Admin workspace and public university re
    - Tabs (Pending, In Review, Completed) with sticky filter bar (search, name/acronym, date ranges).
    - Detail modal showing full registrant/university data, attachments (download), claim controls, timer display (counts down 15 min), decision forms (reason select + note when `other`).
    - Heartbeat on modal open (keepalive every 55 s); stop and show disabled state when modal closes or claim expires.
+   - Bridge into the Super Admin shell via `view=university_registration_requests` so it is accessible from the role sidebar navigation.
 
 4. **User management**
    - Table with role tabs, filters, search, pagination; modal for edit/create; archive flow requiring typed phrase; toasts for actions.
