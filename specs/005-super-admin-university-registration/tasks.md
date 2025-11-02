@@ -42,31 +42,31 @@
 
 ### Tests for User Story 1
 
-- [ ] T006 [P] [US1] Add backend integration tests covering submission, claim, approve, and reject flows in `backend/tests/integration/super_admin/test_registration_requests.py`
-- [ ] T007 [P] [US1] Add Vitest/MSW coverage for Super Admin request list and decision flows in `frontend/src/test/features/super-admin/registration.requests.test.tsx`
+- [X] T006 [P] [US1] Add backend integration tests covering submission, claim, approve, and reject flows in `backend/tests/integration/super_admin/test_registration_requests.py`
+- [X] T007 [P] [US1] Add Vitest/MSW coverage for Super Admin request list and decision flows in `frontend/src/test/features/super-admin/registration.requests.test.tsx`
 
 ### Implementation for User Story 1
 
-- [ ] T008 [US1] Implement intake service with attachment validation and storage in `backend/app/services/registration/intake.py`
-- [ ] T009 [US1] Build public submission endpoint in `backend/app/api/v1/endpoints/public_university_registration.py`
-- [ ] T010 [US1] Implement registration triage service (claim/unclaim/approve/reject logic) in `backend/app/services/registration/triage.py`
-- [ ] T011 [US1] Expose Super Admin request endpoints in `backend/app/api/v1/endpoints/super_admin_registration_requests.py`
-- [ ] T012 [US1] Create notification and audit emission helpers in `backend/app/services/registration/notifications.py`
-- [ ] T013 [P] [US1] Extend Super Admin notification feed endpoint in `backend/app/api/v1/endpoints/super_admin_notifications.py`
-- [ ] T014 [US1] Add Axios client functions for registration operations in `frontend/src/api/admin/registration.ts`
-- [ ] T015 [US1] Implement Super Admin requests workbench (tabs, filters, pagination) in `frontend/src/features/super-admin/registration/requests-workbench.tsx`
-- [ ] T016 [US1] Build request detail modal with decision forms and attachment list in `frontend/src/features/super-admin/registration/request-detail-modal.tsx`
-- [ ] T017 [US1] Implement public registration form with attachment uploader in `frontend/src/routes/public/signup/register-university.tsx`
- - [ ] T018 [US1] Wire polling-based notification hook and toast integration in `frontend/src/features/super-admin/notifications/use-super-admin-notifications.ts`
- - [ ] T085 [US1] Implement empty-state messages in requests workbench (guidance copy) in `frontend/src/features/super-admin/registration/requests-workbench.tsx`
- - [ ] T086 [P] [US1] Add empty-state UI tests for requests workbench in `frontend/src/test/features/super-admin/requests-empty-state.test.tsx`
- - [ ] T069 [US1] Add registrant confirmation email template `backend/app/services/registration/_assets/confirmation_email.html` with two-business-day expectation
- - [ ] T070 [US1] Integrate confirmation email send + audit on submission in `backend/app/services/registration/intake.py`
- - [ ] T071 [US1] Add approval email template `backend/app/services/registration/_assets/approval_email.html` and rejection template `backend/app/services/registration/_assets/rejection_email.html`
- - [ ] T072 [US1] Implement decision email sender in `backend/app/services/registration/email.py` including reason code, university name, and request ID
- - [ ] T073 [P] [US1] Backend tests for confirmation/decision email content and auditing in `backend/tests/integration/super_admin/test_registration_emails.py`
- - [ ] T074 [US1] Frontend: surface non-blocking email failure feedback (toast) for submission/decision flows in `frontend/src/features/super-admin/registration/request-detail-modal.tsx` and `frontend/src/routes/public/signup/register-university.tsx`
- - [ ] T075 [P] [US1] UI responsiveness: enforce ≈25/≈15/≈10 rows and stacked layout in requests workbench `frontend/src/features/super-admin/registration/requests-workbench.tsx` with tests `frontend/src/test/features/super-admin/requests-responsive.test.tsx`
+- [X] T008 [US1] Implement intake service with attachment validation and storage in `backend/app/services/registration/intake.py`
+- [X] T009 [US1] Build public submission endpoint in `backend/app/api/v1/endpoints/public_university_registration.py`
+- [X] T010 [US1] Implement registration triage service (claim/unclaim/approve/reject logic) in `backend/app/services/registration/triage.py`
+- [X] T011 [US1] Expose Super Admin request endpoints in `backend/app/api/v1/endpoints/super_admin_registration_requests.py`
+- [X] T012 [US1] Create notification and audit emission helpers in `backend/app/services/registration/notifications.py`
+- [X] T013 [P] [US1] Extend Super Admin notification feed endpoint in `backend/app/api/v1/endpoints/super_admin_notifications.py`
+- [X] T014 [US1] Add Axios client functions for registration operations in `frontend/src/api/admin/registration.ts`
+- [X] T015 [US1] Implement Super Admin requests workbench (tabs, filters, pagination) in `frontend/src/features/super-admin/registration/requests-workbench.tsx`
+- [X] T016 [US1] Build request detail modal with decision forms and attachment list in `frontend/src/features/super-admin/registration/request-detail-modal.tsx`
+- [X] T017 [US1] Implement public registration form with attachment uploader in `frontend/src/routes/public/signup/register-university.tsx`
+ - [X] T018 [US1] Wire polling-based notification hook and toast integration in `frontend/src/features/super-admin/notifications/use-super-admin-notifications.ts`
+ - [X] T085 [US1] Implement empty-state messages in requests workbench (guidance copy) in `frontend/src/features/super-admin/registration/requests-workbench.tsx`
+ - [X] T086 [P] [US1] Add empty-state UI tests for requests workbench in `frontend/src/test/features/super-admin/requests-empty-state.test.tsx`
+ - [X] T069 [US1] Add registrant confirmation email template `backend/app/services/registration/_assets/confirmation_email.html` with two-business-day expectation
+ - [X] T070 [US1] Integrate confirmation email send + audit on submission in `backend/app/services/registration/intake.py`
+ - [X] T071 [US1] Add approval email template `backend/app/services/registration/_assets/approval_email.html` and rejection template `backend/app/services/registration/_assets/rejection_email.html`
+ - [X] T072 [US1] Implement decision email sender in `backend/app/services/registration/email.py` including reason code, university name, and request ID
+ - [X] T073 [P] [US1] Backend tests for confirmation/decision email content and auditing in `backend/tests/integration/super_admin/test_registration_emails.py`
+ - [X] T074 [US1] Frontend: surface non-blocking email failure feedback (toast) for submission/decision flows in `frontend/src/features/super-admin/registration/request-detail-modal.tsx` and `frontend/src/routes/public/signup/register-university.tsx`
+ - [X] T075 [P] [US1] UI responsiveness: enforce ≈25/≈15/≈10 rows and stacked layout in requests workbench `frontend/src/features/super-admin/registration/requests-workbench.tsx` with tests `frontend/src/test/features/super-admin/requests-responsive.test.tsx`
 
 **Checkpoint**: User Story 1 independently functional.
 

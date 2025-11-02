@@ -23,6 +23,8 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.audit_log import AuditLog
+    from app.models.document import Document
+    from app.models.notification import Notification
     from app.models.user import User
     from app.models.verification_token import VerificationToken
 
@@ -169,6 +171,11 @@ class UniversityRegistrationRequest(Base):
         foreign_keys=[latest_child_request_id],
         post_update=True,
     )
+    documents: Mapped[list[Document]] = relationship(
+        'Document',
+        back_populates='request',
+        cascade='all, delete-orphan',
+    )
 
 
 class University(Base):
@@ -219,6 +226,10 @@ class University(Base):
         cascade='all, delete-orphan',
     )
     audit_logs: Mapped[list[AuditLog]] = relationship(
+        back_populates='university',
+        cascade='all, delete-orphan',
+    )
+    notifications: Mapped[list[Notification]] = relationship(
         back_populates='university',
         cascade='all, delete-orphan',
     )

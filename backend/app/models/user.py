@@ -13,6 +13,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.audit_log import AuditLog  # pragma: no cover
+    from app.models.document import Document  # pragma: no cover
     from app.models.university import University  # pragma: no cover
     from app.models.user_preferences import UserPreferences  # pragma: no cover
     from app.models.user_role import UserRole  # pragma: no cover
@@ -118,6 +119,10 @@ class User(Base):
     )
     audit_logs: Mapped[list[AuditLog]] = relationship(
         back_populates='user',
+        cascade='all, delete-orphan',
+    )
+    uploaded_documents: Mapped[list[Document]] = relationship(
+        back_populates='uploaded_by',
         cascade='all, delete-orphan',
     )
     preferences: Mapped[UserPreferences | None] = relationship(
