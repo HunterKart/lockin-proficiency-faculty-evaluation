@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.responses import error_response
+from app.db.session import get_session
+from app.models.role import RoleName
+from app.models.university import UniversityRegistrationRequest
+from app.models.user import User
+from app.services.auth.dependencies import require_session_user
+from app.services.auth.rbac import fetch_role_names
+from app.services.registration.triage import (
+    RegistrationTriageError,
+    approve_request,
+    claim_request,
+    heartbeat_claim,
+    reject_request,
+    unclaim_request,
+)
+
+router = APIRouter(prefix='/super-admin/requests', tags=['super-admin-requests'])
+
+SessionUser = Annotated[User, Depends(require_session_user)]
+
+
+class ApproveRequestPayload(BaseModel):
+    reason_code: str = Field(..., alias='reasonCode')
+    custom_note: str | None = Field(None, alias='customNote')
+
+
+class RejectRequestPayload(BaseModel):
+    reason_code: str = Field(..., alias='reasonCode')
+    custom_note: str | None = Field(None, alias='customNote')
+
+
+async def _ensure_super_admin(
+    session: AsyncSession,
+    user: User,
+) -> bool:
+    roles = await fetch_role_names(session, user.id)
+    return RoleName.SUPER_ADMIN in roles
+
+
+def _not_authorized_response(request_id: str | None) -> JSONResponse:
+    return error_response(
+        status_code=status.HTTP_403_FORBIDDEN,
+        code='FORBIDDEN',
+        message='You are not allowed to perform this action.',
+        request_id=request_id,
+    )
+
+
+@router.get('', summary='List university registration requests')
+async def list_requests(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    request_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(request_id)
+
+    result = await session.execute(
+        select(UniversityRegistrationRequest).order_by(
+            UniversityRegistrationRequest.created_at.desc()
+        )
+    )
+    items = []
+    for record in result.scalars().all():
+        items.append(
+            {
+                'id': record.id,
+                'universityName': record.university_name,
+                'acronym': record.acronym,
+                'status': record.status,
+                'requestedAt': record.created_at.isoformat() if record.created_at else None,
+                'claimedBy': (
+                    {'id': record.claimed_by_user_id}
+                    if record.claimed_by_user_id is not None
+                    else None
+                ),
+            }
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content={'items': items})
+
+
+@router.post('/{request_id}/claim', summary='Claim a registration request')
+async def claim_registration_request(
+    request_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    try:
+        result = await claim_request(
+            session,
+            request_id=request_id,
+            actor_user_id=user.id,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+@router.post(
+    '/{request_id}/claim/heartbeat',
+    summary='Refresh claim heartbeat',
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def heartbeat_registration_request(
+    request_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    try:
+        await heartbeat_claim(
+            session,
+            request_id=request_id,
+            actor_user_id=user.id,
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+        )
+    return JSONResponse(status_code=status.HTTP_204_NO_CONTENT, content=None)
+
+
+@router.post(
+    '/{request_id}/unclaim',
+    summary='Unclaim a registration request',
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def unclaim_registration_request(
+    request_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    try:
+        await unclaim_request(
+            session,
+            request_id=request_id,
+            actor_user_id=user.id,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+        )
+    return JSONResponse(status_code=status.HTTP_204_NO_CONTENT, content=None)
+
+
+@router.post(
+    '/{request_id}/approve',
+    summary='Approve a registration request',
+)
+async def approve_registration_request(
+    request_id: int,
+    payload: ApproveRequestPayload,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    try:
+        result = await approve_request(
+            session,
+            request_id=request_id,
+            actor_user_id=user.id,
+            reason_code=payload.reason_code,
+            custom_note=payload.custom_note,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+@router.post(
+    '/{request_id}/reject',
+    summary='Reject a registration request',
+)
+async def reject_registration_request(
+    request_id: int,
+    payload: RejectRequestPayload,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    try:
+        result = await reject_request(
+            session,
+            request_id=request_id,
+            actor_user_id=user.id,
+            reason_code=payload.reason_code,
+            custom_note=payload.custom_note,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
