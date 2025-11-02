@@ -15,6 +15,9 @@ function mockViewport(width: number) {
 }
 
 const listResponse = {
+  page: 1,
+  pageSize: 25,
+  total: 1,
   items: [
     {
       id: 3,

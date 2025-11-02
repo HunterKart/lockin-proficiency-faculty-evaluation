@@ -61,20 +61,29 @@ export interface RegistrationDetail {
 }
 
 export interface ListRegistrationRequestsParams {
-  status?: RegistrationStatus | 'all'
+  status?: RegistrationStatus | 'all' | 'completed'
+  decision?: 'approved' | 'rejected'
   search?: string
   page?: number
   pageSize?: number
+  requestedBetween?: [string?, string?]
+  decidedBetween?: [string?, string?]
+}
+
+export interface RegistrationListResponse {
+  items: RegistrationListItem[]
+  page: number
+  pageSize: number
+  total: number
 }
 
 export async function listRegistrationRequests(
   params: ListRegistrationRequestsParams = {},
-): Promise<RegistrationListItem[]> {
-  const response = await apiClient.get<{ items?: RegistrationListItem[] }>(
-    '/api/v1/super-admin/requests',
-    { params },
-  )
-  return response.data.items ?? []
+): Promise<RegistrationListResponse> {
+  const response = await apiClient.get<RegistrationListResponse>('/api/v1/super-admin/requests', {
+    params,
+  })
+  return response.data
 }
 
 export async function getRegistrationRequestDetail(id: number): Promise<RegistrationDetail> {

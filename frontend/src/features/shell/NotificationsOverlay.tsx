@@ -5,9 +5,24 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/co
 import { useSidebar } from '@/components/ui/use-sidebar'
 import { useNotificationsOverlay } from '@/features/shell/NotificationsOverlayContext'
 
-export default function NotificationsOverlay({ children }: { children: ReactNode }): JSX.Element {
+type NotificationsOverlayProps = {
+  children: ReactNode
+  title?: string
+  content?: ReactNode
+  emptyContent?: ReactNode
+}
+
+export default function NotificationsOverlay({
+  children,
+  title = 'Notifications',
+  content,
+  emptyContent,
+}: NotificationsOverlayProps): JSX.Element {
   const { isMobile } = useSidebar()
   const { open, setOpen, suppressOutsideUntil } = useNotificationsOverlay()
+  const body = content ?? emptyContent ?? (
+    <p className="text-sm text-muted-foreground">No notifications yet</p>
+  )
 
   if (isMobile) {
     return (
@@ -15,9 +30,9 @@ export default function NotificationsOverlay({ children }: { children: ReactNode
         <SheetTrigger asChild>{children}</SheetTrigger>
         <SheetContent side="right" aria-label="Notifications">
           <SheetHeader>
-            <SheetTitle>Notifications</SheetTitle>
+            <SheetTitle>{title}</SheetTitle>
           </SheetHeader>
-          <div className="mt-4 text-sm text-muted-foreground">No notifications yet</div>
+          <div className="mt-4 space-y-3 text-sm text-foreground">{body}</div>
         </SheetContent>
       </Sheet>
     )
@@ -34,8 +49,8 @@ export default function NotificationsOverlay({ children }: { children: ReactNode
           if (Date.now() < suppressOutsideUntil) e.preventDefault()
         }}
       >
-        <h3 className="text-sm font-medium text-foreground">Notifications</h3>
-        <div className="mt-2 text-sm text-muted-foreground">No notifications yet</div>
+        <h3 className="text-sm font-medium text-foreground">{title}</h3>
+        <div className="mt-2 space-y-3 text-sm text-foreground">{body}</div>
       </PopoverContent>
     </Popover>
   )

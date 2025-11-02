@@ -419,42 +419,44 @@ The tables below describe every supported variable so humans (and tooling) know 
 
 #### Super Admin Registration & Notifications
 
-| Variable                                          | Description                                                                                                   | Example                                                       |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `REGISTRATION_PUBLIC_STATUS_URL`                  | Frontend URL shared with registrants for status-aware messaging and resubmission guidance.                    | `http://localhost:5173/signup/register-university`            |
-| `REGISTRATION_ACTIVATION_URL_TEMPLATE`            | Format string (must include `{token}`) used to build activation links sent in approval emails.                | `http://localhost:5173/signup/university-activation/{token}`  |
-| `REGISTRATION_DASHBOARD_POLL_INTERVAL_SECONDS`    | Polling cadence (seconds) for Super Admin dashboard summaries.                                               | `15`                                                          |
-| `REGISTRATION_NOTIFICATIONS_POLL_INTERVAL_SECONDS`| Polling cadence (seconds) for in-app Super Admin notifications.                                              | `15`                                                          |
-| `REGISTRATION_WORKBENCH_POLL_INTERVAL_SECONDS`    | Polling cadence (seconds) for the requests workbench when idle.                                              | `30`                                                          |
-| `REGISTRATION_CLAIM_HEARTBEAT_INTERVAL_SECONDS`   | Interval (seconds) between claim heartbeat updates while a Super Admin keeps the request modal open.         | `60`                                                          |
-| `REGISTRATION_CLAIM_EXPIRY_MINUTES`               | Minutes of inactivity before an active claim automatically expires.                                          | `15`                                                          |
-| `REGISTRATION_CONFIRMATION_SUBJECT`               | Subject line for the initial submission confirmation email sent to registrants.                              | `We received your university registration`                    |
-| `REGISTRATION_APPROVAL_SUBJECT`                   | Subject line for approval decision emails sent to registrants.                                               | `Your university registration was approved`                   |
-| `REGISTRATION_REJECTION_SUBJECT`                  | Subject line for rejection decision emails sent to registrants.                                              | `Update on your university registration`                      |
-| `REGISTRATION_ACTIVATION_SUBJECT`                 | Subject line for activation emails (initial + resend) guiding registrants to set their PIN.                  | `Activate your Proficiency university account`                |
+| Variable                                           | Description                                                                                          | Example                                                      |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `REGISTRATION_PUBLIC_STATUS_URL`                   | Frontend URL shared with registrants for status-aware messaging and resubmission guidance.           | `http://localhost:5173/signup/register-university`           |
+| `REGISTRATION_ACTIVATION_URL_TEMPLATE`             | Format string (must include `{token}`) used to build activation links sent in approval emails.       | `http://localhost:5173/signup/university-activation/{token}` |
+| `REGISTRATION_DASHBOARD_POLL_INTERVAL_SECONDS`     | Polling cadence (seconds) for Super Admin dashboard summaries.                                       | `15`                                                         |
+| `REGISTRATION_NOTIFICATIONS_POLL_INTERVAL_SECONDS` | Polling cadence (seconds) for in-app Super Admin notifications.                                      | `15`                                                         |
+| `REGISTRATION_WORKBENCH_POLL_INTERVAL_SECONDS`     | Polling cadence (seconds) for the requests workbench when idle.                                      | `30`                                                         |
+| `REGISTRATION_CLAIM_HEARTBEAT_INTERVAL_SECONDS`    | Interval (seconds) between claim heartbeat updates while a Super Admin keeps the request modal open. | `60`                                                         |
+| `REGISTRATION_CLAIM_EXPIRY_MINUTES`                | Minutes of inactivity before an active claim automatically expires.                                  | `15`                                                         |
+| `REGISTRATION_CONFIRMATION_SUBJECT`                | Subject line for the initial submission confirmation email sent to registrants.                      | `We received your university registration`                   |
+| `REGISTRATION_APPROVAL_SUBJECT`                    | Subject line for approval decision emails sent to registrants.                                       | `Your university registration was approved`                  |
+| `REGISTRATION_REJECTION_SUBJECT`                   | Subject line for rejection decision emails sent to registrants.                                      | `Update on your university registration`                     |
+| `REGISTRATION_ACTIVATION_SUBJECT`                  | Subject line for activation emails (initial + resend) guiding registrants to set their PIN.          | `Activate your Proficiency university account`               |
+| `REGISTRATION_PUBLIC_SUBMISSION_RATE_LIMIT`        | SlowAPI rate limit applied to `POST /public/university-registration` submissions.                    | `5/hour`                                                     |
 
 #### Rate Limiting & Throttling
 
-| Variable                                                               | Description                                                                       | Example      |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------ |
-| `RATE_LIMIT`                                                           | Default SlowAPI ceiling applied globally (format `requests/window`).              | `100/minute` |
-| `AUTH_LOGIN_RATE_LIMIT`                                                | SlowAPI rate limit for `/auth/login`.                                             | `10/minute`  |
-| `AUTH_FORGOT_PASSWORD_RATE_LIMIT`                                      | SlowAPI rate limit for `/auth/forgot-password`.                                   | `5/minute`   |
-| `AUTH_FORGOT_POLICY_ENABLED`                                           | Toggle the identifier-based limiter + Turnstile integration on/off per environment. | `true`        |
-| `AUTH_FORGOT_DAILY_LIMIT`                                              | Rolling 24h cap per identifier.                                                  | `5`           |
-| `AUTH_FORGOT_COOLDOWN_SECONDS`                                         | Cooldown duration between accepted attempts (seconds).                           | `900`         |
-| `AUTH_FORGOT_VERIFICATION_START_INDEX` / `_END_INDEX`                  | Attempt index (inclusive) range requiring human verification before dispatch.    | `3` / `5`     |
-| `AUTH_FORGOT_IP_WINDOW_SECONDS`                                        | Sliding window (seconds) for the IP backstop counter.                            | `120`         |
-| `AUTH_FORGOT_IP_FRICTION_THRESHOLD` / `_DEFER_THRESHOLD`               | Attempt counts that trigger verification friction or a defer message for the IP. | `20` / `50`   |
-| `AUTH_FORGOT_IP_DEFER_SECONDS`                                         | Deferral duration (seconds) when an IP is temporarily throttled.                 | `60`          |
-| `AUTH_FORGOT_IP_ALLOWLIST`                                             | Comma-separated CIDRs/IPs exempt from the backstop (support tools, corporate).   | `203.0.113.0/24` |
-| `TURNSTILE_ENABLED`                                                    | Enables server-side Turnstile validation (requires `TURNSTILE_SECRET_KEY`).     | `true`        |
-| `TURNSTILE_SECRET_KEY`                                                 | Cloudflare Turnstile secret key used to validate tokens.                         | `0x000…`      |
-| `AUTH_PIN_VERIFY_RATE_LIMIT`                                           | SlowAPI rate limit for `/auth/pin/verify`.                                        | `10/minute`  |
-| `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` | Rolling window + max failures per user identifier before delays kick in.          | `300`, `5`   |
-| `AUTH_LOGIN_IP_WINDOW_SECONDS` / `AUTH_LOGIN_IP_THRESHOLD`             | Same concept but keyed by client IP.                                              | `300`, `20`  |
-| `AUTH_LOGIN_DELAY_BASE_SECONDS` / `AUTH_LOGIN_DELAY_CAP_SECONDS`       | Progressive delay curve (quadratic) and its cap.                                  | `15`, `900`  |
-| `AUTH_LOGIN_LOCK_THRESHOLD` / `AUTH_LOGIN_LOCK_DURATION_SECONDS`       | Hard-lock trigger count and lock duration (seconds) within the 24h safety window. | `25`, `1800` |
+| Variable                                                               | Description                                                                         | Example          |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------- |
+| `RATE_LIMIT`                                                           | Default SlowAPI ceiling applied globally (format `requests/window`).                | `100/minute`     |
+| `AUTH_LOGIN_RATE_LIMIT`                                                | SlowAPI rate limit for `/auth/login`.                                               | `10/minute`      |
+| `AUTH_FORGOT_PASSWORD_RATE_LIMIT`                                      | SlowAPI rate limit for `/auth/forgot-password`.                                     | `5/minute`       |
+| `REGISTRATION_PUBLIC_SUBMISSION_RATE_LIMIT`                            | SlowAPI rate limit for `/public/university-registration`.                           | `5/hour`         |
+| `AUTH_FORGOT_POLICY_ENABLED`                                           | Toggle the identifier-based limiter + Turnstile integration on/off per environment. | `true`           |
+| `AUTH_FORGOT_DAILY_LIMIT`                                              | Rolling 24h cap per identifier.                                                     | `5`              |
+| `AUTH_FORGOT_COOLDOWN_SECONDS`                                         | Cooldown duration between accepted attempts (seconds).                              | `900`            |
+| `AUTH_FORGOT_VERIFICATION_START_INDEX` / `_END_INDEX`                  | Attempt index (inclusive) range requiring human verification before dispatch.       | `3` / `5`        |
+| `AUTH_FORGOT_IP_WINDOW_SECONDS`                                        | Sliding window (seconds) for the IP backstop counter.                               | `120`            |
+| `AUTH_FORGOT_IP_FRICTION_THRESHOLD` / `_DEFER_THRESHOLD`               | Attempt counts that trigger verification friction or a defer message for the IP.    | `20` / `50`      |
+| `AUTH_FORGOT_IP_DEFER_SECONDS`                                         | Deferral duration (seconds) when an IP is temporarily throttled.                    | `60`             |
+| `AUTH_FORGOT_IP_ALLOWLIST`                                             | Comma-separated CIDRs/IPs exempt from the backstop (support tools, corporate).      | `203.0.113.0/24` |
+| `TURNSTILE_ENABLED`                                                    | Enables server-side Turnstile validation (requires `TURNSTILE_SECRET_KEY`).         | `true`           |
+| `TURNSTILE_SECRET_KEY`                                                 | Cloudflare Turnstile secret key used to validate tokens.                            | `0x000…`         |
+| `AUTH_PIN_VERIFY_RATE_LIMIT`                                           | SlowAPI rate limit for `/auth/pin/verify`.                                          | `10/minute`      |
+| `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` | Rolling window + max failures per user identifier before delays kick in.            | `300`, `5`       |
+| `AUTH_LOGIN_IP_WINDOW_SECONDS` / `AUTH_LOGIN_IP_THRESHOLD`             | Same concept but keyed by client IP.                                                | `300`, `20`      |
+| `AUTH_LOGIN_DELAY_BASE_SECONDS` / `AUTH_LOGIN_DELAY_CAP_SECONDS`       | Progressive delay curve (quadratic) and its cap.                                    | `15`, `900`      |
+| `AUTH_LOGIN_LOCK_THRESHOLD` / `AUTH_LOGIN_LOCK_DURATION_SECONDS`       | Hard-lock trigger count and lock duration (seconds) within the 24h safety window.   | `25`, `1800`     |
 
 #### Session & Remember-me Controls
 

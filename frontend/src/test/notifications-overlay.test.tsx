@@ -86,7 +86,7 @@ describe('Notifications overlay triggers', () => {
       '[data-slot="popover-content"], [data-slot="sheet-content"]',
     )
     expect(stillOpen).toBeTruthy()
-    expect(await screen.findByText(/No notifications yet/i)).toBeInTheDocument()
+    expect(await screen.findByText(/Notifications will appear here soon/i)).toBeInTheDocument()
 
     // URL remains on dashboard with view=home
     await waitFor(() => {
@@ -97,7 +97,7 @@ describe('Notifications overlay triggers', () => {
     // Close via ESC
     await user.keyboard('{Escape}')
     await waitFor(() => {
-      expect(screen.queryByText(/No notifications yet/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/Notifications will appear here soon/i)).not.toBeInTheDocument()
     })
 
     // Open via account dropdown action
@@ -117,7 +117,7 @@ describe('Notifications overlay triggers', () => {
     const overview = await screen.findByRole('heading', { name: /Overview/i })
     await user.click(overview)
     await waitFor(() => {
-      expect(screen.queryByText(/No notifications yet/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/Notifications will appear here soon/i)).not.toBeInTheDocument()
     })
 
     // URL still unchanged

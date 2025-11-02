@@ -19,6 +19,9 @@ describe('Super Admin registration requests workbench', () => {
     const user = userEvent.setup()
 
     const listResponse = {
+      page: 1,
+      pageSize: 25,
+      total: 1,
       items: [
         {
           id: 1,
@@ -178,6 +181,9 @@ describe('Super Admin registration requests workbench', () => {
     const user = userEvent.setup()
 
     const listResponse = {
+      page: 1,
+      pageSize: 25,
+      total: 1,
       items: [
         {
           id: 2,

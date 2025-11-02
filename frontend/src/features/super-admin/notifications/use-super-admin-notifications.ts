@@ -11,12 +11,20 @@ import {
 
 const DEFAULT_POLL_INTERVAL = Number(import.meta.env.VITE_SUPER_ADMIN_NOTIFICATION_POLL ?? 15_000)
 
-export function useSuperAdminNotifications(limit = 20) {
+type UseSuperAdminNotificationsOptions = {
+  enabled?: boolean
+}
+
+export function useSuperAdminNotifications(
+  limit = 20,
+  options?: UseSuperAdminNotificationsOptions,
+) {
   return useQuery({
     queryKey: ['superAdminNotifications', { limit }],
     queryFn: () => fetchSuperAdminNotifications(limit),
     refetchInterval: DEFAULT_POLL_INTERVAL,
     staleTime: DEFAULT_POLL_INTERVAL / 2,
+    enabled: options?.enabled ?? true,
   })
 }
 
@@ -29,6 +37,9 @@ export function useAcknowledgeNotification() {
       queryClient
         .invalidateQueries({ queryKey: ['superAdminNotifications'], exact: false })
         .catch(() => {})
+    },
+    onError: () => {
+      toast.error('We could not mark the notification as read. Please try again.')
     },
   })
 }

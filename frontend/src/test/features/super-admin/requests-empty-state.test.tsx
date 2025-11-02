@@ -13,7 +13,7 @@ describe('Requests workbench empty state', () => {
   it('renders a friendly empty-state message when no requests are returned', async () => {
     server.use(
       http.get(`${API_BASE}/api/v1/super-admin/requests`, () =>
-        HttpResponse.json({ items: [] }, { status: 200 }),
+        HttpResponse.json({ page: 1, pageSize: 25, total: 0, items: [] }, { status: 200 }),
       ),
     )
 

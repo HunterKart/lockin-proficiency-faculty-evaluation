@@ -21,6 +21,12 @@ import { publicPaths } from '@/routes/paths'
 import { clearAuthSessionCache, markLogoutPending, resetAuthEnvironment } from '@/lib/auth-cache'
 import { Button } from '@/components/ui/button'
 import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
+import SuperAdminNotificationsPanel from '@/features/super-admin/notifications/SuperAdminNotificationsPanel'
+import {
+  useAcknowledgeNotification,
+  useSuperAdminNotificationToasts,
+  useSuperAdminNotifications,
+} from '@/features/super-admin/notifications/use-super-admin-notifications'
 
 type AppShellLayoutProps = {
   session: SessionResponse
@@ -35,6 +41,7 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const router = useRouter()
+  const isSuperAdmin = session.role === 'super_admin'
 
   const { data: prefs } = useQuery<UserPreferences>({
     queryKey: ['users', 'preferences'],
@@ -81,6 +88,30 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
     }
   }
 
+  const { data: notificationsResponse, isLoading: notificationsLoading } =
+    useSuperAdminNotifications(20, { enabled: isSuperAdmin })
+  const { mutate: acknowledgeNotification, isPending: acknowledgingNotification } =
+    useAcknowledgeNotification()
+  useSuperAdminNotificationToasts(isSuperAdmin ? notificationsResponse : undefined)
+  const unreadCount = isSuperAdmin ? (notificationsResponse?.unreadCount ?? 0) : 0
+
+  const notificationsContent = isSuperAdmin ? (
+    <SuperAdminNotificationsPanel
+      response={notificationsResponse}
+      isLoading={notificationsLoading}
+      acknowledging={acknowledgingNotification}
+      acknowledge={(id) => acknowledgeNotification(id)}
+    />
+  ) : (
+    <div className="text-sm text-muted-foreground">Notifications will appear here soon.</div>
+  )
+
+  const bellHasUnread = unreadCount > 0
+  const notificationsLabel =
+    isSuperAdmin && bellHasUnread
+      ? `Open notifications (${unreadCount} unread)`
+      : 'Open notifications'
+
   return (
     <NotificationsOverlayProvider>
       <SidebarProvider
@@ -98,15 +129,24 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
               <SidebarTrigger />
             </div>
             <div className="flex items-center gap-2">
-              <NotificationsOverlay>
+              <NotificationsOverlay
+                title={isSuperAdmin ? 'Registration notifications' : 'Notifications'}
+                content={notificationsContent}
+              >
                 <Button
                   id="header-notifications-trigger"
                   variant="ghost"
                   size="icon"
-                  aria-label="Open notifications"
-                  className="cursor-pointer"
+                  aria-label={notificationsLabel}
+                  className="relative cursor-pointer"
                 >
                   <Bell className="size-5" />
+                  {bellHasUnread ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-1 top-1 inline-flex size-2 rounded-full bg-destructive"
+                    />
+                  ) : null}
                 </Button>
               </NotificationsOverlay>
               <ThemeToggle />
