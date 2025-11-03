@@ -22,6 +22,20 @@ export type PasswordChangeResponse = {
   changed?: boolean
 }
 
+export type PinChangePayload = {
+  current_pin: string
+  new_pin: string
+  verificationToken?: string
+  idempotencyKey?: string
+}
+
+export type PinChangeResponse = {
+  message: string
+  policy: ForgotPasswordPolicyHints
+  requestId: string | null
+  changed?: boolean
+}
+
 export type EmailChangeStartPayload = {
   new_email: string
   old_email?: string
@@ -57,6 +71,11 @@ export async function changePassword(
     '/api/v1/auth/password/change',
     payload,
   )
+  return response.data
+}
+
+export async function changePin(payload: PinChangePayload): Promise<PinChangeResponse> {
+  const response = await apiClient.post<PinChangeResponse>('/api/v1/auth/pin/change', payload)
   return response.data
 }
 

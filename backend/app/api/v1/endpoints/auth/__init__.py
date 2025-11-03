@@ -4,7 +4,7 @@
 
 from fastapi import APIRouter
 
-from app.api.v1.endpoints.auth import login, me, password, pin_verify, session
+from app.api.v1.endpoints.auth import login, me, password, pin, pin_verify, session
 from app.schemas.user import UserRead
 from app.services.auth.user_manager import fastapi_users
 
@@ -18,6 +18,7 @@ auth_router.include_router(fastapi_users.get_verify_router(UserRead))
 auth_router.include_router(login.router)
 auth_router.include_router(session.router)
 auth_router.include_router(pin_verify.router)
+auth_router.include_router(pin.router)
 auth_router.include_router(password.router)
 auth_router.include_router(me.router)
 

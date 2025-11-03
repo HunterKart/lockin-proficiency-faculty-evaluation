@@ -264,6 +264,44 @@ class PasswordChangeResponse(CamelCaseModel):
     )
 
 
+class PinChangeRequest(BaseModel):
+    current_pin: str = Field(..., min_length=6, max_length=6, pattern=r'^[0-9]{6}$')
+    new_pin: str = Field(..., min_length=6, max_length=6, pattern=r'^[0-9]{6}$')
+    verification_token: str | None = Field(
+        default=None,
+        alias='verificationToken',
+        min_length=1,
+        description='Turnstile verification token when human verification is required',
+    )
+    idempotency_key: str | None = Field(
+        default=None,
+        alias='idempotencyKey',
+        min_length=1,
+        description='Client-provided token to avoid double-counting attempts',
+    )
+
+    model_config = ConfigDict(populate_by_name=True, str_strip_whitespace=True)
+
+
+class PinChangeResponse(CamelCaseModel):
+    message: str = Field(
+        default='If the change can proceed, your PIN will be updated shortly.',
+        description='Neutral response envelope for PIN change requests',
+    )
+    policy: ForgotPasswordPolicyHints = Field(
+        ..., description='Machine-readable hints for rendering client UX states'
+    )
+    request_id: str | None = Field(
+        default=None,
+        alias='requestId',
+        description='Request identifier for troubleshooting',
+    )
+    changed: bool = Field(
+        default=False,
+        description='Indicates whether the PIN was updated during this response',
+    )
+
+
 class ResetPasswordRequest(BaseModel):
     token: str = Field(..., min_length=1, description='Signed reset password token')
     password: str = Field(

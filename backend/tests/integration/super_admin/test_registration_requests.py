@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+import shutil
+from pathlib import Path
+
 import pytest
 from app.models.audit_log import AuditLog
 from app.models.document import Document
@@ -17,6 +21,27 @@ from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+
+@pytest.fixture(autouse=True)
+def _registration_upload_tmpdir() -> None:
+    original = os.environ.get('REGISTRATION_UPLOAD_DIR')
+    os.environ['REGISTRATION_UPLOAD_DIR'] = 'registration_documents_test'
+    try:
+        yield
+    finally:
+        base = (
+            Path(__file__).resolve().parents[3]
+            / 'app'
+            / 'static'
+            / 'uploads'
+            / 'registration_documents_test'
+        )
+        shutil.rmtree(base, ignore_errors=True)
+        if original is not None:
+            os.environ['REGISTRATION_UPLOAD_DIR'] = original
+        else:
+            os.environ.pop('REGISTRATION_UPLOAD_DIR', None)
 
 
 async def _login_super_admin(
@@ -190,7 +215,83 @@ async def test_request_detail_includes_attachments_and_claim_summary(
     assert isinstance(detail['attachments'], list)
     if detail['attachments']:
         first = detail['attachments'][0]
-        assert first['downloadUrl'].startswith('/static/')
+        expected_suffix = (
+            f'/api/v1/super-admin/requests/{request_id}/attachments/{first["id"]}/download'
+        )
+        assert first['downloadUrl'].endswith(expected_suffix)
+
+
+@pytest.mark.asyncio
+async def test_secure_attachment_download_happy_path(
+    api_client: AsyncClient,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    request_id, _ = await _submit_registration(api_client, suffix='501')
+
+    user, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+
+    # Fetch detail to get document id and download URL
+    detail_response = await api_client.get(f'/api/v1/super-admin/requests/{request_id}')
+    assert detail_response.status_code == status.HTTP_200_OK
+    detail = detail_response.json()
+    assert detail['attachments']
+    doc = detail['attachments'][0]
+    download_url = doc['downloadUrl']
+
+    resp = await api_client.get(download_url)
+    assert resp.status_code == status.HTTP_200_OK
+    assert resp.headers.get('content-type') == doc['mimeType']
+    content_disp = resp.headers.get('content-disposition', '')
+    assert 'attachment' in content_disp.lower()
+    assert doc['originalFilename'] in content_disp
+
+
+@pytest.mark.asyncio
+async def test_secure_attachment_download_forbidden_for_non_super_admin(
+    api_client: AsyncClient,
+    student_user: tuple[User, str],
+) -> None:
+    # Create a request with attachment
+    request_id, _ = await _submit_registration(api_client, suffix='502')
+
+    # Login as student (non-Super Admin)
+    student, student_password = student_user
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': student.email, 'password': student_password},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    # We cannot fetch super-admin detail here.
+    # Attempt with an arbitrary (non-existent) document id results in 404 or 403;
+    # we ensure the 403 authorization gate triggers first.
+    resp = await api_client.get(f'/api/v1/super-admin/requests/{request_id}/attachments/1/download')
+    assert resp.status_code == status.HTTP_403_FORBIDDEN
+
+
+@pytest.mark.asyncio
+async def test_secure_attachment_download_404_for_mismatched_ids(
+    api_client: AsyncClient,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    # Create two submissions to get mismatched request/document ids
+    request_a, _ = await _submit_registration(api_client, suffix='503A')
+    request_b, _ = await _submit_registration(api_client, suffix='503B')
+
+    user, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+
+    # Get document id from A
+    detail_a = await api_client.get(f'/api/v1/super-admin/requests/{request_a}')
+    assert detail_a.status_code == status.HTTP_200_OK
+    doc_id = detail_a.json()['attachments'][0]['id']
+
+    # Try to download using request B with doc from A → 404
+    resp = await api_client.get(
+        f'/api/v1/super-admin/requests/{request_b}/attachments/{doc_id}/download'
+    )
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
 
 
 @pytest.mark.asyncio

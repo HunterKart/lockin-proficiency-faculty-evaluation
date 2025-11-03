@@ -39,6 +39,10 @@ from app.services.auth.forgot_policy import (  # noqa: E402
     ForgotPasswordPolicyService,
     get_forgot_password_policy_service,
 )
+from app.services.auth.pin_change_policy import (  # noqa: E402
+    PinChangePolicyService,
+    get_pin_change_policy_service,
+)
 from app.services.auth.session_store import AuthSessionStore, get_session_store  # noqa: E402
 from app.services.auth.strategy import AuthSessionStrategy  # noqa: E402
 from app.services.auth.throttling import (  # noqa: E402
@@ -565,6 +569,20 @@ def override_forgot_policy(
     app.dependency_overrides[get_forgot_password_policy_service] = lambda: forgot_policy_service
     yield
     app.dependency_overrides.pop(get_forgot_password_policy_service, None)
+
+
+@pytest.fixture
+def pin_change_policy_service() -> PinChangePolicyService:
+    return PinChangePolicyService(client=FakeRedis())
+
+
+@pytest.fixture(autouse=True)
+def override_pin_change_policy(
+    pin_change_policy_service: PinChangePolicyService,
+) -> AsyncIterator[None]:
+    app.dependency_overrides[get_pin_change_policy_service] = lambda: pin_change_policy_service
+    yield
+    app.dependency_overrides.pop(get_pin_change_policy_service, None)
 
 
 class StubTurnstileVerificationService:

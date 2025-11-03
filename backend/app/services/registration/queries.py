@@ -38,8 +38,7 @@ def _full_name(user: User | None) -> str | None:
 
 
 def _attachment_download_url(document: Document) -> str | None:
-    storage_path = document.storage_path.lstrip('/')
-    return f'/static/{storage_path}'
+    return f'/api/v1/super-admin/requests/{document.request_id}/attachments/{document.id}/download'
 
 
 async def list_registration_requests(

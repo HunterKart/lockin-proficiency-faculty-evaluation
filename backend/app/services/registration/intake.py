@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import secrets
 import shutil
 from collections.abc import Iterable, Sequence
@@ -12,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.university import (
@@ -32,10 +34,27 @@ from app.services.registration.notifications import create_notifications_for_sup
 
 logger = logging.getLogger(__name__)
 
-STATIC_UPLOAD_ROOT = (
-    Path(__file__).resolve().parents[2] / 'static' / 'uploads' / 'registration_documents'
-)
-STATIC_UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
+STATIC_BASE_ROOT = Path(__file__).resolve().parents[2] / 'static' / 'uploads'
+
+
+def _get_upload_root() -> Path:
+    env_value = os.getenv('REGISTRATION_UPLOAD_DIR')
+    if env_value:
+        target = Path(env_value)
+        if not target.is_absolute():
+            target = STATIC_BASE_ROOT / target
+        target.mkdir(parents=True, exist_ok=True)
+        return target
+
+    cfg_value = getattr(settings, 'registration_upload_dir', None)
+    if cfg_value:
+        target = Path(cfg_value)
+        if not target.is_absolute():
+            target = STATIC_BASE_ROOT / target
+    else:
+        target = STATIC_BASE_ROOT / 'registration_documents'
+    target.mkdir(parents=True, exist_ok=True)
+    return target
 
 
 @dataclass(slots=True)
@@ -131,7 +150,7 @@ def _persist_attachment_files(
     request_id: int,
     attachments: Iterable[IntakeAttachment],
 ) -> list[Document]:
-    request_dir = STATIC_UPLOAD_ROOT / str(request_id)
+    request_dir = _get_upload_root() / str(request_id)
     request_dir.mkdir(parents=True, exist_ok=True)
 
     documents: list[Document] = []
@@ -149,7 +168,7 @@ def _persist_attachment_files(
             request_id=request_id,
             filename=storage_name,
             original_filename=sanitized_original,
-            storage_path=str(storage_path.relative_to(STATIC_UPLOAD_ROOT.parent)),
+            storage_path=str(storage_path.relative_to(STATIC_BASE_ROOT)),
             mime_type=attachment.content_type or 'application/octet-stream',
             file_size=attachment.size,
         )
@@ -224,7 +243,7 @@ async def submit_registration(
             session.add(document)
     except OSError as exc:
         logger.error('registration_intake.attachment_write_failed', exc_info=exc)
-        shutil.rmtree(STATIC_UPLOAD_ROOT / str(request_record.id), ignore_errors=True)
+        shutil.rmtree(_get_upload_root() / str(request_record.id), ignore_errors=True)
         raise RegistrationIntakeError(
             'ATTACHMENT_WRITE_FAILED',
             'Failed to store one or more attachments. Please try again.',

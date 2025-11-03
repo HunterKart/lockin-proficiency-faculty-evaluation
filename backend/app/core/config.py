@@ -72,6 +72,21 @@ class Settings(BaseSettings):
     auth_password_change_ip_defer_seconds: int = 60
     auth_password_change_ip_allowlist: list[str] = Field(default_factory=list)
     auth_password_change_rate_limit: str = '20/minute'
+    auth_pin_change_policy_enabled: bool = True
+    auth_pin_change_daily_limit: int = 5
+    auth_pin_change_cooldown_seconds: int = 15 * 60
+    auth_pin_change_verification_start_index: int = 3
+    auth_pin_change_verification_end_index: int = 5
+    auth_pin_change_ip_window_seconds: int = 120
+    auth_pin_change_ip_friction_threshold: int = 20
+    auth_pin_change_ip_defer_threshold: int = 50
+    auth_pin_change_ip_defer_seconds: int = 60
+    auth_pin_change_ip_allowlist: list[str] = Field(default_factory=list)
+    auth_pin_change_rate_limit: str = '20/minute'
+    # PIN verify throttling (legacy)
+    auth_pin_verify_window_seconds: int = 60 * 60
+    auth_pin_verify_storage_ttl_seconds: int = 24 * 60 * 60
+    auth_pin_verify_ladder_seconds: list[int] = Field(default_factory=list)
     auth_login_username_window_seconds: int = 300
     auth_login_username_threshold: int = 5
     auth_login_ip_window_seconds: int = 300
@@ -121,6 +136,8 @@ class Settings(BaseSettings):
     environment: str = 'development'
     turnstile_enabled: bool = False
     turnstile_secret_key: str | None = None
+    # Storage
+    registration_upload_dir: str | None = None
 
     @field_validator('cors_origins', mode='before')
     @classmethod
@@ -149,6 +166,7 @@ class Settings(BaseSettings):
         'auth_forgot_ip_allowlist',
         'auth_email_change_ip_allowlist',
         'auth_password_change_ip_allowlist',
+        'auth_pin_change_ip_allowlist',
         mode='before',
     )
     @classmethod
@@ -170,6 +188,46 @@ class Settings(BaseSettings):
                     return []
             return [entry.strip() for entry in candidate.split(',') if entry.strip()]
         raise TypeError('auth_forgot_ip_allowlist must be string or list-like')
+
+    @field_validator('auth_pin_verify_ladder_seconds', mode='before')
+    @classmethod
+    def parse_int_list(cls, value: Any) -> list[int]:
+        if value is None:
+            return []
+        if isinstance(value, (list, tuple, set)):
+            result: list[int] = []
+            for item in value:
+                try:
+                    result.append(int(item))
+                except (TypeError, ValueError):
+                    continue
+            return result
+        if isinstance(value, str):
+            candidate = value.strip()
+            if not candidate:
+                return []
+            if candidate.startswith('['):
+                try:
+                    parsed = json.loads(candidate)
+                    if isinstance(parsed, list):
+                        result: list[int] = []
+                        for item in parsed:
+                            try:
+                                result.append(int(item))
+                            except (TypeError, ValueError):
+                                continue
+                        return result
+                except json.JSONDecodeError:
+                    return []
+            parts = [p.strip() for p in candidate.split(',') if p.strip()]
+            result: list[int] = []
+            for p in parts:
+                try:
+                    result.append(int(p))
+                except (TypeError, ValueError):
+                    continue
+            return result
+        raise TypeError('auth_pin_verify_ladder_seconds must be string or list-like')
 
     @property
     def redis_dsn(self) -> str:

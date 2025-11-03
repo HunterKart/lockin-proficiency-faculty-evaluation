@@ -42,6 +42,39 @@ describe('Elevated login PIN flow', () => {
     routerStateMock.location.state = undefined
   })
 
+  it('respects Retry-After by disabling submit and showing countdown text', async () => {
+    const pinChallengeId = 'challenge-token'
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>
+        HttpResponse.json(
+          { pin_required: true, pin_challenge_id: pinChallengeId },
+          { status: 202 },
+        ),
+      ),
+      http.post(`${API_BASE_URL}/api/v1/auth/pin/verify`, async () =>
+        HttpResponse.json(
+          { error: { code: 'AUTH_NEUTRAL', message: 'Invalid' } },
+          { status: 401, headers: { 'Retry-After': '5' } },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<LoginRoute />)
+
+    await user.type(screen.getByLabelText(/Email or Username/i), 'admin@example.edu')
+    await user.type(screen.getByLabelText(/Password/i), 'SecurePass!2')
+    await user.click(screen.getByRole('button', { name: /Log in/i }))
+
+    await screen.findByText(/Enter your security PIN/i)
+    await user.type(screen.getByLabelText(/^PIN$/i), '000000')
+    await user.click(screen.getByRole('button', { name: /Verify PIN/i }))
+
+    await screen.findByText(/Too many attempts/i)
+    // Button text switches to countdown
+    expect(await screen.findByRole('button', { name: /Try again in/i })).toBeInTheDocument()
+  })
+
   it('verifies PIN and routes to the elevated dashboard', async () => {
     const pinChallengeId = 'challenge-token'
 

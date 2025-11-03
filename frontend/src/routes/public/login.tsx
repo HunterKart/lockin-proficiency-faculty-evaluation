@@ -78,6 +78,7 @@ export default function LoginRoute(): JSX.Element {
   const [pinValue, setPinValue] = useState('')
   const [pinError, setPinError] = useState<string | null>(null)
   const [pinSubmitting, setPinSubmitting] = useState(false)
+  const [pinRetryAfter, setPinRetryAfter] = useState<number | null>(null)
 
   // Existing sign-up modal state
   const [isSignupModalOpen, setIsSignupModalOpen] = useState(false)
@@ -98,6 +99,19 @@ export default function LoginRoute(): JSX.Element {
       // Access to storage can fail (e.g. privacy mode); ignore and fall back to showing the modal.
     }
   }, [])
+
+  // PIN Retry-After countdown timer
+  useEffect(() => {
+    if (!pinRetryAfter || pinRetryAfter <= 0) return
+    const interval = window.setInterval(() => {
+      setPinRetryAfter((current) => {
+        if (!current || current <= 0) return 0
+        const next = current - 1
+        return next > 0 ? next : 0
+      })
+    }, 1000)
+    return () => window.clearInterval(interval)
+  }, [pinRetryAfter])
 
   useEffect(() => {
     if (resetSuccess) {
@@ -272,7 +286,7 @@ export default function LoginRoute(): JSX.Element {
 
   const handlePinSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (pinSubmitting || !pinChallengeId) return
+    if (pinSubmitting || !pinChallengeId || (pinRetryAfter && pinRetryAfter > 0)) return
 
     setPinError(null)
     setPinSubmitting(true)
@@ -297,7 +311,12 @@ export default function LoginRoute(): JSX.Element {
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'status' in error) {
         const status = Number((error as { status: number }).status)
-        if (status === 429) {
+        const retryAfter = (error as { retryAfter?: number | null }).retryAfter ?? null
+        if (
+          status === 429 ||
+          (status === 401 && typeof retryAfter === 'number' && retryAfter > 0)
+        ) {
+          setPinRetryAfter(Number(retryAfter) || null)
           setPinError(THROTTLE_ERROR_MESSAGE)
         } else if (status === 400 || status === 401) {
           setPinError(PIN_NEUTRAL_ERROR_MESSAGE)
@@ -377,6 +396,7 @@ export default function LoginRoute(): JSX.Element {
       setPinModalOpen(false)
       setPinValue('')
       setPinError(null)
+      setPinRetryAfter(null)
     } else {
       setPinModalOpen(true)
     }
@@ -533,8 +553,15 @@ export default function LoginRoute(): JSX.Element {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={pinValue.length !== 6 || pinSubmitting}>
-                {pinSubmitting ? 'Verifying…' : 'Verify PIN'}
+              <Button
+                type="submit"
+                disabled={pinValue.length !== 6 || pinSubmitting || (pinRetryAfter ?? 0) > 0}
+              >
+                {pinRetryAfter && pinRetryAfter > 0
+                  ? `Try again in ${formatLockoutCountdown(pinRetryAfter)}`
+                  : pinSubmitting
+                    ? 'Verifying…'
+                    : 'Verify PIN'}
               </Button>
             </DialogFooter>
           </form>
