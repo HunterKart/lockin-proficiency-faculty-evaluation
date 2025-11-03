@@ -29,38 +29,34 @@ const ALLOWED_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg'])
 
 const registrationSchema = z.object({
   universityName: z
-    .string({ required_error: 'University name is required.' })
+    .string({ message: 'University name is required.' })
     .min(2, 'University name is required.'),
   acronym: z
-    .string({ required_error: 'Acronym is required.' })
+    .string({ message: 'Acronym is required.' })
     .min(2, 'Acronym should be at least 2 characters.'),
-  website: z
-    .string({ required_error: 'Website is required.' })
-    .url('Enter a valid university website.'),
-  street: z.string({ required_error: 'Street address is required.' }).min(2),
-  city: z.string({ required_error: 'City is required.' }).min(2),
-  country: z.string({ required_error: 'Country is required.' }).min(2),
+  website: z.string({ message: 'Website is required.' }).url('Enter a valid university website.'),
+  street: z.string({ message: 'Street address is required.' }).min(2),
+  city: z.string({ message: 'City is required.' }).min(2),
+  country: z.string({ message: 'Country is required.' }).min(2),
   postalCode: z.string().optional(),
   registrantFirstName: z
-    .string({ required_error: 'First name is required.' })
+    .string({ message: 'First name is required.' })
     .min(2, 'First name must be at least 2 characters.'),
   registrantLastName: z
-    .string({ required_error: 'Last name is required.' })
+    .string({ message: 'Last name is required.' })
     .min(2, 'Last name must be at least 2 characters.'),
   registrantJobTitle: z
-    .string({ required_error: 'Job title is required.' })
+    .string({ message: 'Job title is required.' })
     .min(2, 'Job title must be at least 2 characters.'),
   registrantEmail: z
-    .string({ required_error: 'Email is required.' })
+    .string({ message: 'Email is required.' })
     .email('Enter a valid email address.'),
   registrantPhone: z.string().optional(),
-  hasAuthority: z.literal(true, {
-    errorMap: () => ({
-      message: 'Please confirm you are authorized to submit on behalf of the university.',
-    }),
+  hasAuthority: z.boolean().refine((v) => v === true, {
+    message: 'Please confirm you are authorized to submit on behalf of the university.',
   }),
-  acceptedTerms: z.literal(true, {
-    errorMap: () => ({ message: 'Please accept the terms and privacy statement.' }),
+  acceptedTerms: z.boolean().refine((v) => v === true, {
+    message: 'Please accept the terms and privacy statement.',
   }),
 })
 
