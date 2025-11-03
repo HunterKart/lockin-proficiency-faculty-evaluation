@@ -7,15 +7,17 @@ from datetime import UTC, datetime, timedelta
 
 from redis import asyncio as redis
 
+from app.core.config import settings
 from app.core.timezone import ensure_timezone
 from app.core.timezone import now as tz_now
 from app.services.auth.throttling import throttle_key
 
-THROTTLE_WINDOW_SECONDS = 60 * 60  # 60-minute quiet period resets ladder
-THROTTLE_STORAGE_TTL_SECONDS = 24 * 60 * 60  # Hard 24-hour ceiling
+THROTTLE_WINDOW_SECONDS = settings.auth_pin_verify_window_seconds
+THROTTLE_STORAGE_TTL_SECONDS = settings.auth_pin_verify_storage_ttl_seconds
 
-THROTTLE_LADDER = [15, 30, 180, 1800]  # seconds (15s, 30s, 3m, 30m)
-HARD_LOCK_AFTER = len(THROTTLE_LADDER) + 1  # Lock on the 5th failure within window
+# Ladder of delays per consecutive failure. Defaults align to previous behavior.
+THROTTLE_LADDER = settings.auth_pin_verify_ladder_seconds or [15, 30, 180, 1800]
+HARD_LOCK_AFTER = len(THROTTLE_LADDER) + 1
 
 
 @dataclass

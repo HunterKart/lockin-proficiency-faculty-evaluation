@@ -453,6 +453,18 @@ The tables below describe every supported variable so humans (and tooling) know 
 | `TURNSTILE_ENABLED`                                                    | Enables server-side Turnstile validation (requires `TURNSTILE_SECRET_KEY`).         | `true`           |
 | `TURNSTILE_SECRET_KEY`                                                 | Cloudflare Turnstile secret key used to validate tokens.                            | `0x000…`         |
 | `AUTH_PIN_VERIFY_RATE_LIMIT`                                           | SlowAPI rate limit for `/auth/pin/verify`.                                          | `10/minute`      |
+| `AUTH_PIN_VERIFY_WINDOW_SECONDS`                                       | Quiet window (seconds) for counting consecutive PIN failures; ladder resets after.  | `3600`           |
+| `AUTH_PIN_VERIFY_STORAGE_TTL_SECONDS`                                  | TTL (seconds) for PIN throttle state; also used as hard-lock duration upper bound.  | `86400`          |
+| `AUTH_PIN_VERIFY_LADDER_SECONDS`                                       | Per-failure delay schedule in seconds (JSON or comma list). Start with `0` for grace.| `[0,5,30,300,1800]` |
+| `AUTH_PIN_CHANGE_RATE_LIMIT`                                           | SlowAPI rate limit for `/auth/pin/change`.                                          | `20/minute`      |
+| `AUTH_PIN_CHANGE_POLICY_ENABLED`                                       | Toggle PIN change policy enforcement (cooldown, daily limits, verification, IP).    | `true`           |
+| `AUTH_PIN_CHANGE_DAILY_LIMIT`                                          | Rolling 24h cap per user for accepted PIN change attempts.                          | `5`              |
+| `AUTH_PIN_CHANGE_COOLDOWN_SECONDS`                                     | Cooldown duration (seconds) between accepted PIN changes.                           | `900`            |
+| `AUTH_PIN_CHANGE_VERIFICATION_START_INDEX` / `_END_INDEX`              | Attempt index (inclusive) range requiring Turnstile verification.                   | `3` / `5`        |
+| `AUTH_PIN_CHANGE_IP_WINDOW_SECONDS`                                    | Sliding window (seconds) for the per-IP backstop counter during PIN change.         | `120`            |
+| `AUTH_PIN_CHANGE_IP_FRICTION_THRESHOLD` / `_DEFER_THRESHOLD`           | Attempt counts that trigger verification friction or a defer message for the IP.    | `20` / `50`      |
+| `AUTH_PIN_CHANGE_IP_DEFER_SECONDS`                                     | Deferral duration (seconds) when an IP is temporarily throttled.                    | `60`             |
+| `AUTH_PIN_CHANGE_IP_ALLOWLIST`                                         | Comma-separated CIDRs/IPs exempt from the PIN-change IP backstop.                   | `203.0.113.0/24` |
 | `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` | Rolling window + max failures per user identifier before delays kick in.            | `300`, `5`       |
 | `AUTH_LOGIN_IP_WINDOW_SECONDS` / `AUTH_LOGIN_IP_THRESHOLD`             | Same concept but keyed by client IP.                                                | `300`, `20`      |
 | `AUTH_LOGIN_DELAY_BASE_SECONDS` / `AUTH_LOGIN_DELAY_CAP_SECONDS`       | Progressive delay curve (quadratic) and its cap.                                    | `15`, `900`      |

@@ -99,15 +99,19 @@ export type ApiError = {
   status: number
   data: unknown
   requestId?: string
+  retryAfter?: number | null
 }
 
 function toApiError(error: unknown): ApiError {
   if (axios.isAxiosError(error) && error.response) {
     const requestId = (error as AxiosError & { requestId?: string }).requestId
+    const retryAfterHeader = error.response.headers?.['retry-after']
+    const retryAfter = typeof retryAfterHeader === 'string' ? Number(retryAfterHeader) : null
     return {
       status: error.response.status,
       data: error.response.data,
       requestId,
+      retryAfter: Number.isFinite(retryAfter) ? (retryAfter as number) : null,
     }
   }
 

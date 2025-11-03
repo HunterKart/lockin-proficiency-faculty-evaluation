@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import EmailChange from '@/features/profile/EmailChange'
 import PasswordChangeForm from '@/features/profile/PasswordChangeForm'
 import AvatarUploader from '@/features/profile/AvatarUploader'
+import PinChange from '@/features/profile/PinChange'
 import { dashboardRoute } from '@/routes/router'
 
 function SectionHeading({ index, title }: { index: number; title: string }) {
@@ -188,6 +189,11 @@ export default function ManageProfile(): JSX.Element {
           <div className="mt-4 flex-1">
             <PasswordChangeForm />
           </div>
+          {session.role === 'university_admin' || session.role === 'super_admin' ? (
+            <div className="mt-4">
+              <PinChange />
+            </div>
+          ) : null}
         </section>
 
         <section className="min-w-0 flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm">

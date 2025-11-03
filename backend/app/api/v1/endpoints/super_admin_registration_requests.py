@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
 from app.core.timezone import ensure_timezone
 from app.db.session import get_session
+from app.models.document import Document
 from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.university_registration import (
@@ -180,6 +183,49 @@ async def claim_registration_request(
             request_id=req_id,
         )
     return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+@router.get(
+    '/{request_id}/attachments/{document_id}/download',
+    summary='Download an attachment for a registration request',
+)
+async def download_request_attachment(
+    request_id: int,
+    document_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+):
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    result = await session.execute(select(Document).where(Document.id == document_id))
+    document = result.scalars().first()
+    if document is None or document.request_id != request_id:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='DOCUMENT_NOT_FOUND',
+            message='Attachment not found for this request.',
+            request_id=req_id,
+        )
+
+    static_root = Path(__file__).resolve().parents[3] / 'static' / 'uploads'
+    file_path = static_root / document.storage_path
+    if not file_path.exists():
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='DOCUMENT_MISSING',
+            message='Stored attachment file is missing.',
+            request_id=req_id,
+        )
+
+    return FileResponse(
+        path=str(file_path),
+        media_type=document.mime_type,
+        filename=document.original_filename,
+        headers={'Cache-Control': 'no-store'},
+    )
 
 
 @router.post(

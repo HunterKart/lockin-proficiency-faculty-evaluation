@@ -62,7 +62,7 @@ async def verify_pin(
             'pin_verify.invalid_challenge',
             extra={'request_id': request_id},
         )
-        return _pin_failure_response(
+        return await _pin_failure_response(
             session,
             throttling=throttling,
             request_id=request_id,
@@ -76,7 +76,7 @@ async def verify_pin(
             'pin_verify.user_missing',
             extra={'user_id': challenge.user_id, 'request_id': request_id},
         )
-        return _pin_failure_response(
+        return await _pin_failure_response(
             session,
             throttling=throttling,
             request_id=request_id,
@@ -90,7 +90,7 @@ async def verify_pin(
             'pin_verify.token_version_mismatch',
             extra={'user_id': user.id, 'request_id': request_id},
         )
-        return _pin_failure_response(
+        return await _pin_failure_response(
             session,
             throttling=throttling,
             request_id=request_id,
@@ -125,7 +125,7 @@ async def verify_pin(
         return response
 
     if not user.pin_hash:
-        return _pin_failure_response(
+        return await _pin_failure_response(
             session,
             throttling=throttling,
             user=user,
