@@ -117,7 +117,7 @@ export default function PasswordChangeForm(): JSX.Element {
         setSuccess(response.message)
       }
       if (response.changed) {
-        if (process.env.NODE_ENV !== 'test') {
+        if (!import.meta.env.TEST) {
           setPostSuccessOpen(true)
           setCountdown(5)
         }
@@ -154,7 +154,7 @@ export default function PasswordChangeForm(): JSX.Element {
     if (isIpDeferred || (showTurnstile && (!turnstileToken || turnstileToken.length === 0))) {
       return
     }
-    if (process.env.NODE_ENV !== 'test') {
+    if (!import.meta.env.TEST) {
       setPreConfirmOpen(true)
       return
     }
@@ -167,7 +167,7 @@ export default function PasswordChangeForm(): JSX.Element {
 
   // Post-success countdown (non-test env)
   useEffect(() => {
-    if (!postSuccessOpen || process.env.NODE_ENV === 'test') return
+    if (!postSuccessOpen || import.meta.env.TEST) return
     const id = window.setInterval(() => {
       setCountdown((c) => (c > 0 ? c - 1 : 0))
     }, 1000)
@@ -175,7 +175,7 @@ export default function PasswordChangeForm(): JSX.Element {
   }, [postSuccessOpen])
 
   useEffect(() => {
-    if (process.env.NODE_ENV === 'test') return
+    if (import.meta.env.TEST) return
     if (postSuccessOpen && countdown === 0) {
       ;(async () => {
         try {
