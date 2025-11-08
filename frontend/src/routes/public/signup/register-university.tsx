@@ -1,19 +1,22 @@
 import type { ChangeEvent, JSX } from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
-import { type FieldErrors, useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { z } from 'zod'
 
 import { submitUniversityRegistration } from '@/api/public'
+import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
+import TermsModal from '@/components/legal/TermsModal'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -22,51 +25,166 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { publicPaths } from '@/routes/paths'
+import {
+  generateUniversityAcronym,
+  generateUsernameSuggestion,
+  sanitizeUsernameInput,
+} from '@/lib/strings/acronym'
+import { normalizeWebsiteInput } from '@/lib/urls'
 import { toast } from 'sonner'
 
+const STORAGE_KEY = 'register-university-draft-v1'
 const MAX_ATTACHMENTS = 5
-const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024
-const MAX_TOTAL_SIZE = 25 * 1024 * 1024
-const ALLOWED_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg'])
+const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024
+const MAX_TOTAL_SIZE = 15 * 1024 * 1024
+const ALLOWED_TYPES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+])
+
+const rawSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
+const SITE_KEY = rawSiteKey && rawSiteKey !== 'undefined' ? rawSiteKey : undefined
+const metaWithVitest = import.meta as ImportMeta & { vitest?: unknown }
+const isVitestRuntime = Boolean(metaWithVitest?.vitest)
+const nodeProcess =
+  typeof globalThis !== 'undefined'
+    ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+    : undefined
+const isNodeTestEnv = nodeProcess?.env?.VITEST === 'true'
+const IS_TEST_ENV =
+  isVitestRuntime ||
+  isNodeTestEnv ||
+  import.meta.env.MODE === 'test' ||
+  import.meta.env?.VITEST === 'true'
+
+const usernamePattern = /^(?![.-])[a-z0-9.-]{3,50}(?<![.-])$/
+
+const websiteSchema = z
+  .string()
+  .trim()
+  .max(255, 'Website must be 255 characters or fewer.')
+  .refine(
+    (value) => {
+      if (!value) return true
+      try {
+        const url = new URL(value)
+        return url.hostname.includes('.')
+      } catch {
+        return false
+      }
+    },
+    { message: 'Enter a valid university website (example: https://university.edu).' },
+  )
 
 const registrationSchema = z.object({
   universityName: z
     .string({ message: 'University name is required.' })
-    .min(2, 'University name is required.'),
+    .min(2, 'University name is required.')
+    .max(255),
   acronym: z
     .string({ message: 'Acronym is required.' })
-    .min(2, 'Acronym should be at least 2 characters.'),
-  website: z.string({ message: 'Website is required.' }).url('Enter a valid university website.'),
-  street: z.string({ message: 'Street address is required.' }).min(2),
-  city: z.string({ message: 'City is required.' }).min(2),
-  country: z.string({ message: 'Country is required.' }).min(2),
-  postalCode: z.string().optional(),
+    .min(2, 'Acronym should be at least 2 characters.')
+    .max(30),
+  website: websiteSchema,
+  street: z.string({ message: 'Street address is required.' }).min(2).max(255),
+  city: z.string({ message: 'City is required.' }).min(2).max(100),
+  province: z.string({ message: 'Province is required.' }).min(2).max(100),
+  country: z.string({ message: 'Country is required.' }).min(2).max(100),
+  postalCode: z
+    .string({ message: 'Postal code is required.' })
+    .min(2, 'Postal code is required.')
+    .max(20, 'Postal code must be 20 characters or fewer.'),
+  registrantSchoolId: z
+    .string({ message: 'School ID is required.' })
+    .min(2, 'School ID is required.')
+    .max(100, 'School ID must be 100 characters or fewer.'),
   registrantFirstName: z
     .string({ message: 'First name is required.' })
-    .min(2, 'First name must be at least 2 characters.'),
+    .min(2, 'First name must be at least 2 characters.')
+    .max(100),
+  registrantMiddleName: z.string().max(100).optional().or(z.literal('')),
   registrantLastName: z
     .string({ message: 'Last name is required.' })
-    .min(2, 'Last name must be at least 2 characters.'),
+    .min(2, 'Last name must be at least 2 characters.')
+    .max(100),
   registrantJobTitle: z
     .string({ message: 'Job title is required.' })
-    .min(2, 'Job title must be at least 2 characters.'),
+    .min(2, 'Job title must be at least 2 characters.')
+    .max(150),
   registrantEmail: z
     .string({ message: 'Email is required.' })
     .email('Enter a valid email address.'),
-  registrantPhone: z.string().optional(),
-  hasAuthority: z.boolean().refine((v) => v === true, {
+  registrantPhone: z.string().max(30).optional().or(z.literal('')),
+  registrantUsername: z
+    .string({ message: 'Username is required.' })
+    .min(3, 'Username must be at least 3 characters.')
+    .max(50, 'Username must be 50 characters or fewer.')
+    .refine((value) => usernamePattern.test(value), {
+      message:
+        'Use lowercase letters, numbers, dots, and hyphens only (no leading/trailing dots or hyphens).',
+    }),
+  hasAuthority: z.boolean().refine((value) => value === true, {
     message: 'Please confirm you are authorized to submit on behalf of the university.',
   }),
-  acceptedTerms: z.boolean().refine((v) => v === true, {
-    message: 'Please accept the terms and privacy statement.',
+  acceptedTerms: z.boolean().refine((value) => value === true, {
+    message: 'Please accept the terms and conditions.',
   }),
 })
+
+const defaultValues: RegistrationFormValues = {
+  universityName: '',
+  acronym: '',
+  website: '',
+  street: '',
+  city: '',
+  province: '',
+  country: '',
+  postalCode: '',
+  registrantSchoolId: '',
+  registrantFirstName: '',
+  registrantMiddleName: '',
+  registrantLastName: '',
+  registrantJobTitle: '',
+  registrantEmail: '',
+  registrantPhone: '',
+  registrantUsername: '',
+  hasAuthority: false,
+  acceptedTerms: false,
+}
 
 type RegistrationFormValues = z.infer<typeof registrationSchema>
 
 interface SubmissionResult {
   requestId: number
   reviewEta: string
+}
+
+type WizardStep = 1 | 2 | 3
+
+const stepFields: Record<WizardStep, (keyof RegistrationFormValues)[]> = {
+  1: [
+    'universityName',
+    'acronym',
+    'website',
+    'street',
+    'city',
+    'province',
+    'country',
+    'postalCode',
+  ],
+  2: [
+    'registrantSchoolId',
+    'registrantFirstName',
+    'registrantMiddleName',
+    'registrantLastName',
+    'registrantJobTitle',
+    'registrantEmail',
+    'registrantPhone',
+    'registrantUsername',
+  ],
+  3: ['hasAuthority', 'acceptedTerms'],
 }
 
 export default function RegisterUniversityRoute(): JSX.Element {
@@ -86,28 +204,78 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
   const form = useForm<RegistrationFormValues>({
     resolver: zodResolver(registrationSchema),
-    defaultValues: {
-      universityName: '',
-      acronym: '',
-      website: '',
-      street: '',
-      city: '',
-      country: '',
-      postalCode: '',
-      registrantFirstName: '',
-      registrantLastName: '',
-      registrantJobTitle: '',
-      registrantEmail: '',
-      registrantPhone: '',
-      hasAuthority: false,
-      acceptedTerms: false,
-    },
+    defaultValues,
+    mode: 'onBlur',
   })
 
+  const [step, setStep] = useState<WizardStep>(1)
   const [attachments, setAttachments] = useState<File[]>([])
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
   const [result, setResult] = useState<SubmissionResult | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [termsOpen, setTermsOpen] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
+  const [turnstileReset, setTurnstileReset] = useState(0)
+  const lastAcronymSuggestionRef = useRef('')
+  const lastUsernameSuggestionRef = useRef('')
+  const draftHydratedRef = useRef(false)
+
+  const watchedValues = useWatch({ control: form.control })
+  const watchedUniversityName = useWatch({ control: form.control, name: 'universityName' })
+  const watchedAcronym = useWatch({ control: form.control, name: 'acronym' })
+  const watchedSchoolId = useWatch({ control: form.control, name: 'registrantSchoolId' })
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(STORAGE_KEY)
+      if (stored) {
+        const parsed = JSON.parse(stored)
+        form.reset({ ...defaultValues, ...parsed })
+      }
+    } catch {
+      window.localStorage.removeItem(STORAGE_KEY)
+    } finally {
+      draftHydratedRef.current = true
+    }
+  }, [form])
+
+  useEffect(() => {
+    if (!draftHydratedRef.current) return
+    const handle = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(form.getValues()))
+      } catch {
+        // ignore quota errors
+      }
+    }, 500)
+    return () => window.clearTimeout(handle)
+  }, [watchedValues, form])
+
+  useEffect(() => {
+    const suggestion = generateUniversityAcronym(watchedUniversityName || '')
+    if (!suggestion) {
+      lastAcronymSuggestionRef.current = ''
+      return
+    }
+    const current = form.getValues('acronym')
+    if (!current || current === lastAcronymSuggestionRef.current) {
+      form.setValue('acronym', suggestion)
+    }
+    lastAcronymSuggestionRef.current = suggestion
+  }, [watchedUniversityName, form])
+
+  useEffect(() => {
+    const suggestion = generateUsernameSuggestion(watchedAcronym || '', watchedSchoolId || '')
+    if (!suggestion) {
+      lastUsernameSuggestionRef.current = ''
+      return
+    }
+    const current = form.getValues('registrantUsername')
+    if (!current || current === lastUsernameSuggestionRef.current) {
+      form.setValue('registrantUsername', suggestion)
+    }
+    lastUsernameSuggestionRef.current = suggestion
+  }, [watchedAcronym, watchedSchoolId, form])
 
   const totalAttachmentSize = useMemo(
     () => attachments.reduce((sum, file) => sum + file.size, 0),
@@ -121,26 +289,16 @@ export default function RegisterUniversityRoute(): JSX.Element {
       toast.success('Thanks! We’ve received your registration request.')
       setAttachments([])
       setAttachmentError(null)
-      form.reset({
-        universityName: '',
-        acronym: '',
-        website: '',
-        street: '',
-        city: '',
-        country: '',
-        postalCode: '',
-        registrantFirstName: '',
-        registrantLastName: '',
-        registrantJobTitle: '',
-        registrantEmail: '',
-        registrantPhone: '',
-        hasAuthority: false,
-        acceptedTerms: false,
-      })
+      setTurnstileToken(null)
+      setTurnstileReset((value) => value + 1)
+      window.localStorage.removeItem(STORAGE_KEY)
+      form.reset(defaultValues)
+      setStep(1)
     },
-    onError: (error) => {
-      console.error(error)
+    onError: () => {
       toast.error('We could not submit your request. Please try again.')
+      setTurnstileToken(null)
+      setTurnstileReset((value) => value + 1)
     },
   })
 
@@ -153,11 +311,14 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
     for (const file of files) {
       if (!ALLOWED_TYPES.has(file.type)) {
-        error = 'Attachments must be PDFs or PNG/JPEG images.'
+        error = 'Attachments must be PDF, PNG, JPEG, or DOCX files.'
+        if (file.name.toLowerCase().endsWith('.doc')) {
+          error = 'Please upload a .docx file instead of .doc.'
+        }
         break
       }
       if (file.size > MAX_ATTACHMENT_SIZE) {
-        error = 'Each attachment must be 10 MB or less.'
+        error = 'Each attachment must be 5 MB or less.'
         break
       }
       if (next.length >= MAX_ATTACHMENTS) {
@@ -168,7 +329,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
     }
 
     if (!error && next.reduce((sum, file) => sum + file.size, 0) > MAX_TOTAL_SIZE) {
-      error = 'Combined attachment size must not exceed 25 MB.'
+      error = 'Combined attachment size must not exceed 15 MB.'
     }
 
     if (error) {
@@ -186,6 +347,35 @@ export default function RegisterUniversityRoute(): JSX.Element {
     setAttachments((prev) => prev.filter((_, idx) => idx !== index))
   }
 
+  const goToStep = async (nextStep: WizardStep) => {
+    if (nextStep <= step) {
+      setStep(nextStep)
+      setFormError(null)
+      return
+    }
+    const valid = await form.trigger(stepFields[step])
+    if (valid) {
+      setStep(nextStep)
+      setFormError(null)
+    } else {
+      setFormError('Please complete the required fields highlighted below before continuing.')
+    }
+  }
+
+  const normalizeWebsiteField = () => {
+    const value = form.getValues('website')
+    if (!value) return
+    const normalized = normalizeWebsiteInput(value)
+    form.setValue('website', normalized, { shouldDirty: true })
+  }
+
+  const normalizeUsernameField = () => {
+    const value = form.getValues('registrantUsername')
+    if (!value) return
+    const normalized = sanitizeUsernameInput(value)
+    form.setValue('registrantUsername', normalized, { shouldDirty: true })
+  }
+
   const handleValidSubmit = async (values: RegistrationFormValues) => {
     setFormError(null)
     if (attachments.length > MAX_ATTACHMENTS) {
@@ -193,25 +383,38 @@ export default function RegisterUniversityRoute(): JSX.Element {
       return
     }
     if (totalAttachmentSize > MAX_TOTAL_SIZE) {
-      setAttachmentError('Combined attachment size must not exceed 25 MB.')
+      setAttachmentError('Combined attachment size must not exceed 15 MB.')
+      return
+    }
+    if (shouldShowTurnstile && !turnstileToken) {
+      setFormError('Please complete the verification challenge before submitting.')
       return
     }
 
     const formData = new FormData()
     formData.set('universityName', values.universityName)
     formData.set('acronym', values.acronym)
-    formData.set('website', values.website)
+    if (values.website) {
+      formData.set('website', values.website)
+    }
     formData.set('street', values.street)
     formData.set('city', values.city)
+    formData.set('province', values.province)
     formData.set('country', values.country)
-    formData.set('postalCode', values.postalCode ?? '')
+    formData.set('postalCode', values.postalCode)
+    formData.set('registrantSchoolId', values.registrantSchoolId)
     formData.set('registrantFirstName', values.registrantFirstName)
+    formData.set('registrantMiddleName', values.registrantMiddleName ?? '')
     formData.set('registrantLastName', values.registrantLastName)
     formData.set('registrantJobTitle', values.registrantJobTitle)
     formData.set('registrantEmail', values.registrantEmail)
     formData.set('registrantPhone', values.registrantPhone ?? '')
+    formData.set('registrantUsername', values.registrantUsername)
     formData.set('hasAuthority', values.hasAuthority ? 'true' : 'false')
     formData.set('acceptedTerms', values.acceptedTerms ? 'true' : 'false')
+    if (SITE_KEY && turnstileToken) {
+      formData.set('verificationToken', turnstileToken)
+    }
 
     attachments.forEach((file) => {
       formData.append('attachments', file)
@@ -220,15 +423,12 @@ export default function RegisterUniversityRoute(): JSX.Element {
     await registrationMutation.mutateAsync(formData)
   }
 
-  const handleInvalidSubmit = (errors: FieldErrors<RegistrationFormValues>) => {
+  const handleInvalidSubmit = () => {
     setFormError('Please complete the required fields highlighted below before submitting.')
-    const firstErrorField = Object.keys(errors)[0] as keyof RegistrationFormValues | undefined
-    if (firstErrorField) {
-      form.setFocus(firstErrorField)
-    }
   }
 
   const onSubmit = form.handleSubmit(handleValidSubmit, handleInvalidSubmit)
+  const shouldShowTurnstile = Boolean(SITE_KEY) && !IS_TEST_ENV
 
   return (
     <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
@@ -244,6 +444,30 @@ export default function RegisterUniversityRoute(): JSX.Element {
           submission and will follow up within two business days.
         </p>
 
+        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+          {[
+            { id: 1, label: 'University details' },
+            { id: 2, label: 'Registrant' },
+            { id: 3, label: 'Review & submit' },
+          ].map(({ id, label }) => (
+            <button
+              key={label}
+              type="button"
+              className={`rounded-full border px-4 py-2 text-left text-sm font-medium transition-colors ${
+                step === id
+                  ? 'border-primary bg-primary/5 text-primary'
+                  : 'border-border text-muted-foreground'
+              }`}
+              onClick={() => goToStep(id as WizardStep)}
+            >
+              <span className="block text-xs uppercase tracking-[0.2em] text-muted-foreground">
+                Step {id}
+              </span>
+              {label}
+            </button>
+          ))}
+        </div>
+
         <Form {...form}>
           <form onSubmit={onSubmit} className="mt-8 space-y-8" noValidate>
             {formError ? (
@@ -255,276 +479,539 @@ export default function RegisterUniversityRoute(): JSX.Element {
                 {formError}
               </div>
             ) : null}
-            <section className="grid gap-4 md:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="universityName"
-                render={({ field }) => (
-                  <FormItem className="md:col-span-2">
-                    <FormLabel>University name</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder="e.g., Harborview University"
-                        autoComplete="organization"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="acronym"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Acronym</FormLabel>
-                    <FormControl>
-                      <Input placeholder="HVU" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="website"
-                render={({ field }) => (
-                  <FormItem className="md:col-span-2">
-                    <FormLabel>Official website</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder="https://example.edu"
-                        type="url"
-                        autoComplete="url"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="street"
-                render={({ field }) => (
-                  <FormItem className="md:col-span-2">
-                    <FormLabel>Street address</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder="123 University Ave"
-                        autoComplete="street-address"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="city"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>City</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="address-level2" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="country"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Country</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="country" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="postalCode"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Postal code (optional)</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="postal-code" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </section>
 
-            <section className="grid gap-4 md:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="registrantFirstName"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>First name</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="given-name" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="registrantLastName"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Last name</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="family-name" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="registrantJobTitle"
-                render={({ field }) => (
-                  <FormItem className="md:col-span-2">
-                    <FormLabel>Job title</FormLabel>
-                    <FormControl>
-                      <Input placeholder="Director of Admissions" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="registrantEmail"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Work email</FormLabel>
-                    <FormControl>
-                      <Input type="email" autoComplete="email" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="registrantPhone"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Contact phone (optional)</FormLabel>
-                    <FormControl>
-                      <Input type="tel" autoComplete="tel" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </section>
+            {step === 1 ? (
+              <section className="space-y-6">
+                <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                  <div>
+                    <h2 className="text-lg font-semibold text-foreground">University</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Start with the official details for the institution you’re registering.
+                    </p>
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="universityName"
+                      render={({ field }) => (
+                        <FormItem className="md:col-span-2">
+                          <FormLabel>University name</FormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="e.g., Harborview University"
+                              autoComplete="organization"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="acronym"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Acronym</FormLabel>
+                          <FormControl>
+                            <Input placeholder="HVU" {...field} />
+                          </FormControl>
+                          <FormDescription>
+                            We’ll suggest one automatically—you can edit anytime.
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="website"
+                      render={({ field }) => (
+                        <FormItem className="md:col-span-2">
+                          <FormLabel>Official website (optional)</FormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="https://example.edu"
+                              type="url"
+                              autoComplete="url"
+                              {...field}
+                              onBlur={() => {
+                                field.onBlur()
+                                normalizeWebsiteField()
+                              }}
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            We’ll normalize the URL so it always includes https://
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="street"
+                      render={({ field }) => (
+                        <FormItem className="md:col-span-2">
+                          <FormLabel>Street address</FormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="123 University Ave"
+                              autoComplete="street-address"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="city"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>City</FormLabel>
+                          <FormControl>
+                            <Input autoComplete="address-level2" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="province"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Province / State</FormLabel>
+                          <FormControl>
+                            <Input autoComplete="address-level1" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="country"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Country</FormLabel>
+                          <FormControl>
+                            <Input autoComplete="country" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="postalCode"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Postal code</FormLabel>
+                          <FormControl>
+                            <Input autoComplete="postal-code" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                </div>
 
-            <section className="space-y-3">
-              <Label htmlFor="attachments">Supporting documents</Label>
-              <p className="text-xs text-muted-foreground">
-                Upload accreditation certificates or proof of affiliation. PDFs and PNG/JPEG images
-                are supported. Maximum of five files (10 MB each, 25 MB total).
-              </p>
-              <Input
-                id="attachments"
-                type="file"
-                multiple
-                onChange={handleFileChange}
-                accept="application/pdf,image/png,image/jpeg"
-              />
-              {attachmentError ? (
-                <p className="text-sm text-destructive">{attachmentError}</p>
-              ) : null}
-              {attachments.length > 0 ? (
-                <ul className="space-y-1 text-sm text-muted-foreground">
-                  {attachments.map((file, index) => (
-                    <li
-                      key={`${file.name}-${index}`}
-                      className="flex items-center justify-between rounded-md border border-border px-3 py-2"
-                    >
-                      <span>
-                        {file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)
-                      </span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        type="button"
-                        onClick={() => removeAttachment(index)}
-                      >
-                        Remove
-                      </Button>
-                    </li>
-                  ))}
-                  <li className="text-xs text-muted-foreground">
-                    Total size: {(totalAttachmentSize / (1024 * 1024)).toFixed(1)} MB
-                  </li>
-                </ul>
-              ) : null}
-            </section>
+                <section className="space-y-3">
+                  <Label htmlFor="attachments">Supporting documents</Label>
+                  <p className="text-sm text-muted-foreground">
+                    Upload accreditation certificates or proof of affiliation. PDFs, PNG/JPEG
+                    images, and DOCX files are supported. Maximum of five files (5 MB each, 15 MB
+                    total). Attachments will reset if you refresh this page.
+                  </p>
+                  <Input
+                    id="attachments"
+                    type="file"
+                    multiple
+                    onChange={handleFileChange}
+                    accept={Array.from(ALLOWED_TYPES).join(',')}
+                  />
+                  {attachmentError ? (
+                    <p className="text-sm text-destructive">{attachmentError}</p>
+                  ) : null}
+                  {attachments.length > 0 ? (
+                    <ul className="space-y-1 text-sm text-muted-foreground">
+                      {attachments.map((file, index) => (
+                        <li
+                          key={`${file.name}-${index}`}
+                          className="flex items-center justify-between rounded-md border border-border px-3 py-2"
+                        >
+                          <span>
+                            {file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)
+                          </span>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            onClick={() => removeAttachment(index)}
+                          >
+                            Remove
+                          </Button>
+                        </li>
+                      ))}
+                      <li className="text-xs text-muted-foreground">
+                        Total size: {(totalAttachmentSize / (1024 * 1024)).toFixed(1)} MB
+                      </li>
+                    </ul>
+                  ) : null}
+                </section>
 
-            <section className="space-y-4">
-              <FormField
-                control={form.control}
-                name="hasAuthority"
-                render={({ field }) => (
-                  <FormItem className="flex items-start gap-3">
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onChange={(event) => field.onChange(event.target.checked)}
-                        ref={field.ref}
-                      />
-                    </FormControl>
-                    <div className="space-y-1 leading-none">
-                      <FormLabel className="font-medium">
-                        I am authorized to submit this registration on behalf of my university.
-                      </FormLabel>
-                      <FormMessage />
+                <div className="flex justify-end">
+                  <Button type="button" onClick={() => goToStep(2)}>
+                    Continue to registrant
+                  </Button>
+                </div>
+              </section>
+            ) : null}
+
+            {step === 2 ? (
+              <section className="space-y-6">
+                <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                  <div>
+                    <h2 className="text-lg font-semibold text-foreground">Registrant</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Provide the details for the person submitting this request.
+                    </p>
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="registrantSchoolId"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>School ID</FormLabel>
+                          <FormControl>
+                            <Input placeholder="e.g., 2025-ADM-001" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <div />
+                    <FormField
+                      control={form.control}
+                      name="registrantFirstName"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>First name</FormLabel>
+                          <FormControl>
+                            <Input autoComplete="given-name" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="registrantMiddleName"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Middle name (optional)</FormLabel>
+                          <FormControl>
+                            <Input {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="registrantLastName"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Last name</FormLabel>
+                          <FormControl>
+                            <Input autoComplete="family-name" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="registrantJobTitle"
+                      render={({ field }) => (
+                        <FormItem className="md:col-span-2">
+                          <FormLabel>Job title / Position</FormLabel>
+                          <FormControl>
+                            <Input placeholder="Director of Admissions" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="registrantEmail"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Work email</FormLabel>
+                          <FormControl>
+                            <Input type="email" autoComplete="email" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="registrantPhone"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Contact phone (optional)</FormLabel>
+                          <FormControl>
+                            <Input type="tel" autoComplete="tel" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                  <div>
+                    <h2 className="text-lg font-semibold text-foreground">Account setup</h2>
+                    <p className="text-sm text-muted-foreground">
+                      When approved, this registrant becomes the first university admin. We’ll
+                      suggest a username you can edit.
+                    </p>
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="registrantUsername"
+                      render={({ field }) => (
+                        <FormItem className="md:col-span-2">
+                          <FormLabel>Username</FormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="e.g., hvu-2025-adm001"
+                              {...field}
+                              onBlur={() => {
+                                field.onBlur()
+                                normalizeUsernameField()
+                              }}
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            Lowercase letters, numbers, dots, and hyphens only. No leading or
+                            trailing dots/hyphens.
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <Button type="button" variant="outline" onClick={() => goToStep(1)}>
+                    Back to university details
+                  </Button>
+                  <Button type="button" onClick={() => goToStep(3)}>
+                    Review details
+                  </Button>
+                </div>
+              </section>
+            ) : null}
+
+            {step === 3 ? (
+              <section className="space-y-6">
+                <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                  <div>
+                    <h2 className="text-lg font-semibold text-foreground">Preview</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Confirm everything looks correct before submitting. You can go back to make
+                      changes.
+                    </p>
+                  </div>
+                  <div className="grid gap-6">
+                    <div>
+                      <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                        University
+                      </h3>
+                      <dl className="mt-2 space-y-1 text-sm text-foreground">
+                        <div className="flex items-baseline gap-2">
+                          <dt className="w-40 text-muted-foreground">Name</dt>
+                          <dd>{form.getValues('universityName') || '—'}</dd>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <dt className="w-40 text-muted-foreground">Acronym</dt>
+                          <dd>{form.getValues('acronym') || '—'}</dd>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <dt className="w-40 text-muted-foreground">Website</dt>
+                          <dd>{form.getValues('website') || '—'}</dd>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <dt className="w-40 text-muted-foreground">Address</dt>
+                          <dd>
+                            {[
+                              form.getValues('street'),
+                              form.getValues('city'),
+                              form.getValues('province'),
+                              form.getValues('country'),
+                              form.getValues('postalCode'),
+                            ]
+                              .filter(Boolean)
+                              .join(', ') || '—'}
+                          </dd>
+                        </div>
+                      </dl>
                     </div>
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="acceptedTerms"
-                render={({ field }) => (
-                  <FormItem className="flex items-start gap-3">
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onChange={(event) => field.onChange(event.target.checked)}
-                        ref={field.ref}
-                      />
-                    </FormControl>
-                    <div className="space-y-1 leading-none">
-                      <FormLabel className="font-medium">
-                        I agree to the Proficiency terms and privacy statement.
-                      </FormLabel>
-                      <FormMessage />
+                    <div>
+                      <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                        Registrant
+                      </h3>
+                      <dl className="mt-2 space-y-1 text-sm text-foreground">
+                        <div className="flex items-baseline gap-2">
+                          <dt className="w-40 text-muted-foreground">Name</dt>
+                          <dd>
+                            {[
+                              form.getValues('registrantFirstName'),
+                              form.getValues('registrantMiddleName'),
+                              form.getValues('registrantLastName'),
+                            ]
+                              .filter(Boolean)
+                              .join(' ') || '—'}
+                          </dd>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <dt className="w-40 text-muted-foreground">Job title</dt>
+                          <dd>{form.getValues('registrantJobTitle') || '—'}</dd>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <dt className="w-40 text-muted-foreground">Email</dt>
+                          <dd>{form.getValues('registrantEmail') || '—'}</dd>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <dt className="w-40 text-muted-foreground">Phone</dt>
+                          <dd>{form.getValues('registrantPhone') || '—'}</dd>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <dt className="w-40 text-muted-foreground">School ID</dt>
+                          <dd>{form.getValues('registrantSchoolId') || '—'}</dd>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <dt className="w-40 text-muted-foreground">Username</dt>
+                          <dd>{form.getValues('registrantUsername') || '—'}</dd>
+                        </div>
+                      </dl>
                     </div>
-                  </FormItem>
-                )}
-              />
-            </section>
+                    <div>
+                      <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                        Supporting documents
+                      </h3>
+                      {attachments.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">No documents attached.</p>
+                      ) : (
+                        <ul className="mt-2 space-y-1 text-sm text-foreground">
+                          {attachments.map((file) => (
+                            <li key={file.name}>{file.name}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                </div>
 
-            <Button
-              type="submit"
-              className="w-full sm:w-auto"
-              disabled={registrationMutation.isPending}
-            >
-              {registrationMutation.isPending ? 'Submitting…' : 'Submit for review'}
-            </Button>
+                <section className="space-y-4">
+                  <FormField
+                    control={form.control}
+                    name="hasAuthority"
+                    render={({ field }) => (
+                      <FormItem className="flex items-start gap-3">
+                        <FormControl>
+                          <Checkbox
+                            checked={field.value}
+                            onChange={(event) => field.onChange(event.target.checked)}
+                            ref={field.ref}
+                          />
+                        </FormControl>
+                        <div className="space-y-1 leading-none">
+                          <FormLabel className="font-medium">
+                            I confirm that I am authorized to submit this registration on behalf of
+                            my university, and I understand the repercussions of an illegitimate
+                            request.
+                          </FormLabel>
+                          <FormMessage />
+                        </div>
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="acceptedTerms"
+                    render={({ field }) => (
+                      <FormItem className="flex items-start gap-3">
+                        <FormControl>
+                          <Checkbox
+                            checked={field.value}
+                            onChange={(event) => field.onChange(event.target.checked)}
+                            ref={field.ref}
+                          />
+                        </FormControl>
+                        <div className="space-y-1 leading-none">
+                          <FormLabel className="font-medium">
+                            I have read and agreed to Proficiency’s{' '}
+                            <button
+                              type="button"
+                              className="underline decoration-dotted underline-offset-4"
+                              onClick={() => setTermsOpen(true)}
+                            >
+                              terms and conditions
+                            </button>
+                            .
+                          </FormLabel>
+                          <FormMessage />
+                        </div>
+                      </FormItem>
+                    )}
+                  />
+                </section>
+
+                {shouldShowTurnstile ? (
+                  <div className="rounded-lg border border-border p-4">
+                    <p className="text-sm font-medium text-foreground">Human verification</p>
+                    <p className="text-sm text-muted-foreground">
+                      Complete the Cloudflare Turnstile prompt before submitting.
+                    </p>
+                    <div className="mt-3">
+                      <CaptchaTurnstile
+                        siteKey={SITE_KEY!}
+                        onVerify={setTurnstileToken}
+                        onExpire={() => setTurnstileToken(null)}
+                        resetSignal={turnstileReset}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="flex items-center justify-between gap-3">
+                  <Button type="button" variant="outline" onClick={() => goToStep(2)}>
+                    Back to registrant details
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="w-full sm:w-auto"
+                    disabled={
+                      registrationMutation.isPending || (shouldShowTurnstile && !turnstileToken)
+                    }
+                  >
+                    {registrationMutation.isPending ? 'Submitting…' : 'Submit for review'}
+                  </Button>
+                </div>
+              </section>
+            ) : null}
           </form>
         </Form>
 
@@ -542,6 +1029,8 @@ export default function RegisterUniversityRoute(): JSX.Element {
           </div>
         ) : null}
       </div>
+
+      <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />
     </AuthShell>
   )
 }

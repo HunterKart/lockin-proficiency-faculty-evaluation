@@ -1,14 +1,14 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 
 import { http, HttpResponse } from 'msw'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { server } from '@/test/msw/server'
-import { getTestApiBase } from '@/test/api'
 import RegisterUniversityRoute from '@/routes/public/signup/register-university'
+import { getTestApiBase } from '@/test/api'
 import { renderWithQueryClient } from '@/test/utils'
+import { server } from '@/test/msw/server'
 
 const API_BASE = getTestApiBase()
 const navigateMock = vi.fn()
@@ -29,26 +29,60 @@ vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
-describe('Public university registration form', () => {
+vi.mock('@marsidev/react-turnstile', () => ({
+  Turnstile: ({ onSuccess }: { onSuccess?: (token: string) => void }) => {
+    useEffect(() => {
+      onSuccess?.('test-token')
+    }, [onSuccess])
+    return <div data-testid="turnstile" />
+  },
+}))
+
+const fillStepOne = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.type(screen.getByLabelText(/University name/i), 'Example University of Learning')
+  await user.type(screen.getByLabelText(/Official website/i), 'example.edu')
+  await user.type(screen.getByLabelText(/Street address/i), '123 Example Street')
+  await user.type(screen.getByLabelText(/^City$/i), 'Metro City')
+  await user.type(screen.getByLabelText(/Province/i), 'Cebu')
+  await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
+  await user.type(screen.getByLabelText(/Postal code/i), '6000')
+}
+
+const fillStepTwo = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.type(screen.getByLabelText(/School ID/i), '2025-ADM-001')
+  await user.type(screen.getByLabelText(/^First name/i), 'Alex')
+  await user.type(screen.getByLabelText(/Middle name/i), 'Reyes')
+  await user.type(screen.getByLabelText(/^Last name/i), 'Rivera')
+  await user.type(screen.getByLabelText(/Job title/i), 'Director of Admissions')
+  await user.type(screen.getByLabelText(/Work email/i), 'alex.rivera@example.edu')
+  await user.type(screen.getByLabelText(/Contact phone/i), '+639171234567')
+  const usernameField = screen.getByLabelText(/^Username/i)
+  await user.clear(usernameField)
+  await user.type(usernameField, 'example-2025-adm001')
+}
+
+describe('Public university registration wizard', () => {
   beforeEach(() => {
     navigateMock.mockClear()
     invalidateMock.mockClear()
     clearCacheMock.mockClear()
     routerStateMock.location.state = undefined
+    window.localStorage.clear()
   })
 
-  it('renders the registration form with primary fields', () => {
+  it('prevents moving to the next step until required fields are filled', async () => {
+    const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+
     expect(
-      screen.getByRole('heading', { name: /Submit your university for review/i }),
+      await screen.findByText(/Please complete the required fields highlighted below/i),
     ).toBeInTheDocument()
-    expect(screen.getByLabelText(/University name/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Official website/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Work email/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/University name/i)).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('submits the form and shows the confirmation summary', async () => {
+  it('submits the wizard flow and shows the confirmation summary', async () => {
     const submissionSpy = vi.fn()
 
     server.use(
@@ -65,26 +99,23 @@ describe('Public university registration form', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
-    await user.type(screen.getByLabelText(/University name/i), 'Example University')
-    await user.type(screen.getByLabelText(/Acronym/i), 'EU')
-    await user.type(screen.getByLabelText(/Official website/i), 'https://example.edu')
-    await user.type(screen.getByLabelText(/Street address/i), '123 Example Street')
-    await user.type(screen.getByLabelText(/^City$/i), 'Metro City')
-    await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
-    await user.type(screen.getByLabelText(/Postal code/i), '1200')
-    await user.type(screen.getByLabelText(/First name/i), 'Alex')
-    await user.type(screen.getByLabelText(/Last name/i), 'Rivera')
-    await user.type(screen.getByLabelText(/Job title/i), 'Director of Admissions')
-    await user.type(screen.getByLabelText(/Work email/i), 'alex.rivera@example.edu')
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+
+    await fillStepTwo(user)
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+
+    expect(await screen.findByText(/Preview/i)).toBeInTheDocument()
+    expect(screen.getByText(/Example University of Learning/i)).toBeInTheDocument()
 
     await user.click(
       screen.getByRole('checkbox', {
-        name: /authorized to submit this registration/i,
+        name: /I confirm that I am authorized/i,
       }),
     )
     await user.click(
       screen.getByRole('checkbox', {
-        name: /agree to the proficiency terms/i,
+        name: /terms and conditions/i,
       }),
     )
 
@@ -92,21 +123,16 @@ describe('Public university registration form', () => {
 
     await screen.findByText(/Request ID/i)
     expect(screen.getByText('#1234')).toBeInTheDocument()
-    await waitFor(() => expect(submissionSpy).toHaveBeenCalled())
-  })
+    await waitFor(() => expect(submissionSpy).toHaveBeenCalledTimes(1))
 
-  it('shows a global error and focuses the first invalid field on empty submit', async () => {
-    const user = userEvent.setup()
-
-    renderWithQueryClient(<RegisterUniversityRoute />)
-
-    await user.click(screen.getByRole('button', { name: /submit for review/i }))
-
-    expect(
-      await screen.findByText(/Please complete the required fields highlighted below/i),
-    ).toBeInTheDocument()
-    expect(screen.getByLabelText(/University name/i)).toHaveFocus()
-    expect(screen.getByText(/University name is required\./i)).toBeVisible()
+    const payload = submissionSpy.mock.calls[0][0] as Record<string, FormDataEntryValue>
+    expect(payload.universityName).toBe('Example University of Learning')
+    expect(payload.province).toBe('Cebu')
+    expect(payload.registrantSchoolId).toBe('2025-ADM-001')
+    expect(payload.registrantUsername).toBe('example-2025-adm001')
+    if (payload.verificationToken) {
+      expect(payload.verificationToken).toBe('test-token')
+    }
   })
 
   it('falls back to the stored origin when browser history cannot go back', async () => {

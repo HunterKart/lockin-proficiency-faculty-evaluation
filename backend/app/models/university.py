@@ -63,10 +63,12 @@ class UniversityRegistrationRequest(Base):
     has_authority: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     accepted_terms: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     public_lookup_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
-    street: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    country: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    postal_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    street: Mapped[str] = mapped_column(String(255), nullable=False)
+    city: Mapped[str] = mapped_column(String(100), nullable=False)
+    country: Mapped[str] = mapped_column(String(100), nullable=False)
+    province: Mapped[str] = mapped_column(String(100), nullable=False)
+    postal_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    official_website: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(
         SAEnum(
             RegistrationRequestStatus,
@@ -190,10 +192,12 @@ class University(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     acronym: Mapped[str] = mapped_column(String(30), nullable=False)
-    street: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    country: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    postal_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    street: Mapped[str] = mapped_column(String(255), nullable=False)
+    city: Mapped[str] = mapped_column(String(100), nullable=False)
+    country: Mapped[str] = mapped_column(String(100), nullable=False)
+    province: Mapped[str] = mapped_column(String(100), nullable=False)
+    postal_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    official_website: Mapped[str | None] = mapped_column(String(255), nullable=True)
     logo_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(
         SAEnum('pending', 'active', 'inactive', name='university_status'),

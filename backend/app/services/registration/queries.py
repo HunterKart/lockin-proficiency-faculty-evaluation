@@ -201,7 +201,12 @@ async def get_registration_request_detail(
     ]
 
     details_payload = record.details if isinstance(record.details, dict) else {}
-    website = details_payload.get('website') or f'https://{record.acronym.lower()}.example.com'
+    website = (
+        record.official_website
+        or details_payload.get('website')
+        or f'https://{record.acronym.lower()}.example.com'
+    )
+    province = record.province or details_payload.get('province') or ''
 
     claim_started_at = ensure_timezone(record.claim_started_at) if record.claim_started_at else None
     last_heartbeat_at = (
@@ -225,6 +230,7 @@ async def get_registration_request_detail(
             'website': website or '',
             'street': record.street or '',
             'city': record.city or '',
+            'province': province,
             'country': record.country or '',
             'postalCode': record.postal_code,
         },

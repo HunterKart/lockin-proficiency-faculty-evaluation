@@ -16,6 +16,10 @@ from app.services.registration.intake import (
     RegistrationSubmissionPayload,
     submit_registration,
 )
+from app.services.security.verification_provider import (
+    TurnstileVerificationService,
+    get_turnstile_verification_service,
+)
 
 router = APIRouter(prefix='/public', tags=['public-registration'])
 
@@ -59,6 +63,7 @@ async def _consume_attachments(files: Sequence[UploadFile] | None) -> list[Intak
 async def create_university_registration(
     request: Request,
     session: AsyncSession = Depends(get_session),  # noqa: B008
+    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
 ) -> JSONResponse:
     request_id = getattr(request.state, 'request_id', None)
     client_ip = request.client.host if request.client else '0.0.0.0'
@@ -109,20 +114,34 @@ async def create_university_registration(
             if hasattr(maybe_file, 'filename') and hasattr(maybe_file, 'read'):
                 file_items = [maybe_file]
 
+        verification_token = _optional('verificationToken')
+
+        if settings.turnstile_enabled:
+            outcome = await verifier.verify(verification_token, client_ip)
+            if not outcome.passed:
+                raise RegistrationIntakeError(
+                    'HUMAN_VERIFICATION_FAILED',
+                    'Please complete the verification challenge before submitting.',
+                )
+
         attachments_payload = await _consume_attachments(file_items or None)
         payload = RegistrationSubmissionPayload(
             university_name=_require('universityName'),
             acronym=_require('acronym'),
-            website=_require('website'),
+            official_website=_optional('website'),
             street=_require('street'),
             city=_require('city'),
+            province=_require('province'),
             country=_require('country'),
-            postal_code=_optional('postalCode'),
+            postal_code=_require('postalCode'),
             registrant_first_name=_require('registrantFirstName'),
             registrant_last_name=_require('registrantLastName'),
+            registrant_middle_name=_optional('registrantMiddleName'),
             registrant_job_title=_require('registrantJobTitle'),
             registrant_email=_require('registrantEmail'),
             registrant_phone=_optional('registrantPhone'),
+            registrant_school_id=_require('registrantSchoolId'),
+            registrant_username=_require('registrantUsername'),
             has_authority=_parse_bool(_require('hasAuthority'), field='hasAuthority'),
             accepted_terms=_parse_bool(_require('acceptedTerms'), field='acceptedTerms'),
         )

@@ -106,6 +106,25 @@ async def _ensure_claimer(
         )
 
 
+def _pre_approval_account(request: UniversityRegistrationRequest) -> dict[str, Any]:
+    if isinstance(request.details, dict):
+        account = request.details.get('preApprovalAccount')
+        if isinstance(account, dict):
+            return account
+    return {}
+
+
+def _purge_pre_approval_account(request: UniversityRegistrationRequest) -> bool:
+    if not isinstance(request.details, dict):
+        return False
+    if not request.details.get('preApprovalAccount'):
+        return False
+    updated = dict(request.details)
+    updated['preApprovalAccount'] = None
+    request.details = updated
+    return True
+
+
 async def claim_request(
     session: AsyncSession,
     *,
@@ -258,13 +277,20 @@ async def approve_request(
     timestamp = now()
     role = await _fetch_university_admin_role(session)
 
+    pre_account = _pre_approval_account(request)
+    school_id = (pre_account.get('schoolId') or f'UNI-{request.id}')[:100]
+    username = (pre_account.get('username') or f'{request.acronym.lower()}-admin-{request.id}')[:50]
+    middle_name = pre_account.get('middleName') or None
+
     university = University(
         name=request.university_name,
         acronym=request.acronym,
         street=request.street,
         city=request.city,
+        province=request.province,
         country=request.country,
         postal_code=request.postal_code,
+        official_website=request.official_website,
         status='pending',
         university_registration_requests_id=request.id,
     )
@@ -272,15 +298,14 @@ async def approve_request(
     await session.flush()
 
     temp_password = secrets.token_urlsafe(16)
-    username = f'{request.acronym.lower()}-admin-{request.id}'
-    school_id = f'UNI-{request.id}'
 
     first_admin = User(
         university_id=university.id,
         school_id=school_id,
         first_name=request.registrant_first_name,
+        middle_name=middle_name,
         last_name=request.registrant_last_name,
-        username=username[:50],
+        username=username,
         email=request.registrant_email,
         hashed_password=PASSWORD_HELPER.hash(temp_password),
         is_active=True,
@@ -415,6 +440,7 @@ async def reject_request(
     request.decision_at = timestamp
     request.claim_status = RegistrationClaimStatus.UNCLAIMED.value
     request.claimed_by_user_id = None
+    pre_account_purged = _purge_pre_approval_account(request)
 
     session.add(
         AuditLog(
@@ -426,6 +452,17 @@ async def reject_request(
             details={'reasonCode': reason.code},
         )
     )
+
+    if pre_account_purged:
+        session.add(
+            AuditLog(
+                action='REGISTRATION_PREAPPROVAL_PURGED',
+                ip_address=ip_address,
+                actor_user_id=actor_user_id,
+                target_entity='UniversityRegistrationRequest',
+                target_id=request.id,
+            )
+        )
 
     await create_notifications_for_super_admins(
         session,

@@ -3,11 +3,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import secrets
 import shutil
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse, urlunparse
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -35,6 +37,10 @@ from app.services.registration.notifications import create_notifications_for_sup
 logger = logging.getLogger(__name__)
 
 STATIC_BASE_ROOT = Path(__file__).resolve().parents[2] / 'static' / 'uploads'
+
+SCHEME_PATTERN = re.compile(r'^[a-zA-Z][a-zA-Z0-9.+-]*://')
+USERNAME_ALLOWED_PATTERN = re.compile(r'^[a-z0-9.-]+$')
+DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
 
 def _get_upload_root() -> Path:
@@ -72,16 +78,20 @@ class IntakeAttachment:
 class RegistrationSubmissionPayload:
     university_name: str
     acronym: str
-    website: str
+    official_website: str | None
     street: str
     city: str
+    province: str
     country: str
-    postal_code: str | None
+    postal_code: str
     registrant_first_name: str
     registrant_last_name: str
+    registrant_middle_name: str | None
     registrant_job_title: str
     registrant_email: str
     registrant_phone: str | None
+    registrant_school_id: str
+    registrant_username: str
     has_authority: bool
     accepted_terms: bool
 
@@ -117,6 +127,150 @@ async def _generate_lookup_hash(session: AsyncSession) -> tuple[str, str]:
             return token, hash_value
 
 
+def _normalize_required_text(
+    value: str,
+    *,
+    field_code: str,
+    message: str,
+    field_label: str,
+    max_length: int | None = None,
+) -> str:
+    normalized = (value or '').strip()
+    if not normalized:
+        raise RegistrationIntakeError(field_code, message)
+    if max_length and len(normalized) > max_length:
+        raise RegistrationIntakeError(
+            f'{field_code}_TOO_LONG',
+            f'{field_label} must be {max_length} characters or fewer.',
+        )
+    return normalized
+
+
+def _normalize_school_id(value: str) -> str:
+    normalized = (value or '').strip()
+    if not normalized:
+        raise RegistrationIntakeError('SCHOOL_ID_REQUIRED', 'School ID is required.')
+    if len(normalized) > 100:
+        raise RegistrationIntakeError(
+            'SCHOOL_ID_TOO_LONG', 'School ID must be 100 characters or fewer.'
+        )
+    return normalized
+
+
+def _normalize_middle_name(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _normalize_postal_code(value: str) -> str:
+    normalized = (value or '').strip()
+    if not normalized:
+        raise RegistrationIntakeError('POSTAL_CODE_REQUIRED', 'Postal code is required.')
+    if len(normalized) > 20:
+        raise RegistrationIntakeError(
+            'POSTAL_CODE_TOO_LONG', 'Postal code must be 20 characters or fewer.'
+        )
+    return normalized
+
+
+def _validate_username(value: str) -> str:
+    normalized = (value or '').strip().lower()
+    if not normalized:
+        raise RegistrationIntakeError('USERNAME_REQUIRED', 'Username is required.')
+    if len(normalized) > 50:
+        raise RegistrationIntakeError(
+            'USERNAME_TOO_LONG', 'Username must be 50 characters or fewer.'
+        )
+    if normalized[0] in {'.', '-'} or normalized[-1] in {'.', '-'}:
+        raise RegistrationIntakeError(
+            'USERNAME_BOUNDARY_INVALID',
+            'Username cannot begin or end with a dot or hyphen.',
+        )
+    if not USERNAME_ALLOWED_PATTERN.fullmatch(normalized):
+        raise RegistrationIntakeError(
+            'USERNAME_INVALID',
+            'Username may contain lowercase letters, numbers, dots, and hyphens only.',
+        )
+    return normalized
+
+
+def _normalize_official_website(value: str | None) -> str | None:
+    if value is None:
+        return None
+    candidate = value.strip()
+    if not candidate:
+        return None
+    if not SCHEME_PATTERN.match(candidate):
+        candidate = f'https://{candidate}'
+    parsed = urlparse(candidate)
+    if not parsed.netloc:
+        raise RegistrationIntakeError(
+            'WEBSITE_INVALID', 'Enter a valid university website (example: https://university.edu).'
+        )
+    try:
+        host = parsed.netloc.lower().encode('idna').decode('ascii')
+    except UnicodeError as exc:  # pragma: no cover - unexpected IDNA failure
+        raise RegistrationIntakeError(
+            'WEBSITE_INVALID', 'Enter a valid university website (example: https://university.edu).'
+        ) from exc
+    if '.' not in host:
+        raise RegistrationIntakeError(
+            'WEBSITE_INVALID',
+            'Website domain must include a dot (example: https://university.edu).',
+        )
+    normalized = parsed._replace(scheme='https', netloc=host)
+    return urlunparse(normalized)
+
+
+def _detect_attachment_kind(attachment: IntakeAttachment) -> str | None:
+    filename = (attachment.filename or '').lower()
+    content_type = (attachment.content_type or '').lower()
+
+    if filename.endswith('.doc') or content_type == 'application/msword':
+        raise RegistrationIntakeError(
+            'ATTACHMENT_DOC_UNSUPPORTED',
+            'Please upload a .docx file instead of .doc.',
+        )
+
+    if filename.endswith('.pdf') or content_type == 'application/pdf':
+        return 'pdf'
+    if filename.endswith('.png') or content_type == 'image/png':
+        return 'png'
+    if filename.endswith('.jpg') or filename.endswith('.jpeg') or content_type == 'image/jpeg':
+        return 'jpeg'
+    if filename.endswith('.docx') or content_type == DOCX_MIME:
+        return 'docx'
+    return None
+
+
+def _validate_attachment_signature(kind: str | None, attachment: IntakeAttachment) -> None:
+    if kind is None:
+        return
+    data = attachment.content
+    if kind == 'pdf' and not data.startswith(b'%PDF-'):
+        raise RegistrationIntakeError(
+            'ATTACHMENT_SIGNATURE_INVALID',
+            'One or more attachments do not match the expected file format.',
+        )
+    if kind == 'png' and not data.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise RegistrationIntakeError(
+            'ATTACHMENT_SIGNATURE_INVALID',
+            'One or more attachments do not match the expected file format.',
+        )
+    if kind == 'jpeg' and not data.startswith(b'\xff\xd8'):
+        raise RegistrationIntakeError(
+            'ATTACHMENT_SIGNATURE_INVALID',
+            'One or more attachments do not match the expected file format.',
+        )
+    if kind == 'docx' and not data.startswith(b'PK\x03\x04'):
+        raise RegistrationIntakeError(
+            'ATTACHMENT_SIGNATURE_INVALID',
+            'One or more attachments do not match the expected file format.',
+        )
+
+
 def _validate_attachments(attachments: Sequence[IntakeAttachment]) -> None:
     if len(attachments) > MAX_ATTACHMENTS:
         raise RegistrationIntakeError(
@@ -129,20 +283,22 @@ def _validate_attachments(attachments: Sequence[IntakeAttachment]) -> None:
         if attachment.size > MAX_ATTACHMENT_SIZE_BYTES:
             raise RegistrationIntakeError(
                 'ATTACHMENT_TOO_LARGE',
-                'Each attachment must be 10 MB or smaller.',
+                'Each attachment must be 5 MB or smaller.',
             )
-        content_type = attachment.content_type or ''
+        content_type = (attachment.content_type or '').lower()
         if content_type not in ALLOWED_ATTACHMENT_MIME_TYPES:
             raise RegistrationIntakeError(
                 'ATTACHMENT_TYPE_INVALID',
-                'Attachments must be PDF or image files (PNG/JPEG).',
+                'Attachments must be PDF, PNG, JPEG, or DOCX files.',
             )
+        kind = _detect_attachment_kind(attachment)
+        _validate_attachment_signature(kind, attachment)
         total_size += attachment.size
 
     if total_size > MAX_TOTAL_ATTACHMENT_SIZE_BYTES:
         raise RegistrationIntakeError(
             'ATTACHMENT_AGGREGATE_LIMIT',
-            'Combined attachment size must not exceed 25 MB.',
+            'Combined attachment size must not exceed 15 MB.',
         )
 
 
@@ -201,28 +357,114 @@ async def submit_registration(
 
     lookup_token, lookup_hash = await _generate_lookup_hash(session)
 
+    university_name = _normalize_required_text(
+        payload.university_name,
+        field_code='UNIVERSITY_NAME_REQUIRED',
+        message='University name is required.',
+        field_label='University name',
+        max_length=255,
+    )
+    acronym = _normalize_required_text(
+        payload.acronym,
+        field_code='ACRONYM_REQUIRED',
+        message='University acronym is required.',
+        field_label='University acronym',
+        max_length=30,
+    )
+    street = _normalize_required_text(
+        payload.street,
+        field_code='STREET_REQUIRED',
+        message='Street address is required.',
+        field_label='Street address',
+        max_length=255,
+    )
+    city = _normalize_required_text(
+        payload.city,
+        field_code='CITY_REQUIRED',
+        message='City is required.',
+        field_label='City',
+        max_length=100,
+    )
+    province = _normalize_required_text(
+        payload.province,
+        field_code='PROVINCE_REQUIRED',
+        message='Province is required.',
+        field_label='Province',
+        max_length=100,
+    )
+    country = _normalize_required_text(
+        payload.country,
+        field_code='COUNTRY_REQUIRED',
+        message='Country is required.',
+        field_label='Country',
+        max_length=100,
+    )
+    postal_code = _normalize_postal_code(payload.postal_code)
+    registrant_first_name = _normalize_required_text(
+        payload.registrant_first_name,
+        field_code='FIRST_NAME_REQUIRED',
+        message='First name is required.',
+        field_label='First name',
+        max_length=100,
+    )
+    registrant_last_name = _normalize_required_text(
+        payload.registrant_last_name,
+        field_code='LAST_NAME_REQUIRED',
+        message='Last name is required.',
+        field_label='Last name',
+        max_length=100,
+    )
+    registrant_job_title = _normalize_required_text(
+        payload.registrant_job_title,
+        field_code='JOB_TITLE_REQUIRED',
+        message='Job title is required.',
+        field_label='Job title',
+        max_length=150,
+    )
+    registrant_email = _normalize_required_text(
+        payload.registrant_email,
+        field_code='EMAIL_REQUIRED',
+        message='Email is required.',
+        field_label='Email',
+        max_length=255,
+    )
+    registrant_phone = (payload.registrant_phone or '').strip() or None
+    official_website = _normalize_official_website(payload.official_website)
+    school_id = _normalize_school_id(payload.registrant_school_id)
+    username = _validate_username(payload.registrant_username)
+    middle_name = _normalize_middle_name(payload.registrant_middle_name)
+
     request_record = UniversityRegistrationRequest(
-        university_name=payload.university_name,
-        acronym=payload.acronym,
-        registrant_first_name=payload.registrant_first_name,
-        registrant_last_name=payload.registrant_last_name,
-        registrant_job_title=payload.registrant_job_title,
-        registrant_email=payload.registrant_email,
-        registrant_phone=payload.registrant_phone,
+        university_name=university_name,
+        acronym=acronym,
+        registrant_first_name=registrant_first_name,
+        registrant_last_name=registrant_last_name,
+        registrant_job_title=registrant_job_title,
+        registrant_email=registrant_email,
+        registrant_phone=registrant_phone,
         has_authority=payload.has_authority,
         accepted_terms=payload.accepted_terms,
         public_lookup_hash=lookup_hash,
-        street=payload.street,
-        city=payload.city,
-        country=payload.country,
-        postal_code=payload.postal_code,
+        street=street,
+        city=city,
+        province=province,
+        country=country,
+        postal_code=postal_code,
+        official_website=official_website,
         status=RegistrationRequestStatus.SUBMITTED.value,
         details={
-            'website': payload.website,
-            'street': payload.street,
-            'city': payload.city,
-            'country': payload.country,
-            'postalCode': payload.postal_code,
+            'website': official_website,
+            'street': street,
+            'city': city,
+            'province': province,
+            'country': country,
+            'postalCode': postal_code,
+            'preApprovalAccount': {
+                'schoolId': school_id,
+                'username': username,
+                'email': registrant_email,
+                'middleName': middle_name,
+            },
         },
     )
 

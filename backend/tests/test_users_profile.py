@@ -33,7 +33,16 @@ password_helper = PasswordHelper()
 
 @pytest.fixture
 async def university(db_session: AsyncSession) -> University:
-    record = University(name='Test University', acronym='TU')
+    record = University(
+        name='Test University',
+        acronym='TU',
+        street='456 Faculty Ave',
+        city='Test City',
+        province='Test Province',
+        country='Philippines',
+        postal_code='9100',
+        official_website='https://tu.example.edu',
+    )
     db_session.add(record)
     await db_session.commit()
     await db_session.refresh(record)
