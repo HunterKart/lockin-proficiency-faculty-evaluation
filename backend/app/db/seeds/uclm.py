@@ -41,8 +41,10 @@ REGISTRATION_REQUEST_BASE: Final[dict[str, str]] = {
     'acronym': 'UCLM',
     'street': 'A. C. Cortes Avenue',
     'city': 'Mandaue City',
+    'province': 'Cebu',
     'country': 'Philippines',
     'postal_code': '6014',
+    'official_website': 'https://www.uclm.edu.ph',
     'status': 'approved',
 }
 
@@ -51,8 +53,10 @@ UNIVERSITY_DATA: Final[dict[str, str]] = {
     'acronym': 'UCLM',
     'street': 'A. C. Cortes Avenue',
     'city': 'Mandaue City',
+    'province': 'Cebu',
     'country': 'Philippines',
     'postal_code': '6014',
+    'official_website': 'https://www.uclm.edu.ph',
     'status': 'active',
 }
 

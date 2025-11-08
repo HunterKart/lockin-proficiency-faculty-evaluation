@@ -78,13 +78,17 @@ async def _submit_registration(
         'website': f'https://sample{suffix}.edu',
         'street': '123 Sample Street',
         'city': 'Metro City',
+        'province': 'Metro Province',
         'country': 'Philippines',
         'postalCode': '1200',
+        'registrantSchoolId': f'ST-{suffix}',
         'registrantFirstName': 'Jordan',
+        'registrantMiddleName': 'Elise',
         'registrantLastName': 'Castillo',
         'registrantJobTitle': 'Director',
         'registrantEmail': f'jordan{suffix}@sample.edu',
         'registrantPhone': '+63-912-345-6789',
+        'registrantUsername': f'st-{suffix.lower()}-admin',
         'hasAuthority': 'true',
         'acceptedTerms': 'true',
     }
@@ -126,6 +130,14 @@ async def test_public_submission_creates_request_and_artifacts(
     assert record.claim_status == RegistrationClaimStatus.UNCLAIMED.value
     assert record.has_authority is True
     assert record.accepted_terms is True
+    assert record.province == 'Metro Province'
+    assert record.official_website == 'https://sample101.edu'
+
+    pre_account = (record.details or {}).get('preApprovalAccount')
+    assert pre_account is not None
+    assert pre_account['schoolId'] == 'ST-101'
+    assert pre_account['username'] == 'st-101-admin'
+    assert pre_account['middleName'] == 'Elise'
 
     documents = (
         (await db_session.execute(select(Document).where(Document.request_id == request_id)))
@@ -210,6 +222,7 @@ async def test_request_detail_includes_attachments_and_claim_summary(
     assert detail['status'] == 'submitted'
     assert detail['registrant']['email'].endswith('@sample.edu')
     assert detail['university']['website'].startswith('https://')
+    assert detail['university']['province'] == 'Metro Province'
     assert detail['claim']['status'] == 'unclaimed'
     assert detail['decision']['outcome'] is None
     assert isinstance(detail['attachments'], list)
@@ -338,6 +351,14 @@ async def test_super_admin_claim_and_approve_flow(
     university = await db_session.get(University, approval_payload['universityId'])
     assert university is not None
     assert university.university_registration_requests_id == record.id
+    assert university.province == 'Metro Province'
+    assert university.official_website == 'https://sample201.edu'
+
+    first_admin = await db_session.get(User, approval_payload['firstAdminUserId'])
+    assert first_admin is not None
+    assert first_admin.school_id == 'ST-201'
+    assert first_admin.username == 'st-201-admin'
+    assert first_admin.middle_name == 'Elise'
 
     verification_tokens = (
         (
@@ -413,6 +434,7 @@ async def test_super_admin_claim_and_reject_flow(
     assert record.decision_note == 'Government ID missing'
     assert record.claim_status == RegistrationClaimStatus.UNCLAIMED.value
     assert record.claimed_by_user_id is None
+    assert (record.details or {}).get('preApprovalAccount') is None
 
     rejection_audits = (
         (

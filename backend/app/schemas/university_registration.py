@@ -20,10 +20,15 @@ from app.models.university import (
 )
 
 MAX_ATTACHMENTS: int = 5
-MAX_ATTACHMENT_SIZE_BYTES: int = 10 * 1024 * 1024
-MAX_TOTAL_ATTACHMENT_SIZE_BYTES: int = 25 * 1024 * 1024
+MAX_ATTACHMENT_SIZE_BYTES: int = 5 * 1024 * 1024
+MAX_TOTAL_ATTACHMENT_SIZE_BYTES: int = 15 * 1024 * 1024
 ALLOWED_ATTACHMENT_MIME_TYPES: frozenset[str] = frozenset(
-    {'application/pdf', 'image/png', 'image/jpeg'}
+    {
+        'application/pdf',
+        'image/png',
+        'image/jpeg',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    }
 )
 
 
@@ -46,6 +51,7 @@ class UniversityDetails(BaseModel):
     website: AnyHttpUrl
     street: str = Field(..., max_length=255)
     city: str = Field(..., max_length=100)
+    province: str = Field(..., max_length=100)
     country: str = Field(..., max_length=100)
     postal_code: str | None = Field(None, alias='postalCode', max_length=20)
 
