@@ -254,6 +254,7 @@ export default function EmailChange(): JSX.Element {
                 id="email-change-password"
                 type="password"
                 placeholder="Enter your password"
+                sensitive
                 value={accountPassword}
                 onChange={(e) => {
                   setAccountPassword(e.target.value)
@@ -293,6 +294,7 @@ export default function EmailChange(): JSX.Element {
                 type="email"
                 placeholder="Current email"
                 required
+                sensitive
                 aria-label="Current email"
                 className="placeholder:text-muted-foreground"
               />
@@ -306,6 +308,7 @@ export default function EmailChange(): JSX.Element {
               type="email"
               placeholder="New email"
               required
+              sensitive
               aria-label="New email"
               className="placeholder:text-muted-foreground"
             />
@@ -318,6 +321,7 @@ export default function EmailChange(): JSX.Element {
               type="email"
               placeholder="Confirm new email"
               required
+              sensitive
               aria-label="Confirm new email"
               className="placeholder:text-muted-foreground"
             />

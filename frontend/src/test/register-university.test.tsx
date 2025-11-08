@@ -14,7 +14,9 @@ const API_BASE = getTestApiBase()
 const navigateMock = vi.fn()
 const invalidateMock = vi.fn().mockResolvedValue(undefined)
 const clearCacheMock = vi.fn()
-const routerStateMock = { location: { pathname: '/signup/university' } }
+const routerStateMock = {
+  location: { pathname: '/signup/university', state: undefined as unknown },
+}
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
@@ -32,6 +34,7 @@ describe('Public university registration form', () => {
     navigateMock.mockClear()
     invalidateMock.mockClear()
     clearCacheMock.mockClear()
+    routerStateMock.location.state = undefined
   })
 
   it('renders the registration form with primary fields', () => {
@@ -90,5 +93,55 @@ describe('Public university registration form', () => {
     await screen.findByText(/Request ID/i)
     expect(screen.getByText('#1234')).toBeInTheDocument()
     await waitFor(() => expect(submissionSpy).toHaveBeenCalled())
+  })
+
+  it('shows a global error and focuses the first invalid field on empty submit', async () => {
+    const user = userEvent.setup()
+
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await user.click(screen.getByRole('button', { name: /submit for review/i }))
+
+    expect(
+      await screen.findByText(/Please complete the required fields highlighted below/i),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText(/University name/i)).toHaveFocus()
+    expect(screen.getByText(/University name is required\./i)).toBeVisible()
+  })
+
+  it('falls back to the stored origin when browser history cannot go back', async () => {
+    routerStateMock.location.state = { from: '/signup' }
+    const historyBackSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {})
+    const historyLengthSpy = vi.spyOn(window.history, 'length', 'get').mockReturnValue(1)
+    const user = userEvent.setup()
+
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    const backButton = screen.getByRole('button', { name: /back to sign up/i })
+    await user.click(backButton)
+
+    expect(historyBackSpy).not.toHaveBeenCalled()
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/signup' })
+
+    historyBackSpy.mockRestore()
+    historyLengthSpy.mockRestore()
+  })
+
+  it('uses browser history when available and updates label for login origin', async () => {
+    routerStateMock.location.state = { from: '/login' }
+    const historyBackSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {})
+    const historyLengthSpy = vi.spyOn(window.history, 'length', 'get').mockReturnValue(2)
+    const user = userEvent.setup()
+
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    const backButton = screen.getByRole('button', { name: /back to log in/i })
+    await user.click(backButton)
+
+    expect(historyBackSpy).toHaveBeenCalledTimes(1)
+    expect(navigateMock).not.toHaveBeenCalled()
+
+    historyBackSpy.mockRestore()
+    historyLengthSpy.mockRestore()
   })
 })

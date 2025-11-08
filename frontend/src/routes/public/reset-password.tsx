@@ -239,7 +239,7 @@ export default function ResetPasswordRoute(): JSX.Element {
             <Input
               id="reset-password"
               type="password"
-              autoComplete="new-password"
+              sensitive
               placeholder="Create a secure password"
               value={password}
               onChange={handlePasswordChange}
@@ -263,7 +263,7 @@ export default function ResetPasswordRoute(): JSX.Element {
             <Input
               id="reset-password-confirm"
               type="password"
-              autoComplete="new-password"
+              sensitive
               placeholder="Re-enter your new password"
               value={confirmPassword}
               onChange={handleConfirmPasswordChange}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -85,6 +86,16 @@ class FakeRedis:
         self.string_store: dict[str, str] = {}
         self.set_store: dict[str, set[str]] = {}
         self.zset_store: dict[str, list[tuple[str, float]]] = {}
+        self.string_expiry: dict[str, float] = {}
+
+    def _current_time(self) -> float:
+        return time.monotonic()
+
+    def _purge_if_expired(self, key: str) -> None:
+        expiry = self.string_expiry.get(key)
+        if expiry is not None and expiry <= self._current_time():
+            self.string_store.pop(key, None)
+            self.string_expiry.pop(key, None)
 
     async def hgetall(self, key: str) -> dict[str, str]:
         return self.hash_store.get(key, {}).copy()
@@ -104,22 +115,27 @@ class FakeRedis:
             raise ValueError('FakeRedis.hset expects mapping or field/value pair')
 
     async def expire(self, key: str, ttl: int) -> None:  # pragma: no cover - noop
+        if key in self.string_store:
+            self.string_expiry[key] = self._current_time() + ttl
         bucket = self.hash_store.setdefault(key, {})
         bucket['_ttl'] = str(ttl)
 
     async def delete(self, key: str) -> None:
         self.hash_store.pop(key, None)
         self.string_store.pop(key, None)
+        self.string_expiry.pop(key, None)
         self.set_store.pop(key, None)
 
     async def mget(self, *keys: str) -> list[str | None]:
-        return [self.string_store.get(key) for key in keys]
+        return [await self.get(key) for key in keys]
 
     async def set(self, key: str, value: object, ex: int | None = None) -> None:
         self.string_store[key] = str(value)
+        self.string_expiry.pop(key, None)
 
     async def setex(self, key: str, ttl: int, value: object) -> None:
         await self.set(key, value)
+        self.string_expiry[key] = self._current_time() + ttl
 
     async def incr(self, key: str) -> int:
         current = int(self.string_store.get(key, '0')) + 1
@@ -127,6 +143,7 @@ class FakeRedis:
         return current
 
     async def get(self, key: str) -> str | None:
+        self._purge_if_expired(key)
         return self.string_store.get(key)
 
     async def sadd(self, key: str, *values: object) -> None:

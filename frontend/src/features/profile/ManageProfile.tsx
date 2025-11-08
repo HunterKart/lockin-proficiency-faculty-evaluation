@@ -170,6 +170,7 @@ export default function ManageProfile(): JSX.Element {
                 placeholder="Username"
                 required
                 defaultValue={profile.username}
+                sensitive
                 className="placeholder:text-muted-foreground"
               />
             </div>
