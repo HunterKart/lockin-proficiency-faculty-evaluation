@@ -215,6 +215,7 @@ export default function PinChange(): JSX.Element {
                 placeholder="Enter current PIN"
                 value={currentPin}
                 onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                sensitive
                 className="placeholder:text-muted-foreground"
                 required
               />
@@ -229,6 +230,7 @@ export default function PinChange(): JSX.Element {
                 placeholder="Enter new PIN"
                 value={newPin}
                 onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                sensitive
                 className="placeholder:text-muted-foreground"
                 required
               />
@@ -243,6 +245,7 @@ export default function PinChange(): JSX.Element {
                 placeholder="Confirm new PIN"
                 value={confirmPin}
                 onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                sensitive
                 className="placeholder:text-muted-foreground"
                 required
               />

@@ -32,6 +32,12 @@ async def test_verification_and_daily_limit_flow(api_client) -> None:
     assert hasattr(service._redis, 'hget')  # ensure test double supports idempotency
     service._cooldown_seconds = 0
     app.dependency_overrides[get_forgot_password_policy_service] = lambda: service
+    limiter.reset()
+    service._verification_start = 3
+    service._verification_end = 10
+    service._ip_friction_threshold = float('inf')
+    service._ip_defer_threshold = float('inf')
+    service._ip_allowlist = ()
 
     try:
         base_headers = {'X-Forwarded-For': '198.51.100.200'}

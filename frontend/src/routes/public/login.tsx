@@ -428,7 +428,7 @@ export default function LoginRoute(): JSX.Element {
               id="login-identifier"
               name="identifier"
               placeholder="you@example.edu"
-              autoComplete="username"
+              sensitive
               value={identifier}
               onChange={(event) => setIdentifier(event.target.value)}
               required
@@ -442,7 +442,7 @@ export default function LoginRoute(): JSX.Element {
               id="login-password"
               name="password"
               type="password"
-              autoComplete="current-password"
+              sensitive
               placeholder="Enter Password Here"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -531,7 +531,8 @@ export default function LoginRoute(): JSX.Element {
                 id="login-pin"
                 name="pin"
                 inputMode="numeric"
-                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                sensitive
                 placeholder="••••••"
                 value={pinValue}
                 onChange={handlePinValueChange}

@@ -31,7 +31,12 @@ export default function SignUpRoute(): JSX.Element {
               <Button
                 className="w-full text-base"
                 size="lg"
-                onClick={() => navigate({ to: publicPaths.signupRegisterUniversity })}
+                onClick={() =>
+                  navigate({
+                    to: publicPaths.signupRegisterUniversity,
+                    state: { from: publicPaths.signup },
+                  })
+                }
               >
                 Register a University
               </Button>

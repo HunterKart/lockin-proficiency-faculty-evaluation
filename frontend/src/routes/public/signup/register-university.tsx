@@ -1,9 +1,10 @@
 import type { ChangeEvent, JSX } from 'react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
-import { useForm } from 'react-hook-form'
+import { type FieldErrors, useForm } from 'react-hook-form'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { z } from 'zod'
 
 import { submitUniversityRegistration } from '@/api/public'
@@ -20,6 +21,7 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { publicPaths } from '@/routes/paths'
 import { toast } from 'sonner'
 
 const MAX_ATTACHMENTS = 5
@@ -68,6 +70,20 @@ interface SubmissionResult {
 }
 
 export default function RegisterUniversityRoute(): JSX.Element {
+  const navigate = useNavigate()
+  const routerState = useRouterState()
+  const origin =
+    ((routerState.location.state as { from?: string } | undefined)?.from as string | undefined) ??
+    publicPaths.signup
+  const backLabel = origin === publicPaths.login ? 'Back to Log in' : 'Back to Sign up'
+  const handleBack = useCallback(() => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      window.history.back()
+      return
+    }
+    navigate({ to: origin })
+  }, [navigate, origin])
+
   const form = useForm<RegistrationFormValues>({
     resolver: zodResolver(registrationSchema),
     defaultValues: {
@@ -91,6 +107,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const [attachments, setAttachments] = useState<File[]>([])
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
   const [result, setResult] = useState<SubmissionResult | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const totalAttachmentSize = useMemo(
     () => attachments.reduce((sum, file) => sum + file.size, 0),
@@ -169,7 +186,8 @@ export default function RegisterUniversityRoute(): JSX.Element {
     setAttachments((prev) => prev.filter((_, idx) => idx !== index))
   }
 
-  const onSubmit = form.handleSubmit(async (values) => {
+  const handleValidSubmit = async (values: RegistrationFormValues) => {
+    setFormError(null)
     if (attachments.length > MAX_ATTACHMENTS) {
       setAttachmentError(`You can upload up to ${MAX_ATTACHMENTS} attachments.`)
       return
@@ -200,13 +218,20 @@ export default function RegisterUniversityRoute(): JSX.Element {
     })
 
     await registrationMutation.mutateAsync(formData)
-  })
+  }
+
+  const handleInvalidSubmit = (errors: FieldErrors<RegistrationFormValues>) => {
+    setFormError('Please complete the required fields highlighted below before submitting.')
+    const firstErrorField = Object.keys(errors)[0] as keyof RegistrationFormValues | undefined
+    if (firstErrorField) {
+      form.setFocus(firstErrorField)
+    }
+  }
+
+  const onSubmit = form.handleSubmit(handleValidSubmit, handleInvalidSubmit)
 
   return (
-    <AuthShell
-      className="max-w-3xl"
-      backLink={{ label: 'Back to Sign up', to: '/signup/university' }}
-    >
+    <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
           Register a University
@@ -220,7 +245,16 @@ export default function RegisterUniversityRoute(): JSX.Element {
         </p>
 
         <Form {...form}>
-          <form onSubmit={onSubmit} className="mt-8 space-y-8">
+          <form onSubmit={onSubmit} className="mt-8 space-y-8" noValidate>
+            {formError ? (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                {formError}
+              </div>
+            ) : null}
             <section className="grid gap-4 md:grid-cols-2">
               <FormField
                 control={form.control}

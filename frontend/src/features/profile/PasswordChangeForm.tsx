@@ -271,6 +271,7 @@ export default function PasswordChangeForm(): JSX.Element {
             type="password"
             placeholder="Current password"
             required
+            sensitive
             className="placeholder:text-muted-foreground"
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
@@ -284,6 +285,7 @@ export default function PasswordChangeForm(): JSX.Element {
             type="password"
             placeholder="New password"
             required
+            sensitive
             className="placeholder:text-muted-foreground"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
@@ -308,6 +310,7 @@ export default function PasswordChangeForm(): JSX.Element {
             type="password"
             placeholder="Confirm new password"
             required
+            sensitive
             className="placeholder:text-muted-foreground"
             value={confirmNewPassword}
             onChange={(e) => setConfirmNewPassword(e.target.value)}

@@ -121,6 +121,23 @@ describe('LoginRoute authentication flow', () => {
     )
   })
 
+  it('disables browser autofill on login inputs', () => {
+    renderWithQueryClient(<LoginRoute />)
+
+    const identifier = screen.getByLabelText(/Email or Username/i)
+    const password = screen.getByLabelText(/Password/i)
+
+    for (const field of [identifier, password]) {
+      expect(field).toHaveAttribute('autocomplete', 'off')
+      expect(field).toHaveAttribute('autocapitalize', 'none')
+      expect(field).toHaveAttribute('autocorrect', 'off')
+      expect(field).toHaveAttribute('spellcheck', 'false')
+      expect(field).toHaveAttribute('data-1p-ignore', 'true')
+      expect(field).toHaveAttribute('data-lpignore', 'true')
+      expect(field).toHaveAttribute('data-form-type', 'other')
+    }
+  })
+
   it('shows neutral error message on invalid credentials', async () => {
     server.use(
       http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>

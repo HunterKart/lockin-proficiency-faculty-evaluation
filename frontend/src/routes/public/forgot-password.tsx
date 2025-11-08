@@ -156,7 +156,7 @@ export default function ForgotPasswordRoute(): JSX.Element {
               id="forgot-email"
               type="email"
               placeholder="you@example.edu"
-              autoComplete="email"
+              sensitive
               value={email}
               onChange={handleEmailChange}
             />

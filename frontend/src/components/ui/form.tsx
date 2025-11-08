@@ -120,20 +120,24 @@ function FormDescription({ className, ...props }: React.ComponentProps<'p'>) {
 
 function FormMessage({ className, ...props }: React.ComponentProps<'p'>) {
   const { error, formMessageId } = useFormField()
-  const body = error ? String(error?.message ?? '') : props.children
-
-  if (!body) {
-    return null
-  }
+  const body = error ? String(error?.message ?? '') : null
+  const isVisible = Boolean(body)
 
   return (
     <p
       data-slot="form-message"
       id={formMessageId}
-      className={cn('text-destructive text-sm', className)}
+      role={isVisible ? 'alert' : undefined}
+      aria-live={isVisible ? 'assertive' : undefined}
+      aria-hidden={isVisible ? undefined : true}
+      className={cn(
+        'min-h-[1.125rem] text-sm',
+        isVisible ? 'text-destructive' : 'text-transparent select-none',
+        className,
+      )}
       {...props}
     >
-      {body}
+      {isVisible ? body : '\u00A0'}
     </p>
   )
 }
