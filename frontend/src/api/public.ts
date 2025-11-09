@@ -27,12 +27,25 @@ export type UniversityRegistrationSubmissionResponse = {
   reviewEta: string
 }
 
+export type UniversityRegistrationStatusResponse = {
+  allowed: boolean
+  requestId: number | null
+  status: string | null
+}
+
 export async function submitUniversityRegistration(
   formData: FormData,
 ): Promise<UniversityRegistrationSubmissionResponse> {
   const response = await apiClient.post<UniversityRegistrationSubmissionResponse>(
     '/api/v1/public/university-registration',
     formData,
+  )
+  return response.data
+}
+
+export async function getUniversityRegistrationStatus(): Promise<UniversityRegistrationStatusResponse> {
+  const response = await apiClient.get<UniversityRegistrationStatusResponse>(
+    '/api/v1/public/university-registration/status',
   )
   return response.data
 }

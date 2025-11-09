@@ -111,6 +111,7 @@ async def _submit_registration(
     payload = response.json()
     request_id = payload['requestId']
     token = response.cookies.get('registration_request_token')
+    client.cookies.clear()
     return request_id, token
 
 

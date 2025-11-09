@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import RegisterUniversityRoute from '@/routes/public/signup/register-university'
+import { publicPaths } from '@/routes/paths'
 import { getTestApiBase } from '@/test/api'
 import { renderWithQueryClient } from '@/test/utils'
 import { server } from '@/test/msw/server'
@@ -61,6 +62,8 @@ const fillStepTwo = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.type(usernameField, 'example-2025-adm001')
 }
 
+const waitForWizardReady = () => screen.findByText(/Your entries are not saved/i)
+
 describe('Public university registration wizard', () => {
   beforeEach(() => {
     navigateMock.mockClear()
@@ -68,14 +71,23 @@ describe('Public university registration wizard', () => {
     clearCacheMock.mockClear()
     routerStateMock.location.state = undefined
     window.localStorage.clear()
+    server.use(
+      http.get(`${API_BASE}/api/v1/public/university-registration/status`, () =>
+        HttpResponse.json({ allowed: true, requestId: null, status: null }, { status: 200 }),
+      ),
+    )
   })
 
   it('shows the persistence notice on every step', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await waitForWizardReady()
+
+    await waitForWizardReady()
+
     const noticeText = /Your entries are not saved/i
-    expect(screen.getByText(noticeText)).toBeInTheDocument()
+    expect(await screen.findByText(noticeText)).toBeInTheDocument()
 
     await fillStepOne(user)
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
@@ -86,6 +98,10 @@ describe('Public university registration wizard', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await waitForWizardReady()
+
+    await waitForWizardReady()
+
     const universityInput = screen.getByLabelText(/University name/i)
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
 
@@ -95,6 +111,8 @@ describe('Public university registration wizard', () => {
   it('shows friendly messages for short university names and long postal codes', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
 
     await user.type(screen.getByLabelText(/University name/i), 'A')
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
@@ -122,6 +140,8 @@ describe('Public university registration wizard', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await waitForWizardReady()
+
     await fillStepOne(user)
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
     const [stepOneButton] = screen.getAllByRole('button', { name: /University details/i })
@@ -134,6 +154,8 @@ describe('Public university registration wizard', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await waitForWizardReady()
+
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
 
     expect(
@@ -142,7 +164,7 @@ describe('Public university registration wizard', () => {
     expect(screen.getByLabelText(/University name/i)).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('submits the wizard flow and shows the confirmation summary', async () => {
+  it('shows the confirmation modal and auto-redirects after submission', async () => {
     const submissionSpy = vi.fn()
 
     server.use(
@@ -150,7 +172,11 @@ describe('Public university registration wizard', () => {
         const formData = await request.formData()
         submissionSpy(Object.fromEntries(formData.entries()))
         return HttpResponse.json(
-          { requestId: 1234, status: 'submitted', reviewEta: 'within two business days' },
+          {
+            requestId: 1234,
+            status: 'submitted',
+            reviewEta: 'within two to three business days',
+          },
           { status: 201 },
         )
       }),
@@ -159,9 +185,9 @@ describe('Public university registration wizard', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await waitForWizardReady()
     await fillStepOne(user)
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
-
     await fillStepTwo(user)
     await user.click(screen.getByRole('button', { name: /Review details/i }))
 
@@ -181,9 +207,15 @@ describe('Public university registration wizard', () => {
 
     await user.click(screen.getByRole('button', { name: /Submit for review/i }))
 
-    await screen.findByText(/Request ID/i)
-    expect(screen.getByText('#1234')).toBeInTheDocument()
     await waitFor(() => expect(submissionSpy).toHaveBeenCalledTimes(1))
+
+    expect(
+      await screen.findByText(/Thank you for submitting your registration/i),
+    ).toBeInTheDocument()
+    expect(screen.getByText('#1234')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar')).toBeInTheDocument()
+
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: publicPaths.home }))
 
     const payload = submissionSpy.mock.calls[0][0] as Record<string, FormDataEntryValue>
     expect(payload.universityName).toBe('Example University of Learning')
@@ -195,6 +227,38 @@ describe('Public university registration wizard', () => {
     }
   })
 
+  it('allows users to go home immediately from the confirmation modal', async () => {
+    server.use(
+      http.post(`${API_BASE}/api/v1/public/university-registration`, () =>
+        HttpResponse.json(
+          {
+            requestId: 4321,
+            status: 'submitted',
+            reviewEta: 'within two to three business days',
+          },
+          { status: 201 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+    await waitForWizardReady()
+
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    await fillStepTwo(user)
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+    await user.click(screen.getByRole('checkbox', { name: /authorized/i }))
+    await user.click(screen.getByRole('checkbox', { name: /terms and conditions/i }))
+    await user.click(screen.getByRole('button', { name: /Submit for review/i }))
+
+    await screen.findByText(/Thank you for submitting your registration/i)
+    await user.click(screen.getByRole('button', { name: /Go to Home now/i }))
+
+    expect(navigateMock).toHaveBeenCalledWith({ to: publicPaths.home })
+  })
+
   it('falls back to the stored origin when browser history cannot go back', async () => {
     routerStateMock.location.state = { from: '/signup' }
     const historyBackSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {})
@@ -202,6 +266,8 @@ describe('Public university registration wizard', () => {
     const user = userEvent.setup()
 
     renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
 
     const backButton = screen.getByRole('button', { name: /back to sign up/i })
     await user.click(backButton)
@@ -221,6 +287,8 @@ describe('Public university registration wizard', () => {
 
     renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await waitForWizardReady()
+
     const backButton = screen.getByRole('button', { name: /back to log in/i })
     await user.click(backButton)
 
@@ -235,6 +303,8 @@ describe('Public university registration wizard', () => {
     const user = userEvent.setup()
     const view = renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await waitForWizardReady()
+
     await fillStepOne(user)
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
     expect(screen.getByRole('heading', { level: 2, name: /Registrant/i })).toBeInTheDocument()
@@ -242,6 +312,7 @@ describe('Public university registration wizard', () => {
     view.unmount()
 
     renderWithQueryClient(<RegisterUniversityRoute />)
+    await waitForWizardReady()
     expect(screen.getByLabelText(/University name/i)).toHaveValue('')
     expect(screen.getByRole('heading', { level: 2, name: /University/i })).toBeInTheDocument()
   })
@@ -256,6 +327,7 @@ describe('Public university registration wizard', () => {
     const sessionRemove = vi.spyOn(window.sessionStorage, 'removeItem')
 
     renderWithQueryClient(<RegisterUniversityRoute />)
+    await waitForWizardReady()
     await user.type(screen.getByLabelText(/University name/i), 'Sample University')
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
 
@@ -277,6 +349,8 @@ describe('Public university registration wizard', () => {
   it('shows friendly validation messages for email and username', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
 
     await fillStepOne(user)
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
@@ -317,6 +391,8 @@ describe('Public university registration wizard', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await waitForWizardReady()
+
     await fillStepOne(user)
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
     await fillStepTwo(user)
@@ -343,6 +419,8 @@ describe('Public university registration wizard', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await waitForWizardReady()
+
     const dropzoneInput = screen.getByTestId('dropzone-input') as HTMLInputElement
     const pdfFile = new File(['hello'], 'proof.pdf', { type: 'application/pdf' })
 
@@ -354,6 +432,8 @@ describe('Public university registration wizard', () => {
   it('rejects unsupported files and announces an error', async () => {
     renderWithQueryClient(<RegisterUniversityRoute />)
 
+    await waitForWizardReady()
+
     const dropzoneInput = screen.getByTestId('dropzone-input') as HTMLInputElement
     const invalidFile = new File(['oops'], 'document.doc', { type: 'application/msword' })
 
@@ -363,13 +443,47 @@ describe('Public university registration wizard', () => {
     expect(alert).toHaveTextContent(/Please upload a .docx file instead of .doc/i)
   })
 
-  it('toggles active state on drag events', () => {
+  it('toggles active state on drag events', async () => {
     renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
 
     const dropzone = screen.getByRole('button', { name: /Supporting documents/i })
     fireEvent.dragEnter(dropzone, { dataTransfer: { files: [] } })
     expect(dropzone).toHaveAttribute('data-state', 'active')
     fireEvent.dragLeave(dropzone, { dataTransfer: { files: [] } })
     expect(dropzone).toHaveAttribute('data-state', 'idle')
+  })
+
+  it('blocks the wizard when a pending request exists', async () => {
+    server.use(
+      http.get(`${API_BASE}/api/v1/public/university-registration/status`, () =>
+        HttpResponse.json({ allowed: false, requestId: 987, status: 'submitted' }, { status: 200 }),
+      ),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    expect(await screen.findByText(/We already have your registration/i)).toBeInTheDocument()
+    expect(screen.getByText(/#987/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Understood/i }))
+    expect(navigateMock).toHaveBeenCalledWith({ to: publicPaths.home })
+  })
+
+  it('shows a graceful notice when status checks fail and still renders the wizard', async () => {
+    server.use(
+      http.get(`${API_BASE}/api/v1/public/university-registration/status`, () =>
+        HttpResponse.json({ error: { code: 'SERVER_ERROR', message: 'oops' } }, { status: 500 }),
+      ),
+    )
+
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    expect(
+      await screen.findByText(/We couldn’t confirm your submission status right now/i),
+    ).toBeInTheDocument()
+    expect(await screen.findByText(/Your entries are not saved/i)).toBeInTheDocument()
   })
 })
