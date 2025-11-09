@@ -206,6 +206,13 @@ Update this list during execution. Each task maps back to the plan above and inc
 -   [x] Re‑run and fix affected tests; add new tests for the above issues.
 -   [x] Run `make ci` locally before opening a PR.
 
+### H. Backend Street Persistence Hotfix
+
+-   [x] Mirror the frontend street de-duplication rules on the backend intake service so stored `street` values remove redundant city/province/country/postal segments while preserving raw input for audit.
+-   [x] Add helper utilities (`_normalize_segment`, `_deduplicate_street_segments`, etc.) in `app.services.registration.intake` and ensure they only drop comma-delimited exact matches (no fuzzy logic); fall back to the original street if all segments are removed.
+-   [x] Persist `details.rawStreet`, `details.streetCleaned`, and `details.streetCleanFallback` metadata alongside the cleaned street.
+-   [x] Add integration tests (public registration suite) covering: redundant street cleaned, embedded postal digits preserved, and fallback path when everything is removed.
+
 ## Handoff Notes
 
 -   All planned changes are isolated to the frontend registration route and associated UI. No backend changes are required.
