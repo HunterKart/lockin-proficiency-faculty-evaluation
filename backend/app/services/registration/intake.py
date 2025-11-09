@@ -41,6 +41,7 @@ STATIC_BASE_ROOT = Path(__file__).resolve().parents[2] / 'static' / 'uploads'
 SCHEME_PATTERN = re.compile(r'^[a-zA-Z][a-zA-Z0-9.+-]*://')
 USERNAME_ALLOWED_PATTERN = re.compile(r'^[a-z0-9.-]+$')
 DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+SEGMENT_STRIP_CHARS = ' \t\n\r,.-'
 
 
 def _get_upload_root() -> Path:
@@ -224,6 +225,55 @@ def _normalize_official_website(value: str | None) -> str | None:
     return urlunparse(normalized)
 
 
+def _normalize_segment_value(value: str) -> str:
+    return value.strip(SEGMENT_STRIP_CHARS).lower()
+
+
+def _segmentize(value: str | None) -> list[tuple[str, str]]:
+    if not value:
+        return []
+    segments: list[tuple[str, str]] = []
+    for raw in value.split(','):
+        original = raw.strip()
+        normalized = _normalize_segment_value(raw)
+        if normalized:
+            segments.append((original, normalized))
+    return segments
+
+
+def _build_segment_comparator(city: str, province: str, country: str, postal_code: str) -> set[str]:
+    comparator: set[str] = set()
+    for source in (city, province, country, postal_code):
+        comparator.update(normalized for _, normalized in _segmentize(source))
+    return comparator
+
+
+def _deduplicate_street_segments(
+    street: str,
+    city: str,
+    province: str,
+    country: str,
+    postal_code: str,
+) -> tuple[str, bool, str | None]:
+    segments = _segmentize(street)
+    comparator = _build_segment_comparator(city, province, country, postal_code)
+    if not segments or not comparator:
+        return street, False, None
+
+    remaining: list[str] = []
+    for original, normalized in segments:
+        if normalized in comparator:
+            continue
+        remaining.append(original)
+
+    if remaining:
+        had_duplicates = len(remaining) != len(segments)
+        cleaned = ', '.join(remaining)
+        return cleaned, had_duplicates, None
+
+    return street, False, 'empty_after_dedup'
+
+
 def _detect_attachment_kind(attachment: IntakeAttachment) -> str | None:
     filename = (attachment.filename or '').lower()
     content_type = (attachment.content_type or '').lower()
@@ -357,6 +407,8 @@ async def submit_registration(
 
     lookup_token, lookup_hash = await _generate_lookup_hash(session)
 
+    raw_street_input = payload.street
+
     university_name = _normalize_required_text(
         payload.university_name,
         field_code='UNIVERSITY_NAME_REQUIRED',
@@ -434,6 +486,14 @@ async def submit_registration(
     username = _validate_username(payload.registrant_username)
     middle_name = _normalize_middle_name(payload.registrant_middle_name)
 
+    cleaned_street, street_cleaned, street_fallback = _deduplicate_street_segments(
+        street,
+        city,
+        province,
+        country,
+        postal_code,
+    )
+
     request_record = UniversityRegistrationRequest(
         university_name=university_name,
         acronym=acronym,
@@ -445,7 +505,7 @@ async def submit_registration(
         has_authority=payload.has_authority,
         accepted_terms=payload.accepted_terms,
         public_lookup_hash=lookup_hash,
-        street=street,
+        street=cleaned_street,
         city=city,
         province=province,
         country=country,
@@ -454,7 +514,10 @@ async def submit_registration(
         status=RegistrationRequestStatus.SUBMITTED.value,
         details={
             'website': official_website,
-            'street': street,
+            'street': cleaned_street,
+            'rawStreet': raw_street_input,
+            'streetCleaned': street_cleaned,
+            'streetCleanFallback': street_fallback,
             'city': city,
             'province': province,
             'country': country,

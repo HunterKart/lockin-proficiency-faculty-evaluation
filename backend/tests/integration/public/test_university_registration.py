@@ -420,3 +420,86 @@ async def test_registration_status_handles_loop_in_latest_child(
     payload = response.json()
     assert payload['requestId'] == request_id
     assert payload['status'] == 'submitted'
+
+
+@pytest.mark.asyncio
+async def test_registration_persists_cleaned_street(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    suffix = uuid4().hex
+    data = _base_payload(suffix)
+    redundant_street = 'Purok Starapple Umapad, Mandaue City, 6014, Cebu City, Philippines'
+    data['street'] = redundant_street
+    data['city'] = 'Mandaue City'
+    data['province'] = 'Cebu City'
+    data['country'] = 'Philippines'
+    data['postalCode'] = '6014'
+    files = [('attachments', _pdf_file('clean.pdf'))]
+
+    response = await api_client.post(
+        '/api/v1/public/university-registration',
+        data=data,
+        files=files,
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    request_id = response.json()['requestId']
+    record = await db_session.get(UniversityRegistrationRequest, request_id)
+    assert record.street == 'Purok Starapple Umapad'
+    assert record.details['street'] == 'Purok Starapple Umapad'
+    assert record.details['rawStreet'] == redundant_street
+    assert record.details['streetCleaned'] is True
+    assert record.details['streetCleanFallback'] is None
+
+
+@pytest.mark.asyncio
+async def test_registration_preserves_street_with_embedded_postal_digits(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    suffix = uuid4().hex
+    data = _base_payload(suffix)
+    street_value = '123 Example 6014A, Uptown Campus'
+    data['street'] = street_value
+    files = [('attachments', _pdf_file('embedded.pdf'))]
+
+    response = await api_client.post(
+        '/api/v1/public/university-registration',
+        data=data,
+        files=files,
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    request_id = response.json()['requestId']
+    record = await db_session.get(UniversityRegistrationRequest, request_id)
+    assert record.street == '123 Example 6014A, Uptown Campus'
+    assert record.details['streetCleaned'] is False
+    assert record.details['streetCleanFallback'] is None
+
+
+@pytest.mark.asyncio
+async def test_registration_street_fallback_when_everything_removed(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    suffix = uuid4().hex
+    data = _base_payload(suffix)
+    redundant_only = 'Mandaue City, Cebu City, Philippines, 6014'
+    data['street'] = redundant_only
+    data['city'] = 'Mandaue City'
+    data['province'] = 'Cebu City'
+    data['country'] = 'Philippines'
+    data['postalCode'] = '6014'
+    files = [('attachments', _pdf_file('fallback.pdf'))]
+
+    response = await api_client.post(
+        '/api/v1/public/university-registration',
+        data=data,
+        files=files,
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    request_id = response.json()['requestId']
+    record = await db_session.get(UniversityRegistrationRequest, request_id)
+    assert record.street == redundant_only
+    assert record.details['street'] == redundant_only
+    assert record.details['streetCleaned'] is False
+    assert record.details['streetCleanFallback'] == 'empty_after_dedup'
