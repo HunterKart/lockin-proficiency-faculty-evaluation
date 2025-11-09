@@ -105,7 +105,7 @@ async def test_confirmation_email_sent_with_expected_copy(
     assert len(stub_email_sender.confirmations) == 1, 'confirmation email should be queued once'
     payload = stub_email_sender.confirmations[0]
     assert payload['request_id'] == request_id
-    assert payload['review_eta'] == 'within two business days'
+    assert payload['review_eta'] == 'within two to three business days'
     assert 'registrant_name' in payload
     assert 'university_name' in payload
 

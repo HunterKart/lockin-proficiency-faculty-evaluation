@@ -3,18 +3,26 @@ import { useCallback, useEffect, useMemo, useRef, useState, useId } from 'react'
 import axios from 'axios'
 
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useForm, useWatch } from 'react-hook-form'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { z } from 'zod'
 
-import { submitUniversityRegistration } from '@/api/public'
+import { getUniversityRegistrationStatus, submitUniversityRegistration } from '@/api/public'
 import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import TermsModal from '@/components/legal/TermsModal'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Dropzone } from '@/components/form/Dropzone'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import {
   Form,
   FormControl,
@@ -25,6 +33,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Progress } from '@/components/ui/progress'
 import { publicPaths } from '@/routes/paths'
 import {
   generateUniversityAcronym,
@@ -189,6 +198,10 @@ const wizardFieldOrder: (keyof RegistrationFormValues)[] = [
 ]
 
 const DEFAULT_SUBMIT_ERROR = 'We couldn’t submit your registration. Please try again.'
+const STATUS_QUERY_KEY = ['public-registration-status']
+const STATUS_RETRY_DELAY_MS = 500
+const POST_SUBMIT_REDIRECT_MS = IS_TEST_ENV ? 500 : 5000
+const COUNTDOWN_TICK_MS = 100
 
 export default function RegisterUniversityRoute(): JSX.Element {
   const navigate = useNavigate()
@@ -222,6 +235,9 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const lastAcronymSuggestionRef = useRef('')
   const lastUsernameSuggestionRef = useRef('')
   const dropzoneInputId = useId()
+  const blockingHeadingRef = useRef<HTMLHeadingElement | null>(null)
+  const redirectingRef = useRef(false)
+  const [countdownMs, setCountdownMs] = useState(POST_SUBMIT_REDIRECT_MS)
 
   const watchedUniversityName = useWatch({ control: form.control, name: 'universityName' })
   const watchedAcronym = useWatch({ control: form.control, name: 'acronym' })
@@ -291,8 +307,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
       setAttachmentError(null)
       setTurnstileToken(null)
       setTurnstileReset((value) => value + 1)
-      form.reset(defaultValues)
-      setStep(1)
+      redirectingRef.current = false
     },
     onError: (error) => {
       const message = resolveSubmissionErrorMessage(error)
@@ -453,6 +468,109 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
   const onSubmit = form.handleSubmit(handleValidSubmit, handleInvalidSubmit)
   const shouldShowTurnstile = Boolean(SITE_KEY) && !IS_TEST_ENV
+  const statusQuery = useQuery({
+    queryKey: STATUS_QUERY_KEY,
+    queryFn: getUniversityRegistrationStatus,
+    retry: 1,
+    retryDelay: () => STATUS_RETRY_DELAY_MS + Math.random() * STATUS_RETRY_DELAY_MS,
+    staleTime: 5 * 60 * 1000,
+  })
+  const statusData = statusQuery.data
+  const statusLoading = statusQuery.isPending
+  const statusError = statusQuery.isError
+  const blockingStatus = !statusError && statusData && statusData.allowed === false
+  const countdownSeconds = Math.ceil(countdownMs / 1000)
+  const progressValue = ((POST_SUBMIT_REDIRECT_MS - countdownMs) / POST_SUBMIT_REDIRECT_MS) * 100
+
+  const handleRedirectHome = useCallback(() => {
+    if (redirectingRef.current) {
+      return
+    }
+    redirectingRef.current = true
+    setResult(null)
+    navigate({ to: publicPaths.home })
+  }, [navigate])
+
+  useEffect(() => {
+    if (!result) {
+      setCountdownMs(POST_SUBMIT_REDIRECT_MS)
+      return
+    }
+    setCountdownMs(POST_SUBMIT_REDIRECT_MS)
+    const intervalId = window.setInterval(() => {
+      setCountdownMs((prev) => {
+        if (prev <= COUNTDOWN_TICK_MS) {
+          window.clearInterval(intervalId)
+          return 0
+        }
+        return prev - COUNTDOWN_TICK_MS
+      })
+    }, COUNTDOWN_TICK_MS)
+    return () => window.clearInterval(intervalId)
+  }, [result])
+
+  useEffect(() => {
+    if (!result) {
+      return
+    }
+    if (countdownMs <= 0) {
+      handleRedirectHome()
+    }
+  }, [countdownMs, result, handleRedirectHome])
+
+  useEffect(() => {
+    if (blockingStatus && blockingHeadingRef.current) {
+      blockingHeadingRef.current.focus()
+    }
+  }, [blockingStatus])
+
+  if (statusLoading) {
+    return (
+      <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
+        <div
+          role="status"
+          aria-live="polite"
+          className="w-full rounded-3xl border border-border bg-background px-5 py-12 text-center text-sm text-muted-foreground sm:px-8"
+        >
+          Checking your registration status…
+        </div>
+      </AuthShell>
+    )
+  }
+
+  if (blockingStatus) {
+    return (
+      <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
+        <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
+            Register a University
+          </p>
+          <h1
+            ref={blockingHeadingRef}
+            tabIndex={-1}
+            className="mt-2 text-3xl font-semibold tracking-tight text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-4xl"
+          >
+            We already have your registration
+          </h1>
+          <div aria-live="polite" className="mt-4 space-y-3 text-base text-muted-foreground">
+            <p>
+              Thank you for submitting your registration. Request ID{' '}
+              <span className="font-semibold text-foreground">#{statusData?.requestId ?? '—'}</span>{' '}
+              is on our review queue. Expect an update within two to three business days.
+            </p>
+            <p>
+              We’ll email you as soon as a decision is made. For the time being, you are not
+              permitted to submit another university registration because you have a pending
+              request.
+            </p>
+          </div>
+          <div className="mt-8">
+            <Button onClick={() => navigate({ to: publicPaths.home })}>Understood</Button>
+          </div>
+        </div>
+      </AuthShell>
+    )
+  }
 
   return (
     <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
@@ -465,8 +583,18 @@ export default function RegisterUniversityRoute(): JSX.Element {
         </h1>
         <p className="mt-4 text-base leading-relaxed text-muted-foreground">
           Share your campus details and supporting documents. Our Super Admin team reviews every
-          submission and will follow up within two business days.
+          submission and will follow up within two to three business days.
         </p>
+        {statusError ? (
+          <p
+            role="status"
+            aria-live="polite"
+            className="mt-4 rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
+          >
+            We couldn’t confirm your submission status right now. If you recently submitted, please
+            wait for the confirmation email before starting a new request.
+          </p>
+        ) : null}
 
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
           {[
@@ -1044,23 +1172,40 @@ export default function RegisterUniversityRoute(): JSX.Element {
             ) : null}
           </form>
         </Form>
-
-        {result ? (
-          <div className="mt-8 rounded-lg bg-muted/30 p-4 text-sm text-foreground" role="status">
-            <p className="font-medium text-foreground">Thanks for submitting!</p>
-            <p className="mt-1">
-              Request ID <span className="font-semibold">#{result.requestId}</span> is now in our
-              review queue. Expect an update {result.reviewEta}.
-            </p>
-            <p className="mt-2 text-muted-foreground">
-              We’ll email you as soon as a decision is made. You can return to this page anytime to
-              start a new submission with revised documents.
-            </p>
-          </div>
-        ) : null}
       </div>
 
       <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />
+      <Dialog open={Boolean(result)} modal>
+        <DialogContent showCloseButton={false} className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Thank you for submitting your registration</DialogTitle>
+            <DialogDescription asChild>
+              <div aria-live="polite" className="space-y-3 text-sm text-muted-foreground">
+                <p>
+                  Your registration is linked to Request ID{' '}
+                  <span className="font-semibold text-foreground">#{result?.requestId ?? '—'}</span>{' '}
+                  and is on our review queue. Expect an update within two to three business days.
+                </p>
+                <p>
+                  We’ll email you as soon as a decision is made. For the time being, you are not
+                  permitted to submit another university registration because you have a pending
+                  request.
+                </p>
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Progress value={progressValue} aria-label="Redirect countdown" />
+            <p aria-live="polite" className="text-sm text-muted-foreground">
+              Redirecting you to the home page in {countdownSeconds} second
+              {countdownSeconds === 1 ? '' : 's'}.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button onClick={handleRedirectHome}>Go to Home now</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AuthShell>
   )
 }

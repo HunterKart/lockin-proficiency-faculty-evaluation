@@ -517,7 +517,13 @@ The tables below describe every supported variable so humans (and tooling) know 
 -   University details capture name, acronym, street, city, province, country, postal code, optional website (normalized to `https://`), and supporting documents (max 5 files, 5 MB each, 15 MB total, PDF/PNG/JPEG/DOCX; `.doc` uploads are rejected with guidance).
 -   Registrant step records school ID (≤ 100 chars), first/middle/last name, job title, email, optional phone, and a suggested username that follows the `{acronym}-{schoolId}` pattern (lowercase letters/digits plus dots/hyphens; no leading/trailing punctuation).
 -   The preview step summarises the submission, enforces two confirmations (authorization + terms modal), and integrates Cloudflare Turnstile when enabled (server-side flag `TURNSTILE_ENABLED`, frontend site key `VITE_TURNSTILE_SITE_KEY`).
--   Drafts persist to `localStorage` (non-file fields only) so users can navigate freely; attachments remain in memory and reset on full reloads to avoid stale blobs.
+-   Guests who already submitted see a blocking state when `GET /api/v1/public/university-registration/status` reports a pending request (the cookie is cleared once the request is approved/rejected). The banner shows the Request ID, ETA (“within two to three business days”), and an “Understood” button that routes to `/`.
+-   Successful submissions now trigger a confirmation dialog that surfaces the Request ID, reiterates the review ETA/pending restriction, and displays a five-second progress indicator before redirecting to `/`. A “Go to Home now” button lets users navigate immediately; no inline summary renders on the wizard anymore.
+
+#### Public Registration API
+
+-   `POST /api/v1/public/university-registration` accepts the multi-step payload described above, enforces Turnstile when enabled, and sets the `registration_request_token` HttpOnly cookie (90-day lifetime) so guests can check status or resume later.
+-   `GET /api/v1/public/university-registration/status` reads that cookie and responds with `{ allowed: boolean, requestId: number | null, status: string | null }`. When the stored request is resolved or the token is unknown, the endpoint clears the cookie by mirroring the original attributes (`Secure`, `SameSite=Lax`, `path=/`). Frontend callers should treat `allowed: false` as a hard block and fall back gracefully on network errors (the wizard still submits but the backend rejects duplicate pending requests).
 
 ### Docker Compose / Infra (`infra/.env`)
 

@@ -520,7 +520,7 @@ async def submit_registration(
             registrant_name=f'{payload.registrant_first_name} {payload.registrant_last_name}',
             university_name=payload.university_name,
             request_id=request_record.id,
-            review_eta='within two business days',
+            review_eta='within two to three business days',
         )
     except MailSenderUnavailableError as exc:
         confirmation_audit_action = 'REGISTRATION_CONFIRMATION_EMAIL_FAILED'

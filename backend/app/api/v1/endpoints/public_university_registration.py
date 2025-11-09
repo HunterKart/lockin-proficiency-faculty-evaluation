@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, Request, UploadFile, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
 from app.core.config import settings
 from app.core.rate_limiter import limiter
 from app.db.session import get_session
+from app.models.university import (
+    RegistrationRequestStatus,
+    UniversityRegistrationRequest,
+)
 from app.services.registration.intake import (
     IntakeAttachment,
     RegistrationIntakeError,
@@ -22,6 +28,14 @@ from app.services.security.verification_provider import (
 )
 
 router = APIRouter(prefix='/public', tags=['public-registration'])
+
+REGISTRATION_COOKIE_NAME = 'registration_request_token'
+REVIEW_ETA_TEXT = 'within two to three business days'
+STATUS_RATE_LIMIT = '60/minute'
+PENDING_STATUSES = {
+    RegistrationRequestStatus.SUBMITTED.value,
+    RegistrationRequestStatus.IN_REVIEW.value,
+}
 
 
 def _parse_bool(value: str, *, field: str) -> bool:
@@ -54,6 +68,68 @@ async def _consume_attachments(files: Sequence[UploadFile] | None) -> list[Intak
     return attachments
 
 
+def _hash_lookup_token(token: str) -> str:
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+async def _resolve_latest_request(
+    session: AsyncSession, request_record: UniversityRegistrationRequest
+) -> UniversityRegistrationRequest:
+    visited: set[int] = set()
+    current = request_record
+    while current.latest_child_request_id:
+        if current.id in visited:
+            break
+        visited.add(current.id)
+        next_request = await session.get(
+            UniversityRegistrationRequest, current.latest_child_request_id
+        )
+        if next_request is None:
+            break
+        current = next_request
+    return current
+
+
+async def _get_request_from_token(
+    session: AsyncSession, token: str | None
+) -> UniversityRegistrationRequest | None:
+    if not token:
+        return None
+    lookup_hash = _hash_lookup_token(token)
+    stmt = select(UniversityRegistrationRequest).where(
+        UniversityRegistrationRequest.public_lookup_hash == lookup_hash
+    )
+    result = await session.execute(stmt)
+    record = result.scalar_one_or_none()
+    if record is None:
+        return None
+    return await _resolve_latest_request(session, record)
+
+
+async def _find_pending_request_by_email(
+    session: AsyncSession, email: str
+) -> UniversityRegistrationRequest | None:
+    normalized = email.strip().lower()
+    if not normalized:
+        return None
+    stmt = (
+        select(UniversityRegistrationRequest)
+        .where(
+            func.lower(UniversityRegistrationRequest.registrant_email) == normalized,
+            UniversityRegistrationRequest.status.in_(PENDING_STATUSES),
+        )
+        .limit(1)
+    )
+    result = await session.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+def _is_pending(request: UniversityRegistrationRequest | None) -> bool:
+    if request is None:
+        return False
+    return request.status in PENDING_STATUSES
+
+
 @router.post(
     '/university-registration',
     summary='Submit a new university registration request',
@@ -67,6 +143,7 @@ async def create_university_registration(
 ) -> JSONResponse:
     request_id = getattr(request.state, 'request_id', None)
     client_ip = request.client.host if request.client else '0.0.0.0'
+    cookie_token = request.cookies.get(REGISTRATION_COOKIE_NAME)
 
     try:
         form_data = await request.form()
@@ -145,6 +222,25 @@ async def create_university_registration(
             has_authority=_parse_bool(_require('hasAuthority'), field='hasAuthority'),
             accepted_terms=_parse_bool(_require('acceptedTerms'), field='acceptedTerms'),
         )
+        pending_cookie_request = await _get_request_from_token(session, cookie_token)
+        if _is_pending(pending_cookie_request):
+            return error_response(
+                status_code=status.HTTP_409_CONFLICT,
+                code='DUPLICATE_PENDING',
+                message='You already have a pending university registration.',
+                request_id=request_id,
+            )
+
+        pending_email_request = await _find_pending_request_by_email(
+            session, payload.registrant_email
+        )
+        if pending_email_request is not None:
+            return error_response(
+                status_code=status.HTTP_409_CONFLICT,
+                code='DUPLICATE_PENDING',
+                message='You already have a pending university registration.',
+                request_id=request_id,
+            )
         registration, lookup_token = await submit_registration(
             session,
             payload=payload,
@@ -164,11 +260,11 @@ async def create_university_registration(
         content={
             'requestId': registration.id,
             'status': registration.status,
-            'reviewEta': 'within two business days',
+            'reviewEta': REVIEW_ETA_TEXT,
         },
     )
     json_response.set_cookie(
-        key='registration_request_token',
+        key=REGISTRATION_COOKIE_NAME,
         value=lookup_token,
         httponly=True,
         secure=True,
@@ -177,3 +273,50 @@ async def create_university_registration(
         path='/',
     )
     return json_response
+
+
+@router.get(
+    '/university-registration/status',
+    summary='Check whether a guest may submit a new university registration',
+)
+@limiter.limit(STATUS_RATE_LIMIT)
+async def get_university_registration_status(
+    request: Request,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    cookie_token = request.cookies.get(REGISTRATION_COOKIE_NAME)
+    pending_request: UniversityRegistrationRequest | None = None
+    reference_request: UniversityRegistrationRequest | None = None
+    should_clear_cookie = False
+
+    if cookie_token:
+        reference_request = await _get_request_from_token(session, cookie_token)
+        if reference_request is None:
+            should_clear_cookie = True
+        elif reference_request.status in PENDING_STATUSES:
+            pending_request = reference_request
+        else:
+            should_clear_cookie = True
+
+    allowed = pending_request is None
+    active_request = pending_request or reference_request
+
+    response = JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            'allowed': allowed,
+            'requestId': active_request.id if active_request else None,
+            'status': active_request.status if active_request else None,
+        },
+    )
+
+    if should_clear_cookie:
+        response.delete_cookie(
+            key=REGISTRATION_COOKIE_NAME,
+            path='/',
+            samesite='lax',
+            secure=True,
+            httponly=True,
+        )
+
+    return response

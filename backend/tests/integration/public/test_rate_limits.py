@@ -31,6 +31,7 @@ async def _post_registration(api_client: AsyncClient, suffix: str) -> int:
         '/api/v1/public/university-registration',
         data=data,
     )
+    api_client.cookies.clear()
     return response.status_code
 
 
