@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useId } from 'react'
 import axios from 'axios'
 
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm, useWatch } from 'react-hook-form'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { z } from 'zod'
@@ -72,6 +72,93 @@ const IS_TEST_ENV =
   import.meta.env?.VITEST === 'true'
 
 const usernamePattern = /^(?![.-])[a-z0-9.-]{3,50}(?<![.-])$/
+
+type AddressSegment = {
+  original: string
+  normalized: string
+}
+
+const normalizeToken = (value: string): string =>
+  value
+    .trim()
+    .replace(/^[\s.,-]+|[\s.,-]+$/g, '')
+    .toLowerCase()
+
+const toAddressSegments = (value: string | undefined): AddressSegment[] => {
+  if (!value) return []
+  return value
+    .split(',')
+    .map((segment) => ({
+      original: segment.trim(),
+      normalized: normalizeToken(segment),
+    }))
+    .filter((segment) => segment.normalized.length > 0)
+}
+
+const buildAddressComparatorSet = (
+  city?: string,
+  province?: string,
+  country?: string,
+  postalCode?: string,
+): Set<string> => {
+  const tokens = [city, province, country, postalCode]
+    .filter(Boolean)
+    .flatMap((value) => value!.split(','))
+    .map((segment) => normalizeToken(segment))
+    .filter((segment) => segment.length > 0)
+  return new Set(tokens)
+}
+
+const getStreetDeduplication = (
+  street?: string,
+  city?: string,
+  province?: string,
+  country?: string,
+  postalCode?: string,
+): { remainingStreetParts: string[]; hasDuplicates: boolean } => {
+  const streetSegments = toAddressSegments(street)
+  if (streetSegments.length === 0) {
+    return { remainingStreetParts: [], hasDuplicates: false }
+  }
+  const comparatorSet = buildAddressComparatorSet(city, province, country, postalCode)
+  if (comparatorSet.size === 0) {
+    return {
+      remainingStreetParts: streetSegments.map((segment) => segment.original),
+      hasDuplicates: false,
+    }
+  }
+  const remaining: string[] = []
+  let hasDuplicates = false
+  for (const segment of streetSegments) {
+    if (comparatorSet.has(segment.normalized)) {
+      hasDuplicates = true
+      continue
+    }
+    remaining.push(segment.original)
+  }
+  return { remainingStreetParts: remaining, hasDuplicates }
+}
+
+const formatAddressForPreview = (
+  street?: string,
+  city?: string,
+  province?: string,
+  country?: string,
+  postalCode?: string,
+): string => {
+  const { remainingStreetParts } = getStreetDeduplication(
+    street,
+    city,
+    province,
+    country,
+    postalCode,
+  )
+  const otherParts = [city, province, country, postalCode]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+  const combined = [...remainingStreetParts, ...otherParts]
+  return combined.join(', ')
+}
 
 const websiteSchema = z
   .string()
@@ -204,6 +291,7 @@ const POST_SUBMIT_REDIRECT_MS = IS_TEST_ENV ? 500 : 5000
 const COUNTDOWN_TICK_MS = 100
 
 export default function RegisterUniversityRoute(): JSX.Element {
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const routerState = useRouterState()
   const origin =
@@ -238,10 +326,61 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const blockingHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const redirectingRef = useRef(false)
   const [countdownMs, setCountdownMs] = useState(POST_SUBMIT_REDIRECT_MS)
+  const [streetTouched, setStreetTouched] = useState(false)
 
   const watchedUniversityName = useWatch({ control: form.control, name: 'universityName' })
   const watchedAcronym = useWatch({ control: form.control, name: 'acronym' })
   const watchedSchoolId = useWatch({ control: form.control, name: 'registrantSchoolId' })
+  const watchedStreet = useWatch({ control: form.control, name: 'street' })
+  const watchedCity = useWatch({ control: form.control, name: 'city' })
+  const watchedProvince = useWatch({ control: form.control, name: 'province' })
+  const watchedCountry = useWatch({ control: form.control, name: 'country' })
+  const watchedPostalCode = useWatch({ control: form.control, name: 'postalCode' })
+
+  const streetDeduplication = useMemo(
+    () =>
+      getStreetDeduplication(
+        watchedStreet,
+        watchedCity,
+        watchedProvince,
+        watchedCountry,
+        watchedPostalCode,
+      ),
+    [watchedStreet, watchedCity, watchedProvince, watchedCountry, watchedPostalCode],
+  )
+  const previewAddress = useMemo(
+    () =>
+      formatAddressForPreview(
+        watchedStreet,
+        watchedCity,
+        watchedProvince,
+        watchedCountry,
+        watchedPostalCode,
+      ),
+    [watchedStreet, watchedCity, watchedProvince, watchedCountry, watchedPostalCode],
+  )
+  const streetHasValue = Boolean(watchedStreet?.trim())
+  const shouldShowStreetWarning =
+    streetTouched && streetHasValue && streetDeduplication.hasDuplicates
+
+  useEffect(() => {
+    if (!streetTouched) return
+    if (!streetHasValue) return
+    void form.trigger('street')
+  }, [
+    streetTouched,
+    streetHasValue,
+    watchedStreet,
+    watchedCity,
+    watchedProvince,
+    watchedCountry,
+    watchedPostalCode,
+    form,
+  ])
+
+  const streetAdvisory = shouldShowStreetWarning
+    ? 'We’ll automatically remove duplicate city, province, country, or postal code details from this line in the preview.'
+    : null
 
   useEffect(() => {
     const suggestion = generateUniversityAcronym(watchedUniversityName || '')
@@ -268,6 +407,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
     }
     lastUsernameSuggestionRef.current = suggestion
   }, [watchedAcronym, watchedSchoolId, form])
+
+  const previewRowClass = 'flex items-start gap-4'
+  const previewTermClass = 'w-40 shrink-0 text-muted-foreground'
+  const previewDefinitionClass = 'min-w-0 break-words whitespace-normal text-sm text-foreground'
 
   const totalAttachmentSize = useMemo(
     () => attachments.reduce((sum, file) => sum + file.size, 0),
@@ -308,6 +451,11 @@ export default function RegisterUniversityRoute(): JSX.Element {
       setTurnstileToken(null)
       setTurnstileReset((value) => value + 1)
       redirectingRef.current = false
+      queryClient.setQueryData(STATUS_QUERY_KEY, {
+        allowed: false,
+        requestId: data.requestId,
+        status: 'submitted',
+      })
     },
     onError: (error) => {
       const message = resolveSubmissionErrorMessage(error)
@@ -473,12 +621,17 @@ export default function RegisterUniversityRoute(): JSX.Element {
     queryFn: getUniversityRegistrationStatus,
     retry: 1,
     retryDelay: () => STATUS_RETRY_DELAY_MS + Math.random() * STATUS_RETRY_DELAY_MS,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
   })
   const statusData = statusQuery.data
-  const statusLoading = statusQuery.isPending
+  const statusLoading = statusQuery.isPending || statusQuery.isFetching
   const statusError = statusQuery.isError
-  const blockingStatus = !statusError && statusData && statusData.allowed === false
+  const blockingStatus = statusData?.allowed === false
+  const cachedStatus = queryClient.getQueryData<{ allowed?: boolean }>(STATUS_QUERY_KEY)
+  const cachedBlockedDuringError = statusError && cachedStatus?.allowed === false
+  const hasSubmissionResult = Boolean(result)
   const countdownSeconds = Math.ceil(countdownMs / 1000)
   const progressValue = ((POST_SUBMIT_REDIRECT_MS - countdownMs) / POST_SUBMIT_REDIRECT_MS) * 100
 
@@ -524,7 +677,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
     }
   }, [blockingStatus])
 
-  if (statusLoading) {
+  if (!hasSubmissionResult && !blockingStatus && !cachedBlockedDuringError && statusLoading) {
     return (
       <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
         <div
@@ -538,7 +691,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
     )
   }
 
-  if (blockingStatus) {
+  if (!hasSubmissionResult && (blockingStatus || cachedBlockedDuringError)) {
     return (
       <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
         <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
@@ -564,7 +717,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
               request.
             </p>
           </div>
-          <div className="mt-8">
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button variant="outline" onClick={() => navigate({ to: publicPaths.contact })}>
+              Contact us
+            </Button>
             <Button onClick={() => navigate({ to: publicPaths.home })}>Understood</Button>
           </div>
         </div>
@@ -716,8 +872,19 @@ export default function RegisterUniversityRoute(): JSX.Element {
                               placeholder="123 University Ave"
                               autoComplete="street-address"
                               {...field}
+                              onBlur={() => {
+                                field.onBlur()
+                                if (!streetTouched) {
+                                  setStreetTouched(true)
+                                }
+                              }}
                             />
                           </FormControl>
+                          {streetAdvisory ? (
+                            <FormDescription className="text-amber-600">
+                              {streetAdvisory}
+                            </FormDescription>
+                          ) : null}
                           <FormMessage />
                         </FormItem>
                       )}
@@ -834,26 +1001,12 @@ export default function RegisterUniversityRoute(): JSX.Element {
               <section className="space-y-6">
                 <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
                   <div>
-                    <h2 className="text-lg font-semibold text-foreground">Registrant</h2>
+                    <h2 className="text-lg font-semibold text-foreground">Personal details</h2>
                     <p className="text-sm text-muted-foreground">
-                      Provide the details for the person submitting this request.
+                      Tell us who is submitting this request.
                     </p>
                   </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <FormField
-                      control={form.control}
-                      name="registrantSchoolId"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>School ID</FormLabel>
-                          <FormControl>
-                            <Input placeholder="e.g., 2025-ADM-001" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <div />
+                  <div className="grid gap-4 md:grid-cols-3">
                     <FormField
                       control={form.control}
                       name="registrantFirstName"
@@ -893,6 +1046,32 @@ export default function RegisterUniversityRoute(): JSX.Element {
                         </FormItem>
                       )}
                     />
+                    <FormField
+                      control={form.control}
+                      name="registrantSchoolId"
+                      render={({ field }) => (
+                        <FormItem className="md:col-span-3">
+                          <FormLabel>School ID</FormLabel>
+                          <FormControl>
+                            <Input placeholder="e.g., 2025-ADM-001" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                  <div>
+                    <h2 className="text-lg font-semibold text-foreground">
+                      Role and contact information
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      Share how they contribute and how we can reach them.
+                    </p>
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-2">
                     <FormField
                       control={form.control}
                       name="registrantJobTitle"
@@ -939,36 +1118,34 @@ export default function RegisterUniversityRoute(): JSX.Element {
                   <div>
                     <h2 className="text-lg font-semibold text-foreground">Account setup</h2>
                     <p className="text-sm text-muted-foreground">
-                      When approved, this registrant becomes the first university admin. We’ll
-                      suggest a username you can edit.
+                      When approved, this registrant becomes the first university admin. You can
+                      adjust the suggested username before creating the account.
                     </p>
                   </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <FormField
-                      control={form.control}
-                      name="registrantUsername"
-                      render={({ field }) => (
-                        <FormItem className="md:col-span-2">
-                          <FormLabel>Username</FormLabel>
-                          <FormControl>
-                            <Input
-                              placeholder="e.g., hvu-2025-adm001"
-                              {...field}
-                              onBlur={() => {
-                                field.onBlur()
-                                normalizeUsernameField()
-                              }}
-                            />
-                          </FormControl>
-                          <FormDescription>
-                            Lowercase letters, numbers, dots, and hyphens only. No leading or
-                            trailing dots/hyphens.
-                          </FormDescription>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
+                  <FormField
+                    control={form.control}
+                    name="registrantUsername"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Username</FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder="e.g., hvu-2025-adm001"
+                            {...field}
+                            onBlur={() => {
+                              field.onBlur()
+                              normalizeUsernameField()
+                            }}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          Lowercase letters, numbers, dots, and hyphens only. No leading or trailing
+                          dots/hyphens.
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
@@ -997,32 +1174,28 @@ export default function RegisterUniversityRoute(): JSX.Element {
                       <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
                         University
                       </h3>
-                      <dl className="mt-2 space-y-1 text-sm text-foreground">
-                        <div className="flex items-baseline gap-2">
-                          <dt className="w-40 text-muted-foreground">Name</dt>
-                          <dd>{form.getValues('universityName') || '—'}</dd>
-                        </div>
-                        <div className="flex items-baseline gap-2">
-                          <dt className="w-40 text-muted-foreground">Acronym</dt>
-                          <dd>{form.getValues('acronym') || '—'}</dd>
-                        </div>
-                        <div className="flex items-baseline gap-2">
-                          <dt className="w-40 text-muted-foreground">Website</dt>
-                          <dd>{form.getValues('website') || '—'}</dd>
-                        </div>
-                        <div className="flex items-baseline gap-2">
-                          <dt className="w-40 text-muted-foreground">Address</dt>
-                          <dd>
-                            {[
-                              form.getValues('street'),
-                              form.getValues('city'),
-                              form.getValues('province'),
-                              form.getValues('country'),
-                              form.getValues('postalCode'),
-                            ]
-                              .filter(Boolean)
-                              .join(', ') || '—'}
+                      <dl className="mt-2 space-y-2">
+                        <div className={previewRowClass}>
+                          <dt className={previewTermClass}>Name</dt>
+                          <dd className={previewDefinitionClass}>
+                            {form.getValues('universityName') || '—'}
                           </dd>
+                        </div>
+                        <div className={previewRowClass}>
+                          <dt className={previewTermClass}>Acronym</dt>
+                          <dd className={previewDefinitionClass}>
+                            {form.getValues('acronym') || '—'}
+                          </dd>
+                        </div>
+                        <div className={previewRowClass}>
+                          <dt className={previewTermClass}>Website</dt>
+                          <dd className={previewDefinitionClass}>
+                            {form.getValues('website') || '—'}
+                          </dd>
+                        </div>
+                        <div className={previewRowClass}>
+                          <dt className={previewTermClass}>Address</dt>
+                          <dd className={previewDefinitionClass}>{previewAddress || '—'}</dd>
                         </div>
                       </dl>
                     </div>
@@ -1030,10 +1203,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
                       <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
                         Registrant
                       </h3>
-                      <dl className="mt-2 space-y-1 text-sm text-foreground">
-                        <div className="flex items-baseline gap-2">
-                          <dt className="w-40 text-muted-foreground">Name</dt>
-                          <dd>
+                      <dl className="mt-2 space-y-2">
+                        <div className={previewRowClass}>
+                          <dt className={previewTermClass}>Name</dt>
+                          <dd className={previewDefinitionClass}>
                             {[
                               form.getValues('registrantFirstName'),
                               form.getValues('registrantMiddleName'),
@@ -1043,25 +1216,35 @@ export default function RegisterUniversityRoute(): JSX.Element {
                               .join(' ') || '—'}
                           </dd>
                         </div>
-                        <div className="flex items-baseline gap-2">
-                          <dt className="w-40 text-muted-foreground">Job title</dt>
-                          <dd>{form.getValues('registrantJobTitle') || '—'}</dd>
+                        <div className={previewRowClass}>
+                          <dt className={previewTermClass}>Job title</dt>
+                          <dd className={previewDefinitionClass}>
+                            {form.getValues('registrantJobTitle') || '—'}
+                          </dd>
                         </div>
-                        <div className="flex items-baseline gap-2">
-                          <dt className="w-40 text-muted-foreground">Email</dt>
-                          <dd>{form.getValues('registrantEmail') || '—'}</dd>
+                        <div className={previewRowClass}>
+                          <dt className={previewTermClass}>Email</dt>
+                          <dd className={previewDefinitionClass}>
+                            {form.getValues('registrantEmail') || '—'}
+                          </dd>
                         </div>
-                        <div className="flex items-baseline gap-2">
-                          <dt className="w-40 text-muted-foreground">Phone</dt>
-                          <dd>{form.getValues('registrantPhone') || '—'}</dd>
+                        <div className={previewRowClass}>
+                          <dt className={previewTermClass}>Phone</dt>
+                          <dd className={previewDefinitionClass}>
+                            {form.getValues('registrantPhone') || '—'}
+                          </dd>
                         </div>
-                        <div className="flex items-baseline gap-2">
-                          <dt className="w-40 text-muted-foreground">School ID</dt>
-                          <dd>{form.getValues('registrantSchoolId') || '—'}</dd>
+                        <div className={previewRowClass}>
+                          <dt className={previewTermClass}>School ID</dt>
+                          <dd className={previewDefinitionClass}>
+                            {form.getValues('registrantSchoolId') || '—'}
+                          </dd>
                         </div>
-                        <div className="flex items-baseline gap-2">
-                          <dt className="w-40 text-muted-foreground">Username</dt>
-                          <dd>{form.getValues('registrantUsername') || '—'}</dd>
+                        <div className={previewRowClass}>
+                          <dt className={previewTermClass}>Username</dt>
+                          <dd className={previewDefinitionClass}>
+                            {form.getValues('registrantUsername') || '—'}
+                          </dd>
                         </div>
                       </dl>
                     </div>
@@ -1082,21 +1265,22 @@ export default function RegisterUniversityRoute(): JSX.Element {
                   </div>
                 </div>
 
-                <section className="space-y-4">
+                <section className="space-y-3">
                   <FormField
                     control={form.control}
                     name="hasAuthority"
                     render={({ field }) => (
-                      <FormItem className="flex items-start gap-3">
+                      <FormItem className="flex items-start gap-3 text-sm text-foreground">
                         <FormControl>
                           <Checkbox
                             checked={field.value}
                             onChange={(event) => field.onChange(event.target.checked)}
                             ref={field.ref}
+                            className="mt-1 shrink-0"
                           />
                         </FormControl>
-                        <div className="space-y-1 leading-none">
-                          <FormLabel className="font-medium">
+                        <div className="space-y-1 leading-relaxed">
+                          <FormLabel className="font-medium leading-relaxed text-foreground">
                             I confirm that I am authorized to submit this registration on behalf of
                             my university, and I understand the repercussions of an illegitimate
                             request.
@@ -1110,16 +1294,17 @@ export default function RegisterUniversityRoute(): JSX.Element {
                     control={form.control}
                     name="acceptedTerms"
                     render={({ field }) => (
-                      <FormItem className="flex items-start gap-3">
+                      <FormItem className="flex items-start gap-3 text-sm text-foreground">
                         <FormControl>
                           <Checkbox
                             checked={field.value}
                             onChange={(event) => field.onChange(event.target.checked)}
                             ref={field.ref}
+                            className="mt-1 shrink-0"
                           />
                         </FormControl>
-                        <div className="space-y-1 leading-none">
-                          <FormLabel className="font-medium">
+                        <div className="space-y-1 leading-relaxed">
+                          <FormLabel className="font-medium leading-relaxed text-foreground">
                             I have read and agreed to Proficiency’s{' '}
                             <button
                               type="button"
@@ -1201,7 +1386,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
               {countdownSeconds === 1 ? '' : 's'}.
             </p>
           </div>
-          <DialogFooter>
+          <DialogFooter className="flex flex-wrap gap-3">
+            <Button variant="outline" onClick={() => navigate({ to: publicPaths.contact })}>
+              Contact us
+            </Button>
             <Button onClick={handleRedirectHome}>Go to Home now</Button>
           </DialogFooter>
         </DialogContent>
