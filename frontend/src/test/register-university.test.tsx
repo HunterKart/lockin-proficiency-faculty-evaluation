@@ -227,6 +227,252 @@ describe('Public university registration wizard', () => {
     }
   })
 
+  it('blocks immediately after submission when returning to the route', async () => {
+    const submissionSpy = vi.fn()
+
+    server.use(
+      http.post(`${API_BASE}/api/v1/public/university-registration`, async ({ request }) => {
+        const formData = await request.formData()
+        submissionSpy(Object.fromEntries(formData.entries()))
+        return HttpResponse.json(
+          {
+            requestId: 555,
+            status: 'submitted',
+            reviewEta: 'within two to three business days',
+          },
+          { status: 201 },
+        )
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    await fillStepTwo(user)
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: /I confirm that I am authorized/i,
+      }),
+    )
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: /terms and conditions/i,
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /Submit for review/i }))
+    await screen.findByText(/Thank you for submitting your registration/i)
+
+    await waitFor(() => expect(submissionSpy).toHaveBeenCalledTimes(1))
+
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitFor(() =>
+      expect(screen.getByText(/We already have your registration/i)).toBeInTheDocument(),
+    )
+    await waitFor(() => expect(screen.getByText(/#555/)).toBeInTheDocument())
+    const contactButton = screen.getByRole('button', { name: /Contact us/i })
+    await user.click(contactButton)
+    expect(navigateMock).toHaveBeenCalledWith({ to: publicPaths.contact })
+  })
+
+  it('keeps blocking state even when status checks fail after submission', async () => {
+    const submissionSpy = vi.fn()
+
+    server.use(
+      http.post(`${API_BASE}/api/v1/public/university-registration`, async ({ request }) => {
+        const formData = await request.formData()
+        submissionSpy(Object.fromEntries(formData.entries()))
+        return HttpResponse.json(
+          {
+            requestId: 777,
+            status: 'submitted',
+            reviewEta: 'within two to three business days',
+          },
+          { status: 201 },
+        )
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    await fillStepTwo(user)
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+    await user.click(screen.getByRole('checkbox', { name: /authorized/i }))
+    await user.click(screen.getByRole('checkbox', { name: /terms and conditions/i }))
+    await user.click(screen.getByRole('button', { name: /Submit for review/i }))
+
+    await waitFor(() => expect(submissionSpy).toHaveBeenCalledTimes(1))
+
+    server.use(
+      http.get(`${API_BASE}/api/v1/public/university-registration/status`, () =>
+        HttpResponse.json({ error: { message: 'oops' } }, { status: 500 }),
+      ),
+    )
+
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitFor(() =>
+      expect(screen.getByText(/We already have your registration/i)).toBeInTheDocument(),
+    )
+    expect(screen.getByText(/#777/)).toBeInTheDocument()
+  })
+
+  it('offers a Contact us action in the post-submission dialog', async () => {
+    const submissionSpy = vi.fn()
+
+    server.use(
+      http.post(`${API_BASE}/api/v1/public/university-registration`, async ({ request }) => {
+        const formData = await request.formData()
+        submissionSpy(Object.fromEntries(formData.entries()))
+        return HttpResponse.json(
+          {
+            requestId: 1001,
+            status: 'submitted',
+            reviewEta: 'within two to three business days',
+          },
+          { status: 201 },
+        )
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    await fillStepTwo(user)
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+    await user.click(screen.getByRole('checkbox', { name: /authorized/i }))
+    await user.click(screen.getByRole('checkbox', { name: /terms and conditions/i }))
+    await user.click(screen.getByRole('button', { name: /Submit for review/i }))
+
+    await waitFor(() => expect(submissionSpy).toHaveBeenCalledTimes(1))
+    const dialogContactButton = await screen.findByRole('button', { name: /Contact us/i })
+    await user.click(dialogContactButton)
+    expect(navigateMock).toHaveBeenCalledWith({ to: publicPaths.contact })
+  })
+
+  it('warns when street duplicates other address fields and cleans the preview', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+
+    await user.type(screen.getByLabelText(/University name/i), 'Example University of Learning')
+    await user.type(screen.getByLabelText(/Official website/i), 'example.edu')
+    const streetInput = screen.getByLabelText(/Street address/i)
+    await user.type(streetInput, 'Camino Vicinal St, Mandaue City, 6014, Cebu')
+    fireEvent.blur(streetInput)
+    await user.type(screen.getByLabelText(/^City$/i), 'Mandaue City')
+    await user.type(screen.getByLabelText(/Province/i), 'Cebu City')
+    await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
+    await user.type(screen.getByLabelText(/Postal code/i), '6014')
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          /We’ll automatically remove duplicate city, province, country, or postal code details/i,
+        ),
+      ).toBeInTheDocument(),
+    )
+
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    await fillStepTwo(user)
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+
+    expect(
+      screen.getByText('Camino Vicinal St, Cebu, Mandaue City, Cebu City, Philippines, 6014'),
+    ).toBeInTheDocument()
+  })
+
+  it('does not warn when street contains unique content or embedded postal numbers', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+
+    await user.type(screen.getByLabelText(/University name/i), 'Sample University')
+    await user.type(screen.getByLabelText(/Street address/i), '123 Example Blvd Unit 6014A')
+    const streetInput = screen.getByLabelText(/Street address/i)
+    fireEvent.blur(streetInput)
+    await user.type(screen.getByLabelText(/^City$/i), 'Metro City')
+    await user.type(screen.getByLabelText(/Province/i), 'Central Province')
+    await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
+    await user.type(screen.getByLabelText(/Postal code/i), '6014')
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          /We’ll automatically remove duplicate city, province, country, or postal code details/i,
+        ),
+      ).not.toBeInTheDocument(),
+    )
+  })
+
+  it('keeps preview labels aligned and values wrapping with long strings', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+
+    const longWebsite =
+      'https://example-university-with-a-very-long-domain-name-and-path.edu/admissions/2025/apply-now'
+    await user.type(screen.getByLabelText(/University name/i), 'Wide Horizon University')
+    await user.type(screen.getByLabelText(/Official website/i), longWebsite)
+    await user.type(screen.getByLabelText(/Street address/i), '123 Heritage Blvd')
+    await user.type(screen.getByLabelText(/^City$/i), 'Lakeside City')
+    await user.type(screen.getByLabelText(/Province/i), 'North Province')
+    await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
+    await user.type(screen.getByLabelText(/Postal code/i), '6100')
+
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    await fillStepTwo(user)
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+
+    const websiteValue = screen.getByText(longWebsite)
+    const websiteContainer = websiteValue.closest('dd')
+    expect(websiteContainer).toHaveClass('break-words')
+    const label = screen.getByText(/^Website$/i)
+    expect(label).toHaveClass('w-40')
+  })
+
+  it('keeps checkbox labels clickable and consistent', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    await fillStepTwo(user)
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+
+    const authorityCheckbox = screen.getByRole('checkbox', {
+      name: /I confirm that I am authorized/i,
+    }) as HTMLInputElement
+    const authorityLabel = screen.getByText(/I confirm that I am authorized/i)
+    expect(authorityCheckbox).not.toBeChecked()
+    await user.click(authorityLabel)
+    expect(authorityCheckbox).toBeChecked()
+
+    const termsCheckbox = screen.getByRole('checkbox', {
+      name: /I have read and agreed/i,
+    }) as HTMLInputElement
+    const termsLabel = screen.getByText(/I have read and agreed to Proficiency’s/i)
+    expect(termsCheckbox).not.toBeChecked()
+    await user.click(termsLabel)
+    expect(termsCheckbox).toBeChecked()
+  })
+
   it('allows users to go home immediately from the confirmation modal', async () => {
     server.use(
       http.post(`${API_BASE}/api/v1/public/university-registration`, () =>
@@ -307,7 +553,7 @@ describe('Public university registration wizard', () => {
 
     await fillStepOne(user)
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
-    expect(screen.getByRole('heading', { level: 2, name: /Registrant/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: /Personal details/i })).toBeInTheDocument()
 
     view.unmount()
 
@@ -344,6 +590,23 @@ describe('Public university registration wizard', () => {
     sessionGet.mockRestore()
     sessionSet.mockRestore()
     sessionRemove.mockRestore()
+  })
+
+  it('organizes step two into personal, role/contact, and account sections', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+
+    expect(screen.getByRole('heading', { level: 2, name: /Personal details/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { level: 2, name: /Role and contact information/i }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: /Account setup/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Review details/i })).toBeInTheDocument()
   })
 
   it('shows friendly validation messages for email and username', async () => {
