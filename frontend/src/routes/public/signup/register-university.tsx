@@ -1,5 +1,6 @@
-import type { ChangeEvent, JSX } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { JSX } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useId } from 'react'
+import axios from 'axios'
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
@@ -11,6 +12,7 @@ import { submitUniversityRegistration } from '@/api/public'
 import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import TermsModal from '@/components/legal/TermsModal'
 import { AuthShell } from '@/components/layout/AuthShell'
+import { Dropzone } from '@/components/form/Dropzone'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -23,7 +25,6 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { publicPaths } from '@/routes/paths'
 import {
   generateUniversityAcronym,
@@ -31,9 +32,9 @@ import {
   sanitizeUsernameInput,
 } from '@/lib/strings/acronym'
 import { normalizeWebsiteInput } from '@/lib/urls'
+import { optionalTextField, requiredTextField } from '@/lib/validation'
 import { toast } from 'sonner'
 
-const STORAGE_KEY = 'register-university-draft-v1'
 const MAX_ATTACHMENTS = 5
 const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024
 const MAX_TOTAL_SIZE = 15 * 1024 * 1024
@@ -43,6 +44,8 @@ const ALLOWED_TYPES = new Set([
   'image/jpeg',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ])
+const ALLOWED_EXTENSIONS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.docx'])
+const ACCEPTED_FILE_TYPES = [...ALLOWED_TYPES, ...ALLOWED_EXTENSIONS].join(',')
 
 const rawSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
 const SITE_KEY = rawSiteKey && rawSiteKey !== 'undefined' ? rawSiteKey : undefined
@@ -79,52 +82,44 @@ const websiteSchema = z
   )
 
 const registrationSchema = z.object({
-  universityName: z
-    .string({ message: 'University name is required.' })
-    .min(2, 'University name is required.')
-    .max(255),
-  acronym: z
-    .string({ message: 'Acronym is required.' })
-    .min(2, 'Acronym should be at least 2 characters.')
-    .max(30),
+  universityName: requiredTextField({
+    fieldLabel: 'University name',
+    minLength: 2,
+    maxLength: 255,
+  }),
+  acronym: requiredTextField({ fieldLabel: 'Acronym', minLength: 2, maxLength: 30 }),
   website: websiteSchema,
-  street: z.string({ message: 'Street address is required.' }).min(2).max(255),
-  city: z.string({ message: 'City is required.' }).min(2).max(100),
-  province: z.string({ message: 'Province is required.' }).min(2).max(100),
-  country: z.string({ message: 'Country is required.' }).min(2).max(100),
-  postalCode: z
-    .string({ message: 'Postal code is required.' })
-    .min(2, 'Postal code is required.')
-    .max(20, 'Postal code must be 20 characters or fewer.'),
-  registrantSchoolId: z
-    .string({ message: 'School ID is required.' })
-    .min(2, 'School ID is required.')
-    .max(100, 'School ID must be 100 characters or fewer.'),
-  registrantFirstName: z
-    .string({ message: 'First name is required.' })
-    .min(2, 'First name must be at least 2 characters.')
-    .max(100),
-  registrantMiddleName: z.string().max(100).optional().or(z.literal('')),
-  registrantLastName: z
-    .string({ message: 'Last name is required.' })
-    .min(2, 'Last name must be at least 2 characters.')
-    .max(100),
-  registrantJobTitle: z
-    .string({ message: 'Job title is required.' })
-    .min(2, 'Job title must be at least 2 characters.')
-    .max(150),
-  registrantEmail: z
-    .string({ message: 'Email is required.' })
-    .email('Enter a valid email address.'),
-  registrantPhone: z.string().max(30).optional().or(z.literal('')),
-  registrantUsername: z
-    .string({ message: 'Username is required.' })
-    .min(3, 'Username must be at least 3 characters.')
-    .max(50, 'Username must be 50 characters or fewer.')
-    .refine((value) => usernamePattern.test(value), {
-      message:
-        'Use lowercase letters, numbers, dots, and hyphens only (no leading/trailing dots or hyphens).',
-    }),
+  street: requiredTextField({ fieldLabel: 'Street address', minLength: 2, maxLength: 255 }),
+  city: requiredTextField({ fieldLabel: 'City', minLength: 2, maxLength: 100 }),
+  province: requiredTextField({ fieldLabel: 'Province', minLength: 2, maxLength: 100 }),
+  country: requiredTextField({ fieldLabel: 'Country', minLength: 2, maxLength: 100 }),
+  postalCode: requiredTextField({
+    fieldLabel: 'Postal code',
+    minLength: 2,
+    maxLength: 20,
+    minMessage: 'Postal code must be at least 2 characters.',
+  }),
+  registrantSchoolId: requiredTextField({ fieldLabel: 'School ID', minLength: 2, maxLength: 100 }),
+  registrantFirstName: requiredTextField({
+    fieldLabel: 'First name',
+    minLength: 2,
+    maxLength: 100,
+  }),
+  registrantMiddleName: optionalTextField({ fieldLabel: 'Middle name', maxLength: 100 }),
+  registrantLastName: requiredTextField({ fieldLabel: 'Last name', minLength: 2, maxLength: 100 }),
+  registrantJobTitle: requiredTextField({ fieldLabel: 'Job title', minLength: 2, maxLength: 150 }),
+  registrantEmail: requiredTextField({ fieldLabel: 'Work email', maxLength: 255 }).email(
+    'Enter a valid email address.',
+  ),
+  registrantPhone: optionalTextField({ fieldLabel: 'Contact phone', maxLength: 30 }),
+  registrantUsername: requiredTextField({
+    fieldLabel: 'Username',
+    minLength: 3,
+    maxLength: 50,
+  }).refine((value) => usernamePattern.test(value), {
+    message:
+      'Use lowercase letters, numbers, dots, and hyphens only. Don’t start or end with a dot or hyphen.',
+  }),
   hasAuthority: z.boolean().refine((value) => value === true, {
     message: 'Please confirm you are authorized to submit on behalf of the university.',
   }),
@@ -187,6 +182,14 @@ const stepFields: Record<WizardStep, (keyof RegistrationFormValues)[]> = {
   3: ['hasAuthority', 'acceptedTerms'],
 }
 
+const wizardFieldOrder: (keyof RegistrationFormValues)[] = [
+  ...stepFields[1],
+  ...stepFields[2],
+  ...stepFields[3],
+]
+
+const DEFAULT_SUBMIT_ERROR = 'We couldn’t submit your registration. Please try again.'
+
 export default function RegisterUniversityRoute(): JSX.Element {
   const navigate = useNavigate()
   const routerState = useRouterState()
@@ -218,38 +221,11 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const [turnstileReset, setTurnstileReset] = useState(0)
   const lastAcronymSuggestionRef = useRef('')
   const lastUsernameSuggestionRef = useRef('')
-  const draftHydratedRef = useRef(false)
+  const dropzoneInputId = useId()
 
-  const watchedValues = useWatch({ control: form.control })
   const watchedUniversityName = useWatch({ control: form.control, name: 'universityName' })
   const watchedAcronym = useWatch({ control: form.control, name: 'acronym' })
   const watchedSchoolId = useWatch({ control: form.control, name: 'registrantSchoolId' })
-
-  useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(STORAGE_KEY)
-      if (stored) {
-        const parsed = JSON.parse(stored)
-        form.reset({ ...defaultValues, ...parsed })
-      }
-    } catch {
-      window.localStorage.removeItem(STORAGE_KEY)
-    } finally {
-      draftHydratedRef.current = true
-    }
-  }, [form])
-
-  useEffect(() => {
-    if (!draftHydratedRef.current) return
-    const handle = window.setTimeout(() => {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(form.getValues()))
-      } catch {
-        // ignore quota errors
-      }
-    }, 500)
-    return () => window.clearTimeout(handle)
-  }, [watchedValues, form])
 
   useEffect(() => {
     const suggestion = generateUniversityAcronym(watchedUniversityName || '')
@@ -282,6 +258,30 @@ export default function RegisterUniversityRoute(): JSX.Element {
     [attachments],
   )
 
+  const focusFirstInvalidField = useCallback(() => {
+    const errors = form.formState.errors
+    for (const fieldName of wizardFieldOrder) {
+      if (errors[fieldName]) {
+        form.setFocus(fieldName)
+        break
+      }
+    }
+  }, [form])
+
+  const resolveSubmissionErrorMessage = useCallback((error: unknown): string => {
+    if (axios.isAxiosError(error) && error.response?.data) {
+      const data = error.response.data as {
+        error?: { message?: string }
+        message?: string
+      }
+      const serverMessage = data?.error?.message ?? data?.message
+      if (typeof serverMessage === 'string' && serverMessage.trim().length > 0) {
+        return serverMessage.trim()
+      }
+    }
+    return DEFAULT_SUBMIT_ERROR
+  }, [])
+
   const registrationMutation = useMutation({
     mutationFn: submitUniversityRegistration,
     onSuccess: (data) => {
@@ -291,57 +291,76 @@ export default function RegisterUniversityRoute(): JSX.Element {
       setAttachmentError(null)
       setTurnstileToken(null)
       setTurnstileReset((value) => value + 1)
-      window.localStorage.removeItem(STORAGE_KEY)
       form.reset(defaultValues)
       setStep(1)
     },
-    onError: () => {
-      toast.error('We could not submit your request. Please try again.')
+    onError: (error) => {
+      const message = resolveSubmissionErrorMessage(error)
+      setFormError(message)
+      toast.error('We couldn’t submit your registration. See details above.')
       setTurnstileToken(null)
       setTurnstileReset((value) => value + 1)
     },
   })
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? [])
-    if (files.length === 0) return
+  const addFiles = useCallback(
+    (files: File[]) => {
+      if (files.length === 0) return
 
-    let next = [...attachments]
-    let error: string | null = null
+      let next = [...attachments]
+      let error: string | null = null
 
-    for (const file of files) {
-      if (!ALLOWED_TYPES.has(file.type)) {
-        error = 'Attachments must be PDF, PNG, JPEG, or DOCX files.'
-        if (file.name.toLowerCase().endsWith('.doc')) {
+      const getExtension = (file: File): string => {
+        const match = file.name.toLowerCase().match(/\.[^.]+$/)
+        return match ? match[0] : ''
+      }
+
+      for (const file of files) {
+        const type = (file.type || '').toLowerCase()
+        const extension = getExtension(file)
+
+        if (extension === '.doc' || type === 'application/msword') {
           error = 'Please upload a .docx file instead of .doc.'
+          break
         }
-        break
-      }
-      if (file.size > MAX_ATTACHMENT_SIZE) {
-        error = 'Each attachment must be 5 MB or less.'
-        break
-      }
-      if (next.length >= MAX_ATTACHMENTS) {
-        error = `You can upload up to ${MAX_ATTACHMENTS} attachments.`
-        break
-      }
-      next = [...next, file]
-    }
 
-    if (!error && next.reduce((sum, file) => sum + file.size, 0) > MAX_TOTAL_SIZE) {
-      error = 'Combined attachment size must not exceed 15 MB.'
-    }
+        const meetsType = ALLOWED_TYPES.has(type)
+        const meetsExtension = ALLOWED_EXTENSIONS.has(extension)
+        if (!meetsType && !meetsExtension) {
+          error = 'Attachments must be PDF, PNG, JPEG, or DOCX files.'
+          break
+        }
 
-    if (error) {
-      setAttachmentError(error)
-      event.target.value = ''
-      return
-    }
+        if (file.size > MAX_ATTACHMENT_SIZE) {
+          error = 'Each attachment must be 5 MB or less.'
+          break
+        }
 
-    setAttachments(next)
-    setAttachmentError(null)
-    event.target.value = ''
-  }
+        if (next.length >= MAX_ATTACHMENTS) {
+          error = `You can upload up to ${MAX_ATTACHMENTS} attachments.`
+          break
+        }
+
+        next = [...next, file]
+      }
+
+      if (!error) {
+        const totalSize = next.reduce((sum, file) => sum + file.size, 0)
+        if (totalSize > MAX_TOTAL_SIZE) {
+          error = 'Combined attachment size must not exceed 15 MB.'
+        }
+      }
+
+      if (error) {
+        setAttachmentError(error)
+        return
+      }
+
+      setAttachments(next)
+      setAttachmentError(null)
+    },
+    [attachments],
+  )
 
   const removeAttachment = (index: number) => {
     setAttachments((prev) => prev.filter((_, idx) => idx !== index))
@@ -353,13 +372,13 @@ export default function RegisterUniversityRoute(): JSX.Element {
       setFormError(null)
       return
     }
-    const valid = await form.trigger(stepFields[step])
+    const valid = await form.trigger(stepFields[step], { shouldFocus: true })
     if (valid) {
       setStep(nextStep)
       setFormError(null)
-    } else {
-      setFormError('Please complete the required fields highlighted below before continuing.')
+      return
     }
+    setFormError('Please complete the required fields highlighted below before continuing.')
   }
 
   const normalizeWebsiteField = () => {
@@ -420,11 +439,16 @@ export default function RegisterUniversityRoute(): JSX.Element {
       formData.append('attachments', file)
     })
 
-    await registrationMutation.mutateAsync(formData)
+    try {
+      await registrationMutation.mutateAsync(formData)
+    } catch {
+      // handled via onError
+    }
   }
 
   const handleInvalidSubmit = () => {
     setFormError('Please complete the required fields highlighted below before submitting.')
+    focusFirstInvalidField()
   }
 
   const onSubmit = form.handleSubmit(handleValidSubmit, handleInvalidSubmit)
@@ -479,6 +503,11 @@ export default function RegisterUniversityRoute(): JSX.Element {
                 {formError}
               </div>
             ) : null}
+
+            <p className="rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+              Your entries are not saved. If you refresh or leave this page, you will lose your
+              changes.
+            </p>
 
             {step === 1 ? (
               <section className="space-y-6">
@@ -621,22 +650,23 @@ export default function RegisterUniversityRoute(): JSX.Element {
                 </div>
 
                 <section className="space-y-3">
-                  <Label htmlFor="attachments">Supporting documents</Label>
-                  <p className="text-sm text-muted-foreground">
-                    Upload accreditation certificates or proof of affiliation. PDFs, PNG/JPEG
-                    images, and DOCX files are supported. Maximum of five files (5 MB each, 15 MB
-                    total). Attachments will reset if you refresh this page.
-                  </p>
-                  <Input
-                    id="attachments"
-                    type="file"
+                  <Dropzone
+                    id={dropzoneInputId}
+                    label="Supporting documents"
+                    description="Upload accreditation certificates or proof of affiliation. PDFs, PNG/JPEG images, and DOCX files are supported. Maximum of five files (5 MB each, 15 MB total). Attachments reset if you refresh this page."
+                    accept={ACCEPTED_FILE_TYPES}
                     multiple
-                    onChange={handleFileChange}
-                    accept={Array.from(ALLOWED_TYPES).join(',')}
+                    onFiles={addFiles}
                   />
                   {attachmentError ? (
-                    <p className="text-sm text-destructive">{attachmentError}</p>
-                  ) : null}
+                    <p className="text-sm text-destructive" role="alert" aria-live="assertive">
+                      {attachmentError}
+                    </p>
+                  ) : (
+                    <span className="sr-only" aria-live="polite">
+                      No attachment issues.
+                    </span>
+                  )}
                   {attachments.length > 0 ? (
                     <ul className="space-y-1 text-sm text-muted-foreground">
                       {attachments.map((file, index) => (

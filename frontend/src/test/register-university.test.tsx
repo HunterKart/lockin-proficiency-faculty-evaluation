@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 
 import { http, HttpResponse } from 'msw'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -68,6 +68,66 @@ describe('Public university registration wizard', () => {
     clearCacheMock.mockClear()
     routerStateMock.location.state = undefined
     window.localStorage.clear()
+  })
+
+  it('shows the persistence notice on every step', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    const noticeText = /Your entries are not saved/i
+    expect(screen.getByText(noticeText)).toBeInTheDocument()
+
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    expect(screen.getByText(noticeText)).toBeInTheDocument()
+  })
+
+  it('focuses the first invalid field when attempting to continue with errors', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    const universityInput = screen.getByLabelText(/University name/i)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+
+    await waitFor(() => expect(universityInput).toHaveFocus())
+  })
+
+  it('shows friendly messages for short university names and long postal codes', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await user.type(screen.getByLabelText(/University name/i), 'A')
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    expect(
+      await screen.findByText(/University name must be at least 2 characters/i),
+    ).toBeInTheDocument()
+
+    await user.clear(screen.getByLabelText(/University name/i))
+    await user.type(screen.getByLabelText(/University name/i), 'Example University of Learning')
+    await user.type(screen.getByLabelText(/Street address/i), '123 Example Street')
+    await user.type(screen.getByLabelText(/^City$/i), 'Metro City')
+    await user.type(screen.getByLabelText(/Province/i), 'Cebu')
+    await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
+    const postalField = screen.getByLabelText(/Postal code/i)
+    await user.clear(postalField)
+    await user.type(postalField, '123456789012345678901')
+
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    expect(
+      await screen.findByText(/Postal code must be 20 characters or fewer/i),
+    ).toBeInTheDocument()
+  })
+
+  it('retains values while navigating between steps in a single visit', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    const [stepOneButton] = screen.getAllByRole('button', { name: /University details/i })
+    await user.click(stepOneButton)
+
+    expect(screen.getByLabelText(/University name/i)).toHaveValue('Example University of Learning')
   })
 
   it('prevents moving to the next step until required fields are filled', async () => {
@@ -169,5 +229,147 @@ describe('Public university registration wizard', () => {
 
     historyBackSpy.mockRestore()
     historyLengthSpy.mockRestore()
+  })
+
+  it('resets the wizard when remounting the route', async () => {
+    const user = userEvent.setup()
+    const view = renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    expect(screen.getByRole('heading', { level: 2, name: /Registrant/i })).toBeInTheDocument()
+
+    view.unmount()
+
+    renderWithQueryClient(<RegisterUniversityRoute />)
+    expect(screen.getByLabelText(/University name/i)).toHaveValue('')
+    expect(screen.getByRole('heading', { level: 2, name: /University/i })).toBeInTheDocument()
+  })
+
+  it('never touches localStorage or sessionStorage during normal usage', async () => {
+    const user = userEvent.setup()
+    const localGet = vi.spyOn(window.localStorage, 'getItem')
+    const localSet = vi.spyOn(window.localStorage, 'setItem')
+    const localRemove = vi.spyOn(window.localStorage, 'removeItem')
+    const sessionGet = vi.spyOn(window.sessionStorage, 'getItem')
+    const sessionSet = vi.spyOn(window.sessionStorage, 'setItem')
+    const sessionRemove = vi.spyOn(window.sessionStorage, 'removeItem')
+
+    renderWithQueryClient(<RegisterUniversityRoute />)
+    await user.type(screen.getByLabelText(/University name/i), 'Sample University')
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+
+    expect(localGet).not.toHaveBeenCalled()
+    expect(localSet).not.toHaveBeenCalled()
+    expect(localRemove).not.toHaveBeenCalled()
+    expect(sessionGet).not.toHaveBeenCalled()
+    expect(sessionSet).not.toHaveBeenCalled()
+    expect(sessionRemove).not.toHaveBeenCalled()
+
+    localGet.mockRestore()
+    localSet.mockRestore()
+    localRemove.mockRestore()
+    sessionGet.mockRestore()
+    sessionSet.mockRestore()
+    sessionRemove.mockRestore()
+  })
+
+  it('shows friendly validation messages for email and username', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    await fillStepTwo(user)
+
+    const emailField = screen.getByLabelText(/Work email/i)
+    await user.clear(emailField)
+    await user.type(emailField, 'alex.rivera@')
+
+    const usernameField = screen.getByLabelText(/^Username/i)
+    await user.clear(usernameField)
+    await user.type(usernameField, '.invalid-user')
+
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+
+    expect(await screen.findByText(/Enter a valid email address/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Use lowercase letters, numbers, dots, and hyphens only/i),
+    ).toBeInTheDocument()
+  })
+
+  it('displays backend error messages in the banner when submission fails', async () => {
+    server.use(
+      http.post(`${API_BASE}/api/v1/public/university-registration`, () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'ATTACHMENT_REQUIRED',
+              message: 'Please upload at least one supporting document.',
+            },
+            requestId: 'test-request',
+          },
+          { status: 400 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    await fillStepTwo(user)
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: /I confirm that I am authorized/i,
+      }),
+    )
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: /terms and conditions/i,
+      }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /Submit for review/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/Please upload at least one supporting document/i)
+  })
+
+  it('adds attachments through the dropzone input', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    const dropzoneInput = screen.getByTestId('dropzone-input') as HTMLInputElement
+    const pdfFile = new File(['hello'], 'proof.pdf', { type: 'application/pdf' })
+
+    await user.upload(dropzoneInput, pdfFile)
+
+    expect(screen.getByText(/proof.pdf/i)).toBeInTheDocument()
+  })
+
+  it('rejects unsupported files and announces an error', async () => {
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    const dropzoneInput = screen.getByTestId('dropzone-input') as HTMLInputElement
+    const invalidFile = new File(['oops'], 'document.doc', { type: 'application/msword' })
+
+    fireEvent.change(dropzoneInput, { target: { files: [invalidFile] } })
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/Please upload a .docx file instead of .doc/i)
+  })
+
+  it('toggles active state on drag events', () => {
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    const dropzone = screen.getByRole('button', { name: /Supporting documents/i })
+    fireEvent.dragEnter(dropzone, { dataTransfer: { files: [] } })
+    expect(dropzone).toHaveAttribute('data-state', 'active')
+    fireEvent.dragLeave(dropzone, { dataTransfer: { files: [] } })
+    expect(dropzone).toHaveAttribute('data-state', 'idle')
   })
 })
