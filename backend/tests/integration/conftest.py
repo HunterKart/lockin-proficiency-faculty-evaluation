@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from app.models.geo import City, Country, State
 from app.models.role import Role, RoleName
 from app.models.university import University
 from app.models.user import User, UserStatus
@@ -9,6 +10,97 @@ from fastapi_users.password import PasswordHelper
 from sqlalchemy.ext.asyncio import AsyncSession
 
 password_helper = PasswordHelper()
+
+
+@pytest.fixture
+async def geo_reference_records(db_session: AsyncSession) -> dict[str, dict[str, int | str]]:
+    philippines = Country(id=608, name='Philippines', iso2='PH')
+    singapore = Country(id=702, name='Singapore', iso2='SG')
+    db_session.add_all([philippines, singapore])
+    await db_session.flush()
+
+    cebu = State(id=1607, name='Cebu', country_id=philippines.id, country_code='PH', iso2='CEB')
+    metro_manila = State(
+        id=1608,
+        name='Metro Manila',
+        country_id=philippines.id,
+        country_code='PH',
+        iso2='MM',
+    )
+    empty_state = State(
+        id=1609,
+        name='No City State',
+        country_id=philippines.id,
+        country_code='PH',
+        iso2='NCS',
+    )
+    db_session.add_all([cebu, metro_manila, empty_state])
+    await db_session.flush()
+
+    db_session.add_all(
+        [
+            City(
+                id=1001,
+                name='Mandaue City',
+                state_id=cebu.id,
+                state_code=cebu.iso2,
+                country_id=philippines.id,
+                country_code='PH',
+            ),
+            City(
+                id=1002,
+                name='Cebu City',
+                state_id=cebu.id,
+                state_code=cebu.iso2,
+                country_id=philippines.id,
+                country_code='PH',
+            ),
+            City(
+                id=1003,
+                name='Quezon City',
+                state_id=metro_manila.id,
+                state_code=metro_manila.iso2,
+                country_id=philippines.id,
+                country_code='PH',
+            ),
+            City(
+                id=1004,
+                name='Makati',
+                state_id=metro_manila.id,
+                state_code=metro_manila.iso2,
+                country_id=philippines.id,
+                country_code='PH',
+            ),
+            City(
+                id=2001,
+                name='Singapore',
+                state_id=None,
+                state_code=None,
+                country_id=singapore.id,
+                country_code='SG',
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    return {
+        'countries': {
+            'ph': {'id': philippines.id, 'iso': philippines.iso2},
+            'sg': {'id': singapore.id, 'iso': singapore.iso2},
+        },
+        'states': {
+            'cebu': {'id': cebu.id, 'iso': cebu.iso2},
+            'metro_manila': {'id': metro_manila.id, 'iso': metro_manila.iso2},
+            'empty': {'id': empty_state.id, 'iso': empty_state.iso2},
+        },
+        'cities': {
+            'mandaue': {'id': 1001, 'state': 'cebu'},
+            'cebu_city': {'id': 1002, 'state': 'cebu'},
+            'quezon': {'id': 1003, 'state': 'metro_manila'},
+            'makati': {'id': 1004, 'state': 'metro_manila'},
+            'singapore': {'id': 2001, 'state': None},
+        },
+    }
 
 
 @pytest.fixture

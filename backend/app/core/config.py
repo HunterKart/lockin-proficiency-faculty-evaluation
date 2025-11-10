@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60
     rate_limit: str = '100/minute'
     public_contact_rate_limit: str = '5/minute'
+    geo_reference_rate_limit: str = '300/minute'
     registration_public_submission_rate_limit: str = '5/hour'
     auth_login_rate_limit: str = '10/minute'
     auth_forgot_password_rate_limit: str = '5/minute'

@@ -12,6 +12,7 @@ import pytest
 import pytest_asyncio
 from fastapi_users.authentication import JWTStrategy
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -66,6 +67,61 @@ from app.services.security.verification_provider import (  # noqa: E402
 from ._sqlite_utils import drop_all_tables  # noqa: E402
 
 HARD_LOCK_AFTER = len(THROTTLE_LADDER) + 1
+
+
+def _create_geo_reference_tables(connection) -> None:
+    connection.execute(
+        text(
+            """
+            CREATE TABLE IF NOT EXISTS countries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name VARCHAR(191) NOT NULL,
+                iso2 CHAR(2),
+                iso3 CHAR(3),
+                numeric_code CHAR(3),
+                phonecode VARCHAR(32),
+                created_at TIMESTAMP NULL,
+                updated_at TIMESTAMP NULL
+            )
+            """
+        )
+    )
+    connection.execute(
+        text(
+            """
+            CREATE TABLE IF NOT EXISTS states (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name VARCHAR(255) NOT NULL,
+                country_id INTEGER NOT NULL,
+                country_code CHAR(2) NOT NULL,
+                iso2 VARCHAR(255),
+                created_at TIMESTAMP NULL,
+                updated_at TIMESTAMP NULL,
+                FOREIGN KEY(country_id) REFERENCES countries(id) ON DELETE CASCADE
+            )
+            """
+        )
+    )
+    connection.execute(
+        text(
+            """
+            CREATE TABLE IF NOT EXISTS cities (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name VARCHAR(255) NOT NULL,
+                state_id INTEGER,
+                state_code VARCHAR(255),
+                country_id INTEGER NOT NULL,
+                country_code CHAR(2) NOT NULL,
+                latitude REAL,
+                longitude REAL,
+                created_at TIMESTAMP NULL,
+                updated_at TIMESTAMP NULL,
+                FOREIGN KEY(country_id) REFERENCES countries(id) ON DELETE CASCADE,
+                FOREIGN KEY(state_id) REFERENCES states(id) ON DELETE SET NULL
+            )
+            """
+        )
+    )
 
 
 @dataclass
@@ -546,6 +602,7 @@ async def clean_database(engine: AsyncEngine) -> AsyncGenerator[None, None]:
         await conn.run_sync(drop_all_tables)
         await conn.exec_driver_sql('PRAGMA foreign_keys = ON')
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_create_geo_reference_tables)
     yield
 
 

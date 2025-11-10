@@ -7,7 +7,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm, useWatch } from 'react-hook-form'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { z } from 'zod'
+import { ChevronsUpDown, Check, Loader2 } from 'lucide-react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { isValidPhoneNumber } from 'react-phone-number-input'
 
+import {
+  getCountries,
+  getStatesByCountry,
+  getCitiesByState,
+  getCitiesByCountry,
+  type CountryOption,
+  type StateOption,
+  type CityOption,
+} from '@/api/geo'
 import { getUniversityRegistrationStatus, submitUniversityRegistration } from '@/api/public'
 import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import TermsModal from '@/components/legal/TermsModal'
@@ -34,6 +46,15 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command'
 import { publicPaths } from '@/routes/paths'
 import {
   generateUniversityAcronym,
@@ -41,8 +62,11 @@ import {
   sanitizeUsernameInput,
 } from '@/lib/strings/acronym'
 import { normalizeWebsiteInput } from '@/lib/urls'
+import { useDebouncedValue } from '@/hooks/use-debounce'
+import { cn } from '@/lib/utils'
 import { optionalTextField, requiredTextField } from '@/lib/validation'
 import { toast } from 'sonner'
+import { PhoneInput } from '@/components/ui/phone-input'
 
 const MAX_ATTACHMENTS = 5
 const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024
@@ -134,6 +158,11 @@ const getStreetDeduplication = (
       hasDuplicates = true
       continue
     }
+    const alias = segment.normalized.replace(/\s+(city|province|state)$/i, '').trim()
+    if (alias && comparatorSet.has(alias)) {
+      hasDuplicates = true
+      continue
+    }
     remaining.push(segment.original)
   }
   return { remainingStreetParts: remaining, hasDuplicates }
@@ -177,6 +206,14 @@ const websiteSchema = z
     { message: 'Enter a valid university website (example: https://university.edu).' },
   )
 
+const phoneSchema = z
+  .string()
+  .max(30, 'Contact phone must be 30 characters or fewer.')
+  .transform((value) => value.replace(/\s+/g, '').trim())
+  .refine((value) => value === '' || isValidPhoneNumber(value), {
+    message: 'Enter a valid phone number including country code.',
+  })
+
 const registrationSchema = z.object({
   universityName: requiredTextField({
     fieldLabel: 'University name',
@@ -186,9 +223,10 @@ const registrationSchema = z.object({
   acronym: requiredTextField({ fieldLabel: 'Acronym', minLength: 2, maxLength: 30 }),
   website: websiteSchema,
   street: requiredTextField({ fieldLabel: 'Street address', minLength: 2, maxLength: 255 }),
-  city: requiredTextField({ fieldLabel: 'City', minLength: 2, maxLength: 100 }),
-  province: requiredTextField({ fieldLabel: 'Province', minLength: 2, maxLength: 100 }),
-  country: requiredTextField({ fieldLabel: 'Country', minLength: 2, maxLength: 100 }),
+  countryIso2: requiredTextField({ fieldLabel: 'Country', minLength: 2, maxLength: 2 }),
+  stateId: z.string().optional(),
+  stateIso2: z.string().optional(),
+  cityId: requiredTextField({ fieldLabel: 'City', minLength: 1, maxLength: 10 }),
   postalCode: requiredTextField({
     fieldLabel: 'Postal code',
     minLength: 2,
@@ -207,7 +245,7 @@ const registrationSchema = z.object({
   registrantEmail: requiredTextField({ fieldLabel: 'Work email', maxLength: 255 }).email(
     'Enter a valid email address.',
   ),
-  registrantPhone: optionalTextField({ fieldLabel: 'Contact phone', maxLength: 30 }),
+  registrantPhone: phoneSchema,
   registrantUsername: requiredTextField({
     fieldLabel: 'Username',
     minLength: 3,
@@ -229,9 +267,10 @@ const defaultValues: RegistrationFormValues = {
   acronym: '',
   website: '',
   street: '',
-  city: '',
-  province: '',
-  country: '',
+  countryIso2: '',
+  stateId: '',
+  stateIso2: '',
+  cityId: '',
   postalCode: '',
   registrantSchoolId: '',
   registrantFirstName: '',
@@ -260,9 +299,9 @@ const stepFields: Record<WizardStep, (keyof RegistrationFormValues)[]> = {
     'acronym',
     'website',
     'street',
-    'city',
-    'province',
-    'country',
+    'countryIso2',
+    'stateId',
+    'cityId',
     'postalCode',
   ],
   2: [
@@ -327,39 +366,166 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const dropzoneInputId = useId()
   const blockingHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const redirectingRef = useRef(false)
+  const cityListRef = useRef<HTMLDivElement | null>(null)
   const [countdownMs, setCountdownMs] = useState(POST_SUBMIT_REDIRECT_MS)
   const [streetTouched, setStreetTouched] = useState(false)
+  const [selectedCountry, setSelectedCountry] = useState<CountryOption | null>(null)
+  const [selectedState, setSelectedState] = useState<StateOption | null>(null)
+  const [selectedCity, setSelectedCity] = useState<CityOption | null>(null)
+  const [countryPopoverOpen, setCountryPopoverOpen] = useState(false)
+  const [statePopoverOpen, setStatePopoverOpen] = useState(false)
+  const [cityPopoverOpen, setCityPopoverOpen] = useState(false)
+  const [citySearchInput, setCitySearchInput] = useState('')
+  const debouncedCitySearch = useDebouncedValue(citySearchInput, 250)
 
   const watchedUniversityName = useWatch({ control: form.control, name: 'universityName' })
   const watchedAcronym = useWatch({ control: form.control, name: 'acronym' })
   const watchedSchoolId = useWatch({ control: form.control, name: 'registrantSchoolId' })
   const watchedStreet = useWatch({ control: form.control, name: 'street' })
-  const watchedCity = useWatch({ control: form.control, name: 'city' })
-  const watchedProvince = useWatch({ control: form.control, name: 'province' })
-  const watchedCountry = useWatch({ control: form.control, name: 'country' })
+  const watchedCountryIso2 = useWatch({ control: form.control, name: 'countryIso2' })
+  const watchedStateId = useWatch({ control: form.control, name: 'stateId' })
+  const watchedStateIso2 = useWatch({ control: form.control, name: 'stateIso2' })
+  const watchedCityId = useWatch({ control: form.control, name: 'cityId' })
   const watchedPostalCode = useWatch({ control: form.control, name: 'postalCode' })
+  const normalizedCountryIso = watchedCountryIso2?.toUpperCase() ?? ''
+  const numericStateId = watchedStateId ? Number(watchedStateId) : null
+
+  const countriesQuery = useQuery({
+    queryKey: ['geo', 'countries'],
+    queryFn: getCountries,
+    staleTime: 5 * 60 * 1000,
+  })
+
+  const statesQuery = useQuery({
+    queryKey: ['geo', 'states', normalizedCountryIso],
+    queryFn: () => getStatesByCountry(normalizedCountryIso),
+    enabled: Boolean(normalizedCountryIso),
+    staleTime: 5 * 60 * 1000,
+  })
+  const stateOptions = useMemo(() => statesQuery.data ?? [], [statesQuery.data])
+  const stateSelectionRequired = statesQuery.isSuccess && stateOptions.length > 0
+  const canSelectCity =
+    Boolean(normalizedCountryIso) && (!stateSelectionRequired || Boolean(numericStateId))
+
+  const cityQueryKey = stateSelectionRequired
+    ? [
+        'geo',
+        'cities',
+        'state',
+        normalizedCountryIso,
+        numericStateId,
+        watchedStateIso2 ?? selectedState?.code ?? '_none_',
+        debouncedCitySearch,
+      ]
+    : ['geo', 'cities', 'country', normalizedCountryIso, debouncedCitySearch]
+
+  const citiesQuery = useQuery({
+    queryKey: cityQueryKey,
+    queryFn: () => {
+      if (!normalizedCountryIso) {
+        return Promise.resolve<CityOption[]>([])
+      }
+      if (stateSelectionRequired) {
+        const iso = (watchedStateIso2 || selectedState?.code || '_none_').toUpperCase()
+        return getCitiesByState(normalizedCountryIso, iso, {
+          stateId: numericStateId,
+          query: debouncedCitySearch || undefined,
+        })
+      }
+      return getCitiesByCountry(normalizedCountryIso, {
+        query: debouncedCitySearch || undefined,
+      })
+    },
+    enabled: canSelectCity,
+    staleTime: 60 * 1000,
+  })
+  const cityOptions = useMemo(() => citiesQuery.data ?? [], [citiesQuery.data])
+  const shouldVirtualizeCities = cityOptions.length > 40
+  const cityVirtualizer = useVirtualizer({
+    count: cityOptions.length,
+    getScrollElement: () => cityListRef.current,
+    estimateSize: () => 36,
+    overscan: 8,
+  })
+  const virtualCityItems = cityVirtualizer.getVirtualItems()
+  const useVirtualizedCityList = shouldVirtualizeCities && virtualCityItems.length > 0
+  const fallbackCityOptions = useMemo(() => {
+    if (useVirtualizedCityList) return []
+    return cityOptions.slice(0, 200)
+  }, [cityOptions, useVirtualizedCityList])
+
+  useEffect(() => {
+    if (!normalizedCountryIso) {
+      setSelectedCountry(null)
+      return
+    }
+    if (selectedCountry?.code === normalizedCountryIso) {
+      return
+    }
+    const match = countriesQuery.data?.find((country) => country.code === normalizedCountryIso)
+    if (match) {
+      setSelectedCountry(match)
+    }
+  }, [normalizedCountryIso, countriesQuery.data, selectedCountry])
+
+  useEffect(() => {
+    if (!stateSelectionRequired) {
+      if (form.getValues('stateId')) {
+        form.setValue('stateId', '', { shouldDirty: true, shouldValidate: true })
+      }
+      if (form.getValues('stateIso2')) {
+        form.setValue('stateIso2', '', { shouldDirty: true })
+      }
+      setSelectedState(null)
+      return
+    }
+    if (!numericStateId) {
+      setSelectedState(null)
+      return
+    }
+    const match = stateOptions.find((state) => state.id === numericStateId)
+    if (match && selectedState?.id !== match.id) {
+      setSelectedState(match)
+    }
+  }, [stateSelectionRequired, numericStateId, stateOptions, selectedState, form])
+
+  useEffect(() => {
+    if (!watchedCityId) {
+      setSelectedCity(null)
+      return
+    }
+    const numericCityId = Number(watchedCityId)
+    const match = cityOptions.find((city) => city.id === numericCityId)
+    if (match && selectedCity?.id !== match.id) {
+      setSelectedCity(match)
+    }
+  }, [watchedCityId, cityOptions, selectedCity])
+
+  const geoCityName = selectedCity?.name ?? ''
+  const geoProvinceName = selectedState?.name ?? ''
+  const geoCountryName = selectedCountry?.name ?? ''
 
   const streetDeduplication = useMemo(
     () =>
       getStreetDeduplication(
         watchedStreet,
-        watchedCity,
-        watchedProvince,
-        watchedCountry,
+        geoCityName,
+        geoProvinceName,
+        geoCountryName,
         watchedPostalCode,
       ),
-    [watchedStreet, watchedCity, watchedProvince, watchedCountry, watchedPostalCode],
+    [watchedStreet, geoCityName, geoProvinceName, geoCountryName, watchedPostalCode],
   )
   const previewAddress = useMemo(
     () =>
       formatAddressForPreview(
         watchedStreet,
-        watchedCity,
-        watchedProvince,
-        watchedCountry,
+        geoCityName,
+        geoProvinceName,
+        geoCountryName,
         watchedPostalCode,
       ),
-    [watchedStreet, watchedCity, watchedProvince, watchedCountry, watchedPostalCode],
+    [watchedStreet, geoCityName, geoProvinceName, geoCountryName, watchedPostalCode],
   )
   const streetHasValue = Boolean(watchedStreet?.trim())
   const shouldShowStreetWarning =
@@ -373,9 +539,9 @@ export default function RegisterUniversityRoute(): JSX.Element {
     streetTouched,
     streetHasValue,
     watchedStreet,
-    watchedCity,
-    watchedProvince,
-    watchedCountry,
+    geoCityName,
+    geoProvinceName,
+    geoCountryName,
     watchedPostalCode,
     form,
   ])
@@ -383,6 +549,49 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const streetAdvisory = shouldShowStreetWarning
     ? 'We’ll automatically remove duplicate city, province, country, or postal code details from this line in the preview.'
     : null
+
+  const handleCountrySelect = useCallback(
+    (option: CountryOption) => {
+      setSelectedCountry(option)
+      form.setValue('countryIso2', option.code, { shouldDirty: true, shouldValidate: true })
+      form.setValue('stateId', '', { shouldDirty: true, shouldValidate: true })
+      form.setValue('stateIso2', '', { shouldDirty: true })
+      form.setValue('cityId', '', { shouldDirty: true, shouldValidate: true })
+      setSelectedState(null)
+      setSelectedCity(null)
+      setCitySearchInput('')
+      form.clearErrors(['countryIso2', 'stateId', 'cityId'])
+      setCountryPopoverOpen(false)
+      setStatePopoverOpen(false)
+      setCityPopoverOpen(false)
+    },
+    [form],
+  )
+
+  const handleStateSelect = useCallback(
+    (option: StateOption) => {
+      setSelectedState(option)
+      form.setValue('stateId', String(option.id), { shouldDirty: true, shouldValidate: true })
+      form.setValue('stateIso2', option.code ?? '', { shouldDirty: true })
+      form.setValue('cityId', '', { shouldDirty: true, shouldValidate: true })
+      setSelectedCity(null)
+      setCitySearchInput('')
+      form.clearErrors(['stateId', 'cityId'])
+      setStatePopoverOpen(false)
+      setCityPopoverOpen(false)
+    },
+    [form],
+  )
+
+  const handleCitySelect = useCallback(
+    (option: CityOption) => {
+      setSelectedCity(option)
+      form.setValue('cityId', String(option.id), { shouldDirty: true, shouldValidate: true })
+      form.clearErrors('cityId')
+      setCityPopoverOpen(false)
+    },
+    [form],
+  )
 
   useEffect(() => {
     const suggestion = generateUniversityAcronym(watchedUniversityName || '')
@@ -560,6 +769,45 @@ export default function RegisterUniversityRoute(): JSX.Element {
     }
     const valid = await form.trigger(stepFields[step], { shouldFocus: true })
     if (valid) {
+      if (step === 1 && nextStep > step) {
+        if (!selectedCountry) {
+          form.setError('countryIso2', {
+            type: 'manual',
+            message: 'Select a country before continuing.',
+          })
+          setCountryPopoverOpen(true)
+          return
+        }
+        if (stateSelectionRequired && !numericStateId) {
+          form.setError('stateId', {
+            type: 'manual',
+            message: 'Select a state or province for the chosen country.',
+          })
+          setStatePopoverOpen(true)
+          return
+        }
+        if (!watchedCityId) {
+          form.setError('cityId', {
+            type: 'manual',
+            message: 'Select a city before continuing.',
+          })
+          setCityPopoverOpen(true)
+          return
+        }
+        if (
+          canSelectCity &&
+          (!citiesQuery.isFetching || citiesQuery.isSuccess) &&
+          citiesQuery.isSuccess &&
+          cityOptions.length === 0
+        ) {
+          setFormError(
+            stateSelectionRequired
+              ? 'No cities are available for the selected state/province. Choose a different state or country.'
+              : 'No cities are available for the selected country. Choose a different country.',
+          )
+          return
+        }
+      }
       setStep(nextStep)
       setFormError(null)
       return
@@ -583,6 +831,33 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
   const handleValidSubmit = async (values: RegistrationFormValues) => {
     setFormError(null)
+    if (!values.countryIso2) {
+      setStep(1)
+      setFormError('Select a country before submitting your request.')
+      form.setError('countryIso2', {
+        type: 'manual',
+        message: 'Select a country before submitting.',
+      })
+      return
+    }
+    if (stateSelectionRequired && !values.stateId) {
+      setStep(1)
+      form.setError('stateId', {
+        type: 'manual',
+        message: 'Select a state or province before submitting.',
+      })
+      setFormError('Select a state or province before submitting your request.')
+      return
+    }
+    if (!values.cityId) {
+      setStep(1)
+      form.setError('cityId', {
+        type: 'manual',
+        message: 'Select a city before submitting.',
+      })
+      setFormError('Select a city before submitting your request.')
+      return
+    }
     if (attachments.length > MAX_ATTACHMENTS) {
       setAttachmentError(`You can upload up to ${MAX_ATTACHMENTS} attachments.`)
       return
@@ -603,9 +878,14 @@ export default function RegisterUniversityRoute(): JSX.Element {
       formData.set('website', values.website)
     }
     formData.set('street', values.street)
-    formData.set('city', values.city)
-    formData.set('province', values.province)
-    formData.set('country', values.country)
+    formData.set('countryIso2', values.countryIso2)
+    if (values.stateIso2) {
+      formData.set('stateIso2', values.stateIso2)
+    }
+    if (values.stateId) {
+      formData.set('stateId', values.stateId)
+    }
+    formData.set('cityId', values.cityId)
     formData.set('postalCode', values.postalCode)
     formData.set('registrantSchoolId', values.registrantSchoolId)
     formData.set('registrantFirstName', values.registrantFirstName)
@@ -700,19 +980,8 @@ export default function RegisterUniversityRoute(): JSX.Element {
     }
   }, [blockingStatus])
 
-  if (!hasSubmissionResult && !blockingStatus && !cachedBlockedDuringError && statusLoading) {
-    return (
-      <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
-        <div
-          role="status"
-          aria-live="polite"
-          className="w-full rounded-3xl border border-border bg-background px-5 py-12 text-center text-sm text-muted-foreground sm:px-8"
-        >
-          Checking your registration status…
-        </div>
-      </AuthShell>
-    )
-  }
+  const showStatusOverlay =
+    !hasSubmissionResult && !blockingStatus && !cachedBlockedDuringError && statusLoading
 
   if (!hasSubmissionResult && (blockingStatus || cachedBlockedDuringError)) {
     return (
@@ -753,633 +1022,918 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
   return (
     <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
-      <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
-          Register a University
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-          Submit your university for review
-        </h1>
-        <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-          Share your campus details and supporting documents. Our Super Admin team reviews every
-          submission and will follow up within two to three business days.
-        </p>
-        {statusError ? (
-          <p
-            role="status"
-            aria-live="polite"
-            className="mt-4 rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
-          >
-            We couldn’t confirm your submission status right now. If you recently submitted, please
-            wait for the confirmation email before starting a new request.
-          </p>
-        ) : null}
-
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
-          {[
-            { id: 1, label: 'University details' },
-            { id: 2, label: 'Registrant' },
-            { id: 3, label: 'Review & submit' },
-          ].map(({ id, label }) => (
-            <button
-              key={label}
-              type="button"
-              className={`rounded-full border px-4 py-2 text-left text-sm font-medium transition-colors ${
-                step === id
-                  ? 'border-primary bg-primary/5 text-primary'
-                  : 'border-border text-muted-foreground'
-              }`}
-              onClick={() => goToStep(id as WizardStep)}
+      <div className="relative">
+        {showStatusOverlay ? (
+          <div className="absolute inset-0 z-10 flex items-center justify-center rounded-3xl bg-background/85 p-6 text-center shadow-lg backdrop-blur">
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex flex-col items-center gap-2 text-sm text-muted-foreground"
             >
-              <span className="block text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                Step {id}
-              </span>
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <Form {...form}>
-          <form onSubmit={onSubmit} className="mt-8 space-y-8" noValidate>
-            {formError ? (
-              <div
-                role="alert"
-                aria-live="assertive"
-                className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-              >
-                {formError}
+              <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden />
+              <div>
+                <p className="font-semibold text-foreground">Checking registration status…</p>
+                <p>This only takes a moment.</p>
               </div>
-            ) : null}
-
-            <p className="rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-              Your entries are not saved. If you refresh or leave this page, you will lose your
-              changes.
+            </div>
+          </div>
+        ) : null}
+        <div
+          className={cn(
+            'w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12',
+            showStatusOverlay && 'pointer-events-none opacity-60',
+          )}
+          aria-busy={showStatusOverlay}
+        >
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
+            Register a University
+          </p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+            Submit your university for review
+          </h1>
+          <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+            Share your campus details and supporting documents. Our Super Admin team reviews every
+            submission and will follow up within two to three business days.
+          </p>
+          {statusError ? (
+            <p
+              role="status"
+              aria-live="polite"
+              className="mt-4 rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
+            >
+              We couldn’t confirm your submission status right now. If you recently submitted,
+              please wait for the confirmation email before starting a new request.
             </p>
+          ) : null}
 
-            {step === 1 ? (
-              <section className="space-y-6">
-                <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
-                  <div>
-                    <h2 className="text-lg font-semibold text-foreground">University</h2>
-                    <p className="text-sm text-muted-foreground">
-                      Start with the official details for the institution you’re registering.
-                    </p>
-                  </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <FormField
-                      control={form.control}
-                      name="universityName"
-                      render={({ field }) => (
-                        <FormItem className="md:col-span-2">
-                          <FormLabel>University name</FormLabel>
-                          <FormControl>
-                            <Input
-                              placeholder="e.g., Harborview University"
-                              autoComplete="organization"
-                              {...field}
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="acronym"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Acronym</FormLabel>
-                          <FormControl>
-                            <Input placeholder="HVU" {...field} />
-                          </FormControl>
-                          <FormDescription>
-                            We’ll suggest one automatically—you can edit anytime.
-                          </FormDescription>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="website"
-                      render={({ field }) => (
-                        <FormItem className="md:col-span-2">
-                          <FormLabel>Official website (optional)</FormLabel>
-                          <FormControl>
-                            <Input
-                              placeholder="https://example.edu"
-                              type="url"
-                              autoComplete="url"
-                              {...field}
-                              onBlur={() => {
-                                field.onBlur()
-                                normalizeWebsiteField()
-                              }}
-                            />
-                          </FormControl>
-                          <FormDescription>
-                            We’ll normalize the URL so it always includes https://
-                          </FormDescription>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="street"
-                      render={({ field }) => (
-                        <FormItem className="md:col-span-2">
-                          <FormLabel>Street address</FormLabel>
-                          <FormControl>
-                            <Input
-                              placeholder="123 University Ave"
-                              autoComplete="street-address"
-                              {...field}
-                              onBlur={() => {
-                                field.onBlur()
-                                if (!streetTouched) {
-                                  setStreetTouched(true)
-                                }
-                              }}
-                            />
-                          </FormControl>
-                          {streetAdvisory ? (
-                            <FormDescription className="text-amber-600">
-                              {streetAdvisory}
+          <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            {[
+              { id: 1, label: 'University details' },
+              { id: 2, label: 'Registrant' },
+              { id: 3, label: 'Review & submit' },
+            ].map(({ id, label }) => (
+              <button
+                key={label}
+                type="button"
+                className={`rounded-full border px-4 py-2 text-left text-sm font-medium transition-colors ${
+                  step === id
+                    ? 'border-primary bg-primary/5 text-primary'
+                    : 'border-border text-muted-foreground'
+                }`}
+                onClick={() => goToStep(id as WizardStep)}
+              >
+                <span className="block text-xs uppercase tracking-[0.2em] text-muted-foreground">
+                  Step {id}
+                </span>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <Form {...form}>
+            <form onSubmit={onSubmit} className="mt-8 space-y-8" noValidate>
+              {formError ? (
+                <div
+                  role="alert"
+                  aria-live="assertive"
+                  className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                >
+                  {formError}
+                </div>
+              ) : null}
+
+              <p className="rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+                Your entries are not saved. If you refresh or leave this page, you will lose your
+                changes.
+              </p>
+
+              {step === 1 ? (
+                <section className="space-y-6">
+                  <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                    <div>
+                      <h2 className="text-lg font-semibold text-foreground">University</h2>
+                      <p className="text-sm text-muted-foreground">
+                        Start with the official details for the institution you’re registering.
+                      </p>
+                    </div>
+                    <div className="grid items-start gap-4 md:grid-cols-2">
+                      <FormField
+                        control={form.control}
+                        name="universityName"
+                        render={({ field }) => (
+                          <FormItem className="md:col-span-2">
+                            <FormLabel>University name</FormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="e.g., Harborview University"
+                                autoComplete="organization"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="acronym"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Acronym</FormLabel>
+                            <FormControl>
+                              <Input placeholder="HVU" {...field} />
+                            </FormControl>
+                            <FormDescription>
+                              We’ll suggest one automatically—you can edit anytime.
                             </FormDescription>
-                          ) : null}
-                          <FormMessage />
-                        </FormItem>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="website"
+                        render={({ field }) => (
+                          <FormItem className="md:col-span-2">
+                            <FormLabel>Official website (optional)</FormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="https://example.edu"
+                                type="url"
+                                autoComplete="url"
+                                {...field}
+                                onBlur={() => {
+                                  field.onBlur()
+                                  normalizeWebsiteField()
+                                }}
+                              />
+                            </FormControl>
+                            <FormDescription>
+                              We’ll normalize the URL so it always includes https://
+                            </FormDescription>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="street"
+                        render={({ field }) => (
+                          <FormItem className="md:col-span-2">
+                            <FormLabel>Street address</FormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="123 University Ave"
+                                autoComplete="street-address"
+                                {...field}
+                                onBlur={() => {
+                                  field.onBlur()
+                                  if (!streetTouched) {
+                                    setStreetTouched(true)
+                                  }
+                                }}
+                              />
+                            </FormControl>
+                            {streetAdvisory ? (
+                              <FormDescription className="text-amber-600">
+                                {streetAdvisory}
+                              </FormDescription>
+                            ) : null}
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="countryIso2"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Country</FormLabel>
+                            <Popover open={countryPopoverOpen} onOpenChange={setCountryPopoverOpen}>
+                              <PopoverTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  role="combobox"
+                                  aria-expanded={countryPopoverOpen}
+                                  aria-label="Select country"
+                                  className="w-full justify-between"
+                                  disabled={countriesQuery.isLoading && !countriesQuery.data}
+                                  data-testid="country-combobox-trigger"
+                                >
+                                  {selectedCountry?.name ??
+                                    (countriesQuery.isLoading
+                                      ? 'Loading countries…'
+                                      : 'Select a country')}
+                                  {countriesQuery.isFetching ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                  )}
+                                </Button>
+                              </PopoverTrigger>
+                              <PopoverContent align="start" className="w-[300px] p-0">
+                                <Command>
+                                  <CommandInput placeholder="Search countries…" />
+                                  <CommandList>
+                                    <CommandEmpty>
+                                      {countriesQuery.isLoading
+                                        ? 'Loading countries…'
+                                        : 'No countries found.'}
+                                    </CommandEmpty>
+                                    <CommandGroup>
+                                      {(countriesQuery.data ?? []).map((country) => (
+                                        <CommandItem
+                                          key={country.code}
+                                          value={country.name}
+                                          role="option"
+                                          onSelect={() => {
+                                            handleCountrySelect(country)
+                                            field.onBlur()
+                                          }}
+                                        >
+                                          <Check
+                                            className={cn(
+                                              'mr-2 h-4 w-4',
+                                              selectedCountry?.code === country.code
+                                                ? 'opacity-100'
+                                                : 'opacity-0',
+                                            )}
+                                          />
+                                          {country.name}
+                                        </CommandItem>
+                                      ))}
+                                    </CommandGroup>
+                                  </CommandList>
+                                </Command>
+                              </PopoverContent>
+                            </Popover>
+                            {countriesQuery.isError ? (
+                              <FormDescription className="text-destructive">
+                                We couldn’t load countries. Please refresh the page.
+                              </FormDescription>
+                            ) : null}
+                            {normalizedCountryIso &&
+                            statesQuery.isSuccess &&
+                            !stateSelectionRequired ? (
+                              <FormDescription className="text-muted-foreground">
+                                No states/provinces available for this country.
+                              </FormDescription>
+                            ) : null}
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      {(statesQuery.isLoading || stateSelectionRequired) && (
+                        <FormField
+                          control={form.control}
+                          name="stateId"
+                          render={() => (
+                            <FormItem>
+                              <FormLabel>Province / State</FormLabel>
+                              <Popover open={statePopoverOpen} onOpenChange={setStatePopoverOpen}>
+                                <PopoverTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    role="combobox"
+                                    aria-expanded={statePopoverOpen}
+                                    aria-label="Select state"
+                                    className="w-full justify-between"
+                                    disabled={!normalizedCountryIso || statesQuery.isLoading}
+                                    data-testid="state-combobox-trigger"
+                                  >
+                                    {selectedState?.name ??
+                                      (statesQuery.isLoading
+                                        ? 'Loading states…'
+                                        : 'Select a state/province')}
+                                    {statesQuery.isFetching ? (
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                    )}
+                                  </Button>
+                                </PopoverTrigger>
+                                <PopoverContent align="start" className="w-[300px] p-0">
+                                  <Command>
+                                    <CommandInput placeholder="Search states…" />
+                                    <CommandList>
+                                      <CommandEmpty>
+                                        {statesQuery.isLoading
+                                          ? 'Loading states…'
+                                          : 'No states found.'}
+                                      </CommandEmpty>
+                                      <CommandGroup>
+                                        {stateOptions.map((state) => (
+                                          <CommandItem
+                                            key={state.id}
+                                            value={state.name}
+                                            role="option"
+                                            onSelect={() => handleStateSelect(state)}
+                                          >
+                                            <Check
+                                              className={cn(
+                                                'mr-2 h-4 w-4',
+                                                selectedState?.id === state.id
+                                                  ? 'opacity-100'
+                                                  : 'opacity-0',
+                                              )}
+                                            />
+                                            {state.name}
+                                          </CommandItem>
+                                        ))}
+                                      </CommandGroup>
+                                    </CommandList>
+                                  </Command>
+                                </PopoverContent>
+                              </Popover>
+                              {statesQuery.isError ? (
+                                <FormDescription className="text-destructive">
+                                  We couldn’t load states. Try reselecting the country.
+                                </FormDescription>
+                              ) : null}
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
                       )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="city"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>City</FormLabel>
-                          <FormControl>
-                            <Input autoComplete="address-level2" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="province"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Province / State</FormLabel>
-                          <FormControl>
-                            <Input autoComplete="address-level1" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="country"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Country</FormLabel>
-                          <FormControl>
-                            <Input autoComplete="country" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="postalCode"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Postal code</FormLabel>
-                          <FormControl>
-                            <Input autoComplete="postal-code" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-                </div>
-
-                <section className="space-y-3">
-                  <Dropzone
-                    id={dropzoneInputId}
-                    label="Supporting documents"
-                    description="Upload accreditation certificates or proof of affiliation. PDFs, PNG/JPEG images, and DOCX files are supported. Maximum of five files (5 MB each, 15 MB total). Attachments reset if you refresh this page."
-                    accept={ACCEPTED_FILE_TYPES}
-                    multiple
-                    onFiles={addFiles}
-                  />
-                  {attachmentError ? (
-                    <p className="text-sm text-destructive" role="alert" aria-live="assertive">
-                      {attachmentError}
-                    </p>
-                  ) : (
-                    <span className="sr-only" aria-live="polite">
-                      No attachment issues.
-                    </span>
-                  )}
-                  {attachments.length > 0 ? (
-                    <ul className="space-y-1 text-sm text-muted-foreground">
-                      {attachments.map((file, index) => (
-                        <li
-                          key={`${file.name}-${index}`}
-                          className="flex items-center justify-between rounded-md border border-border px-3 py-2"
-                        >
-                          <span>
-                            {file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)
-                          </span>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            onClick={() => removeAttachment(index)}
-                          >
-                            Remove
-                          </Button>
-                        </li>
-                      ))}
-                      <li className="text-xs text-muted-foreground">
-                        Total size: {(totalAttachmentSize / (1024 * 1024)).toFixed(1)} MB
-                      </li>
-                    </ul>
-                  ) : null}
-                </section>
-
-                <div className="flex justify-end">
-                  <Button type="button" onClick={() => goToStep(2)}>
-                    Continue to registrant
-                  </Button>
-                </div>
-              </section>
-            ) : null}
-
-            {step === 2 ? (
-              <section className="space-y-6">
-                <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
-                  <div>
-                    <h2 className="text-lg font-semibold text-foreground">Personal details</h2>
-                    <p className="text-sm text-muted-foreground">
-                      Tell us who is submitting this request.
-                    </p>
-                  </div>
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <FormField
-                      control={form.control}
-                      name="registrantFirstName"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>First name</FormLabel>
-                          <FormControl>
-                            <Input autoComplete="given-name" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="registrantMiddleName"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Middle name (optional)</FormLabel>
-                          <FormControl>
-                            <Input {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="registrantLastName"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Last name</FormLabel>
-                          <FormControl>
-                            <Input autoComplete="family-name" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="registrantSchoolId"
-                      render={({ field }) => (
-                        <FormItem className="md:col-span-3">
-                          <FormLabel>School ID</FormLabel>
-                          <FormControl>
-                            <Input placeholder="e.g., 2025-ADM-001" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
-                  <div>
-                    <h2 className="text-lg font-semibold text-foreground">
-                      Role and contact information
-                    </h2>
-                    <p className="text-sm text-muted-foreground">
-                      Share how they contribute and how we can reach them.
-                    </p>
-                  </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <FormField
-                      control={form.control}
-                      name="registrantJobTitle"
-                      render={({ field }) => (
-                        <FormItem className="md:col-span-2">
-                          <FormLabel>Job title / Position</FormLabel>
-                          <FormControl>
-                            <Input placeholder="Director of Admissions" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="registrantEmail"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Work email</FormLabel>
-                          <FormControl>
-                            <Input type="email" autoComplete="email" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="registrantPhone"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Contact phone (optional)</FormLabel>
-                          <FormControl>
-                            <Input type="tel" autoComplete="tel" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
-                  <div>
-                    <h2 className="text-lg font-semibold text-foreground">Account setup</h2>
-                    <p className="text-sm text-muted-foreground">
-                      When approved, this registrant becomes the first university admin. You can
-                      adjust the suggested username before creating the account.
-                    </p>
-                  </div>
-                  <FormField
-                    control={form.control}
-                    name="registrantUsername"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Username</FormLabel>
-                        <FormControl>
-                          <Input
-                            placeholder="e.g., hvu-2025-adm001"
-                            {...field}
-                            onBlur={() => {
-                              field.onBlur()
-                              normalizeUsernameField()
-                            }}
-                          />
-                        </FormControl>
-                        <FormDescription>
-                          Lowercase letters, numbers, dots, and hyphens only. No leading or trailing
-                          dots/hyphens.
-                        </FormDescription>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-3">
-                  <Button type="button" variant="outline" onClick={() => goToStep(1)}>
-                    Back to university details
-                  </Button>
-                  <Button type="button" onClick={() => goToStep(3)}>
-                    Review details
-                  </Button>
-                </div>
-              </section>
-            ) : null}
-
-            {step === 3 ? (
-              <section className="space-y-6">
-                <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
-                  <div>
-                    <h2 className="text-lg font-semibold text-foreground">Preview</h2>
-                    <p className="text-sm text-muted-foreground">
-                      Confirm everything looks correct before submitting. You can go back to make
-                      changes.
-                    </p>
-                  </div>
-                  <div className="grid gap-6">
-                    <div>
-                      <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                        University
-                      </h3>
-                      <dl className="mt-2 space-y-2">
-                        <div className={previewRowClass}>
-                          <dt className={previewTermClass}>Name</dt>
-                          <dd className={previewDefinitionClass}>
-                            {form.getValues('universityName') || '—'}
-                          </dd>
-                        </div>
-                        <div className={previewRowClass}>
-                          <dt className={previewTermClass}>Acronym</dt>
-                          <dd className={previewDefinitionClass}>
-                            {form.getValues('acronym') || '—'}
-                          </dd>
-                        </div>
-                        <div className={previewRowClass}>
-                          <dt className={previewTermClass}>Website</dt>
-                          <dd className={previewDefinitionClass}>
-                            {form.getValues('website') || '—'}
-                          </dd>
-                        </div>
-                        <div className={previewRowClass}>
-                          <dt className={previewTermClass}>Address</dt>
-                          <dd className={previewDefinitionClass}>{previewAddress || '—'}</dd>
-                        </div>
-                      </dl>
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                        Registrant
-                      </h3>
-                      <dl className="mt-2 space-y-2">
-                        <div className={previewRowClass}>
-                          <dt className={previewTermClass}>Name</dt>
-                          <dd className={previewDefinitionClass}>
-                            {[
-                              form.getValues('registrantFirstName'),
-                              form.getValues('registrantMiddleName'),
-                              form.getValues('registrantLastName'),
-                            ]
-                              .filter(Boolean)
-                              .join(' ') || '—'}
-                          </dd>
-                        </div>
-                        <div className={previewRowClass}>
-                          <dt className={previewTermClass}>Job title</dt>
-                          <dd className={previewDefinitionClass}>
-                            {form.getValues('registrantJobTitle') || '—'}
-                          </dd>
-                        </div>
-                        <div className={previewRowClass}>
-                          <dt className={previewTermClass}>Email</dt>
-                          <dd className={previewDefinitionClass}>
-                            {form.getValues('registrantEmail') || '—'}
-                          </dd>
-                        </div>
-                        <div className={previewRowClass}>
-                          <dt className={previewTermClass}>Phone</dt>
-                          <dd className={previewDefinitionClass}>
-                            {form.getValues('registrantPhone') || '—'}
-                          </dd>
-                        </div>
-                        <div className={previewRowClass}>
-                          <dt className={previewTermClass}>School ID</dt>
-                          <dd className={previewDefinitionClass}>
-                            {form.getValues('registrantSchoolId') || '—'}
-                          </dd>
-                        </div>
-                        <div className={previewRowClass}>
-                          <dt className={previewTermClass}>Username</dt>
-                          <dd className={previewDefinitionClass}>
-                            {form.getValues('registrantUsername') || '—'}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                        Supporting documents
-                      </h3>
-                      {attachments.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No documents attached.</p>
-                      ) : (
-                        <ul className="mt-2 space-y-1 text-sm text-foreground">
-                          {attachments.map((file) => (
-                            <li key={file.name}>{file.name}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <section className="space-y-3">
-                  <FormField
-                    control={form.control}
-                    name="hasAuthority"
-                    render={({ field }) => (
-                      <FormItem className="flex items-start gap-3 text-sm text-foreground">
-                        <FormControl>
-                          <Checkbox
-                            checked={field.value}
-                            onChange={(event) => field.onChange(event.target.checked)}
-                            ref={field.ref}
-                            className="mt-1 shrink-0"
-                          />
-                        </FormControl>
-                        <div className="space-y-1 leading-relaxed">
-                          <FormLabel className="font-medium leading-relaxed text-foreground">
-                            I confirm that I am authorized to submit this registration on behalf of
-                            my university, and I understand the repercussions of an illegitimate
-                            request.
-                          </FormLabel>
-                          <FormMessage />
-                        </div>
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="acceptedTerms"
-                    render={({ field }) => (
-                      <FormItem className="flex items-start gap-3 text-sm text-foreground">
-                        <FormControl>
-                          <Checkbox
-                            checked={field.value}
-                            onChange={(event) => field.onChange(event.target.checked)}
-                            ref={field.ref}
-                            className="mt-1 shrink-0"
-                          />
-                        </FormControl>
-                        <div className="space-y-1 leading-relaxed">
-                          <FormLabel className="font-medium leading-relaxed text-foreground">
-                            I have read and agreed to Proficiency’s{' '}
-                            <button
-                              type="button"
-                              className="underline decoration-dotted underline-offset-4"
-                              onClick={() => setTermsOpen(true)}
-                            >
-                              terms and conditions
-                            </button>
-                            .
-                          </FormLabel>
-                          <FormMessage />
-                        </div>
-                      </FormItem>
-                    )}
-                  />
-                </section>
-
-                {shouldShowTurnstile ? (
-                  <div className="rounded-lg border border-border p-4">
-                    <p className="text-sm font-medium text-foreground">Human verification</p>
-                    <p className="text-sm text-muted-foreground">
-                      Complete the Cloudflare Turnstile prompt before submitting.
-                    </p>
-                    <div className="mt-3">
-                      <CaptchaTurnstile
-                        siteKey={SITE_KEY!}
-                        onVerify={setTurnstileToken}
-                        onExpire={() => setTurnstileToken(null)}
-                        resetSignal={turnstileReset}
+                      <FormField
+                        control={form.control}
+                        name="cityId"
+                        render={() => (
+                          <FormItem>
+                            <FormLabel>City</FormLabel>
+                            <Popover open={cityPopoverOpen} onOpenChange={setCityPopoverOpen}>
+                              <PopoverTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  role="combobox"
+                                  aria-expanded={cityPopoverOpen}
+                                  aria-label="Select city"
+                                  className="w-full justify-between"
+                                  disabled={!canSelectCity}
+                                  data-testid="city-combobox-trigger"
+                                >
+                                  {selectedCity?.name ??
+                                    (canSelectCity
+                                      ? 'Select a city'
+                                      : 'Select a country (and state) first')}
+                                  {citiesQuery.isFetching ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                  )}
+                                </Button>
+                              </PopoverTrigger>
+                              <PopoverContent align="start" className="w-[340px] p-0">
+                                <Command shouldFilter={false}>
+                                  <CommandInput
+                                    placeholder="Search cities…"
+                                    value={citySearchInput}
+                                    onValueChange={setCitySearchInput}
+                                  />
+                                  <CommandList>
+                                    <CommandEmpty>
+                                      {citiesQuery.isFetching
+                                        ? 'Loading cities…'
+                                        : 'No cities found.'}
+                                    </CommandEmpty>
+                                    {cityOptions.length > 0 ? (
+                                      <CommandGroup>
+                                        {useVirtualizedCityList ? (
+                                          <div
+                                            ref={cityListRef}
+                                            className="relative max-h-64 overflow-auto"
+                                          >
+                                            <div
+                                              style={{
+                                                height: cityVirtualizer.getTotalSize(),
+                                                position: 'relative',
+                                              }}
+                                            >
+                                              {virtualCityItems.map((virtualRow) => {
+                                                const city = cityOptions[virtualRow.index]
+                                                if (!city) return null
+                                                return (
+                                                  <CommandItem
+                                                    key={`${city.id}-${virtualRow.index}`}
+                                                    value={city.name}
+                                                    role="option"
+                                                    className="absolute left-0 right-0"
+                                                    style={{
+                                                      transform: `translateY(${virtualRow.start}px)`,
+                                                    }}
+                                                    onSelect={() => handleCitySelect(city)}
+                                                  >
+                                                    <Check
+                                                      className={cn(
+                                                        'mr-2 h-4 w-4',
+                                                        selectedCity?.id === city.id
+                                                          ? 'opacity-100'
+                                                          : 'opacity-0',
+                                                      )}
+                                                    />
+                                                    {city.name}
+                                                  </CommandItem>
+                                                )
+                                              })}
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          fallbackCityOptions.map((city) => (
+                                            <CommandItem
+                                              key={city.id}
+                                              value={city.name}
+                                              role="option"
+                                              onSelect={() => handleCitySelect(city)}
+                                            >
+                                              <Check
+                                                className={cn(
+                                                  'mr-2 h-4 w-4',
+                                                  selectedCity?.id === city.id
+                                                    ? 'opacity-100'
+                                                    : 'opacity-0',
+                                                )}
+                                              />
+                                              {city.name}
+                                            </CommandItem>
+                                          ))
+                                        )}
+                                      </CommandGroup>
+                                    ) : null}
+                                  </CommandList>
+                                </Command>
+                              </PopoverContent>
+                            </Popover>
+                            {(!normalizedCountryIso ||
+                              (stateSelectionRequired && !numericStateId)) && (
+                              <FormDescription className="text-muted-foreground">
+                                Select a country{' '}
+                                {stateSelectionRequired ? 'and state/province ' : ''}
+                                before choosing a city.
+                              </FormDescription>
+                            )}
+                            {citiesQuery.isError ? (
+                              <FormDescription className="text-destructive">
+                                We couldn’t load cities. Try adjusting your selection.
+                              </FormDescription>
+                            ) : null}
+                            {canSelectCity && citiesQuery.isSuccess && cityOptions.length === 0 ? (
+                              <FormDescription className="text-destructive">
+                                {stateSelectionRequired
+                                  ? 'No cities are available for this state/province. Choose a different state.'
+                                  : 'No cities are available for this country. Choose a different country.'}
+                              </FormDescription>
+                            ) : null}
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="postalCode"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Postal code</FormLabel>
+                            <FormControl>
+                              <Input autoComplete="postal-code" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
                       />
                     </div>
                   </div>
-                ) : null}
 
-                <div className="flex items-center justify-between gap-3">
-                  <Button type="button" variant="outline" onClick={() => goToStep(2)}>
-                    Back to registrant details
-                  </Button>
-                  <Button
-                    type="submit"
-                    className="w-full sm:w-auto"
-                    disabled={
-                      registrationMutation.isPending || (shouldShowTurnstile && !turnstileToken)
-                    }
-                  >
-                    {registrationMutation.isPending ? 'Submitting…' : 'Submit for review'}
-                  </Button>
-                </div>
-              </section>
-            ) : null}
-          </form>
-        </Form>
+                  <section className="space-y-3">
+                    <Dropzone
+                      id={dropzoneInputId}
+                      label="Supporting documents"
+                      description="Upload accreditation certificates or proof of affiliation. PDFs, PNG/JPEG images, and DOCX files are supported. Maximum of five files (5 MB each, 15 MB total). Attachments reset if you refresh this page."
+                      accept={ACCEPTED_FILE_TYPES}
+                      multiple
+                      onFiles={addFiles}
+                    />
+                    {attachmentError ? (
+                      <p className="text-sm text-destructive" role="alert" aria-live="assertive">
+                        {attachmentError}
+                      </p>
+                    ) : (
+                      <span className="sr-only" aria-live="polite">
+                        No attachment issues.
+                      </span>
+                    )}
+                    {attachments.length > 0 ? (
+                      <ul className="space-y-1 text-sm text-muted-foreground">
+                        {attachments.map((file, index) => (
+                          <li
+                            key={`${file.name}-${index}`}
+                            className="flex items-center justify-between rounded-md border border-border px-3 py-2"
+                          >
+                            <span>
+                              {file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)
+                            </span>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              type="button"
+                              onClick={() => removeAttachment(index)}
+                            >
+                              Remove
+                            </Button>
+                          </li>
+                        ))}
+                        <li className="text-xs text-muted-foreground">
+                          Total size: {(totalAttachmentSize / (1024 * 1024)).toFixed(1)} MB
+                        </li>
+                      </ul>
+                    ) : null}
+                  </section>
+
+                  <div className="flex justify-end">
+                    <Button type="button" onClick={() => goToStep(2)}>
+                      Continue to registrant
+                    </Button>
+                  </div>
+                </section>
+              ) : null}
+
+              {step === 2 ? (
+                <section className="space-y-6">
+                  <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                    <div>
+                      <h2 className="text-lg font-semibold text-foreground">Personal details</h2>
+                      <p className="text-sm text-muted-foreground">
+                        Tell us who is submitting this request.
+                      </p>
+                    </div>
+                    <div className="grid gap-4 md:grid-cols-3">
+                      <FormField
+                        control={form.control}
+                        name="registrantFirstName"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>First name</FormLabel>
+                            <FormControl>
+                              <Input autoComplete="given-name" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="registrantMiddleName"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Middle name (optional)</FormLabel>
+                            <FormControl>
+                              <Input {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="registrantLastName"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Last name</FormLabel>
+                            <FormControl>
+                              <Input autoComplete="family-name" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="registrantSchoolId"
+                        render={({ field }) => (
+                          <FormItem className="md:col-span-3">
+                            <FormLabel>School ID</FormLabel>
+                            <FormControl>
+                              <Input placeholder="e.g., 2025-ADM-001" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                    <div>
+                      <h2 className="text-lg font-semibold text-foreground">
+                        Role and contact information
+                      </h2>
+                      <p className="text-sm text-muted-foreground">
+                        Share how they contribute and how we can reach them.
+                      </p>
+                    </div>
+                    <div className="grid items-start gap-4 md:grid-cols-2">
+                      <FormField
+                        control={form.control}
+                        name="registrantJobTitle"
+                        render={({ field }) => (
+                          <FormItem className="md:col-span-2">
+                            <FormLabel>Job title / Position</FormLabel>
+                            <FormControl>
+                              <Input placeholder="Director of Admissions" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="registrantEmail"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Work email</FormLabel>
+                            <FormControl>
+                              <Input type="email" autoComplete="email" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="registrantPhone"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel htmlFor="registrantPhone">
+                              Contact phone (optional)
+                            </FormLabel>
+                            <FormControl>
+                              <PhoneInput
+                                id="registrantPhone"
+                                defaultCountry="PH"
+                                withCountryCallingCode
+                                placeholder="e.g., +63 917 123 4567"
+                                value={field.value || ''}
+                                onChange={(value) => field.onChange(value ?? '')}
+                                onBlur={field.onBlur}
+                              />
+                            </FormControl>
+                            <FormDescription className="text-muted-foreground">
+                              Defaults to Philippines (+63). Switch the country if you need a
+                              different code.
+                            </FormDescription>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                    <div>
+                      <h2 className="text-lg font-semibold text-foreground">Account setup</h2>
+                      <p className="text-sm text-muted-foreground">
+                        When approved, this registrant becomes the first university admin. You can
+                        adjust the suggested username before creating the account.
+                      </p>
+                    </div>
+                    <FormField
+                      control={form.control}
+                      name="registrantUsername"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Username</FormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="e.g., hvu-2025-adm001"
+                              {...field}
+                              onBlur={() => {
+                                field.onBlur()
+                                normalizeUsernameField()
+                              }}
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            Lowercase letters, numbers, dots, and hyphens only. No leading or
+                            trailing dots/hyphens.
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <Button type="button" variant="outline" onClick={() => goToStep(1)}>
+                      Back to university details
+                    </Button>
+                    <Button type="button" onClick={() => goToStep(3)}>
+                      Review details
+                    </Button>
+                  </div>
+                </section>
+              ) : null}
+
+              {step === 3 ? (
+                <section className="space-y-6">
+                  <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                    <div>
+                      <h2 className="text-lg font-semibold text-foreground">Preview</h2>
+                      <p className="text-sm text-muted-foreground">
+                        Confirm everything looks correct before submitting. You can go back to make
+                        changes.
+                      </p>
+                    </div>
+                    <div className="grid gap-6">
+                      <div>
+                        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                          University
+                        </h3>
+                        <dl className="mt-2 space-y-2">
+                          <div className={previewRowClass}>
+                            <dt className={previewTermClass}>Name</dt>
+                            <dd className={previewDefinitionClass}>
+                              {form.getValues('universityName') || '—'}
+                            </dd>
+                          </div>
+                          <div className={previewRowClass}>
+                            <dt className={previewTermClass}>Acronym</dt>
+                            <dd className={previewDefinitionClass}>
+                              {form.getValues('acronym') || '—'}
+                            </dd>
+                          </div>
+                          <div className={previewRowClass}>
+                            <dt className={previewTermClass}>Website</dt>
+                            <dd className={previewDefinitionClass}>
+                              {form.getValues('website') || '—'}
+                            </dd>
+                          </div>
+                          <div className={previewRowClass}>
+                            <dt className={previewTermClass}>Address</dt>
+                            <dd className={previewDefinitionClass}>{previewAddress || '—'}</dd>
+                          </div>
+                        </dl>
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                          Registrant
+                        </h3>
+                        <dl className="mt-2 space-y-2">
+                          <div className={previewRowClass}>
+                            <dt className={previewTermClass}>Name</dt>
+                            <dd className={previewDefinitionClass}>
+                              {[
+                                form.getValues('registrantFirstName'),
+                                form.getValues('registrantMiddleName'),
+                                form.getValues('registrantLastName'),
+                              ]
+                                .filter(Boolean)
+                                .join(' ') || '—'}
+                            </dd>
+                          </div>
+                          <div className={previewRowClass}>
+                            <dt className={previewTermClass}>Job title</dt>
+                            <dd className={previewDefinitionClass}>
+                              {form.getValues('registrantJobTitle') || '—'}
+                            </dd>
+                          </div>
+                          <div className={previewRowClass}>
+                            <dt className={previewTermClass}>Email</dt>
+                            <dd className={previewDefinitionClass}>
+                              {form.getValues('registrantEmail') || '—'}
+                            </dd>
+                          </div>
+                          <div className={previewRowClass}>
+                            <dt className={previewTermClass}>Phone</dt>
+                            <dd className={previewDefinitionClass}>
+                              {form.getValues('registrantPhone') || '—'}
+                            </dd>
+                          </div>
+                          <div className={previewRowClass}>
+                            <dt className={previewTermClass}>School ID</dt>
+                            <dd className={previewDefinitionClass}>
+                              {form.getValues('registrantSchoolId') || '—'}
+                            </dd>
+                          </div>
+                          <div className={previewRowClass}>
+                            <dt className={previewTermClass}>Username</dt>
+                            <dd className={previewDefinitionClass}>
+                              {form.getValues('registrantUsername') || '—'}
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                          Supporting documents
+                        </h3>
+                        {attachments.length === 0 ? (
+                          <p className="text-sm text-muted-foreground">No documents attached.</p>
+                        ) : (
+                          <ul className="mt-2 space-y-1 text-sm text-foreground">
+                            {attachments.map((file) => (
+                              <li key={file.name}>{file.name}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <section className="space-y-3">
+                    <FormField
+                      control={form.control}
+                      name="hasAuthority"
+                      render={({ field }) => (
+                        <FormItem className="flex items-start gap-3 text-sm text-foreground">
+                          <FormControl>
+                            <Checkbox
+                              checked={field.value}
+                              onChange={(event) => field.onChange(event.target.checked)}
+                              ref={field.ref}
+                              className="mt-1 shrink-0"
+                            />
+                          </FormControl>
+                          <div className="space-y-1 leading-relaxed">
+                            <FormLabel className="font-medium leading-relaxed text-foreground">
+                              I confirm that I am authorized to submit this registration on behalf
+                              of my university, and I understand the repercussions of an
+                              illegitimate request.
+                            </FormLabel>
+                            <FormMessage />
+                          </div>
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="acceptedTerms"
+                      render={({ field }) => (
+                        <FormItem className="flex items-start gap-3 text-sm text-foreground">
+                          <FormControl>
+                            <Checkbox
+                              checked={field.value}
+                              onChange={(event) => field.onChange(event.target.checked)}
+                              ref={field.ref}
+                              className="mt-1 shrink-0"
+                            />
+                          </FormControl>
+                          <div className="space-y-1 leading-relaxed">
+                            <FormLabel className="font-medium leading-relaxed text-foreground">
+                              I have read and agreed to Proficiency’s{' '}
+                              <button
+                                type="button"
+                                className="underline decoration-dotted underline-offset-4"
+                                onClick={() => setTermsOpen(true)}
+                              >
+                                terms and conditions
+                              </button>
+                              .
+                            </FormLabel>
+                            <FormMessage />
+                          </div>
+                        </FormItem>
+                      )}
+                    />
+                  </section>
+
+                  {shouldShowTurnstile ? (
+                    <div className="rounded-lg border border-border p-4">
+                      <p className="text-sm font-medium text-foreground">Human verification</p>
+                      <p className="text-sm text-muted-foreground">
+                        Complete the CAPTCHA to verify that you are human.
+                      </p>
+                      <div className="mt-3">
+                        <CaptchaTurnstile
+                          siteKey={SITE_KEY!}
+                          onVerify={setTurnstileToken}
+                          onExpire={() => setTurnstileToken(null)}
+                          resetSignal={turnstileReset}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="flex items-center justify-between gap-3">
+                    <Button type="button" variant="outline" onClick={() => goToStep(2)}>
+                      Back to registrant details
+                    </Button>
+                    <Button
+                      type="submit"
+                      className="w-full sm:w-auto"
+                      disabled={
+                        registrationMutation.isPending || (shouldShowTurnstile && !turnstileToken)
+                      }
+                    >
+                      {registrationMutation.isPending ? 'Submitting…' : 'Submit for review'}
+                    </Button>
+                  </div>
+                </section>
+              ) : null}
+            </form>
+          </Form>
+        </div>
       </div>
 
       <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />

@@ -63,6 +63,10 @@ CREATE TABLE `universities` (
     `city` VARCHAR(100) NOT NULL,
     `province` VARCHAR(100) NOT NULL,
     `country` VARCHAR(100) NOT NULL,
+    `country_iso2` CHAR(2) NULL COMMENT 'Canonical ISO 3166-1 alpha-2 code coming from the geo reference dataset.',
+    `state_iso2` VARCHAR(255) NULL COMMENT 'Canonical ISO/state code for the selected province when available.',
+    `state_id` MEDIUMINT UNSIGNED NULL COMMENT 'State/province identifier from the reference dataset.',
+    `city_id` MEDIUMINT UNSIGNED NULL COMMENT 'City identifier from the reference dataset.',
     `postal_code` VARCHAR(20) NOT NULL,
     `official_website` VARCHAR(255) NULL,
     `logo_path` VARCHAR(255) NULL COMMENT 'This is basically for storing the logo of the university',
@@ -116,6 +120,9 @@ CREATE TABLE `university_registration_requests` (
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX `idx_requests_status` (`status`),
     INDEX `idx_requests_claim_status` (`claim_status`),
+    INDEX `idx_requests_country_iso2` (`country_iso2`),
+    INDEX `idx_requests_state_id` (`state_id`),
+    INDEX `idx_requests_city_id` (`city_id`),
     CONSTRAINT `fk_requests_claimed_by` FOREIGN KEY (`claimed_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
     CONSTRAINT `fk_requests_decision_by` FOREIGN KEY (`decision_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
     CONSTRAINT `fk_requests_resub_parent` FOREIGN KEY (`resubmission_of_request_id`) REFERENCES `university_registration_requests` (`id`) ON DELETE SET NULL,
@@ -135,6 +142,51 @@ CREATE TABLE `documents` (
     `file_size` BIGINT NOT NULL COMMENT 'File size in bytes.',
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT `fk_documents_request_id` FOREIGN KEY (`request_id`) REFERENCES `university_registration_requests` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------
+-- Geo Reference Tables
+-- Purpose: Canonical Country/State/City dataset used by the registration flow.
+-- These tables are populated from the CountryStateCity dataset via Alembic migration 0018.
+-- -----------------------------------------------------------------
+CREATE TABLE `countries` (
+    `id` MEDIUMINT UNSIGNED NOT NULL PRIMARY KEY,
+    `name` VARCHAR(191) NOT NULL,
+    `iso3` CHAR(3) NULL,
+    `iso2` CHAR(2) NULL,
+    `numeric_code` CHAR(3) NULL,
+    `phonecode` VARCHAR(32) NULL,
+    `created_at` DATETIME(6) NULL,
+    `updated_at` DATETIME(6) NULL,
+    KEY `idx_countries_iso2` (`iso2`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `states` (
+    `id` MEDIUMINT UNSIGNED NOT NULL PRIMARY KEY,
+    `name` VARCHAR(255) NOT NULL,
+    `country_id` MEDIUMINT UNSIGNED NOT NULL,
+    `country_code` CHAR(2) NOT NULL,
+    `iso2` VARCHAR(255) NULL,
+    `created_at` DATETIME(6) NULL,
+    `updated_at` DATETIME(6) NULL,
+    KEY `idx_states_country` (`country_id`),
+    KEY `idx_states_country_iso2` (`country_id`, `iso2`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `cities` (
+    `id` MEDIUMINT UNSIGNED NOT NULL PRIMARY KEY,
+    `name` VARCHAR(255) NOT NULL,
+    `state_id` MEDIUMINT UNSIGNED NULL,
+    `state_code` VARCHAR(255) NULL,
+    `country_id` MEDIUMINT UNSIGNED NOT NULL,
+    `country_code` CHAR(2) NOT NULL,
+    `latitude` FLOAT NULL,
+    `longitude` FLOAT NULL,
+    `created_at` DATETIME(6) NULL,
+    `updated_at` DATETIME(6) NULL,
+    KEY `idx_cities_country` (`country_id`),
+    KEY `idx_cities_state` (`state_id`),
+    KEY `idx_cities_country_state` (`country_id`, `state_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------

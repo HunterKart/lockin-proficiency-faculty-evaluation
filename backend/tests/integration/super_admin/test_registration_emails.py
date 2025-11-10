@@ -48,15 +48,21 @@ async def _login_super_admin(
     assert verify.status_code == status.HTTP_200_OK
 
 
-async def _submit_registration(client: AsyncClient, *, suffix: str) -> int:
+async def _submit_registration(
+    client: AsyncClient,
+    *,
+    suffix: str,
+    geo_reference_records: dict[str, dict[str, int | str]],
+) -> int:
+    country = geo_reference_records['countries']['ph']
+    state = geo_reference_records['states']['metro_manila']
+    city = geo_reference_records['cities']['quezon']
+
     data = {
         'universityName': f'Email Test University {suffix}',
         'acronym': f'ETU{suffix}',
         'website': f'https://etu{suffix}.example.edu',
         'street': '45 Email Lane',
-        'city': 'Quezon City',
-        'province': 'Metro Manila',
-        'country': 'Philippines',
         'postalCode': '1100',
         'registrantSchoolId': f'ETU-{suffix}',
         'registrantFirstName': 'Jamie',
@@ -64,9 +70,14 @@ async def _submit_registration(client: AsyncClient, *, suffix: str) -> int:
         'registrantLastName': 'Ramos',
         'registrantJobTitle': 'Registrar',
         'registrantEmail': f'jamie{suffix}@etu.edu',
+        'registrantPhone': '+639876543210',
         'registrantUsername': f'etu-{suffix.lower()}-admin',
         'hasAuthority': 'true',
         'acceptedTerms': 'true',
+        'countryIso2': country['iso'],
+        'stateIso2': state['iso'] or '',
+        'stateId': str(state['id']),
+        'cityId': str(city['id']),
     }
     response = await client.post(
         '/api/v1/public/university-registration',
@@ -99,8 +110,13 @@ async def test_confirmation_email_sent_with_expected_copy(
     api_client: AsyncClient,
     db_session: AsyncSession,
     stub_email_sender: StubRegistrationEmailSender,
+    geo_reference_records,
 ) -> None:
-    request_id = await _submit_registration(api_client, suffix='501')
+    request_id = await _submit_registration(
+        api_client,
+        suffix='501',
+        geo_reference_records=geo_reference_records,
+    )
 
     assert len(stub_email_sender.confirmations) == 1, 'confirmation email should be queued once'
     payload = stub_email_sender.confirmations[0]
@@ -130,12 +146,17 @@ async def test_decision_emails_cover_approval_and_rejection(
     db_session: AsyncSession,
     stub_email_sender: StubRegistrationEmailSender,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
 
     # Approval flow
-    approve_request_id = await _submit_registration(api_client, suffix='601')
+    approve_request_id = await _submit_registration(
+        api_client,
+        suffix='601',
+        geo_reference_records=geo_reference_records,
+    )
     claim = await api_client.post(f'/api/v1/super-admin/requests/{approve_request_id}/claim')
     assert claim.status_code == status.HTTP_200_OK
     approve = await api_client.post(
@@ -165,7 +186,11 @@ async def test_decision_emails_cover_approval_and_rejection(
     assert approval_audits, 'approval email send should be audited'
 
     # Rejection flow
-    reject_request_id = await _submit_registration(api_client, suffix='701')
+    reject_request_id = await _submit_registration(
+        api_client,
+        suffix='701',
+        geo_reference_records=geo_reference_records,
+    )
     claim_reject = await api_client.post(f'/api/v1/super-admin/requests/{reject_request_id}/claim')
     assert claim_reject.status_code == status.HTTP_200_OK
     reject = await api_client.post(

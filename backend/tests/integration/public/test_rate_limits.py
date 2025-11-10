@@ -5,15 +5,20 @@ from fastapi import status
 from httpx import AsyncClient
 
 
-async def _post_registration(api_client: AsyncClient, suffix: str) -> int:
+async def _post_registration(
+    api_client: AsyncClient,
+    suffix: str,
+    geo_reference_records: dict[str, dict[str, int | str]],
+) -> int:
+    country = geo_reference_records['countries']['ph']
+    state = geo_reference_records['states']['metro_manila']
+    city = geo_reference_records['cities']['quezon']
+
     data = {
         'universityName': f'Rate Limit University {suffix}',
         'acronym': f'RL{suffix}',
         'website': f'https://ratelimit{suffix}.edu',
         'street': '1 Test Street',
-        'city': 'Quezon City',
-        'province': 'Metro Manila',
-        'country': 'Philippines',
         'postalCode': '1100',
         'registrantSchoolId': f'RL-{suffix}',
         'registrantFirstName': 'Pat',
@@ -21,10 +26,14 @@ async def _post_registration(api_client: AsyncClient, suffix: str) -> int:
         'registrantLastName': 'Rivera',
         'registrantJobTitle': 'Coordinator',
         'registrantEmail': f'pat.rivera{suffix}@ratelimit.edu',
-        'registrantPhone': '+63-900-000-0000',
+        'registrantPhone': '+639123456789',
         'registrantUsername': f'rl-{suffix}-admin',
         'hasAuthority': 'true',
         'acceptedTerms': 'true',
+        'countryIso2': country['iso'],
+        'stateIso2': state['iso'] or '',
+        'stateId': str(state['id']),
+        'cityId': str(city['id']),
     }
 
     response = await api_client.post(
@@ -36,12 +45,23 @@ async def _post_registration(api_client: AsyncClient, suffix: str) -> int:
 
 
 @pytest.mark.asyncio
-async def test_public_registration_submission_rate_limited(api_client: AsyncClient) -> None:
+async def test_public_registration_submission_rate_limited(
+    api_client: AsyncClient,
+    geo_reference_records,
+) -> None:
     # Allowed window permits five submissions per hour.
     for idx in range(5):
-        status_code = await _post_registration(api_client, suffix=f'{idx:02d}')
+        status_code = await _post_registration(
+            api_client,
+            suffix=f'{idx:02d}',
+            geo_reference_records=geo_reference_records,
+        )
         assert status_code == status.HTTP_201_CREATED
 
     # Sixth request should be throttled.
-    throttled = await _post_registration(api_client, suffix='overflow')
+    throttled = await _post_registration(
+        api_client,
+        suffix='overflow',
+        geo_reference_records=geo_reference_records,
+    )
     assert throttled == status.HTTP_429_TOO_MANY_REQUESTS
