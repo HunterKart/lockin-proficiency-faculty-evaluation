@@ -163,6 +163,33 @@ describe('Public university registration wizard', () => {
     ).toBeInTheDocument()
   })
 
+  it('deduplicates countries that share the same ISO code', async () => {
+    server.use(
+      http.get(`${API_BASE}/api/v1/geo/countries`, () =>
+        HttpResponse.json(
+          [
+            { code: 'PH', name: 'Philippines' },
+            { code: ' ph ', name: 'Philippines Duplicate' },
+            { code: 'SG', name: 'Singapore' },
+          ],
+          { status: 200 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+
+    const trigger = await screen.findByTestId('country-combobox-trigger')
+    await user.click(trigger)
+
+    const options = await screen.findAllByRole('option', { name: 'Philippines' })
+    expect(options).toHaveLength(1)
+    expect(screen.queryByRole('option', { name: 'Philippines Duplicate' })).toBeNull()
+  })
+
   it('retains values while navigating between steps in a single visit', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)

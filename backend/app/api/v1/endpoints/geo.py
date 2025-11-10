@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -14,6 +15,7 @@ from app.db.session import get_session
 from app.models.geo import City, Country, State
 
 router = APIRouter(prefix='/geo', tags=['Geo'])
+logger = logging.getLogger(__name__)
 
 COUNTRY_ERROR_MESSAGE = 'Select a valid country.'
 STATE_ERROR_MESSAGE = 'Select a valid state/province for the chosen country.'
@@ -61,25 +63,53 @@ def _apply_city_search(stmt, search: str | None):
     return stmt.order_by(City.name.asc())
 
 
+def _log_deduplication(kind: str, total: int, unique: int) -> None:
+    dropped = total - unique
+    if dropped <= 0:
+        return
+    logger.warning('geo.%s duplicates collapsed', kind, extra={'dropped': dropped, 'total': total})
+
+
 def _serialize_cities(records: Sequence[City]) -> list[dict[str, object]]:
-    return [{'id': city.id, 'name': city.name} for city in records]
+    rows = list(records)
+    seen_ids: set[int] = set()
+    items: list[dict[str, object]] = []
+    for city in rows:
+        if city.id in seen_ids:
+            continue
+        seen_ids.add(city.id)
+        items.append({'id': city.id, 'name': city.name})
+    _log_deduplication('cities', len(rows), len(items))
+    return items
 
 
 def _serialize_states(records: Sequence[State]) -> list[dict[str, object | None]]:
+    rows = list(records)
     items: list[dict[str, object | None]] = []
-    for state in records:
+    seen_ids: set[int] = set()
+    for state in rows:
+        if state.id in seen_ids:
+            continue
+        seen_ids.add(state.id)
         code = _normalize_iso(state.iso2)
         items.append({'id': state.id, 'code': code, 'name': state.name})
+    _log_deduplication('states', len(rows), len(items))
     return items
 
 
 def _serialize_countries(records: Sequence[Country]) -> list[dict[str, str]]:
+    rows = list(records)
     items: list[dict[str, str]] = []
-    for country in records:
+    seen_codes: set[str] = set()
+    for country in rows:
         iso = _normalize_iso(country.iso2)
         if not iso:
             continue
+        if iso in seen_codes:
+            continue
+        seen_codes.add(iso)
         items.append({'code': iso, 'name': country.name})
+    _log_deduplication('countries', len(rows), len(items))
     return items
 
 

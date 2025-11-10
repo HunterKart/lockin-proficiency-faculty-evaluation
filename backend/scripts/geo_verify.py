@@ -6,6 +6,42 @@ import os
 
 from sqlalchemy import create_engine, text
 
+MAX_DUPLICATE_ROWS = 10
+DUPLICATE_QUERIES = (
+    (
+        'countries_iso2',
+        """
+        SELECT UPPER(TRIM(iso2)) AS iso, COUNT(*) AS copies
+        FROM countries
+        WHERE iso2 IS NOT NULL AND TRIM(iso2) != ''
+        GROUP BY UPPER(TRIM(iso2))
+        HAVING COUNT(*) > 1
+        ORDER BY copies DESC
+        """,
+    ),
+    (
+        'states_iso2',
+        """
+        SELECT country_id, UPPER(TRIM(iso2)) AS iso, COUNT(*) AS copies
+        FROM states
+        WHERE iso2 IS NOT NULL AND TRIM(iso2) != ''
+        GROUP BY country_id, UPPER(TRIM(iso2))
+        HAVING COUNT(*) > 1
+        ORDER BY copies DESC
+        """,
+    ),
+    (
+        'cities_names',
+        """
+        SELECT state_id, name, COUNT(*) AS copies
+        FROM cities
+        GROUP BY state_id, name
+        HAVING COUNT(*) > 1
+        ORDER BY copies DESC
+        """,
+    ),
+)
+
 
 def _resolve_database_url() -> str:
     candidates = [
@@ -36,11 +72,27 @@ def main() -> int:
         for table, count in counts.items():
             print(f'  {table:8s}: {count}')
 
+        duplicate_flag = False
+        print('\nDuplicate checks (post-normalization):')
+        for label, sql in DUPLICATE_QUERIES:
+            rows = conn.execute(text(sql)).fetchall()
+            if not rows:
+                print(f'  {label:15s}: none')
+                continue
+            duplicate_flag = True
+            print(f'  {label:15s}: {len(rows)} issue(s). Top offenders:')
+            for row in rows[:MAX_DUPLICATE_ROWS]:
+                print('    ', dict(row._mapping))
+
         if missing:
-            print('✗ Missing data in:', ', '.join(missing))
+            print('\n✗ Missing data in:', ', '.join(missing))
+        if duplicate_flag:
+            print('✗ Duplicate geo entries detected. Clean up data before re-importing.')
+
+        if missing or duplicate_flag:
             return 1
 
-        print('✓ All geo reference tables contain data.')
+        print('\n✓ All geo reference tables contain data with no detected duplicates.')
         return 0
 
 
