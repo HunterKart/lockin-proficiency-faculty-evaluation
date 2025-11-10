@@ -7,7 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi_users.password import PasswordHelper
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -28,7 +28,7 @@ from app.models.verification_token import VerificationIntent, VerificationToken
 from app.services.auth.email import MailSenderUnavailableError  # type: ignore[attr-defined]
 from app.services.registration.email import get_registration_email_sender
 from app.services.registration.notifications import create_notifications_for_super_admins
-from app.services.registration.reasons import DecisionReason, get_reason
+from app.services.registration.reasons import DecisionReason, reasons_for
 
 logger = logging.getLogger(__name__)
 
@@ -44,14 +44,27 @@ class RegistrationTriageError(Exception):
 
 
 def _ensure_reason(code: str, expected_category: str) -> DecisionReason:
-    reason = get_reason(code)
-    if not reason or reason.category != expected_category:
+    reason = next(
+        (candidate for candidate in reasons_for(expected_category) if candidate.code == code),
+        None,
+    )
+    if not reason:
         raise RegistrationTriageError(
             code='INVALID_REASON',
             message='Unsupported decision reason.',
             status_code=400,
         )
     return reason
+
+
+async def _registrant_email_in_use(session: AsyncSession, email: str | None) -> bool:
+    normalized = (email or '').strip().lower() if email else ''
+    if not normalized:
+        return False
+    result = await session.execute(
+        select(User.id).where(func.lower(User.email) == normalized).limit(1)
+    )
+    return result.scalar_one_or_none() is not None
 
 
 def _claim_expiry_timestamp() -> Any:
@@ -273,6 +286,16 @@ async def approve_request(
             message='Please provide a supporting note for this approval reason.',
             status_code=400,
         )
+    registrant_email = (request.registrant_email or '').strip()
+    if await _registrant_email_in_use(session, registrant_email):
+        raise RegistrationTriageError(
+            code='REGISTRANT_EMAIL_IN_USE',
+            message=(
+                'An account already exists with this registrant email. '
+                'Use a different email or invite them via Users.'
+            ),
+            status_code=409,
+        )
 
     timestamp = now()
     role = await _fetch_university_admin_role(session)
@@ -306,7 +329,7 @@ async def approve_request(
         middle_name=middle_name,
         last_name=request.registrant_last_name,
         username=username,
-        email=request.registrant_email,
+        email=registrant_email or None,
         hashed_password=PASSWORD_HELPER.hash(temp_password),
         is_active=True,
         is_verified=False,

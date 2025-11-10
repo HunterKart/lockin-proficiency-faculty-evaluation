@@ -306,4 +306,399 @@ describe('Super Admin registration requests workbench', () => {
       expect(within(completedTable).getByRole('cell', { name: /Rejected/i })).toBeInTheDocument(),
     )
   })
+
+  it('requires a note before approving with the Other reason', async () => {
+    const user = userEvent.setup()
+
+    const listResponse = {
+      page: 1,
+      pageSize: 25,
+      total: 1,
+      items: [
+        {
+          id: 3,
+          universityName: 'Harbor STEM',
+          acronym: 'HSTEM',
+          status: 'submitted',
+          requestedAt: '2025-11-06T10:00:00+08:00',
+          decisionAt: null,
+          claimedBy: null,
+        },
+      ],
+    }
+
+    let detailResponse = {
+      id: 3,
+      status: 'submitted',
+      registrant: {
+        firstName: 'Miles',
+        lastName: 'Lopez',
+        jobTitle: 'Registrar',
+        email: 'miles.lopez@harbor.edu',
+        phone: null,
+      },
+      university: {
+        name: 'Harbor STEM',
+        acronym: 'HSTEM',
+        website: 'https://harborstem.edu',
+        street: '789 Science Ave',
+        city: 'Pasig',
+        country: 'Philippines',
+        postalCode: '1600',
+      },
+      claim: {
+        status: 'unclaimed',
+        claimedBy: null,
+        claimStartedAt: null,
+        lastHeartbeatAt: null,
+      },
+      decision: {
+        outcome: null,
+        code: null,
+        note: null,
+        decidedBy: null,
+        decidedAt: null,
+      },
+      attachments: [],
+      resubmission: {
+        parentRequestId: null,
+        latestChildRequestId: null,
+        sequence: 1,
+      },
+    }
+
+    const approveSpy = vi.fn()
+
+    server.use(
+      http.get(`${API_BASE}/api/v1/super-admin/requests`, () =>
+        HttpResponse.json(listResponse, { status: 200 }),
+      ),
+      http.get(`${API_BASE}/api/v1/super-admin/requests/3`, () =>
+        HttpResponse.json(detailResponse, { status: 200 }),
+      ),
+      http.post(`${API_BASE}/api/v1/super-admin/requests/3/claim`, async () => {
+        detailResponse = {
+          ...detailResponse,
+          status: 'in_review',
+          claim: {
+            status: 'active',
+            claimedBy: { id: 55, fullName: 'Jamie Reviewer' },
+            claimStartedAt: '2025-11-06T10:05:00+08:00',
+            lastHeartbeatAt: '2025-11-06T10:05:00+08:00',
+          },
+        }
+        listResponse.items[0] = {
+          ...listResponse.items[0],
+          status: 'in_review',
+          claimedBy: { id: 55, fullName: 'Jamie Reviewer' },
+        }
+        return HttpResponse.json({ claimExpiresAt: '2025-11-06T10:20:00+08:00' }, { status: 200 })
+      }),
+      http.post(`${API_BASE}/api/v1/super-admin/requests/3/approve`, async ({ request }) => {
+        const body = (await request.json()) as { reasonCode: string; customNote?: string | null }
+        approveSpy(body)
+        detailResponse = {
+          ...detailResponse,
+          status: 'approved',
+          decision: {
+            outcome: 'approved',
+            code: body.reasonCode,
+            note: body.customNote ?? null,
+            decidedBy: { id: 55, fullName: 'Jamie Reviewer' },
+            decidedAt: '2025-11-06T10:15:00+08:00',
+          },
+        }
+        listResponse.items[0] = {
+          ...listResponse.items[0],
+          status: 'approved',
+        }
+        return HttpResponse.json(
+          {
+            universityId: 910,
+            firstAdminUserId: 480,
+            activationExpiresAt: '2025-11-07T10:15:00+08:00',
+          },
+          { status: 200 },
+        )
+      }),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+
+    await user.click(await screen.findByRole('button', { name: /View details/i }))
+    await user.click(screen.getByRole('button', { name: /Claim request/i }))
+
+    const approvalReasonSelect = screen.getByLabelText(/Approval reason/i)
+    await user.selectOptions(
+      approvalReasonSelect,
+      within(approvalReasonSelect).getByRole('option', { name: /Other \(document in note\)/i }),
+    )
+
+    const approvalNotes = await screen.findByLabelText(/Additional notes \(required\)/i)
+    const approveButton = screen.getByRole('button', { name: /^Approve$/i })
+
+    expect(approveButton).toBeDisabled()
+
+    await user.type(approvalNotes, 'Manual verification recorded via registrar hotline.')
+
+    expect(approveButton).toBeEnabled()
+
+    await user.click(approveButton)
+
+    await waitFor(() =>
+      expect(approveSpy).toHaveBeenCalledWith({
+        reasonCode: 'other',
+        customNote: 'Manual verification recorded via registrar hotline.',
+      }),
+    )
+
+    await screen.findByText(/Request approved successfully/i)
+  })
+
+  it('requires a note before rejecting with the Other reason', async () => {
+    const user = userEvent.setup()
+
+    const listResponse = {
+      page: 1,
+      pageSize: 25,
+      total: 1,
+      items: [
+        {
+          id: 4,
+          universityName: 'Riverside Liberal Arts',
+          acronym: 'RLA',
+          status: 'submitted',
+          requestedAt: '2025-11-06T11:00:00+08:00',
+          decisionAt: null,
+          claimedBy: null,
+        },
+      ],
+    }
+
+    let detailResponse = {
+      id: 4,
+      status: 'submitted',
+      registrant: {
+        firstName: 'Dana',
+        lastName: 'Soriano',
+        jobTitle: 'Dean',
+        email: 'dana.soriano@rla.edu',
+        phone: null,
+      },
+      university: {
+        name: 'Riverside Liberal Arts',
+        acronym: 'RLA',
+        website: 'https://rla.edu',
+        street: '123 Riverside',
+        city: 'Cebu City',
+        country: 'Philippines',
+        postalCode: '6000',
+      },
+      claim: {
+        status: 'unclaimed',
+        claimedBy: null,
+        claimStartedAt: null,
+        lastHeartbeatAt: null,
+      },
+      decision: {
+        outcome: null,
+        code: null,
+        note: null,
+        decidedBy: null,
+        decidedAt: null,
+      },
+      attachments: [],
+      resubmission: {
+        parentRequestId: null,
+        latestChildRequestId: null,
+        sequence: 1,
+      },
+    }
+
+    const rejectSpy = vi.fn()
+
+    server.use(
+      http.get(`${API_BASE}/api/v1/super-admin/requests`, () =>
+        HttpResponse.json(listResponse, { status: 200 }),
+      ),
+      http.get(`${API_BASE}/api/v1/super-admin/requests/4`, () =>
+        HttpResponse.json(detailResponse, { status: 200 }),
+      ),
+      http.post(`${API_BASE}/api/v1/super-admin/requests/4/claim`, async () => {
+        detailResponse = {
+          ...detailResponse,
+          status: 'in_review',
+          claim: {
+            status: 'active',
+            claimedBy: { id: 92, fullName: 'Morgan Reviewer' },
+            claimStartedAt: '2025-11-06T11:05:00+08:00',
+            lastHeartbeatAt: '2025-11-06T11:05:00+08:00',
+          },
+        }
+        listResponse.items[0] = {
+          ...listResponse.items[0],
+          status: 'in_review',
+          claimedBy: { id: 92, fullName: 'Morgan Reviewer' },
+        }
+        return HttpResponse.json({ claimExpiresAt: '2025-11-06T11:20:00+08:00' }, { status: 200 })
+      }),
+      http.post(`${API_BASE}/api/v1/super-admin/requests/4/reject`, async ({ request }) => {
+        const body = (await request.json()) as { reasonCode: string; customNote?: string | null }
+        rejectSpy(body)
+        detailResponse = {
+          ...detailResponse,
+          status: 'rejected',
+          decision: {
+            outcome: 'rejected',
+            code: body.reasonCode,
+            note: body.customNote ?? null,
+            decidedBy: { id: 92, fullName: 'Morgan Reviewer' },
+            decidedAt: '2025-11-06T11:15:00+08:00',
+          },
+          claim: {
+            status: 'unclaimed',
+            claimedBy: null,
+            claimStartedAt: null,
+            lastHeartbeatAt: null,
+          },
+        }
+        listResponse.items[0] = {
+          ...listResponse.items[0],
+          status: 'rejected',
+        }
+        return HttpResponse.json({ status: 'rejected' }, { status: 200 })
+      }),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+
+    await user.click(await screen.findByRole('button', { name: /View details/i }))
+    await user.click(screen.getByRole('button', { name: /Claim request/i }))
+
+    const rejectionReasonSelect = screen.getByLabelText(/Rejection reason/i)
+    await user.selectOptions(
+      rejectionReasonSelect,
+      within(rejectionReasonSelect).getByRole('option', { name: /Other \(document in note\)/i }),
+    )
+
+    const rejectionNotes = await screen.findByLabelText(/Additional notes \(required\)/i)
+    const rejectButton = screen.getByRole('button', { name: /^Reject$/i })
+
+    expect(rejectButton).toBeDisabled()
+
+    await user.type(rejectionNotes, 'Out of supported institution scope.')
+
+    expect(rejectButton).toBeEnabled()
+
+    await user.click(rejectButton)
+
+    await waitFor(() =>
+      expect(rejectSpy).toHaveBeenCalledWith({
+        reasonCode: 'other',
+        customNote: 'Out of supported institution scope.',
+      }),
+    )
+
+    await screen.findByText(/Request rejected/i)
+  })
+
+  it('shows an inline error when approval fails due to duplicate email', async () => {
+    const user = userEvent.setup()
+
+    const listResponse = {
+      page: 1,
+      pageSize: 25,
+      total: 1,
+      items: [
+        {
+          id: 5,
+          universityName: 'Duplicate Email University',
+          acronym: 'DEU',
+          status: 'submitted',
+          requestedAt: '2025-11-06T11:30:00+08:00',
+          decisionAt: null,
+          claimedBy: null,
+        },
+      ],
+    }
+
+    const detailResponse = {
+      id: 5,
+      status: 'in_review',
+      registrant: {
+        firstName: 'Harley',
+        lastName: 'Lopez',
+        jobTitle: 'Registrar',
+        email: 'harley@example.edu',
+        phone: null,
+      },
+      university: {
+        name: 'Duplicate Email University',
+        acronym: 'DEU',
+        website: 'https://dup-email.edu',
+        street: '98 Coastal Road',
+        city: 'Pasay',
+        country: 'Philippines',
+        postalCode: '1300',
+      },
+      claim: {
+        status: 'active',
+        claimedBy: { id: 12, fullName: 'Morgan Review' },
+        claimStartedAt: '2025-11-06T11:35:00+08:00',
+        lastHeartbeatAt: '2025-11-06T11:35:00+08:00',
+      },
+      decision: {
+        outcome: null,
+        code: null,
+        note: null,
+        decidedBy: null,
+        decidedAt: null,
+      },
+      attachments: [],
+      resubmission: {
+        parentRequestId: null,
+        latestChildRequestId: null,
+        sequence: 1,
+      },
+    }
+
+    server.use(
+      http.get(`${API_BASE}/api/v1/super-admin/requests`, () =>
+        HttpResponse.json(listResponse, { status: 200 }),
+      ),
+      http.get(`${API_BASE}/api/v1/super-admin/requests/5`, () =>
+        HttpResponse.json(detailResponse, { status: 200 }),
+      ),
+      http.post(`${API_BASE}/api/v1/super-admin/requests/5/approve`, () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'REGISTRANT_EMAIL_IN_USE',
+              message:
+                'An account already exists with this registrant email. Use a different email or invite them via Users.',
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+
+    await user.click(await screen.findByRole('button', { name: /View details/i }))
+
+    await user.selectOptions(
+      screen.getByLabelText(/Approval reason/i),
+      screen.getByRole('option', { name: /Verified documentation/i }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /^Approve$/i }))
+
+    await screen.findByRole('alert')
+    expect(
+      screen.getByText(
+        /An account already exists with this registrant email. Ask them to use a different email or invite them via Users./i,
+      ),
+    ).toBeInTheDocument()
+  })
 })

@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
+import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
@@ -19,6 +20,7 @@ import {
   approvalReasons,
   rejectionReasons,
 } from '@/features/super-admin/registration/decision-reasons'
+import { logger } from '@/lib/logger'
 
 interface RequestDetailModalProps {
   requestId: number | null
@@ -33,6 +35,43 @@ function formatName(detail: RegistrationDetail | undefined): string {
   return `${firstName} ${lastName}`.trim()
 }
 
+type ApiErrorResponse = {
+  error?: {
+    code?: string
+    message?: string
+  }
+  message?: string
+}
+
+function parseApiError(error: unknown): { code: string | null; message: string | null } {
+  if (axios.isAxiosError(error)) {
+    const payload = error.response?.data as ApiErrorResponse | undefined
+    const code = payload?.error?.code
+    const message = payload?.error?.message ?? payload?.message
+    return {
+      code: typeof code === 'string' && code.trim().length > 0 ? code.trim() : null,
+      message: typeof message === 'string' && message.trim().length > 0 ? message.trim() : null,
+    }
+  }
+
+  if (
+    error instanceof Error &&
+    typeof error.message === 'string' &&
+    error.message.trim().length > 0
+  ) {
+    return { code: null, message: error.message }
+  }
+
+  return { code: null, message: null }
+}
+
+const REGISTRANT_EMAIL_CONFLICT_MESSAGE =
+  'An account already exists with this registrant email. Ask them to use a different email or invite them via Users.'
+
+function formatErrorMessage(error: unknown, fallback: string): string {
+  return parseApiError(error).message ?? fallback
+}
+
 export default function RequestDetailModal({
   requestId,
   open,
@@ -45,6 +84,7 @@ export default function RequestDetailModal({
   const [rejectionReason, setRejectionReason] = useState('')
   const [rejectionNote, setRejectionNote] = useState('')
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) {
@@ -53,6 +93,7 @@ export default function RequestDetailModal({
       setRejectionReason('')
       setRejectionNote('')
       setStatusMessage(null)
+      setActionError(null)
     }
   }, [open])
 
@@ -69,6 +110,7 @@ export default function RequestDetailModal({
     mutationFn: () => claimRegistrationRequest(requestId as number),
     onSuccess: () => {
       setStatusMessage('Claim activated for this request.')
+      setActionError(null)
       toast.success('Claim activated for this request.')
       queryClient
         .invalidateQueries({ queryKey: ['registrationRequest', requestId] })
@@ -76,8 +118,8 @@ export default function RequestDetailModal({
       onActionComplete?.()
     },
     onError: (error) => {
-      toast.error('Unable to claim the request. Please try again.')
-      console.error(error)
+      toast.error(formatErrorMessage(error, 'Unable to claim the request. Please try again.'))
+      logger.error('super-admin.registration.claim_failed', error)
     },
   })
 
@@ -89,6 +131,7 @@ export default function RequestDetailModal({
       }),
     onSuccess: () => {
       setStatusMessage('Request approved successfully')
+      setActionError(null)
       toast.success('Request approved successfully')
       queryClient
         .invalidateQueries({ queryKey: ['registrationRequest', requestId] })
@@ -98,8 +141,16 @@ export default function RequestDetailModal({
       setApprovalNote('')
     },
     onError: (error) => {
-      toast.error('Approval failed. Please try again.')
-      console.error(error)
+      const { code, message } = parseApiError(error)
+      if (code === 'REGISTRANT_EMAIL_IN_USE') {
+        setActionError(REGISTRANT_EMAIL_CONFLICT_MESSAGE)
+        toast.error(REGISTRANT_EMAIL_CONFLICT_MESSAGE)
+      } else {
+        const fallback = message ?? 'Approval failed. Please try again.'
+        setActionError(fallback)
+        toast.error(fallback)
+      }
+      logger.error('super-admin.registration.approve_failed', error)
     },
   })
 
@@ -111,6 +162,7 @@ export default function RequestDetailModal({
       }),
     onSuccess: () => {
       setStatusMessage('Request rejected')
+      setActionError(null)
       toast.success('Request rejected')
       queryClient
         .invalidateQueries({ queryKey: ['registrationRequest', requestId] })
@@ -120,8 +172,10 @@ export default function RequestDetailModal({
       setRejectionNote('')
     },
     onError: (error) => {
-      toast.error('Rejection failed. Please try again.')
-      console.error(error)
+      const fallback = formatErrorMessage(error, 'Rejection failed. Please try again.')
+      setActionError(fallback)
+      toast.error(fallback)
+      logger.error('super-admin.registration.reject_failed', error)
     },
   })
 
@@ -165,6 +219,14 @@ export default function RequestDetailModal({
             {statusMessage ? (
               <div className="rounded-lg bg-muted/40 p-3 text-sm text-foreground" role="status">
                 {statusMessage}
+              </div>
+            ) : null}
+            {actionError ? (
+              <div
+                className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                role="alert"
+              >
+                {actionError}
               </div>
             ) : null}
 
@@ -278,7 +340,9 @@ export default function RequestDetailModal({
                   </select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="approval-note">Additional notes</Label>
+                  <Label htmlFor="approval-note">
+                    {requiresApprovalNote ? 'Additional notes (required)' : 'Additional notes'}
+                  </Label>
                   <Textarea
                     id="approval-note"
                     value={approvalNote}
@@ -324,7 +388,9 @@ export default function RequestDetailModal({
                   </select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="rejection-note">Additional notes</Label>
+                  <Label htmlFor="rejection-note">
+                    {requiresRejectionNote ? 'Additional notes (required)' : 'Additional notes'}
+                  </Label>
                   <Textarea
                     id="rejection-note"
                     value={rejectionNote}

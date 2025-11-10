@@ -469,3 +469,124 @@ async def test_super_admin_claim_and_reject_flow(
     # Once rejected, subsequent claim attempts should conflict.
     conflict = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
     assert conflict.status_code == status.HTTP_409_CONFLICT
+
+
+@pytest.mark.asyncio
+async def test_super_admin_approve_other_reason_requires_note(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    request_id, _ = await _submit_registration(api_client, suffix='401')
+
+    user, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+
+    claim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
+    assert claim.status_code == status.HTTP_200_OK
+
+    missing_note = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/approve',
+        json={'reasonCode': 'other'},
+    )
+    assert missing_note.status_code == status.HTTP_400_BAD_REQUEST
+    assert missing_note.json()['error']['code'] == 'NOTE_REQUIRED'
+
+    note_text = 'Manually verified via registrar call.'
+    approve = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/approve',
+        json={'reasonCode': 'other', 'customNote': note_text},
+    )
+    assert approve.status_code == status.HTTP_200_OK
+
+    record = await db_session.get(UniversityRegistrationRequest, request_id)
+    assert record is not None
+    assert record.decision_code == 'other'
+    assert record.decision_note == note_text
+    assert record.decision_outcome == RegistrationDecisionOutcome.APPROVED.value
+
+
+@pytest.mark.asyncio
+async def test_super_admin_reject_other_reason_requires_note(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    request_id, _ = await _submit_registration(api_client, suffix='402', has_attachment=False)
+
+    user, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+
+    claim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
+    assert claim.status_code == status.HTTP_200_OK
+
+    missing_note = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/reject',
+        json={'reasonCode': 'other', 'customNote': '   '},
+    )
+    assert missing_note.status_code == status.HTTP_400_BAD_REQUEST
+    assert missing_note.json()['error']['code'] == 'NOTE_REQUIRED'
+
+    guidance = 'Manual review indicates institution is out of scope.'
+    reject = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/reject',
+        json={'reasonCode': 'other', 'customNote': guidance},
+    )
+    assert reject.status_code == status.HTTP_200_OK
+
+    record = await db_session.get(UniversityRegistrationRequest, request_id)
+    assert record is not None
+    assert record.decision_code == 'other'
+    assert record.decision_note == guidance
+    assert record.decision_outcome == RegistrationDecisionOutcome.REJECTED.value
+
+
+@pytest.mark.asyncio
+async def test_super_admin_approve_rejects_when_email_already_exists(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    primary_suffix = '801'
+    primary_request_id, _ = await _submit_registration(api_client, suffix=primary_suffix)
+
+    user, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+
+    claim_primary = await api_client.post(
+        f'/api/v1/super-admin/requests/{primary_request_id}/claim'
+    )
+    assert claim_primary.status_code == status.HTTP_200_OK
+    approve_primary = await api_client.post(
+        f'/api/v1/super-admin/requests/{primary_request_id}/approve',
+        json={'reasonCode': 'verified_documentation'},
+    )
+    assert approve_primary.status_code == status.HTTP_200_OK
+
+    duplicate_email = f'jordan{primary_suffix}@sample.edu'
+    secondary_suffix = '802'
+    secondary_request_id, _ = await _submit_registration(api_client, suffix=secondary_suffix)
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+
+    secondary_record = await db_session.get(UniversityRegistrationRequest, secondary_request_id)
+    assert secondary_record is not None
+    secondary_record.registrant_email = duplicate_email
+    await db_session.commit()
+
+    claim_secondary = await api_client.post(
+        f'/api/v1/super-admin/requests/{secondary_request_id}/claim'
+    )
+    assert claim_secondary.status_code == status.HTTP_200_OK
+
+    approve_conflict = await api_client.post(
+        f'/api/v1/super-admin/requests/{secondary_request_id}/approve',
+        json={'reasonCode': 'verified_documentation'},
+    )
+
+    assert approve_conflict.status_code == status.HTTP_409_CONFLICT
+    payload = approve_conflict.json()
+    assert payload['error']['code'] == 'REGISTRANT_EMAIL_IN_USE'
+
+    refreshed = await db_session.get(UniversityRegistrationRequest, secondary_request_id)
+    assert refreshed is not None
+    assert refreshed.decision_outcome is None

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, status
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -231,14 +231,15 @@ async def download_request_attachment(
 @router.post(
     '/{request_id}/claim/heartbeat',
     summary='Refresh claim heartbeat',
-    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses={status.HTTP_204_NO_CONTENT: {'description': 'Heartbeat recorded'}},
 )
 async def heartbeat_registration_request(
     request_id: int,
     request: Request,
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> JSONResponse:
+) -> Response:
     req_id = getattr(request.state, 'request_id', None)
     if not await _ensure_super_admin(session, user):
         return _not_authorized_response(req_id)
@@ -256,20 +257,21 @@ async def heartbeat_registration_request(
             message=exc.message,
             request_id=req_id,
         )
-    return JSONResponse(status_code=status.HTTP_204_NO_CONTENT, content=None)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
     '/{request_id}/unclaim',
     summary='Unclaim a registration request',
-    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses={status.HTTP_204_NO_CONTENT: {'description': 'Request unclaimed'}},
 )
 async def unclaim_registration_request(
     request_id: int,
     request: Request,
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> JSONResponse:
+) -> Response:
     req_id = getattr(request.state, 'request_id', None)
     if not await _ensure_super_admin(session, user):
         return _not_authorized_response(req_id)
@@ -288,7 +290,7 @@ async def unclaim_registration_request(
             message=exc.message,
             request_id=req_id,
         )
-    return JSONResponse(status_code=status.HTTP_204_NO_CONTENT, content=None)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
