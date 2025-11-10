@@ -32,6 +32,9 @@ router = APIRouter(prefix='/public', tags=['public-registration'])
 REGISTRATION_COOKIE_NAME = 'registration_request_token'
 REVIEW_ETA_TEXT = 'within two to three business days'
 STATUS_RATE_LIMIT = '60/minute'
+GEO_COUNTRY_ERROR = 'Select a valid country.'
+GEO_STATE_ERROR = 'Select a valid state/province for the chosen country.'
+GEO_CITY_ERROR = 'Select a valid city for the chosen country and state/province.'
 PENDING_STATUSES = {
     RegistrationRequestStatus.SUBMITTED.value,
     RegistrationRequestStatus.IN_REVIEW.value,
@@ -180,6 +183,24 @@ async def create_university_registration(
             text = str(value).strip()
             return text or None
 
+        def _optional_int(field: str, *, code: str, message: str) -> int | None:
+            text = _optional(field)
+            if text is None:
+                return None
+            try:
+                return int(text)
+            except ValueError as exc:  # pragma: no cover - defensive
+                raise RegistrationIntakeError(code, message) from exc
+
+        def _require_city_id() -> int:
+            text = _optional('cityId')
+            if text is None:
+                raise RegistrationIntakeError('GEO_CITY_INVALID', GEO_CITY_ERROR)
+            try:
+                return int(text)
+            except ValueError as exc:
+                raise RegistrationIntakeError('GEO_CITY_INVALID', GEO_CITY_ERROR) from exc
+
         raw_items: list[UploadFile] = []
         if hasattr(form_data, 'getlist'):
             raw_items = form_data.getlist('attachments')
@@ -202,14 +223,19 @@ async def create_university_registration(
                 )
 
         attachments_payload = await _consume_attachments(file_items or None)
+
+        country_iso2 = _optional('countryIso2')
+        if not country_iso2:
+            raise RegistrationIntakeError('GEO_COUNTRY_INVALID', GEO_COUNTRY_ERROR)
+        city_id = _require_city_id()
+        state_id = _optional_int('stateId', code='GEO_STATE_INVALID', message=GEO_STATE_ERROR)
+        state_iso2 = _optional('stateIso2')
+
         payload = RegistrationSubmissionPayload(
             university_name=_require('universityName'),
             acronym=_require('acronym'),
             official_website=_optional('website'),
             street=_require('street'),
-            city=_require('city'),
-            province=_require('province'),
-            country=_require('country'),
             postal_code=_require('postalCode'),
             registrant_first_name=_require('registrantFirstName'),
             registrant_last_name=_require('registrantLastName'),
@@ -221,6 +247,10 @@ async def create_university_registration(
             registrant_username=_require('registrantUsername'),
             has_authority=_parse_bool(_require('hasAuthority'), field='hasAuthority'),
             accepted_terms=_parse_bool(_require('acceptedTerms'), field='acceptedTerms'),
+            country_iso2=country_iso2,
+            state_iso2=state_iso2,
+            state_id=state_id,
+            city_id=city_id,
         )
         pending_cookie_request = await _get_request_from_token(session, cookie_token)
         if _is_pending(pending_cookie_request):

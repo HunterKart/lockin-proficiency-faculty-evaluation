@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 
+import phonenumbers
+from phonenumbers import NumberParseException, PhoneNumberFormat
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.audit_log import AuditLog
 from app.models.document import Document
+from app.models.geo import City, Country, State
 from app.models.university import (
     RegistrationRequestStatus,
     UniversityRegistrationRequest,
@@ -82,9 +85,6 @@ class RegistrationSubmissionPayload:
     acronym: str
     official_website: str | None
     street: str
-    city: str
-    province: str
-    country: str
     postal_code: str
     registrant_first_name: str
     registrant_last_name: str
@@ -96,6 +96,27 @@ class RegistrationSubmissionPayload:
     registrant_username: str
     has_authority: bool
     accepted_terms: bool
+    country_iso2: str | None
+    state_iso2: str | None
+    state_id: int | None
+    city_id: int | None
+
+
+@dataclass(slots=True)
+class GeoSelection:
+    country_name: str
+    country_iso2: str
+    state_name: str | None
+    state_iso2: str | None
+    state_id: int | None
+    city_name: str
+    city_id: int
+
+
+GEO_COUNTRY_ERROR = 'Select a valid country.'
+GEO_STATE_ERROR = 'Select a valid state/province for the chosen country.'
+GEO_CITY_ERROR = 'Select a valid city for the chosen country and state/province.'
+PHONE_ERROR_MESSAGE = 'Please enter a valid phone number.'
 
 
 class RegistrationIntakeError(Exception):
@@ -137,6 +158,92 @@ async def _registrant_email_belongs_to_user(session: AsyncSession, email: str) -
         select(User.id).where(func.lower(User.email) == normalized).limit(1)
     )
     return result.scalar_one_or_none() is not None
+
+
+def _normalize_iso_code(value: str | None) -> str | None:
+    if not value:
+        return None
+    trimmed = value.strip()
+    if not trimmed:
+        return None
+    return trimmed.upper()
+
+
+def _normalize_phone_number(value: str | None) -> str | None:
+    if not value:
+        return None
+    candidate = value.strip()
+    if not candidate:
+        return None
+    try:
+        parsed = phonenumbers.parse(candidate, None)
+    except NumberParseException as exc:
+        raise RegistrationIntakeError('PHONE_INVALID', PHONE_ERROR_MESSAGE) from exc
+    if not phonenumbers.is_possible_number(parsed) or not phonenumbers.is_valid_number(parsed):
+        raise RegistrationIntakeError('PHONE_INVALID', PHONE_ERROR_MESSAGE)
+    return phonenumbers.format_number(parsed, PhoneNumberFormat.E164)
+
+
+async def _resolve_geo_selection(
+    session: AsyncSession,
+    *,
+    country_iso2: str | None,
+    state_iso2: str | None,
+    state_id: int | None,
+    city_id: int | None,
+) -> GeoSelection:
+    normalized_country_iso = _normalize_iso_code(country_iso2)
+    if not normalized_country_iso:
+        raise RegistrationIntakeError('GEO_COUNTRY_INVALID', GEO_COUNTRY_ERROR)
+    if city_id is None:
+        raise RegistrationIntakeError('GEO_CITY_INVALID', GEO_CITY_ERROR)
+
+    country_stmt = (
+        select(Country).where(func.upper(Country.iso2) == normalized_country_iso).limit(1)
+    )
+    country = (await session.execute(country_stmt)).scalar_one_or_none()
+    if country is None:
+        raise RegistrationIntakeError('GEO_COUNTRY_INVALID', GEO_COUNTRY_ERROR)
+
+    city = await session.get(City, city_id)
+    if city is None:
+        raise RegistrationIntakeError('GEO_CITY_INVALID', GEO_CITY_ERROR)
+
+    if _normalize_iso_code(city.country_code) != normalized_country_iso:
+        raise RegistrationIntakeError('GEO_MISMATCH', GEO_CITY_ERROR)
+
+    normalized_state_iso = _normalize_iso_code(state_iso2)
+    resolved_state: State | None = None
+
+    if city.state_id is not None:
+        resolved_state = await session.get(State, city.state_id)
+        if resolved_state is None:
+            raise RegistrationIntakeError('GEO_STATE_INVALID', GEO_STATE_ERROR)
+        if resolved_state.country_id != country.id:
+            raise RegistrationIntakeError('GEO_MISMATCH', GEO_STATE_ERROR)
+
+        if state_id is None and normalized_state_iso is None:
+            raise RegistrationIntakeError('GEO_STATE_INVALID', GEO_STATE_ERROR)
+        if state_id is not None and state_id != resolved_state.id:
+            raise RegistrationIntakeError('GEO_STATE_INVALID', GEO_STATE_ERROR)
+        if (
+            normalized_state_iso
+            and _normalize_iso_code(resolved_state.iso2) != normalized_state_iso
+        ):
+            raise RegistrationIntakeError('GEO_STATE_INVALID', GEO_STATE_ERROR)
+    else:
+        if state_id is not None or normalized_state_iso is not None:
+            raise RegistrationIntakeError('GEO_STATE_INVALID', GEO_STATE_ERROR)
+
+    return GeoSelection(
+        country_name=country.name,
+        country_iso2=normalized_country_iso,
+        state_name=resolved_state.name if resolved_state else None,
+        state_iso2=_normalize_iso_code(resolved_state.iso2) if resolved_state else None,
+        state_id=resolved_state.id if resolved_state else None,
+        city_name=city.name,
+        city_id=city.id,
+    )
 
 
 def _normalize_required_text(
@@ -441,27 +548,16 @@ async def submit_registration(
         field_label='Street address',
         max_length=255,
     )
-    city = _normalize_required_text(
-        payload.city,
-        field_code='CITY_REQUIRED',
-        message='City is required.',
-        field_label='City',
-        max_length=100,
+    geo_selection = await _resolve_geo_selection(
+        session,
+        country_iso2=payload.country_iso2,
+        state_iso2=payload.state_iso2,
+        state_id=payload.state_id,
+        city_id=payload.city_id,
     )
-    province = _normalize_required_text(
-        payload.province,
-        field_code='PROVINCE_REQUIRED',
-        message='Province is required.',
-        field_label='Province',
-        max_length=100,
-    )
-    country = _normalize_required_text(
-        payload.country,
-        field_code='COUNTRY_REQUIRED',
-        message='Country is required.',
-        field_label='Country',
-        max_length=100,
-    )
+    city = geo_selection.city_name
+    province = geo_selection.state_name or ''
+    country = geo_selection.country_name
     postal_code = _normalize_postal_code(payload.postal_code)
     registrant_first_name = _normalize_required_text(
         payload.registrant_first_name,
@@ -496,7 +592,7 @@ async def submit_registration(
             'REGISTRANT_EMAIL_IN_USE',
             'An account already exists with this email. Please use a different work email.',
         )
-    registrant_phone = (payload.registrant_phone or '').strip() or None
+    registrant_phone = _normalize_phone_number(payload.registrant_phone)
     official_website = _normalize_official_website(payload.official_website)
     school_id = _normalize_school_id(payload.registrant_school_id)
     username = _validate_username(payload.registrant_username)
@@ -525,6 +621,10 @@ async def submit_registration(
         city=city,
         province=province,
         country=country,
+        country_iso2=geo_selection.country_iso2,
+        state_iso2=geo_selection.state_iso2,
+        state_id=geo_selection.state_id,
+        city_id=geo_selection.city_id,
         postal_code=postal_code,
         official_website=official_website,
         status=RegistrationRequestStatus.SUBMITTED.value,
@@ -537,6 +637,10 @@ async def submit_registration(
             'city': city,
             'province': province,
             'country': country,
+            'countryIso2': geo_selection.country_iso2,
+            'stateIso2': geo_selection.state_iso2,
+            'stateId': geo_selection.state_id,
+            'cityId': geo_selection.city_id,
             'postalCode': postal_code,
             'preApprovalAccount': {
                 'schoolId': school_id,

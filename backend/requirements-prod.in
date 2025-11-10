@@ -27,6 +27,7 @@ fastapi-users[sqlalchemy]
 
 ### Email Integration, Validation & Notification
 email-validator
+phonenumbers
 fastapi-mail
 
 ### Imaging or Image Processing

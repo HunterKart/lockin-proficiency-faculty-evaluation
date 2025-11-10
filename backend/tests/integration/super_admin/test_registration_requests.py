@@ -70,16 +70,18 @@ async def _submit_registration(
     client: AsyncClient,
     *,
     suffix: str,
+    geo_reference_records: dict[str, dict[str, int | str]],
     has_attachment: bool = True,
 ) -> tuple[int, str | None]:
+    country = geo_reference_records['countries']['ph']
+    state = geo_reference_records['states']['metro_manila']
+    city = geo_reference_records['cities']['quezon']
+
     data = {
         'universityName': f'Sample Tech {suffix}',
         'acronym': f'ST{suffix}',
         'website': f'https://sample{suffix}.edu',
         'street': '123 Sample Street',
-        'city': 'Metro City',
-        'province': 'Metro Province',
-        'country': 'Philippines',
         'postalCode': '1200',
         'registrantSchoolId': f'ST-{suffix}',
         'registrantFirstName': 'Jordan',
@@ -87,10 +89,14 @@ async def _submit_registration(
         'registrantLastName': 'Castillo',
         'registrantJobTitle': 'Director',
         'registrantEmail': f'jordan{suffix}@sample.edu',
-        'registrantPhone': '+63-912-345-6789',
+        'registrantPhone': '+639123456789',
         'registrantUsername': f'st-{suffix.lower()}-admin',
         'hasAuthority': 'true',
         'acceptedTerms': 'true',
+        'countryIso2': country['iso'],
+        'stateIso2': state['iso'] or '',
+        'stateId': str(state['id']),
+        'cityId': str(city['id']),
     }
 
     files: list[tuple[str, tuple[str, bytes, str]]] = []
@@ -120,9 +126,14 @@ async def test_public_submission_creates_request_and_artifacts(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
     _ = super_admin_user
-    request_id, token = await _submit_registration(api_client, suffix='101')
+    request_id, token = await _submit_registration(
+        api_client,
+        suffix='101',
+        geo_reference_records=geo_reference_records,
+    )
     assert token, 'submission should set a lookup cookie'
 
     record = await db_session.get(UniversityRegistrationRequest, request_id)
@@ -131,7 +142,7 @@ async def test_public_submission_creates_request_and_artifacts(
     assert record.claim_status == RegistrationClaimStatus.UNCLAIMED.value
     assert record.has_authority is True
     assert record.accepted_terms is True
-    assert record.province == 'Metro Province'
+    assert record.province == 'Metro Manila'
     assert record.official_website == 'https://sample101.edu'
 
     pre_account = (record.details or {}).get('preApprovalAccount')
@@ -184,8 +195,13 @@ async def test_public_submission_creates_request_and_artifacts(
 async def test_request_list_returns_paged_shape(
     api_client: AsyncClient,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='301')
+    request_id, _ = await _submit_registration(
+        api_client,
+        suffix='301',
+        geo_reference_records=geo_reference_records,
+    )
 
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
@@ -209,8 +225,13 @@ async def test_request_list_returns_paged_shape(
 async def test_request_detail_includes_attachments_and_claim_summary(
     api_client: AsyncClient,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='302')
+    request_id, _ = await _submit_registration(
+        api_client,
+        suffix='302',
+        geo_reference_records=geo_reference_records,
+    )
 
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
@@ -223,7 +244,7 @@ async def test_request_detail_includes_attachments_and_claim_summary(
     assert detail['status'] == 'submitted'
     assert detail['registrant']['email'].endswith('@sample.edu')
     assert detail['university']['website'].startswith('https://')
-    assert detail['university']['province'] == 'Metro Province'
+    assert detail['university']['province'] == 'Metro Manila'
     assert detail['claim']['status'] == 'unclaimed'
     assert detail['decision']['outcome'] is None
     assert isinstance(detail['attachments'], list)
@@ -239,8 +260,13 @@ async def test_request_detail_includes_attachments_and_claim_summary(
 async def test_secure_attachment_download_happy_path(
     api_client: AsyncClient,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='501')
+    request_id, _ = await _submit_registration(
+        api_client,
+        suffix='501',
+        geo_reference_records=geo_reference_records,
+    )
 
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
@@ -265,9 +291,14 @@ async def test_secure_attachment_download_happy_path(
 async def test_secure_attachment_download_forbidden_for_non_super_admin(
     api_client: AsyncClient,
     student_user: tuple[User, str],
+    geo_reference_records,
 ) -> None:
     # Create a request with attachment
-    request_id, _ = await _submit_registration(api_client, suffix='502')
+    request_id, _ = await _submit_registration(
+        api_client,
+        suffix='502',
+        geo_reference_records=geo_reference_records,
+    )
 
     # Login as student (non-Super Admin)
     student, student_password = student_user
@@ -288,10 +319,19 @@ async def test_secure_attachment_download_forbidden_for_non_super_admin(
 async def test_secure_attachment_download_404_for_mismatched_ids(
     api_client: AsyncClient,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
     # Create two submissions to get mismatched request/document ids
-    request_a, _ = await _submit_registration(api_client, suffix='503A')
-    request_b, _ = await _submit_registration(api_client, suffix='503B')
+    request_a, _ = await _submit_registration(
+        api_client,
+        suffix='503A',
+        geo_reference_records=geo_reference_records,
+    )
+    request_b, _ = await _submit_registration(
+        api_client,
+        suffix='503B',
+        geo_reference_records=geo_reference_records,
+    )
 
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
@@ -313,8 +353,13 @@ async def test_super_admin_claim_and_approve_flow(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='201')
+    request_id, _ = await _submit_registration(
+        api_client,
+        suffix='201',
+        geo_reference_records=geo_reference_records,
+    )
 
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
@@ -352,7 +397,7 @@ async def test_super_admin_claim_and_approve_flow(
     university = await db_session.get(University, approval_payload['universityId'])
     assert university is not None
     assert university.university_registration_requests_id == record.id
-    assert university.province == 'Metro Province'
+    assert university.province == 'Metro Manila'
     assert university.official_website == 'https://sample201.edu'
 
     first_admin = await db_session.get(User, approval_payload['firstAdminUserId'])
@@ -410,8 +455,14 @@ async def test_super_admin_claim_and_reject_flow(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='301', has_attachment=False)
+    request_id, _ = await _submit_registration(
+        api_client,
+        suffix='301',
+        geo_reference_records=geo_reference_records,
+        has_attachment=False,
+    )
 
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
@@ -476,8 +527,13 @@ async def test_super_admin_approve_other_reason_requires_note(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='401')
+    request_id, _ = await _submit_registration(
+        api_client,
+        suffix='401',
+        geo_reference_records=geo_reference_records,
+    )
 
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
@@ -511,8 +567,14 @@ async def test_super_admin_reject_other_reason_requires_note(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='402', has_attachment=False)
+    request_id, _ = await _submit_registration(
+        api_client,
+        suffix='402',
+        geo_reference_records=geo_reference_records,
+        has_attachment=False,
+    )
 
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
@@ -546,9 +608,14 @@ async def test_super_admin_approve_rejects_when_email_already_exists(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
+    geo_reference_records,
 ) -> None:
     primary_suffix = '801'
-    primary_request_id, _ = await _submit_registration(api_client, suffix=primary_suffix)
+    primary_request_id, _ = await _submit_registration(
+        api_client,
+        suffix=primary_suffix,
+        geo_reference_records=geo_reference_records,
+    )
 
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
@@ -565,7 +632,11 @@ async def test_super_admin_approve_rejects_when_email_already_exists(
 
     duplicate_email = f'jordan{primary_suffix}@sample.edu'
     secondary_suffix = '802'
-    secondary_request_id, _ = await _submit_registration(api_client, suffix=secondary_suffix)
+    secondary_request_id, _ = await _submit_registration(
+        api_client,
+        suffix=secondary_suffix,
+        geo_reference_records=geo_reference_records,
+    )
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
 
     secondary_record = await db_session.get(UniversityRegistrationRequest, secondary_request_id)

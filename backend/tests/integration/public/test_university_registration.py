@@ -27,32 +27,51 @@ def anyio_backend() -> str:
     return 'asyncio'
 
 
+@pytest.fixture
+def registration_payload_factory(geo_reference_records):
+    def _factory(
+        suffix: str,
+        *,
+        country_key: str = 'ph',
+        state_key: str = 'metro_manila',
+        city_key: str = 'makati',
+        include_state: bool = True,
+    ) -> dict[str, str]:
+        country = geo_reference_records['countries'][country_key]
+        payload: dict[str, str] = {
+            'universityName': f'Test University {suffix}',
+            'acronym': f'TU{suffix[:4]}',
+            'website': f'https://test{suffix}.edu',
+            'street': '1 Innovation Way',
+            'postalCode': '1200',
+            'registrantSchoolId': f'SCHOOL-{suffix[:6]}',
+            'registrantFirstName': 'Jamie',
+            'registrantMiddleName': 'Lee',
+            'registrantLastName': 'Santos',
+            'registrantJobTitle': 'Program Director',
+            'registrantEmail': f'jamie{suffix}@example.edu',
+            'registrantPhone': '+639123456789',
+            'registrantUsername': f'tu-{suffix[:8]}',
+            'hasAuthority': 'true',
+            'acceptedTerms': 'true',
+            'countryIso2': country['iso'],
+        }
+
+        if include_state:
+            state = geo_reference_records['states'][state_key]
+            payload['stateIso2'] = state['iso'] or ''
+            payload['stateId'] = str(state['id'])
+
+        city = geo_reference_records['cities'][city_key]
+        payload['cityId'] = str(city['id'])
+        return payload
+
+    return _factory
+
+
 def _apply_cookie(api_client: AsyncClient, value: str) -> None:
     api_client.cookies.clear()
     api_client.cookies.set(COOKIE_NAME, value)
-
-
-def _base_payload(suffix: str) -> dict[str, str]:
-    return {
-        'universityName': f'Test University {suffix}',
-        'acronym': f'TU{suffix[:4]}',
-        'website': f'https://test{suffix}.edu',
-        'street': '1 Innovation Way',
-        'city': 'Makati',
-        'province': 'Metro Manila',
-        'country': 'Philippines',
-        'postalCode': '1200',
-        'registrantSchoolId': f'SCHOOL-{suffix[:6]}',
-        'registrantFirstName': 'Jamie',
-        'registrantMiddleName': 'Lee',
-        'registrantLastName': 'Santos',
-        'registrantJobTitle': 'Program Director',
-        'registrantEmail': f'jamie{suffix}@example.edu',
-        'registrantPhone': '+63-900-000-0000',
-        'registrantUsername': f'tu-{suffix[:8]}',
-        'hasAuthority': 'true',
-        'acceptedTerms': 'true',
-    }
 
 
 def _pdf_file(name: str, *, size: int = 2048) -> tuple[str, bytes, str]:
@@ -84,22 +103,28 @@ def _temp_upload_dir(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_registration_missing_required_field(api_client: AsyncClient) -> None:
-    data = _base_payload('missing')
-    data.pop('city')
+async def test_registration_missing_required_field(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
+    data = registration_payload_factory('missing')
+    data.pop('cityId')
 
     response = await api_client.post('/api/v1/public/university-registration', data=data)
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     body = response.json()
-    assert body['error']['code'] == 'MISSING_FIELD'
-    assert body['error']['message'] == 'Please complete all required fields before submitting.'
+    assert body['error']['code'] == 'GEO_CITY_INVALID'
+    assert (
+        body['error']['message'] == 'Select a valid city for the chosen country and state/province.'
+    )
     assert 'requestId' in body
 
 
 @pytest.mark.asyncio
-async def test_registration_rejects_invalid_website(api_client: AsyncClient) -> None:
-    data = _base_payload('badsite')
+async def test_registration_rejects_invalid_website(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
+    data = registration_payload_factory('badsite')
     data['website'] = 'invalid'
 
     response = await api_client.post('/api/v1/public/university-registration', data=data)
@@ -114,8 +139,10 @@ async def test_registration_rejects_invalid_website(api_client: AsyncClient) -> 
 
 
 @pytest.mark.asyncio
-async def test_registration_rejects_doc_attachment(api_client: AsyncClient) -> None:
-    data = _base_payload('docreject')
+async def test_registration_rejects_doc_attachment(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
+    data = registration_payload_factory('docreject')
     files = [('attachments', ('legacy.doc', b'%PDF-legacy', 'application/pdf'))]
 
     response = await api_client.post(
@@ -131,8 +158,11 @@ async def test_registration_rejects_doc_attachment(api_client: AsyncClient) -> N
 
 
 @pytest.mark.asyncio
-async def test_registration_rejects_large_attachment(api_client: AsyncClient) -> None:
-    data = _base_payload('toolarge')
+async def test_registration_rejects_large_attachment(
+    api_client: AsyncClient,
+    registration_payload_factory,
+) -> None:
+    data = registration_payload_factory('toolarge')
     files = [
         ('attachments', _pdf_file('oversize.pdf', size=MAX_ATTACHMENT_SIZE + 10)),
     ]
@@ -150,8 +180,11 @@ async def test_registration_rejects_large_attachment(api_client: AsyncClient) ->
 
 
 @pytest.mark.asyncio
-async def test_registration_rejects_aggregate_size_over_limit(api_client: AsyncClient) -> None:
-    data = _base_payload('aggregate')
+async def test_registration_rejects_aggregate_size_over_limit(
+    api_client: AsyncClient,
+    registration_payload_factory,
+) -> None:
+    data = registration_payload_factory('aggregate')
     files = [
         ('attachments', _pdf_file(f'proof-{idx}.pdf', size=4 * 1024 * 1024)) for idx in range(4)
     ]
@@ -169,9 +202,11 @@ async def test_registration_rejects_aggregate_size_over_limit(api_client: AsyncC
 
 
 @pytest.mark.asyncio
-async def test_registration_success_sets_cookie(api_client: AsyncClient) -> None:
+async def test_registration_success_sets_cookie(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
     suffix = uuid4().hex
-    data = _base_payload(suffix)
+    data = registration_payload_factory(suffix)
     files = [
         ('attachments', _pdf_file('proof.pdf')),
         ('attachments', _docx_file('details.docx')),
@@ -192,9 +227,11 @@ async def test_registration_success_sets_cookie(api_client: AsyncClient) -> None
 
 
 @pytest.mark.asyncio
-async def test_registration_duplicate_submission_blocked_by_cookie(api_client: AsyncClient) -> None:
+async def test_registration_duplicate_submission_blocked_by_cookie(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
     first_suffix = uuid4().hex
-    first_data = _base_payload(first_suffix)
+    first_data = registration_payload_factory(first_suffix)
     files = [('attachments', _pdf_file('primary.pdf'))]
 
     first_response = await api_client.post(
@@ -205,7 +242,7 @@ async def test_registration_duplicate_submission_blocked_by_cookie(api_client: A
 
     assert first_response.status_code == status.HTTP_201_CREATED
 
-    second_data = _base_payload(f'followup-{first_suffix[:6]}')
+    second_data = registration_payload_factory(f'followup-{first_suffix[:6]}')
     second_data['registrantEmail'] = f'second-{first_suffix}@example.edu'
     followup_files = [('attachments', _pdf_file('followup.pdf'))]
 
@@ -224,9 +261,10 @@ async def test_registration_duplicate_submission_blocked_by_cookie(api_client: A
 @pytest.mark.asyncio
 async def test_registration_duplicate_submission_blocked_by_email_without_cookie(
     api_client: AsyncClient,
+    registration_payload_factory,
 ) -> None:
     suffix = uuid4().hex
-    data = _base_payload(suffix)
+    data = registration_payload_factory(suffix)
     files = [('attachments', _pdf_file('original.pdf'))]
 
     response = await api_client.post(
@@ -239,7 +277,7 @@ async def test_registration_duplicate_submission_blocked_by_email_without_cookie
     duplicate_email = data['registrantEmail']
     api_client.cookies.clear()
 
-    second_data = _base_payload(f'new-{suffix[:6]}')
+    second_data = registration_payload_factory(f'new-{suffix[:6]}')
     second_data['registrantEmail'] = duplicate_email
     duplicate_files = [('attachments', _pdf_file('duplicate.pdf'))]
 
@@ -259,6 +297,7 @@ async def test_registration_duplicate_submission_blocked_by_email_without_cookie
 async def test_registration_rejects_when_email_already_has_account(
     api_client: AsyncClient,
     db_session: AsyncSession,
+    registration_payload_factory,
 ) -> None:
     university = University(
         name='Existing University',
@@ -289,7 +328,7 @@ async def test_registration_rejects_when_email_already_has_account(
     db_session.add(user)
     await db_session.commit()
 
-    data = _base_payload('existing-user')
+    data = registration_payload_factory('existing-user')
     data['registrantEmail'] = 'duplicate@example.edu'
     files = [('attachments', _pdf_file('support.pdf'))]
 
@@ -317,9 +356,11 @@ async def test_registration_status_without_cookie_allows_submission(
 
 
 @pytest.mark.asyncio
-async def test_registration_status_blocks_pending_cookie(api_client: AsyncClient) -> None:
+async def test_registration_status_blocks_pending_cookie(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
     suffix = uuid4().hex
-    data = _base_payload(suffix)
+    data = registration_payload_factory(suffix)
     files = [('attachments', _pdf_file('pending.pdf'))]
 
     submission = await api_client.post(
@@ -346,9 +387,10 @@ async def test_registration_status_blocks_pending_cookie(api_client: AsyncClient
 async def test_registration_status_clears_cookie_when_request_resolved(
     api_client: AsyncClient,
     db_session: AsyncSession,
+    registration_payload_factory,
 ) -> None:
     suffix = uuid4().hex
-    data = _base_payload(suffix)
+    data = registration_payload_factory(suffix)
     files = [('attachments', _pdf_file('resolved.pdf'))]
 
     submission = await api_client.post(
@@ -395,9 +437,10 @@ async def test_registration_status_clears_cookie_on_stale_token(api_client: Asyn
 async def test_registration_status_uses_latest_child_request(
     api_client: AsyncClient,
     db_session: AsyncSession,
+    registration_payload_factory,
 ) -> None:
     suffix = uuid4().hex
-    data = _base_payload(suffix)
+    data = registration_payload_factory(suffix)
     files = [('attachments', _pdf_file('parent.pdf'))]
 
     submission = await api_client.post(
@@ -449,10 +492,12 @@ async def test_registration_status_uses_latest_child_request(
 
 @pytest.mark.asyncio
 async def test_registration_status_handles_loop_in_latest_child(
-    api_client: AsyncClient, db_session: AsyncSession
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    registration_payload_factory,
 ) -> None:
     suffix = uuid4().hex
-    data = _base_payload(suffix)
+    data = registration_payload_factory(suffix)
     files = [('attachments', _pdf_file('loop.pdf'))]
 
     submission = await api_client.post(
@@ -479,15 +524,14 @@ async def test_registration_status_handles_loop_in_latest_child(
 
 @pytest.mark.asyncio
 async def test_registration_persists_cleaned_street(
-    api_client: AsyncClient, db_session: AsyncSession
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    registration_payload_factory,
 ) -> None:
     suffix = uuid4().hex
-    data = _base_payload(suffix)
-    redundant_street = 'Purok Starapple Umapad, Mandaue City, 6014, Cebu City, Philippines'
+    data = registration_payload_factory(suffix, state_key='cebu', city_key='mandaue')
+    redundant_street = 'Purok Starapple Umapad, Mandaue City, 6014, Cebu, Philippines'
     data['street'] = redundant_street
-    data['city'] = 'Mandaue City'
-    data['province'] = 'Cebu City'
-    data['country'] = 'Philippines'
     data['postalCode'] = '6014'
     files = [('attachments', _pdf_file('clean.pdf'))]
 
@@ -509,10 +553,12 @@ async def test_registration_persists_cleaned_street(
 
 @pytest.mark.asyncio
 async def test_registration_preserves_street_with_embedded_postal_digits(
-    api_client: AsyncClient, db_session: AsyncSession
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    registration_payload_factory,
 ) -> None:
     suffix = uuid4().hex
-    data = _base_payload(suffix)
+    data = registration_payload_factory(suffix)
     street_value = '123 Example 6014A, Uptown Campus'
     data['street'] = street_value
     files = [('attachments', _pdf_file('embedded.pdf'))]
@@ -533,15 +579,14 @@ async def test_registration_preserves_street_with_embedded_postal_digits(
 
 @pytest.mark.asyncio
 async def test_registration_street_fallback_when_everything_removed(
-    api_client: AsyncClient, db_session: AsyncSession
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    registration_payload_factory,
 ) -> None:
     suffix = uuid4().hex
-    data = _base_payload(suffix)
-    redundant_only = 'Mandaue City, Cebu City, Philippines, 6014'
+    data = registration_payload_factory(suffix, state_key='cebu', city_key='mandaue')
+    redundant_only = 'Mandaue City, Cebu, Philippines, 6014'
     data['street'] = redundant_only
-    data['city'] = 'Mandaue City'
-    data['province'] = 'Cebu City'
-    data['country'] = 'Philippines'
     data['postalCode'] = '6014'
     files = [('attachments', _pdf_file('fallback.pdf'))]
 

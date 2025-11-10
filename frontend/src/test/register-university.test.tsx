@@ -39,13 +39,40 @@ vi.mock('@marsidev/react-turnstile', () => ({
   },
 }))
 
-const fillStepOne = async (user: ReturnType<typeof userEvent.setup>) => {
+const selectComboboxOption = async (
+  user: ReturnType<typeof userEvent.setup>,
+  triggerTestId: string,
+  optionLabel: RegExp | string,
+) => {
+  const trigger = await screen.findByTestId(triggerTestId)
+  await user.click(trigger)
+  const option = await screen.findByRole('option', { name: optionLabel })
+  await user.click(option)
+}
+
+type GeoOverrides = {
+  country?: string
+  state?: string | null
+  city?: string
+}
+
+const fillStepOne = async (
+  user: ReturnType<typeof userEvent.setup>,
+  overrides: GeoOverrides = {},
+) => {
+  const { country = 'Philippines', state = 'Metro Manila', city = 'Makati City' } = overrides
   await user.type(screen.getByLabelText(/University name/i), 'Example University of Learning')
   await user.type(screen.getByLabelText(/Official website/i), 'example.edu')
   await user.type(screen.getByLabelText(/Street address/i), '123 Example Street')
-  await user.type(screen.getByLabelText(/^City$/i), 'Metro City')
-  await user.type(screen.getByLabelText(/Province/i), 'Cebu')
-  await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
+  await selectComboboxOption(user, 'country-combobox-trigger', country)
+  if (state) {
+    await selectComboboxOption(user, 'state-combobox-trigger', state)
+    await waitFor(() => {
+      const cityTrigger = screen.getByTestId('city-combobox-trigger')
+      expect(cityTrigger).not.toHaveAttribute('disabled')
+    })
+  }
+  await selectComboboxOption(user, 'city-combobox-trigger', city)
   await user.type(screen.getByLabelText(/Postal code/i), '6000')
 }
 
@@ -56,7 +83,7 @@ const fillStepTwo = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.type(screen.getByLabelText(/^Last name/i), 'Rivera')
   await user.type(screen.getByLabelText(/Job title/i), 'Director of Admissions')
   await user.type(screen.getByLabelText(/Work email/i), 'alex.rivera@example.edu')
-  await user.type(screen.getByLabelText(/Contact phone/i), '+639171234567')
+  await user.type(screen.getByLabelText(/Contact phone/i), '9171234567')
   const usernameField = screen.getByLabelText(/^Username/i)
   await user.clear(usernameField)
   await user.type(usernameField, 'example-2025-adm001')
@@ -123,9 +150,9 @@ describe('Public university registration wizard', () => {
     await user.clear(screen.getByLabelText(/University name/i))
     await user.type(screen.getByLabelText(/University name/i), 'Example University of Learning')
     await user.type(screen.getByLabelText(/Street address/i), '123 Example Street')
-    await user.type(screen.getByLabelText(/^City$/i), 'Metro City')
-    await user.type(screen.getByLabelText(/Province/i), 'Cebu')
-    await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
+    await selectComboboxOption(user, 'country-combobox-trigger', 'Philippines')
+    await selectComboboxOption(user, 'state-combobox-trigger', 'Metro Manila')
+    await selectComboboxOption(user, 'city-combobox-trigger', 'Makati City')
     const postalField = screen.getByLabelText(/Postal code/i)
     await user.clear(postalField)
     await user.type(postalField, '123456789012345678901')
@@ -219,7 +246,10 @@ describe('Public university registration wizard', () => {
 
     const payload = submissionSpy.mock.calls[0][0] as Record<string, FormDataEntryValue>
     expect(payload.universityName).toBe('Example University of Learning')
-    expect(payload.province).toBe('Cebu')
+    expect(payload.countryIso2).toBe('PH')
+    expect(payload.stateId).toBe('1')
+    expect(payload.cityId).toBe('102')
+    expect(payload.registrantPhone).toBe('+639171234567')
     expect(payload.registrantSchoolId).toBe('2025-ADM-001')
     expect(payload.registrantUsername).toBe('example-2025-adm001')
     if (payload.verificationToken) {
@@ -367,15 +397,14 @@ describe('Public university registration wizard', () => {
 
     await waitForWizardReady()
 
-    await user.type(screen.getByLabelText(/University name/i), 'Example University of Learning')
-    await user.type(screen.getByLabelText(/Official website/i), 'example.edu')
+    await fillStepOne(user, { state: 'Cebu', city: 'Mandaue City' })
     const streetInput = screen.getByLabelText(/Street address/i)
+    await user.clear(streetInput)
     await user.type(streetInput, 'Camino Vicinal St, Mandaue City, 6014, Cebu')
     fireEvent.blur(streetInput)
-    await user.type(screen.getByLabelText(/^City$/i), 'Mandaue City')
-    await user.type(screen.getByLabelText(/Province/i), 'Cebu City')
-    await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
-    await user.type(screen.getByLabelText(/Postal code/i), '6014')
+    const postalInput = screen.getByLabelText(/Postal code/i)
+    await user.clear(postalInput)
+    await user.type(postalInput, '6014')
 
     await waitFor(() =>
       expect(
@@ -390,7 +419,7 @@ describe('Public university registration wizard', () => {
     await user.click(screen.getByRole('button', { name: /Review details/i }))
 
     expect(
-      screen.getByText('Camino Vicinal St, Cebu, Mandaue City, Cebu City, Philippines, 6014'),
+      screen.getByText('Camino Vicinal St, Mandaue City, Cebu, Philippines, 6014'),
     ).toBeInTheDocument()
   })
 
@@ -404,9 +433,9 @@ describe('Public university registration wizard', () => {
     await user.type(screen.getByLabelText(/Street address/i), '123 Example Blvd Unit 6014A')
     const streetInput = screen.getByLabelText(/Street address/i)
     fireEvent.blur(streetInput)
-    await user.type(screen.getByLabelText(/^City$/i), 'Metro City')
-    await user.type(screen.getByLabelText(/Province/i), 'Central Province')
-    await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
+    await selectComboboxOption(user, 'country-combobox-trigger', 'Philippines')
+    await selectComboboxOption(user, 'state-combobox-trigger', 'Metro Manila')
+    await selectComboboxOption(user, 'city-combobox-trigger', 'Makati City')
     await user.type(screen.getByLabelText(/Postal code/i), '6014')
 
     await waitFor(() =>
@@ -429,9 +458,9 @@ describe('Public university registration wizard', () => {
     await user.type(screen.getByLabelText(/University name/i), 'Wide Horizon University')
     await user.type(screen.getByLabelText(/Official website/i), longWebsite)
     await user.type(screen.getByLabelText(/Street address/i), '123 Heritage Blvd')
-    await user.type(screen.getByLabelText(/^City$/i), 'Lakeside City')
-    await user.type(screen.getByLabelText(/Province/i), 'North Province')
-    await user.type(screen.getByLabelText(/^Country$/i), 'Philippines')
+    await selectComboboxOption(user, 'country-combobox-trigger', 'Philippines')
+    await selectComboboxOption(user, 'state-combobox-trigger', 'Metro Manila')
+    await selectComboboxOption(user, 'city-combobox-trigger', 'Quezon City')
     await user.type(screen.getByLabelText(/Postal code/i), '6100')
 
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
@@ -633,6 +662,43 @@ describe('Public university registration wizard', () => {
     expect(
       screen.getByText(/Use lowercase letters, numbers, dots, and hyphens only/i),
     ).toBeInTheDocument()
+  })
+
+  it('validates the contact phone input and allows clearing it', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+
+    const phoneField = screen.getByLabelText(/Contact phone/i)
+    const jobField = screen.getByLabelText(/Job title/i)
+    await user.type(phoneField, '917')
+    await user.click(jobField)
+
+    expect(
+      await screen.findByText(/Enter a valid phone number including country code/i),
+    ).toBeInTheDocument()
+
+    await user.click(phoneField)
+    await user.clear(phoneField)
+    await user.click(jobField)
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Enter a valid phone number including country code/i),
+      ).not.toBeInTheDocument(),
+    )
+
+    await user.click(phoneField)
+    await user.type(phoneField, '9171234567')
+    await user.click(jobField)
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Enter a valid phone number including country code/i),
+      ).not.toBeInTheDocument(),
+    )
   })
 
   it('displays backend error messages in the banner when submission fails', async () => {

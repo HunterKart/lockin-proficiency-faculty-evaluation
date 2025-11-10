@@ -6,8 +6,11 @@ COMPOSE_PROD := infra/docker-compose.yml
 BACKEND_VENV_BIN := backend/.venv/bin
 FRONTEND_DIR := frontend
 MYSQL_ROOT_PASSWORD ?= root
+GEO_SQL_SOURCE ?= docs/geo/countries-states-cities-database-3.0/sql
+GEO_SQL_FILES := regions.sql subregions.sql countries.sql states.sql cities.sql
+MYSQL_IMPORT_CMD ?= mysql
 
-.PHONY: help setup compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug
+.PHONY: help setup compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -110,3 +113,20 @@ db-tz-load: ## Load timezone data into the Docker MySQL instance
 
 db-tz-check: ## Verify timezone tables are populated in Docker MySQL
 	docker compose -f $(COMPOSE_DEV) exec db mysql -uroot -p'$(MYSQL_ROOT_PASSWORD)' -e "SELECT COUNT(*) AS timezones FROM mysql.time_zone;"
+
+geo-import: ## Show helper commands for importing the CSC SQL dump via mysql CLI
+	@echo "GEO_SQL_SOURCE=$(GEO_SQL_SOURCE)"
+	@for file in $(GEO_SQL_FILES); do \
+	  if [ ! -f "$(GEO_SQL_SOURCE)/$$file" ]; then \
+	    echo "Missing $(GEO_SQL_SOURCE)/$$file" >&2; \
+	    exit 1; \
+	  fi; \
+	done
+	@echo "\nRun the following commands (order matters) using your mysql CLI:" 
+	@for file in $(GEO_SQL_FILES); do \
+	  echo "  $(MYSQL_IMPORT_CMD) < $(GEO_SQL_SOURCE)/$$file"; \
+	done
+	@echo "\nTip: override MYSQL_IMPORT_CMD=\"mysql -h 127.0.0.1 -u root -p\" or point it at a remote DB."
+
+geo-verify: ## Verify geo reference tables contain rows (uses ALEMBIC_DATABASE_URL/DATABASE_URL)
+	cd backend && source .venv/bin/activate && python scripts/geo_verify.py

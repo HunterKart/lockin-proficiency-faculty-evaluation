@@ -4,6 +4,10 @@ import { afterAll, afterEach, beforeAll } from 'vitest'
 
 import { resetServerState, server } from './msw/server'
 
+if (!HTMLElement.prototype.scrollIntoView) {
+  HTMLElement.prototype.scrollIntoView = () => {}
+}
+
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => {
   server.resetHandlers()

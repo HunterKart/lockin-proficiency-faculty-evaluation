@@ -199,11 +199,56 @@ Run `make help` for the full list; the most common shortcuts are:
 | `make setup`                                                            | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
 | `make dev-backend` / `make dev-frontend`                                | Start FastAPI and Vite dev servers for local development.                          |
 | `make up` / `make down` / `make clean`                                  | Manage the Docker dev stack (clean also drops volumes).                            |
-| `make migrate` / `make migrate-dc`                                      | Apply Alembic migrations locally or inside the Docker backend.                     |
+| `make migrate` / `make migrate-dc`                                      | Apply Alembic migrations locally or inside the Docker backend. (Re-run `docker compose build backend` whenever `backend/requirements*.txt` changes so the container picks up new deps.) |
 | `make fmt` / `make fmt-check`                                           | Apply or check formatting (Ruff + Prettier).                                       |
 | `make lint`, `make typecheck`, `make test`, `make ci`                   | Run the quality gates individually or together.                                    |
 | `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services (worker covers RQ jobs).                            |
 | `make db-tz-load` / `make db-tz-check`                                  | Populate and verify MySQL timezone tables in Docker.                               |
+
+---
+
+### Geo reference data seeding
+
+Alembic migration `0018_seed_geo_reference` imports the CountryStateCity dataset from CSV files. The repo now carries a copy under `backend/geo_data/{countries,states,cities}.csv`, so the backend image automatically has a default dataset at `/app/geo_data`.
+
+- **Docker dev stack:** `infra/docker-compose.dev.yml` still mounts the original `./docs/geo/countries-states-cities-database-3.0/csv` over `/app/geo_data` so you can update the dataset without rebuilding. After `make up`, run `make migrate-dc` to load (or refresh) the data.
+- **Outside Docker:** point `GEO_DATA_DIR` at the folder containing `countries.csv`, `states.csv`, and `cities.csv` (the checked-in copy lives under `backend/geo_data/`) before running Alembic:
+
+  ```bash
+  export GEO_DATA_DIR=/abs/path/to/docs/geo/countries-states-cities-database-3.0/csv
+  alembic upgrade head
+  ```
+
+- **CI / test runs:** export `GEO_SEED=false` to skip the heavy import; the tests rely on lightweight fixtures instead.
+- **Production builds:** either copy the CSV directory into the image during `docker build` or mount it as a volume; keep `GEO_DATA_DIR` aligned with that location before applying migrations.
+- **SQL seeds & staging schema:** the repo also ships trimmed SQL inserts under `backend/geo_sql`. Migration `0019_geo_reference_staging` loads them into the `geo_reference` schema (staging tables) before syncing canonical tables. Set `GEO_SQL_DIR` if you relocate those files; regenerate them whenever you pull a new CountryStateCity dump.
+
+#### Populating shared dev/prod databases
+
+If you manage a shared MySQL instance outside Docker Compose, load the CSC SQL once so everyone sees the same reference data:
+
+```bash
+# assumes mysql client credentials in ~/.my.cnf or replace with -u/-p
+mysql < docs/geo/countries-states-cities-database-3.0/sql/regions.sql
+mysql < docs/geo/countries-states-cities-database-3.0/sql/subregions.sql
+mysql < docs/geo/countries-states-cities-database-3.0/sql/countries.sql
+mysql < docs/geo/countries-states-cities-database-3.0/sql/states.sql
+mysql < docs/geo/countries-states-cities-database-3.0/sql/cities.sql
+```
+
+- For Docker Compose dev, `make migrate-dc` already handles seeding; the SQL imports are only needed when provisioning shared environments directly.
+- To refresh the canonical dataset in any environment: update `backend/geo_data/*.csv` and/or `backend/geo_sql/*.sql`, then run `alembic upgrade head` (or `make migrate`/`make migrate-dc`).
+
+### Geo API endpoints & rate limiting
+
+- Public lookup endpoints (all case-insensitive `iso2`):
+  - `GET /api/v1/geo/countries` → `{ code, name }[]`
+  - `GET /api/v1/geo/countries/{countryIso2}/states` → `{ id, iso2, name }[]`
+  - `GET /api/v1/geo/countries/{countryIso2}/states/{stateIso2}/cities?q=` → `{ id, name }[]` (also accepts `?stateId=` for canonical lookups)
+  - `GET /api/v1/geo/countries/{countryIso2}/cities?q=` → `{ id, name }[]` for countries without states.
+- `countryIso2`, `stateIso2`, and query params are normalized to uppercase on the server so callers don’t have to worry about casing.
+- Rate limiting is controlled by `GEO_REFERENCE_RATE_LIMIT` (default `300/minute` in `.env`); adjust this env var if you need higher limits for internal tooling.
+
 
 ---
 

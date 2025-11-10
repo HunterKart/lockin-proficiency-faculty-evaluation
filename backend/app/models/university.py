@@ -67,6 +67,10 @@ class UniversityRegistrationRequest(Base):
     city: Mapped[str] = mapped_column(String(100), nullable=False)
     country: Mapped[str] = mapped_column(String(100), nullable=False)
     province: Mapped[str] = mapped_column(String(100), nullable=False)
+    country_iso2: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    state_iso2: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    state_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    city_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     postal_code: Mapped[str] = mapped_column(String(20), nullable=False)
     official_website: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(
