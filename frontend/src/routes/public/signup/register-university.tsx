@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState, useId } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useId, lazy, Suspense } from 'react'
 import axios from 'axios'
 
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -9,7 +9,7 @@ import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { z } from 'zod'
 import { ChevronsUpDown, Check, Loader2 } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { isValidPhoneNumber } from 'react-phone-number-input'
+import { isValidPhoneNumber } from 'libphonenumber-js/min'
 
 import {
   getCountries,
@@ -66,7 +66,11 @@ import { useDebouncedValue } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
 import { optionalTextField, requiredTextField } from '@/lib/validation'
 import { toast } from 'sonner'
-import { PhoneInput } from '@/components/ui/phone-input'
+
+const PhoneInputField = lazy(async () => {
+  const module = await import('@/components/ui/phone-input')
+  return { default: module.PhoneInput }
+})
 
 const MAX_ATTACHMENTS = 5
 const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024
@@ -1669,15 +1673,27 @@ export default function RegisterUniversityRoute(): JSX.Element {
                               Contact phone (optional)
                             </FormLabel>
                             <FormControl>
-                              <PhoneInput
-                                id="registrantPhone"
-                                defaultCountry="PH"
-                                withCountryCallingCode
-                                placeholder="e.g., +63 917 123 4567"
-                                value={field.value || ''}
-                                onChange={(value) => field.onChange(value ?? '')}
-                                onBlur={field.onBlur}
-                              />
+                              <Suspense
+                                fallback={
+                                  <Input
+                                    id="registrantPhone"
+                                    readOnly
+                                    disabled
+                                    value={field.value || ''}
+                                    placeholder="Loading phone input…"
+                                  />
+                                }
+                              >
+                                <PhoneInputField
+                                  id="registrantPhone"
+                                  defaultCountry="PH"
+                                  withCountryCallingCode
+                                  placeholder="e.g., +63 917 123 4567"
+                                  value={field.value || ''}
+                                  onChange={(value) => field.onChange(value ?? '')}
+                                  onBlur={field.onBlur}
+                                />
+                              </Suspense>
                             </FormControl>
                             <FormDescription className="text-muted-foreground">
                               Defaults to Philippines (+63). Switch the country if you need a

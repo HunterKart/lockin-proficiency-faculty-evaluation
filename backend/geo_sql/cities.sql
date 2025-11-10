@@ -1,4 +1,4 @@
-INSERT INTO geo_reference.cities_raw (
+INSERT INTO geo_reference_cities_raw (
     id,
     name,
     state_id,

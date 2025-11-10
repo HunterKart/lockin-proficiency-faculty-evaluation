@@ -20,7 +20,10 @@ branch_labels = None
 depends_on = None
 
 
-SCHEMA = 'geo_reference'
+COUNTRIES_RAW = 'geo_reference_countries_raw'
+STATES_RAW = 'geo_reference_states_raw'
+CITIES_RAW = 'geo_reference_cities_raw'
+STAGING_TABLES = (COUNTRIES_RAW, STATES_RAW, CITIES_RAW)
 
 
 def _geo_sql_dir() -> Path:
@@ -42,13 +45,11 @@ def _exec_sql_file(connection, path: Path) -> None:
         connection.execute(text(stmt))
 
 
-def _create_schema_and_tables(connection) -> None:
-    connection.execute(text(f'CREATE SCHEMA IF NOT EXISTS {SCHEMA}'))
-
+def _create_staging_tables(connection) -> None:
     connection.execute(
         text(
             f'''
-            CREATE TABLE IF NOT EXISTS {SCHEMA}.countries_raw (
+            CREATE TABLE IF NOT EXISTS {COUNTRIES_RAW} (
                 id MEDIUMINT UNSIGNED NOT NULL PRIMARY KEY,
                 name VARCHAR(191) NOT NULL,
                 iso3 CHAR(3) NULL,
@@ -63,7 +64,7 @@ def _create_schema_and_tables(connection) -> None:
     connection.execute(
         text(
             f'''
-            CREATE TABLE IF NOT EXISTS {SCHEMA}.states_raw (
+            CREATE TABLE IF NOT EXISTS {STATES_RAW} (
                 id MEDIUMINT UNSIGNED NOT NULL PRIMARY KEY,
                 name VARCHAR(255) NOT NULL,
                 country_id MEDIUMINT UNSIGNED NOT NULL,
@@ -77,7 +78,7 @@ def _create_schema_and_tables(connection) -> None:
     connection.execute(
         text(
             f'''
-            CREATE TABLE IF NOT EXISTS {SCHEMA}.cities_raw (
+            CREATE TABLE IF NOT EXISTS {CITIES_RAW} (
                 id MEDIUMINT UNSIGNED NOT NULL PRIMARY KEY,
                 name VARCHAR(255) NOT NULL,
                 state_id MEDIUMINT UNSIGNED NULL,
@@ -91,8 +92,8 @@ def _create_schema_and_tables(connection) -> None:
         )
     )
 
-    for table in ('countries_raw', 'states_raw', 'cities_raw'):
-        connection.execute(text(f'TRUNCATE TABLE {SCHEMA}.{table}'))
+    for table in STAGING_TABLES:
+        connection.execute(text(f'TRUNCATE TABLE {table}'))
 
 
 def _load_seeds(connection) -> None:
@@ -108,10 +109,10 @@ def _load_seeds(connection) -> None:
 def _sync_canonical_tables(connection) -> None:
     connection.execute(
         text(
-            '''
+            f'''
             INSERT INTO countries (id, name, iso3, iso2, numeric_code, phonecode)
             SELECT id, name, iso3, iso2, numeric_code, phonecode
-            FROM geo_reference.countries_raw
+            FROM {COUNTRIES_RAW}
             ON DUPLICATE KEY UPDATE
                 name = VALUES(name),
                 iso3 = VALUES(iso3),
@@ -124,10 +125,10 @@ def _sync_canonical_tables(connection) -> None:
 
     connection.execute(
         text(
-            '''
+            f'''
             INSERT INTO states (id, name, country_id, country_code, iso2)
             SELECT id, name, country_id, country_code, iso2
-            FROM geo_reference.states_raw
+            FROM {STATES_RAW}
             ON DUPLICATE KEY UPDATE
                 name = VALUES(name),
                 country_id = VALUES(country_id),
@@ -139,10 +140,10 @@ def _sync_canonical_tables(connection) -> None:
 
     connection.execute(
         text(
-            '''
+            f'''
             INSERT INTO cities (id, name, state_id, state_code, country_id, country_code, latitude, longitude)
             SELECT id, name, state_id, state_code, country_id, country_code, latitude, longitude
-            FROM geo_reference.cities_raw
+            FROM {CITIES_RAW}
             ON DUPLICATE KEY UPDATE
                 name = VALUES(name),
                 state_id = VALUES(state_id),
@@ -158,13 +159,12 @@ def _sync_canonical_tables(connection) -> None:
 
 def upgrade() -> None:
     connection = op.get_bind()
-    _create_schema_and_tables(connection)
+    _create_staging_tables(connection)
     _load_seeds(connection)
     _sync_canonical_tables(connection)
 
 
 def downgrade() -> None:
     connection = op.get_bind()
-    for table in ('cities_raw', 'states_raw', 'countries_raw'):
-        connection.execute(text(f'DROP TABLE IF EXISTS {SCHEMA}.{table}'))
-    connection.execute(text(f'DROP SCHEMA IF EXISTS {SCHEMA}'))
+    for table in reversed(STAGING_TABLES):
+        connection.execute(text(f'DROP TABLE IF EXISTS {table}'))
