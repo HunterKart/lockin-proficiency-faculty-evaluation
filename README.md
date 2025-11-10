@@ -221,7 +221,7 @@ Alembic migration `0018_seed_geo_reference` imports the CountryStateCity dataset
 
 - **CI / test runs:** export `GEO_SEED=false` to skip the heavy import; the tests rely on lightweight fixtures instead.
 - **Production builds:** either copy the CSV directory into the image during `docker build` or mount it as a volume; keep `GEO_DATA_DIR` aligned with that location before applying migrations.
-- **SQL seeds & staging schema:** the repo also ships trimmed SQL inserts under `backend/geo_sql`. Migration `0019_geo_reference_staging` loads them into the `geo_reference` schema (staging tables) before syncing canonical tables. Set `GEO_SQL_DIR` if you relocate those files; regenerate them whenever you pull a new CountryStateCity dump.
+- **SQL seeds & staging tables:** the repo also ships trimmed SQL inserts under `backend/geo_sql`. Migration `0019_geo_reference_staging` loads them into prefixed staging tables (`geo_reference_countries_raw`, `geo_reference_states_raw`, `geo_reference_cities_raw`) inside the same database before syncing the canonical tables. Set `GEO_SQL_DIR` if you relocate those files; regenerate them whenever you pull a new CountryStateCity dump.
 
 #### Populating shared dev/prod databases
 

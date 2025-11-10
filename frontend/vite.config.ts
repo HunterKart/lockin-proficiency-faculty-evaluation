@@ -164,4 +164,28 @@ export default defineConfig(({ mode }) => ({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) {
+            return undefined
+          }
+          if (id.includes('react-phone-number-input') || id.includes('libphonenumber-js')) {
+            return 'phone'
+          }
+          if (id.includes('@tanstack/')) {
+            return 'tanstack'
+          }
+          if (id.includes('zod') || id.includes('@hookform/resolvers')) {
+            return 'forms'
+          }
+          if (id.includes('lucide-react')) {
+            return 'icons'
+          }
+          return undefined
+        },
+      },
+    },
+  },
 }))

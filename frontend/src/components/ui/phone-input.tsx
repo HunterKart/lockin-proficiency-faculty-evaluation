@@ -1,7 +1,8 @@
 import * as React from 'react'
 import { Check, ChevronsUpDown } from 'lucide-react'
 import * as RPNInput from 'react-phone-number-input'
-import flags from 'react-phone-number-input/flags'
+import metadata from 'libphonenumber-js/min/metadata'
+import type { MetadataJson } from 'libphonenumber-js/core'
 import 'react-phone-number-input/style.css'
 
 import { Button } from '@/components/ui/button'
@@ -24,6 +25,23 @@ type PhoneInputProps = Omit<React.ComponentProps<'input'>, 'onChange' | 'value' 
     value?: string
     withCountryCallingCode?: boolean
   }
+
+const phoneMetadata = metadata as MetadataJson
+const DEFAULT_FLAG_EMOJI = '🌐'
+const REGIONAL_INDICATOR_OFFSET = 127397
+
+const toFlagEmoji = (country?: RPNInput.Country): string => {
+  if (!country) {
+    return DEFAULT_FLAG_EMOJI
+  }
+  const code = country.toUpperCase()
+  if (!/^[A-Z]{2}$/.test(code)) {
+    return DEFAULT_FLAG_EMOJI
+  }
+  return String.fromCodePoint(
+    ...code.split('').map((char) => REGIONAL_INDICATOR_OFFSET + char.charCodeAt(0)),
+  )
+}
 
 const PhoneInput = React.forwardRef<React.ElementRef<typeof RPNInput.default>, PhoneInputProps>(
   ({ className, onChange, value, defaultCountry, country, onCountryChange, ...props }, ref) => {
@@ -62,6 +80,7 @@ const PhoneInput = React.forwardRef<React.ElementRef<typeof RPNInput.default>, P
         country={internalCountry}
         defaultCountry={defaultCountry}
         onCountryChange={handleCountryChange}
+        metadata={phoneMetadata}
         value={(value as RPNInput.Value) || undefined}
         /**
          * react-phone-number-input may emit `undefined` while the user types.
@@ -203,13 +222,14 @@ const CountrySelectOption = ({
   )
 }
 
-const FlagComponent = ({ country, countryName }: RPNInput.FlagProps) => {
-  const Flag = flags[country]
-  return (
-    <span className="flex h-4 w-6 overflow-hidden rounded-sm bg-foreground/20 [&_svg:not([class*='h-'])]:h-full [&_svg:not([class*='w-'])]:w-full">
-      {Flag && <Flag title={countryName} />}
-    </span>
-  )
-}
+const FlagComponent = ({ country, countryName }: RPNInput.FlagProps) => (
+  <span
+    className="flex h-4 w-6 items-center justify-center overflow-hidden rounded-sm bg-foreground/20 text-base leading-none"
+    role="img"
+    aria-label={countryName ?? 'Country flag'}
+  >
+    {toFlagEmoji(country)}
+  </span>
+)
 
 export { PhoneInput }

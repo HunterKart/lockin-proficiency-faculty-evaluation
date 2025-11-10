@@ -1,9 +1,9 @@
 # Geo Reference SQL Seeds
 
 This directory stores compact SQL inserts derived from the CountryStateCity dataset. The
-Alembic migration `0019_geo_reference_staging.py` loads these files into the
-`geo_reference` schema (staging tables) before syncing the canonical `countries`/`states`/`cities`
-tables that the application queries.
+Alembic migration `0019_geo_reference_staging.py` loads these files into prefixed staging
+tables (`geo_reference_*_raw`) inside the primary application database before syncing the
+canonical `countries`/`states`/`cities` tables that the application queries.
 
 Files:
 
@@ -13,9 +13,9 @@ Files:
 
 Each file contains `INSERT` statements targeting the staging tables:
 
-- `geo_reference.countries_raw`
-- `geo_reference.states_raw`
-- `geo_reference.cities_raw`
+- `geo_reference_countries_raw`
+- `geo_reference_states_raw`
+- `geo_reference_cities_raw`
 
 ### Refresh workflow
 
