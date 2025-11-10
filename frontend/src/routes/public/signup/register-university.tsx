@@ -399,6 +399,19 @@ export default function RegisterUniversityRoute(): JSX.Element {
     queryFn: getCountries,
     staleTime: 5 * 60 * 1000,
   })
+  const countryOptions = useMemo(() => {
+    const deduped: CountryOption[] = []
+    const seen = new Set<string>()
+    for (const option of countriesQuery.data ?? []) {
+      const normalized = option.code?.trim().toUpperCase()
+      if (!normalized || seen.has(normalized)) {
+        continue
+      }
+      seen.add(normalized)
+      deduped.push({ ...option, code: normalized })
+    }
+    return deduped
+  }, [countriesQuery.data])
 
   const statesQuery = useQuery({
     queryKey: ['geo', 'states', normalizedCountryIso],
@@ -466,11 +479,11 @@ export default function RegisterUniversityRoute(): JSX.Element {
     if (selectedCountry?.code === normalizedCountryIso) {
       return
     }
-    const match = countriesQuery.data?.find((country) => country.code === normalizedCountryIso)
+    const match = countryOptions.find((country) => country.code === normalizedCountryIso)
     if (match) {
       setSelectedCountry(match)
     }
-  }, [normalizedCountryIso, countriesQuery.data, selectedCountry])
+  }, [normalizedCountryIso, countryOptions, selectedCountry])
 
   useEffect(() => {
     if (!stateSelectionRequired) {
@@ -1246,9 +1259,9 @@ export default function RegisterUniversityRoute(): JSX.Element {
                                         : 'No countries found.'}
                                     </CommandEmpty>
                                     <CommandGroup>
-                                      {(countriesQuery.data ?? []).map((country) => (
+                                      {countryOptions.map((country) => (
                                         <CommandItem
-                                          key={country.code}
+                                          key={`${country.code}:${country.name}`}
                                           value={country.name}
                                           role="option"
                                           onSelect={() => {
