@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import builtins
 import logging
+import re
 from functools import lru_cache
+from html import escape
 from importlib import resources
 from typing import Any
 
@@ -40,19 +42,28 @@ def _load_template(name: str) -> str:
         raise
 
 
+PLACEHOLDER_PATTERN = re.compile(r'\{([a-zA-Z_][a-zA-Z0-9_]*)\}')
+
+
 def _render_template(name: str, context: dict[str, Any]) -> str:
     """Render an HTML template with the provided context."""
 
     template = _load_template(name)
-    try:
-        return template.format(**context)
-    except KeyError as exc:  # pragma: no cover - developer error guard
-        missing = str(exc)
+    placeholders = set(PLACEHOLDER_PATTERN.findall(template))
+    missing_keys = sorted(key for key in placeholders if key not in context)
+    if missing_keys:
+        missing = missing_keys[0]
         logger.error(
             'registration_email.template_key_missing',
             extra={'template': name, 'missing': missing},
         )
-        raise
+        raise KeyError(missing)
+
+    def _replace(match: re.Match[str]) -> str:
+        key = match.group(1)
+        return str(context.get(key, ''))
+
+    return PLACEHOLDER_PATTERN.sub(_replace, template)
 
 
 class RegistrationEmailSender:
@@ -164,8 +175,9 @@ class RegistrationEmailSender:
 
         additional_note_html = ''
         if reason_note:
+            safe_note = escape(reason_note)
             additional_note_html = (
-                f'<br /><span style="display:block;margin-top:8px;">{reason_note}</span>'
+                f'<br /><span style="display:block;margin-top:8px;">{safe_note}</span>'
             )
 
         body = _render_template(

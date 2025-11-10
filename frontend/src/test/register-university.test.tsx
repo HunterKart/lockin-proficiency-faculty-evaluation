@@ -678,6 +678,54 @@ describe('Public university registration wizard', () => {
     expect(alert).toHaveTextContent(/Please upload at least one supporting document/i)
   })
 
+  it('marks the work email field when the API reports a duplicate account', async () => {
+    server.use(
+      http.post(`${API_BASE}/api/v1/public/university-registration`, () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'REGISTRANT_EMAIL_IN_USE',
+              message: 'An account already exists with this email.',
+            },
+            requestId: 'test-request',
+          },
+          { status: 400 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+    await fillStepTwo(user)
+    await user.click(screen.getByRole('button', { name: /Review details/i }))
+
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: /I confirm that I am authorized/i,
+      }),
+    )
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: /terms and conditions/i,
+      }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /Submit for review/i }))
+
+    const step2Button = screen.getAllByRole('button', { name: /Registrant/i })[0]
+    await user.click(step2Button)
+
+    const emailField = screen.getByLabelText(/Work email/i)
+    await waitFor(() => expect(emailField).toHaveAttribute('aria-invalid', 'true'))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/An account already exists with this email/i)
+  })
+
   it('adds attachments through the dropzone input', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)

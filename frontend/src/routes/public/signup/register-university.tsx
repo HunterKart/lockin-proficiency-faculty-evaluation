@@ -285,6 +285,8 @@ const wizardFieldOrder: (keyof RegistrationFormValues)[] = [
 ]
 
 const DEFAULT_SUBMIT_ERROR = 'We couldn’t submit your registration. Please try again.'
+const DUPLICATE_EMAIL_FIELD_ERROR =
+  'An account already exists with this email. Enter a different work email.'
 const STATUS_QUERY_KEY = ['public-registration-status']
 const STATUS_RETRY_DELAY_MS = 500
 const POST_SUBMIT_REDIRECT_MS = IS_TEST_ENV ? 500 : 5000
@@ -427,19 +429,32 @@ export default function RegisterUniversityRoute(): JSX.Element {
     }
   }, [form])
 
-  const resolveSubmissionErrorMessage = useCallback((error: unknown): string => {
-    if (axios.isAxiosError(error) && error.response?.data) {
-      const data = error.response.data as {
-        error?: { message?: string }
-        message?: string
+  const parseSubmissionError = useCallback(
+    (
+      error: unknown,
+    ): {
+      code: string | null
+      message: string | null
+    } => {
+      if (axios.isAxiosError(error) && error.response?.data) {
+        const data = error.response.data as {
+          error?: { code?: string; message?: string }
+          message?: string
+        }
+        const codeValue = data?.error?.code
+        const normalizedCode =
+          typeof codeValue === 'string' && codeValue.trim().length > 0 ? codeValue.trim() : null
+        const serverMessage = data?.error?.message ?? data?.message
+        const normalizedMessage =
+          typeof serverMessage === 'string' && serverMessage.trim().length > 0
+            ? serverMessage.trim()
+            : null
+        return { code: normalizedCode, message: normalizedMessage }
       }
-      const serverMessage = data?.error?.message ?? data?.message
-      if (typeof serverMessage === 'string' && serverMessage.trim().length > 0) {
-        return serverMessage.trim()
-      }
-    }
-    return DEFAULT_SUBMIT_ERROR
-  }, [])
+      return { code: null, message: null }
+    },
+    [],
+  )
 
   const registrationMutation = useMutation({
     mutationFn: submitUniversityRegistration,
@@ -458,8 +473,16 @@ export default function RegisterUniversityRoute(): JSX.Element {
       })
     },
     onError: (error) => {
-      const message = resolveSubmissionErrorMessage(error)
-      setFormError(message)
+      const { code, message } = parseSubmissionError(error)
+      if (code === 'REGISTRANT_EMAIL_IN_USE') {
+        form.setError('registrantEmail', {
+          type: 'server',
+          message: DUPLICATE_EMAIL_FIELD_ERROR,
+        })
+        setFormError(DUPLICATE_EMAIL_FIELD_ERROR)
+      } else {
+        setFormError(message ?? DEFAULT_SUBMIT_ERROR)
+      }
       toast.error('We couldn’t submit your registration. See details above.')
       setTurnstileToken(null)
       setTurnstileReset((value) => value + 1)

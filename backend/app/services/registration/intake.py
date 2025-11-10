@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,7 @@ from app.models.university import (
     RegistrationRequestStatus,
     UniversityRegistrationRequest,
 )
+from app.models.user import User
 from app.schemas.university_registration import (
     ALLOWED_ATTACHMENT_MIME_TYPES,
     MAX_ATTACHMENT_SIZE_BYTES,
@@ -126,6 +127,16 @@ async def _generate_lookup_hash(session: AsyncSession) -> tuple[str, str]:
         )
         if exists.scalar_one_or_none() is None:
             return token, hash_value
+
+
+async def _registrant_email_belongs_to_user(session: AsyncSession, email: str) -> bool:
+    normalized = (email or '').strip().lower()
+    if not normalized:
+        return False
+    result = await session.execute(
+        select(User.id).where(func.lower(User.email) == normalized).limit(1)
+    )
+    return result.scalar_one_or_none() is not None
 
 
 def _normalize_required_text(
@@ -480,6 +491,11 @@ async def submit_registration(
         field_label='Email',
         max_length=255,
     )
+    if await _registrant_email_belongs_to_user(session, registrant_email):
+        raise RegistrationIntakeError(
+            'REGISTRANT_EMAIL_IN_USE',
+            'An account already exists with this email. Please use a different work email.',
+        )
     registrant_phone = (payload.registrant_phone or '').strip() or None
     official_website = _normalize_official_website(payload.official_website)
     school_id = _normalize_school_id(payload.registrant_school_id)

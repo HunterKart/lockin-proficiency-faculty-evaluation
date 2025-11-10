@@ -6,7 +6,12 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from app.models.university import RegistrationRequestStatus, UniversityRegistrationRequest
+from app.models.university import (
+    RegistrationRequestStatus,
+    University,
+    UniversityRegistrationRequest,
+)
+from app.models.user import User, UserStatus
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -248,6 +253,56 @@ async def test_registration_duplicate_submission_blocked_by_email_without_cookie
     body = duplicate_response.json()
     assert body['error']['code'] == 'DUPLICATE_PENDING'
     assert 'requestId' in body
+
+
+@pytest.mark.asyncio
+async def test_registration_rejects_when_email_already_has_account(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    university = University(
+        name='Existing University',
+        acronym='EXU',
+        street='123 Existing Lane',
+        city='Quezon City',
+        province='Metro Manila',
+        country='Philippines',
+        postal_code='1100',
+        official_website='https://existing.edu',
+    )
+    db_session.add(university)
+    await db_session.flush()
+
+    user = User(
+        university_id=university.id,
+        school_id='SCH-EXISTING',
+        first_name='Existing',
+        last_name='Admin',
+        username='existing.admin',
+        email='duplicate@example.edu',
+        hashed_password='hashed-password',
+        status=UserStatus.ACTIVE,
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+    )
+    db_session.add(user)
+    await db_session.commit()
+
+    data = _base_payload('existing-user')
+    data['registrantEmail'] = 'duplicate@example.edu'
+    files = [('attachments', _pdf_file('support.pdf'))]
+
+    response = await api_client.post(
+        '/api/v1/public/university-registration',
+        data=data,
+        files=files,
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    body = response.json()
+    assert body['error']['code'] == 'REGISTRANT_EMAIL_IN_USE'
+    assert 'An account already exists with this email' in body['error']['message']
 
 
 @pytest.mark.asyncio

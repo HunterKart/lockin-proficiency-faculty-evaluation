@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -82,14 +82,15 @@ async def list_notifications(
 @router.post(
     '/{notification_id}/acknowledge',
     summary='Mark a notification as read',
-    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses={status.HTTP_204_NO_CONTENT: {'description': 'Notification acknowledged'}},
 )
 async def acknowledge_notification(
     notification_id: Annotated[int, Path(..., ge=1)],
     request: Request,
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> JSONResponse:
+) -> Response:
     request_id = getattr(request.state, 'request_id', None)
     if not await _is_super_admin(session, user):
         return error_response(
@@ -112,4 +113,4 @@ async def acknowledge_notification(
             request_id=request_id,
         )
     await session.commit()
-    return JSONResponse(status_code=status.HTTP_204_NO_CONTENT, content=None)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
