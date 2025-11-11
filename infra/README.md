@@ -49,9 +49,17 @@ docker compose -f infra/docker-compose.dev.yml exec backend \
 
 Then watch `make logs-worker` for the job completion message.
 
+## Production deployment (Hostinger VPS + Dokploy)
+
+- VPS host: Hostinger KVM-4 (Ubuntu 24.04 LTS) — public IP `72.61.142.130`.
+- SSH entrypoint: `ssh proficiency-deploy-marnie@72.61.142.130` (root SSH disabled; use `sudo`).
+- Dokploy panel: `https://panel.proficiency-evaluations.online` (Traefik already bound to 80/443).
+- Compose stack for Dokploy: `infra/docker-compose.dokploy.yml` (Traefik-only routing, backend/frontend/worker + custom MySQL + Redis).
+- For the step-by-step deployment plan (DNS, secrets, CI gating, etc.), see `docs/feature-specs-temp/plans/plan-prod-deploy-dokploy-hostinger.md`.
+
 ## Deployment tips
 
 - Use a separate `.env.prod` or secrets manager for production credentials.
 - Rotate `REDIS_PASSWORD` and database credentials before going live.
-- Adjust Caddy config (`infra/caddy/Caddyfile`) with your domain and TLS settings.
+- Adjust Caddy config (`infra/caddy/Caddyfile`) with your domain and TLS settings (for legacy stacks); Dokploy deployments use Traefik labels instead.
 - Consider enabling Redis persistence/aof rewrite tuning for production workloads.

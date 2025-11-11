@@ -10,6 +10,16 @@
 
 ---
 
+## Production Deployment Snapshot
+
+-   **VPS Host**: Hostinger KVM-4, Ubuntu 24.04 LTS, public IP `72.61.142.130`.
+-   **Initial SSH**: `ssh proficiency-deploy-marnie@72.61.142.130` (root login disabled; use `sudo` as needed).
+-   **Platform**: Dokploy with Traefik (panel reachable at `https://panel.proficiency-evaluations.online`).
+-   **Compose stack**: `infra/docker-compose.dokploy.yml` (Traefik-only routing, backend/frontend/worker services, persistent MySQL + Redis volumes).
+-   **Full deployment checklist**: `docs/feature-specs-temp/plans/plan-prod-deploy-dokploy-hostinger.md`.
+
+---
+
 ## **Core Features**
 
 ### **1. Dynamic Evaluation Forms & Templating**
@@ -313,10 +323,10 @@ root/
 │   ├── README.md                     # Operational notes (Redis auth, worker scaling, deploy tips)
 │   ├── .env.example                  # Compose secrets template (MySQL/Redis)
 │   ├── docker-compose.dev.yml        # Dev stack (MySQL, Redis, backend, worker, frontend)
-│   ├── docker-compose.yml            # Production-oriented stack + Caddy proxy
+│   ├── docker-compose.yml            # Legacy production-oriented stack + Caddy proxy
+│   ├── docker-compose.dokploy.yml    # Dokploy-ready stack (Traefik labels, no Caddy)
 │   ├── db/Dockerfile                 # MySQL base with tzdata + timezone preload
-│   ├── caddy/Caddyfile               # HTTPS reverse-proxy skeleton
-│   └── nginx/default.conf            # Frontend Nginx config for static serve
+│   └── caddy/Caddyfile               # HTTPS reverse-proxy skeleton (legacy)
 ├── .github/workflows/ci.yml          # Lint/type/test/build pipeline for both apps
 └── infra/scripts/                    # Reserved for future automation hooks
 ```
