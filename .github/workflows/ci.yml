@@ -31,7 +31,7 @@ jobs:
             libpangocairo-1.0-0 \
             libgdk-pixbuf-2.0-0 \
             fonts-dejavu-core \
-            libjpeg62-turbo \
+            libjpeg-turbo8 \
             libpng16-16 \
             libgomp1
 
