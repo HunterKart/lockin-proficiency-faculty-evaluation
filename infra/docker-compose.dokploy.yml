@@ -59,7 +59,27 @@ services:
       context: ../backend
       dockerfile: Dockerfile
     environment:
+      DATABASE_URL: ${DATABASE_URL}
+      ALEMBIC_DATABASE_URL: ${ALEMBIC_DATABASE_URL}
       REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}}
+      SECRET_KEY: ${SECRET_KEY}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
+      AUTH_COOKIE_DOMAIN: ${AUTH_COOKIE_DOMAIN}
+      MAIL_SERVER: ${MAIL_SERVER}
+      MAIL_PORT: ${MAIL_PORT}
+      MAIL_USERNAME: ${MAIL_USERNAME}
+      MAIL_PASSWORD: ${MAIL_PASSWORD}
+      MAIL_FROM: ${MAIL_FROM}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME}
+      RATE_LIMIT: ${RATE_LIMIT:-100/minute}
+      GEO_REFERENCE_RATE_LIMIT: ${GEO_REFERENCE_RATE_LIMIT:-300/minute}
+      TURNSTILE_ENABLED: ${TURNSTILE_ENABLED:-false}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_DEFAULT_MODEL: ${GEMINI_DEFAULT_MODEL:-}
+      PRIMARY_DOMAIN: ${PRIMARY_DOMAIN:-proficiency-evaluations.online}
       TZ: Asia/Manila
     depends_on:
       db:
@@ -106,7 +126,27 @@ services:
       context: ../backend
       dockerfile: Dockerfile
     environment:
+      DATABASE_URL: ${DATABASE_URL}
+      ALEMBIC_DATABASE_URL: ${ALEMBIC_DATABASE_URL}
       REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}}
+      SECRET_KEY: ${SECRET_KEY}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
+      AUTH_COOKIE_DOMAIN: ${AUTH_COOKIE_DOMAIN}
+      MAIL_SERVER: ${MAIL_SERVER}
+      MAIL_PORT: ${MAIL_PORT}
+      MAIL_USERNAME: ${MAIL_USERNAME}
+      MAIL_PASSWORD: ${MAIL_PASSWORD}
+      MAIL_FROM: ${MAIL_FROM}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME}
+      RATE_LIMIT: ${RATE_LIMIT:-100/minute}
+      GEO_REFERENCE_RATE_LIMIT: ${GEO_REFERENCE_RATE_LIMIT:-300/minute}
+      TURNSTILE_ENABLED: ${TURNSTILE_ENABLED:-false}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_DEFAULT_MODEL: ${GEMINI_DEFAULT_MODEL:-}
+      PRIMARY_DOMAIN: ${PRIMARY_DOMAIN:-proficiency-evaluations.online}
       TZ: Asia/Manila
     command: rq worker default
     restart: unless-stopped
