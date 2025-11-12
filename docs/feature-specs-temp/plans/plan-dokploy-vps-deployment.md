@@ -51,105 +51,105 @@ References and entry points (clickable):
 ## 3) Server Hardening & Access Control (Pre-Deployment)
 
 1. **User & SSH hygiene**
-    -   Create a non-root `deploy` user with sudo, copy the trusted SSH key, disable password authentication, and lock root login in `/etc/ssh/sshd_config`.
-    -   Change SSH to a high, documented port; update Hostinger console firewall rules accordingly (Hostinger guide tips 2–5).
+    - Create a non-root `proficiency-deploy` user with sudo, copy the trusted SSH key, disable password authentication, and lock root login in `/etc/ssh/sshd_config`.
+    - Change SSH to a high, documented port; update Hostinger console firewall rules accordingly (Hostinger guide tips 2–5).
 2. **Firewall + intrusion prevention**
-    -   Mirror allowlists on both the Hostinger control-panel firewall and on-box `ufw`: permit only the custom SSH port plus Dokploy’s Traefik listeners (80/443); deny all other inbound ports. Any future port change must be recorded and updated in both places.
-    -   Layer iptables rate limits if needed and install Fail2Ban to watch SSH/Dokploy logs as suggested in Hostinger tip 9; verify from an external host that only the expected ports respond.
+    - Mirror allowlists on both the Hostinger control-panel firewall and on-box `ufw`: permit only the custom SSH port plus Dokploy’s Traefik listeners (80/443); deny all other inbound ports. Any future port change must be recorded and updated in both places.
+    - Layer iptables rate limits if needed and install Fail2Ban to watch SSH/Dokploy logs as suggested in Hostinger tip 9; verify from an external host that only the expected ports respond.
 3. **Secure transfer & jump access**
-    -   Enforce SFTP for manual uploads and disable legacy FTP daemons (Hostinger tip 8).
-    -   Optionally set up WireGuard/OpenVPN to gate Dokploy/admin traffic (tip 12), keeping `admin.proficiency-evaluations.online` behind VPN + HTTP auth.
+    - Enforce SFTP for manual uploads and disable legacy FTP daemons (Hostinger tip 8).
+    - Optionally set up WireGuard/OpenVPN to gate Dokploy/admin traffic (tip 12), keeping `admin.proficiency-evaluations.online` behind VPN + HTTP auth.
 4. **System integrity**
-    -   Install and schedule automatic security updates (`unattended-upgrades`), ClamAV or Maldet scans, and log rotation per Hostinger tips 10–16.
-    -   Disable IPv6 if not routing through it to prevent unused attack surface (tip 14).
+    - Install and schedule automatic security updates (`unattended-upgrades`), ClamAV or Maldet scans, and log rotation per Hostinger tips 10–16.
+    - Disable IPv6 if not routing through it to prevent unused attack surface (tip 14).
 5. **Baseline validation**
-    -   Document the hardened SSH, dual-layer firewall rules, and monitoring configuration so the DevOps checklists can be replayed on rebuilds; include a recurring external port-scan check.
+    - Document the hardened SSH, dual-layer firewall rules, and monitoring configuration so the DevOps checklists can be replayed on rebuilds; include a recurring external port-scan check.
 
 ## 4) Repository & Container Adjustments for Dokploy
 
 1. **Compose template for Dokploy**
-    -   Derive `infra/docker-compose.dokploy.yml` from the production compose file but remove host port bindings (Dokploy’s domain UI + Traefik handle exposure) and explicitly join all services to `dokploy-network` per [Dokploy’s compose example](https://docs.dokploy.com/docs/core/docker-compose/example). No manual Traefik labels are required at this stage because all routing will be configured through the Dokploy UI.
-    -   Update volumes to use the `../files/<name>` convention recommended by Dokploy so the panel can snapshot data (`mysql_data`, `redis_data`, `uploads_data`, `caddy_data`). This mirrors the persistence guidance in [their volume docs](https://docs.dokploy.com/docs/core/docker-compose).
-    -   Ensure every service defines a healthcheck (backend can call `/healthz`, frontend can hit `/`, worker can ping Redis) so Dokploy knows when deployments are healthy.
+    - Derive `infra/docker-compose.dokploy.yml` from the production compose file but remove host port bindings (Dokploy’s domain UI + Traefik handle exposure) and explicitly join all services to `dokploy-network` per [Dokploy’s compose example](https://docs.dokploy.com/docs/core/docker-compose/example). No manual Traefik labels are required at this stage because all routing will be configured through the Dokploy UI.
+    - Update volumes to use the `../files/<name>` convention recommended by Dokploy so the panel can snapshot data (`mysql_data`, `redis_data`, `uploads_data`, `caddy_data`). This mirrors the persistence guidance in [their volume docs](https://docs.dokploy.com/docs/core/docker-compose).
+    - Ensure every service defines a healthcheck (backend can call `/healthz`, frontend can hit `/`, worker can ping Redis) so Dokploy knows when deployments are healthy.
 2. **Reverse proxy alignment**
-    -   Reconfigure `infra/caddy/Caddyfile` to listen on `:8080`, keep `handle_path /api/*` vs `handle {}` routing, and avoid the TLS directives because Dokploy/Traefik will serve HTTPS. Dokploy will map the apex/staging domains to this Caddy service’s internal port following the [domain creation instructions](https://docs.dokploy.com/docs/core/domains/others).
+    - Reconfigure `infra/caddy/Caddyfile` to listen on `:8080`, keep `handle_path /api/*` vs `handle {}` routing, and avoid the TLS directives because Dokploy/Traefik will serve HTTPS. Dokploy will map the apex/staging domains to this Caddy service’s internal port following the [domain creation instructions](https://docs.dokploy.com/docs/core/domains/others).
 3. **Environment segregation**
-    -   Add `.env.production` and `.env.staging` files (not committed) for both `infra/` and `backend/` so we can load secrets through Dokploy’s UI or Git-integrated `.env`. Sensitive values (DB credentials, Redis passwords, FastAPI `SECRET_KEY`, mail credentials, TURNSTILE keys, AI tokens) must move out of version control to comply with the helpful standards (12-factor config).
-    -   Update `frontend` build scripts to read `VITE_API_BASE_URL` from Dokploy-supplied env vars (`https://proficiency-evaluations.online` for prod, `https://staging.proficiency-evaluations.online` for staging). Build-time vars will be injected through Dokploy deploy variables.
-    -   Explicitly document that staging uses separate DSNs, credentials, Redis DB numbers, mailboxes, and TURNSTILE/site keys so no staging component ever talks to production data or services.
+    - Add `.env.production` and `.env.staging` files (not committed) for both `infra/` and `backend/` so we can load secrets through Dokploy’s UI or Git-integrated `.env`. Sensitive values (DB credentials, Redis passwords, FastAPI `SECRET_KEY`, mail credentials, TURNSTILE keys, AI tokens) must move out of version control to comply with the helpful standards (12-factor config).
+    - Update `frontend` build scripts to read `VITE_API_BASE_URL` from Dokploy-supplied env vars (`https://proficiency-evaluations.online` for prod, `https://staging.proficiency-evaluations.online` for staging). Build-time vars will be injected through Dokploy deploy variables.
+    - Explicitly document that staging uses separate DSNs, credentials, Redis DB numbers, mailboxes, and TURNSTILE/site keys so no staging component ever talks to production data or services.
 4. **Image strategy**
-    -   Keep `backend/Dockerfile` and `frontend/Dockerfile` as-is but stop building them on the VPS. GitHub Actions will produce GHCR images tagged with both the commit SHA and a branch alias (`staging`, `main`) so deployments stay traceable and deterministic.
-    -   Adjust the compose template to pull `ghcr.io/<org>/proficiency-backend:<commit-sha>` and `ghcr.io/<org>/proficiency-frontend:<commit-sha>` rather than building locally. Dokploy will authenticate to GHCR via the registry credentials described in [their Docker registry guide](https://docs.dokploy.com/docs/core/Docker).
+    - Keep `backend/Dockerfile` and `frontend/Dockerfile` as-is but stop building them on the VPS. GitHub Actions will produce GHCR images tagged with both the commit SHA and a branch alias (`staging`, `main`) so deployments stay traceable and deterministic.
+    - Adjust the compose template to pull `ghcr.io/<org>/proficiency-backend:<commit-sha>` and `ghcr.io/<org>/proficiency-frontend:<commit-sha>` rather than building locally. Dokploy will authenticate to GHCR via the registry credentials described in [their Docker registry guide](https://docs.dokploy.com/docs/core/Docker).
 5. **Config touchpoints**
-    -   Document the environment variables each service needs (database URLs, Redis DSN, mail settings, TURNSTILE, AI models, `REGISTRATION_UPLOAD_DIR`). Align with `backend/app/core/config.py` defaults and `frontend/src/api/client.ts`.
-    -   Update `infra/README.md` and `docs/database-schema.md` once the deployment prep finishes so new contributors know how production/staging differ.
+    - Document the environment variables each service needs (database URLs, Redis DSN, mail settings, TURNSTILE, AI models, `REGISTRATION_UPLOAD_DIR`). Align with `backend/app/core/config.py` defaults and `frontend/src/api/client.ts`.
+    - Update `infra/README.md` and `docs/database-schema.md` once the deployment prep finishes so new contributors know how production/staging differ.
 
 ## 5) Dokploy Configuration & Domain Wiring
 
 1. **Connect Git + registry providers**
-    -   In Dokploy, add the GitHub provider using the repository’s SSH URL following [the providers doc](https://docs.dokploy.com/docs/core/providers). Store the generated public key in GitHub so Dokploy can clone `main` and `staging`.
-    -   Add GHCR credentials (username = GitHub handle, password = PAT with `read:packages`/`write:packages`) per [GHCR instructions](https://docs.dokploy.com/docs/core/Docker).
-    -   Create a dedicated Cloudflare R2 bucket (e.g., `proficiency-evals-backups`) and scoped API token; store its access key, secret, bucket name, and S3-compatible endpoint as Dokploy secrets for use in scheduled backup jobs.
+    - In Dokploy, add the GitHub provider using the repository’s SSH URL following [the providers doc](https://docs.dokploy.com/docs/core/providers). Store the generated public key in GitHub so Dokploy can clone `main` and `staging`.
+    - Add GHCR credentials (username = GitHub handle, password = PAT with `read:packages`/`write:packages`) per [GHCR instructions](https://docs.dokploy.com/docs/core/Docker).
+    - Create a dedicated Cloudflare R2 bucket (e.g., `proficiency-evals-backups`) and scoped API token; store its access key, secret, bucket name, and S3-compatible endpoint as Dokploy secrets for use in scheduled backup jobs.
 2. **Create Docker Compose apps**
-    -   Production compose app: points to `infra/docker-compose.dokploy.yml`, branch `main`, context root `/infra`. Deploy variables map to `.env.production`.
-    -   Staging compose app: same file but branch `staging`, `.env.staging`, and database name `proficiency_staging`.
-    -   Add named volumes in the Compose definition so Dokploy’s [volume backup tooling](https://docs.dokploy.com/docs/core/volume-backups) can snapshot `mysql_data`, `redis_data`, `uploads_data`, and `caddy_data` (plus the staging equivalents with `_staging` suffixes).
+    - Production compose app: points to `infra/docker-compose.dokploy.yml`, branch `main`, context root `/infra`. Deploy variables map to `.env.production`.
+    - Staging compose app: same file but branch `staging`, `.env.staging`, and database name `proficiency_staging`.
+    - Add named volumes in the Compose definition so Dokploy’s [volume backup tooling](https://docs.dokploy.com/docs/core/volume-backups) can snapshot `mysql_data`, `redis_data`, `uploads_data`, and `caddy_data` (plus the staging equivalents with `_staging` suffixes).
 3. **Secrets & environment variables**
-    -   Use Dokploy’s environment editor (supports multiline secrets per [docs](https://docs.dokploy.com/docs/core/applications)) to set sensitive values that are not shipped via `.env`. Group secrets per environment.
-    -   Document which secrets must be rotated during incident response (DB, Redis, `SECRET_KEY`, mail credentials).
+    - Use Dokploy’s environment editor (supports multiline secrets per [docs](https://docs.dokploy.com/docs/core/applications)) to set sensitive values that are not shipped via `.env`. Group secrets per environment.
+    - Document which secrets must be rotated during incident response (DB, Redis, `SECRET_KEY`, mail credentials).
 4. **Domains & TLS**
-    -   Before binding any domain in Dokploy, verify via `dig` that Cloudflare serves a DNS-only A record pointing directly to the VPS IP. Then, in the Dokploy Domains UI, map:
-        -   `proficiency-evaluations.online` (host) → Caddy service port 8080 with HTTPS + Let’s Encrypt, and set `www.proficiency-evaluations.online` as a redirect alias.
-        -   `staging.proficiency-evaluations.online` → staging Compose app, also at container port 8080 (optionally protected with HTTP basic auth).
-        -   `admin.proficiency-evaluations.online` → Dokploy dashboard itself; confirm Traefik issues and renews a valid certificate while Dokploy authentication guards access. Plan a phase-two enhancement to restrict this host to VPN/IP allowlists.
+    - Before binding any domain in Dokploy, verify via `dig` that Cloudflare serves a DNS-only A record pointing directly to the VPS IP. Then, in the Dokploy Domains UI, map:
+        - `proficiency-evaluations.online` (host) → Caddy service port 8080 with HTTPS + Let’s Encrypt, and set `www.proficiency-evaluations.online` as a redirect alias.
+        - `staging.proficiency-evaluations.online` → staging Compose app, also at container port 8080 (optionally protected with HTTP basic auth).
+        - `admin.proficiency-evaluations.online` → Dokploy dashboard itself; confirm Traefik issues and renews a valid certificate while Dokploy authentication guards access. Plan a phase-two enhancement to restrict this host to VPN/IP allowlists.
 5. **Deployments & webhooks**
-    -   Disable generic repo-push auto-deploys in Dokploy. Instead, have the GitHub Actions `docker-build` workflow call the Dokploy deployment webhook only after new GHCR images are built and pushed successfully. Dokploy’s Git integration still provides the compose configuration, while the webhook signal from CI ensures deployments only occur after artifacts exist.
+    - Disable generic repo-push auto-deploys in Dokploy. Instead, have the GitHub Actions `docker-build` workflow call the Dokploy deployment webhook only after new GHCR images are built and pushed successfully. Dokploy’s Git integration still provides the compose configuration, while the webhook signal from CI ensures deployments only occur after artifacts exist.
 6. **Backups & jobs**
-    -   Enable per-volume snapshots (daily for production DB/Redis/uploads, weekly for staging). Retain daily snapshots for 14 days and weekly snapshots for 30 days; export them to Cloudflare R2 using the bucket + credentials created above.
-    -   Add Dokploy scheduled jobs that run encrypted `mysqldump` commands (based on [Dokploy’s MySQL backup command](https://docs.dokploy.com/docs/core/databases/restore)), pipe through `gzip` + `age`/`gpg`, and upload the artifacts to the R2 bucket using its S3-compatible endpoint. Maintain separate prefixes (`prod/`, `staging/`) and document quarterly restore drills that pull backups from R2 into staging before declaring backups production-ready.
+    - Enable per-volume snapshots (daily for production DB/Redis/uploads, weekly for staging). Retain daily snapshots for 14 days and weekly snapshots for 30 days; export them to Cloudflare R2 using the bucket + credentials created above.
+    - Add Dokploy scheduled jobs that run encrypted `mysqldump` commands (based on [Dokploy’s MySQL backup command](https://docs.dokploy.com/docs/core/databases/restore)), pipe through `gzip` + `age`/`gpg`, and upload the artifacts to the R2 bucket using its S3-compatible endpoint. Maintain separate prefixes (`prod/`, `staging/`) and document quarterly restore drills that pull backups from R2 into staging before declaring backups production-ready.
 
 ## 6) Branching, CI/CD, and Release Flow
 
 1. **Branch strategy**
-    -   Create a long-lived `staging` branch. Feature branches merge into `staging` via PR; once staging is validated on Dokploy, fast-forward/merge `staging` into `main` for production releases.
-    -   Enforce branch protection on both `staging` and `main` (required reviews, successful CI, status checks).
+    - Create a long-lived `staging` branch. Feature branches merge into `staging` via PR; once staging is validated on Dokploy, fast-forward/merge `staging` into `main` for production releases.
+    - Enforce branch protection on both `staging` and `main` (required reviews, successful CI, status checks).
 2. **CI enhancements**
-    -   Update `.github/workflows/ci.yml` so it runs on both `staging` and `main` pushes and on PRs targeting either branch. Keep the existing backend/frontend lint/test/build steps.
-    -   Add a new workflow `docker-build.yml` inspired by [Dokploy’s example](https://docs.dokploy.com/docs/core/applications/going-production) that:
+    - Update `.github/workflows/ci.yml` so it runs on both `staging` and `main` pushes and on PRs targeting either branch. Keep the existing backend/frontend lint/test/build steps.
+    - Add a new workflow `docker-build.yml` inspired by [Dokploy’s example](https://docs.dokploy.com/docs/core/applications/going-production) that:
         1. Logs into GHCR.
         2. Builds backend and frontend images in parallel.
         3. Pushes tags `ghcr.io/<org>/proficiency-backend:${{ github.sha }}` (plus branch alias like `staging` or `latest`) and similarly for the frontend.
         4. Optionally builds the worker image if we split it later (or reuse backend image with different command).
 3. **Deployment triggers**
-    -   After images are pushed, the workflow can `curl` the Dokploy webhook to start the redeploy immediately or rely on the GitHub repository webhook configured in Section 5. Either way, deployments must be traceable to CI runs.
+    - After images are pushed, the workflow can `curl` the Dokploy webhook to start the redeploy immediately or rely on the GitHub repository webhook configured in Section 5. Either way, deployments must be traceable to CI runs.
 4. **Release checklist**
-    -   Document a release checklist that covers: CI green, database migrations reviewed, `make alembic-check` run locally, GHCR images published, Dokploy deployment succeeded, smoke tests executed (`/healthz`, login, evaluation workflow), and DNS TTLs lowered ahead of cutover.
-    -   Cutover procedure (maintenance window acceptable):
+    - Document a release checklist that covers: CI green, database migrations reviewed, `make alembic-check` run locally, GHCR images published, Dokploy deployment succeeded, smoke tests executed (`/healthz`, login, evaluation workflow), and DNS TTLs lowered ahead of cutover.
+    - Cutover procedure (maintenance window acceptable):
         1. Place the existing production system in read-only/maintenance mode.
         2. Take a final database dump and copy it to secure storage + Cloudflare R2.
         3. Restore that dump into the new production MySQL container; run Alembic migrations.
         4. Run smoke tests against the new stack (login, evaluation wizard, background jobs).
         5. Update apex + `www` A records to the VPS IP (ensure DNS-only); monitor until TTL expires.
-    -   Rollback steps: keep the two most recent GHCR tags + database dumps. To roll back, redeploy the previous image tag in Dokploy, restore the pre-cutover database snapshot/dump, and flip DNS back if necessary. Document this flow in the runbook.
+    - Rollback steps: keep the two most recent GHCR tags + database dumps. To roll back, redeploy the previous image tag in Dokploy, restore the pre-cutover database snapshot/dump, and flip DNS back if necessary. Document this flow in the runbook.
 
 ## 7) Operations, Monitoring & Disaster Recovery
 
 1. **Health checks & uptime**
-    -   Use FastAPI’s `/healthz` (already exposed in `backend/app/api/v1/endpoints/health.py`) as the Dokploy service healthcheck for backend and worker containers (worker can hit Redis + `/healthz` via `curl`).
-    -   Configure Dokploy alerts (email or webhook) for failed deployments/healthchecks, so we know when Traefik cannot reach the services.
+    - Use FastAPI’s `/healthz` (already exposed in `backend/app/api/v1/endpoints/health.py`) as the Dokploy service healthcheck for backend and worker containers (worker can hit Redis + `/healthz` via `curl`).
+    - Configure Dokploy alerts (email or webhook) for failed deployments/healthchecks, so we know when Traefik cannot reach the services.
 2. **Logging & observability**
-    -   Centralize container logs through Dokploy’s log viewer initially; plan for forwarders (e.g., Loki, Elastic, or a lightweight syslog) once production traffic increases.
-    -   Ensure request IDs already emitted by the backend remain visible in logs; this helps tie FastAPI responses to Traefik requests.
+    - Centralize container logs through Dokploy’s log viewer initially; plan for forwarders (e.g., Loki, Elastic, or a lightweight syslog) once production traffic increases.
+    - Ensure request IDs already emitted by the backend remain visible in logs; this helps tie FastAPI responses to Traefik requests.
 3. **Backups & restores**
-    -   Daily encrypted MySQL dumps via Dokploy scheduled jobs + weekly volume snapshots exported to Cloudflare R2 (14-day retention for dumps, 30-day retention for weekly snapshots, optional 90-day monthly archive). Use the scoped R2 API token and verify uploaded objects match expected sizes/checksums.
-    -   Redis snapshots are smaller; rely on the volume snapshot plus weekly `redis-cli --rdb` exports also pushed to R2.
-    -   Perform at least one restore drill per quarter by retrieving an R2 backup, restoring it into staging, running migrations, and documenting the outcome/time-to-recover.
+    - Daily encrypted MySQL dumps via Dokploy scheduled jobs + weekly volume snapshots exported to Cloudflare R2 (14-day retention for dumps, 30-day retention for weekly snapshots, optional 90-day monthly archive). Use the scoped R2 API token and verify uploaded objects match expected sizes/checksums.
+    - Redis snapshots are smaller; rely on the volume snapshot plus weekly `redis-cli --rdb` exports also pushed to R2.
+    - Perform at least one restore drill per quarter by retrieving an R2 backup, restoring it into staging, running migrations, and documenting the outcome/time-to-recover.
 4. **Operational runbooks**
-    -   Produce short runbooks for: scaling RQ workers, rotating secrets, clearing stuck jobs, rebuilding indexes, and handling domain certificate renewals (Dokploy automates Let’s Encrypt, but copying the steps keeps operations transparent).
-    -   Track metrics such as MySQL disk growth, CPU/memory for backend/worker, and queue depth using Dokploy dashboard and host-level tools (`htop`, `docker stats`).
+    - Produce short runbooks for: scaling RQ workers, rotating secrets, clearing stuck jobs, rebuilding indexes, and handling domain certificate renewals (Dokploy automates Let’s Encrypt, but copying the steps keeps operations transparent).
+    - Track metrics such as MySQL disk growth, CPU/memory for backend/worker, and queue depth using Dokploy dashboard and host-level tools (`htop`, `docker stats`).
 5. **Cutover & rollback readiness**
-    -   Maintain a living checklist for deployment cutovers (maintenance mode, final dump, restore, migrations, DNS flip) and for rollback scenarios (previous GHCR tag + dump restore).
-    -   Store the last two production database dumps plus config snapshots locally and in R2 so rollback decisions can be executed quickly even if the latest release is faulty.
+    - Maintain a living checklist for deployment cutovers (maintenance mode, final dump, restore, migrations, DNS flip) and for rollback scenarios (previous GHCR tag + dump restore).
+    - Store the last two production database dumps plus config snapshots locally and in R2 so rollback decisions can be executed quickly even if the latest release is faulty.
 
 ## 8) Acceptance Criteria
 
@@ -167,11 +167,11 @@ References and entry points (clickable):
 
 1. [ ] **[Manual] Harden SSH access**
     1. Log in to the Hostinger VPS console as `root` (via the Hostinger panel → VPS → “Console”).
-    2. Create a dedicated sudoer: `adduser deploy` (follow the prompts) then `usermod -aG sudo deploy`.
-    3. As root, create `.ssh` for the new user: `runuser -l deploy -c "mkdir -p ~/.ssh && chmod 700 ~/.ssh"`.
-    4. Paste your public key (from WSL) into `/home/deploy/.ssh/authorized_keys` using `nano` or `cat >>`; set `chmod 600 /home/deploy/.ssh/authorized_keys` and `chown -R deploy:deploy /home/deploy/.ssh`.
-    5. Edit `/etc/ssh/sshd_config`: set `Port 22222` (or chosen high port), `PermitRootLogin no`, `PasswordAuthentication no`, and ensure `AllowUsers deploy`.
-    6. Run `systemctl restart sshd`; from another terminal, test `ssh -p 22222 deploy@<vps-ip>` before exiting the root console to avoid lockout.
+    2. Create a dedicated sudoer: `adduser proficiency-deploy` (follow the prompts) then `usermod -aG sudo proficiency-deploy`.
+    3. As root, create `.ssh` for the new user: `runuser -l proficiency-deploy -c "mkdir -p ~/.ssh && chmod 700 ~/.ssh"`.
+    4. Paste your public key (from WSL) into `/home/proficiency-deploy/.ssh/authorized_keys` using `nano` or `cat >>`; set `chmod 600 /home/proficiency-deploy/.ssh/authorized_keys` and `chown -R proficiency-deploy:proficiency-deploy /home/proficiency-deploy/.ssh`.
+    5. Edit `/etc/ssh/sshd_config`: set `Port 22222` (or chosen high port), `PermitRootLogin no`, `PasswordAuthentication no`, and ensure `AllowUsers proficiency-deploy`.
+    6. Run `systemctl restart sshd`; from another terminal, test `ssh -p 22222 proficiency-deploy@<vps-ip>` before exiting the root console to avoid lockout.
 2. [ ] **[Manual] Synchronize Hostinger firewall and UFW**
     1. In Hostinger → VPS → Firewall, remove default rules and add explicit allows for `TCP <ssh-port>`, `TCP 80`, `TCP 443`; set the policy for other ports to “deny”.
     2. On the VPS, execute: `ufw --force reset`, `ufw default deny incoming`, `ufw default allow outgoing`, `ufw allow <ssh-port>`, `ufw allow 80`, `ufw allow 443`, then `ufw enable`. Confirm with `ufw status numbered`.
@@ -211,12 +211,12 @@ References and entry points (clickable):
 ### Phase 4 — Dokploy Configuration, DNS, and Backups (Manual with agent follow-up; depends on Phases 1–3)
 
 12. [ ] **[Manual] Ensure Cloudflare DNS readiness**
-    1. In Cloudflare → “Websites” → `proficiency-evaluations.online` → “DNS”, create/adjust the following records with “Proxy status: DNS only”:  
-        - `@` (A) → `<VPS-IP>`  
-        - `www` (CNAME) → `proficiency-evaluations.online`  
-        - `staging` (A) → `<VPS-IP>`  
+    1. In Cloudflare → “Websites” → `proficiency-evaluations.online` → “DNS”, create/adjust the following records with “Proxy status: DNS only”:
+        - `@` (A) → `<VPS-IP>`
+        - `www` (CNAME) → `proficiency-evaluations.online`
+        - `staging` (A) → `<VPS-IP>`
         - `admin` (A) → `<VPS-IP>`  
-       Set each TTL to 300 seconds.
+          Set each TTL to 300 seconds.
     2. From a local shell, run `dig +short proficiency-evaluations.online`, `dig +short www.proficiency-evaluations.online`, etc., ensuring they resolve to the VPS IP. Save the outputs (or screenshots) in `docs/operations/dns-checks.md`.
 13. [ ] **[Manual] Configure Dokploy providers**
     1. Sign in at `https://admin.proficiency-evaluations.online` (Dokploy). Navigate to “Settings” → “Providers” → “GitHub” → “Configure”. Copy the provided public key, add it as a “Deploy Key” with write access in GitHub (`Settings` → `Deploy keys`), then click “Verify connection” in Dokploy.
@@ -237,14 +237,14 @@ References and entry points (clickable):
 ### Phase 5 — Verification, Restore Drills, and Runbooks (Agent + Manual; final sign-off)
 
 17. [ ] **[Agent] Validate staging deployment**
-    - After Dokploy deploys staging, run `make ci`, apply migrations, and execute smoke tests (login, evaluation flow, background tasks) using the staging domain/API.
+    -   After Dokploy deploys staging, run `make ci`, apply migrations, and execute smoke tests (login, evaluation flow, background tasks) using the staging domain/API.
 18. [ ] **[Manual] Perform backup + restore drill**
     1. Use `rclone copy r2:proficiency-evals-backups/prod/mysql/<latest-file>.sql.gz.age /tmp/` (or Cloudflare dashboard “Download”) to fetch the most recent prod dump.
     2. Decrypt with `age -d -i ~/.config/age/keys.txt /tmp/<file>.age | gunzip > /tmp/restored.sql`; if `age` is not available, follow the documented GPG fallback.
     3. In staging, run `docker compose -f infra/docker-compose.dokploy.yml exec db mysql -uroot -p"$MYSQL_ROOT_PASSWORD" < /tmp/restored.sql`; then `docker compose ... exec backend alembic upgrade head`.
     4. Hit `https://staging.proficiency-evaluations.online/healthz`, log in with test credentials, and verify key flows. Capture the start/end timestamps and any deviations in `docs/operations/restore-drills.md`.
 19. [ ] **[Agent] Publish operational runbooks**
-    - Document the DNS/cutover procedure, rollback steps (including GHCR tag reversion + DB restore), worker-scaling instructions, and secret-rotation playbooks; store them under `docs/operations/**`.
+    -   Document the DNS/cutover procedure, rollback steps (including GHCR tag reversion + DB restore), worker-scaling instructions, and secret-rotation playbooks; store them under `docs/operations/**`.
 20. [ ] **[Manual] Execute production cutover (when approved)**
     1. Announce downtime and place the existing production environment into maintenance/read-only (e.g., disable new evaluations, display banner).
     2. Run `mysqldump --single-transaction --no-tablespaces -u root -p <prod-db> | gzip > prod-final-$(date +%F-%H%M).sql.gz`, encrypt it (age/gpg), and upload to Cloudflare R2 + local secure storage.
