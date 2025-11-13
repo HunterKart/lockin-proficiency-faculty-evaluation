@@ -7,6 +7,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
+from limits.errors import StorageError as LimitsStorageError, ConfigurationError as LimitsConfigurationError, ConcurrentUpdateError as LimitsConcurrentUpdateError
+from redis.exceptions import (
+    ResponseError as RedisResponseError,
+    ConnectionError as RedisConnectionError,
+    TimeoutError as RedisTimeoutError,
+    AuthenticationError as RedisAuthenticationError,
+)
 from slowapi.middleware import SlowAPIMiddleware
 
 from app.api.responses import error_response
@@ -62,6 +69,47 @@ async def rate_limit_exception_handler(request: Request, exc: RateLimitExceeded)
     return error_response(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         code='RATE_LIMIT_EXCEEDED',
+        message='Please wait a moment before trying again.',
+        request_id=request_id,
+    )
+
+
+# Guard against backend/storage errors surfaced by SlowAPI/limits/redis while checking limits.
+# These errors should not leak internals and should respond predictably with a request identifier.
+@app.exception_handler(RedisResponseError)
+async def rate_limit_backend_response_error(
+    request: Request, exc: RedisResponseError
+) -> JSONResponse:
+    request_id = getattr(request.state, 'request_id', str(uuid4()))
+    logger.error(
+        'rate_limit_backend_response_error',
+        extra={'request_id': request_id, 'path': str(request.url.path)},
+    )
+    return error_response(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        code='RATE_LIMIT_ERROR',
+        message='Please wait a moment before trying again.',
+        request_id=request_id,
+    )
+
+
+@app.exception_handler(RedisConnectionError)
+@app.exception_handler(RedisTimeoutError)
+@app.exception_handler(RedisAuthenticationError)
+@app.exception_handler(LimitsStorageError)
+@app.exception_handler(LimitsConfigurationError)
+@app.exception_handler(LimitsConcurrentUpdateError)
+async def rate_limit_backend_infra_error(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    request_id = getattr(request.state, 'request_id', str(uuid4()))
+    logger.error(
+        'rate_limit_backend_infra_error',
+        extra={'request_id': request_id, 'path': str(request.url.path)},
+    )
+    return error_response(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        code='RATE_LIMIT_INFRA_ERROR',
         message='Please wait a moment before trying again.',
         request_id=request_id,
     )
