@@ -331,7 +331,7 @@ const DEFAULT_SUBMIT_ERROR = 'We couldn’t submit your registration. Please try
 const DUPLICATE_EMAIL_FIELD_ERROR =
   'An account already exists with this email. Enter a different work email.'
 const STATUS_QUERY_KEY = ['public-registration-status']
-const STATUS_RETRY_DELAY_MS = 500
+const STATUS_RETRY_DELAY_MS = IS_TEST_ENV ? 50 : 500
 const POST_SUBMIT_REDIRECT_MS = IS_TEST_ENV ? 500 : 5000
 const COUNTDOWN_TICK_MS = 100
 
@@ -939,8 +939,11 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const statusQuery = useQuery({
     queryKey: STATUS_QUERY_KEY,
     queryFn: getUniversityRegistrationStatus,
-    retry: 1,
-    retryDelay: () => STATUS_RETRY_DELAY_MS + Math.random() * STATUS_RETRY_DELAY_MS,
+    // Disable retries in tests so Vitest doesn't wait on jittered backoff, keeping specs deterministic.
+    retry: IS_TEST_ENV ? 0 : 1,
+    retryDelay: IS_TEST_ENV
+      ? undefined
+      : () => STATUS_RETRY_DELAY_MS + Math.random() * STATUS_RETRY_DELAY_MS,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,

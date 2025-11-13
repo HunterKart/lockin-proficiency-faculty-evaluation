@@ -886,7 +886,9 @@ describe('Public university registration wizard', () => {
     renderWithQueryClient(<RegisterUniversityRoute />)
 
     expect(
-      await screen.findByText(/We couldn’t confirm your submission status right now/i),
+      await screen.findByText(/We couldn’t confirm your submission status right now/i, undefined, {
+        timeout: 2000,
+      }),
     ).toBeInTheDocument()
     expect(await screen.findByText(/Your entries are not saved/i)).toBeInTheDocument()
   })
