@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 from functools import lru_cache
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -14,11 +14,14 @@ class Settings(BaseSettings):
         env_file_encoding='utf-8',
         extra='ignore',
         frozen=True,
+        env_ignore_empty=True,
     )
 
     app_name: str = 'Proficiency API'
     api_v1_prefix: str = '/api/v1'
-    cors_origins: Any = Field(default_factory=lambda: ['http://localhost:5173'])
+    cors_origins: Annotated[list[str], NoDecode()] = Field(
+        default_factory=lambda: ['http://localhost:5173']
+    )
 
     database_url: str = (
         'mysql+aiomysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
