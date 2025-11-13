@@ -18,7 +18,7 @@ class Settings(BaseSettings):
 
     app_name: str = 'Proficiency API'
     api_v1_prefix: str = '/api/v1'
-    cors_origins: list[str] = Field(default_factory=lambda: ['http://localhost:5173'])
+    cors_origins: Any = Field(default_factory=lambda: ['http://localhost:5173'])
 
     database_url: str = (
         'mysql+aiomysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
