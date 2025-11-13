@@ -30,6 +30,7 @@ server {
     default_type application/octet-stream;
 
     location = /healthz {
+        access_log off;
         return 200;
     }
 
