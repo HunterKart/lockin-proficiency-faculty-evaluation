@@ -190,7 +190,17 @@ services:
             backend:
                 condition: service_started
         healthcheck:
-            test: ["CMD", "wget", "-q", "--spider", "http://localhost"]
+            test:
+                [
+                    "CMD",
+                    "wget",
+                    "-T",
+                    "5",
+                    "-q",
+                    "-O",
+                    "/dev/null",
+                    "http://127.0.0.1/healthz",
+                ]
             interval: 30s
             timeout: 5s
             retries: 5
