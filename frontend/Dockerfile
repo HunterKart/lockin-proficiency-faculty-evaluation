@@ -22,11 +22,16 @@ COPY --from=build /app/dist ./
 RUN <<'NGINX_CONF' cat >/etc/nginx/conf.d/default.conf
 server {
     listen 80;
+    listen [::]:80;
     server_name _;
     root /usr/share/nginx/html;
 
     include /etc/nginx/mime.types;
     default_type application/octet-stream;
+
+    location = /healthz {
+        return 200;
+    }
 
     location / {
         try_files $uri $uri/ /index.html;
