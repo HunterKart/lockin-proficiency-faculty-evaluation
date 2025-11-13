@@ -44,6 +44,8 @@ async def read_root() -> dict[str, str]:
     return {'message': settings.app_name}
 
 
+# Exempt healthcheck from rate limiting to avoid Redis dependency during startup
+@limiter.exempt
 @app.get('/healthz', tags=['Health'], include_in_schema=False)
 async def service_health() -> dict[str, str]:
     return {'status': 'ok'}
