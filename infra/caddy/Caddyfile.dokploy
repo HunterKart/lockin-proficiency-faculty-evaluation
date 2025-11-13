@@ -6,6 +6,20 @@
 :8080 {
   encode gzip zstd
 
+  # Basic security headers at the edge
+  header {
+    # Enforce HTTPS for browsers that have seen HTTPS
+    Strict-Transport-Security "max-age=31536000"
+    # Prevent MIME type sniffing
+    X-Content-Type-Options nosniff
+    # Mitigate clickjacking
+    X-Frame-Options DENY
+    # Keep referrers minimal
+    Referrer-Policy no-referrer
+    # Reasonable defaults; expand as needed
+    Permissions-Policy geolocation=(), microphone=(), camera=()
+  }
+
   # Forward API calls to the FastAPI backend service.
   handle_path /api/* {
     reverse_proxy backend:8000
