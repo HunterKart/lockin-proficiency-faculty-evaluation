@@ -35,7 +35,7 @@ services:
             REDIS_PASSWORD: ${REDIS_PASSWORD}
             REDIS_DB: ${REDIS_DB}
         command: >-
-            sh -c "redis-server --appendonly yes --requirepass $${REDIS_PASSWORD}"
+            sh -c "redis-server --appendonly yes --save \"\" --requirepass $${REDIS_PASSWORD}"
         healthcheck:
             test: ["CMD-SHELL", 'redis-cli -a "$REDIS_PASSWORD" ping']
             interval: 10s
@@ -44,7 +44,7 @@ services:
             start_period: 5s
         restart: unless-stopped
         volumes:
-            - ../files/redis_data:/data
+            - redis_data:/data
         networks:
             - dokploy-network
 
@@ -342,3 +342,6 @@ services:
 networks:
     dokploy-network:
         external: true
+
+volumes:
+    redis_data:
