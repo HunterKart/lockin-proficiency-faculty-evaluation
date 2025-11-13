@@ -16,7 +16,7 @@ services:
             MYSQL_PASSWORD: ${MYSQL_PASSWORD}
             TZ: Asia/Manila
         volumes:
-            - ../files/mysql_data:/var/lib/mysql
+            - mysql_data:/var/lib/mysql
         healthcheck:
             test:
                 [
@@ -172,7 +172,7 @@ services:
             retries: 5
             start_period: 30s
         volumes:
-            - ../files/uploads_data:/app/app/static/uploads
+            - uploads_data:/app/app/static/uploads
         networks:
             - dokploy-network
 
@@ -327,8 +327,8 @@ services:
         image: caddy:2.8
         volumes:
             - ./caddy/Caddyfile.dokploy:/etc/caddy/Caddyfile:ro
-            - ../files/caddy_data:/data
-            - ../files/caddy_config:/config
+            - caddy_data:/data
+            - caddy_config:/config
         depends_on:
             backend:
                 condition: service_healthy
@@ -344,4 +344,8 @@ networks:
         external: true
 
 volumes:
+    mysql_data:
     redis_data:
+    uploads_data:
+    caddy_data:
+    caddy_config:
