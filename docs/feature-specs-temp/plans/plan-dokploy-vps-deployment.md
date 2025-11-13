@@ -165,34 +165,51 @@ References and entry points (clickable):
 
 ### Phase 1 — VPS Security Baseline (Manual prerequisites before any code changes)
 
-1. [ ] **[Manual] Harden SSH access**
+1. [x] **[Manual] Harden SSH access**
     1. Log in to the Hostinger VPS console as `root` (via the Hostinger panel → VPS → “Console”).
     2. Create a dedicated sudoer: `adduser proficiency-deploy` (follow the prompts) then `usermod -aG sudo proficiency-deploy`.
     3. As root, create `.ssh` for the new user: `runuser -l proficiency-deploy -c "mkdir -p ~/.ssh && chmod 700 ~/.ssh"`.
     4. Paste your public key (from WSL) into `/home/proficiency-deploy/.ssh/authorized_keys` using `nano` or `cat >>`; set `chmod 600 /home/proficiency-deploy/.ssh/authorized_keys` and `chown -R proficiency-deploy:proficiency-deploy /home/proficiency-deploy/.ssh`.
     5. Edit `/etc/ssh/sshd_config`: set `Port 22222` (or chosen high port), `PermitRootLogin no`, `PasswordAuthentication no`, and ensure `AllowUsers proficiency-deploy`.
     6. Run `systemctl restart sshd`; from another terminal, test `ssh -p 22222 proficiency-deploy@<vps-ip>` before exiting the root console to avoid lockout.
-2. [ ] **[Manual] Synchronize Hostinger firewall and UFW**
+2. [x] **[Manual] Synchronize Hostinger firewall and UFW**
     1. In Hostinger → VPS → Firewall, remove default rules and add explicit allows for `TCP <ssh-port>`, `TCP 80`, `TCP 443`; set the policy for other ports to “deny”.
     2. On the VPS, execute: `ufw --force reset`, `ufw default deny incoming`, `ufw default allow outgoing`, `ufw allow <ssh-port>`, `ufw allow 80`, `ufw allow 443`, then `ufw enable`. Confirm with `ufw status numbered`.
     3. Install Fail2Ban: `apt install fail2ban`; copy `/etc/fail2ban/jail.conf` to `jail.local`, set `[sshd] port = <ssh-port>`, and add a Traefik jail pointing at `/var/log/syslog` with appropriate regex.
     4. From an external machine, run `nmap -Pn -p- <vps-ip>`; screenshot or log the output showing only ports `<ssh-port>`, 80, 443 are open and store it under `docs/operations/firewall.md`.
-3. [ ] **[Manual] Install monitoring & integrity tooling**
+3. [x] **[Manual] Install monitoring & integrity tooling (defer VPN/IPv6)**
     1. Run `apt install unattended-upgrades logrotate clamav clamav-daemon`; enable auto-updates via `dpkg-reconfigure --priority=low unattended-upgrades`.
-    2. Update virus definitions (`freshclam`) and add `/etc/cron.weekly/clamav-scan` script that runs `clamscan -r / --log=/var/log/clamav/weekly.log`.
-    3. If IPv6 is unnecessary, append `net.ipv6.conf.all.disable_ipv6 = 1` and `net.ipv6.conf.default.disable_ipv6 = 1` to `/etc/sysctl.conf`, then apply with `sysctl -p` (schedule a reboot if required).
-    4. Install `wireguard-tools` or `openvpn` only if VPN enforcement is planned; document pending VPN configuration steps in the ops playbook.
+    2. Update virus definitions (`freshclam`) and add `/etc/cron.weekly/clamav-scan` script that runs `clamscan -r / --log=/var/log/clamav/weekly.log` (or target the uploads volume once Dokploy volumes are in place).
+    3. [Deferred until post-launch] IPv6 changes. Document current state and rationale; revisit after cutover if required.
+    4. [Deferred until post-launch] VPN enforcement (WireGuard/OpenVPN). Keep as an ops backlog item; not required for demo readiness.
 
 ### Phase 2 — Repository & Compose Alignment (Agent tasks; depends on Phase 1 completion)
 
-4. [ ] **[Agent] Add Dokploy-specific compose file**
-    - Create `infra/docker-compose.dokploy.yml` derived from the prod compose stack with `dokploy-network`, `../files/...` volumes, service healthchecks, internal ports only, and staging volume variants.
-5. [ ] **[Agent] Reconfigure Caddy for port 8080**
-    - Update `infra/caddy/Caddyfile` to listen on `:8080` HTTP-only (no TLS), retaining `/api/*` handling and adding comments about Traefik termination.
-6. [ ] **[Agent] Prepare environment scaffolding**
-    - Document `.env.production` / `.env.staging` templates (kept out of git) covering DB/Redis/mail/Turnstile secrets and staging-specific DSNs.
-7. [ ] **[Agent] Update infra documentation**
-    - Refresh `infra/README.md` (and `docs/database-schema.md` if needed) to describe the Dokploy compose file, new env expectations, and staging isolation requirements.
+4. [x] **[Agent] Add Dokploy-specific compose file**
+    - Create `infra/docker-compose.dokploy.yml` derived from the production compose stack with:
+        - All current runtime services: `db`, `redis`, `backend`, `worker`, `frontend`, and `reverse-proxy` (Caddy). No extra metrics/log shippers in Phase 2.
+        - External Dokploy network: attach all services to an external network named `dokploy-network`; avoid host `ports:` bindings and prefer internal-only traffic. Use `expose` for internal ports as needed (e.g., Caddy on `8080`).
+        - Healthchecks and startup order: keep MySQL/Redis healthchecks; add a backend `/healthz` healthcheck; wire long-form `depends_on` with `condition: service_healthy` where appropriate.
+        - Persistent data: use named volumes for DB/Redis and add `uploads_data` mounted at `/app/app/static/uploads` so user uploads survive redeploys.
+        - Parity: ensure parity with prod and double-check dev compose for any services that represent true runtime dependencies; only include the prod set above.
+        - Environment: consume envs via `env_file` similarly to prod. Staging vs production isolation will happen by creating two Dokploy “Compose apps” that both use this same file; Docker/Dokploy project names will isolate volumes/secrets per environment. Do not add staging-specific volume suffixes to the file.
+        - Validation: use Context7 to confirm Compose best practices (healthchecks, `depends_on` conditions, `networks` external use) align with current recommendations and our pinned toolchain.
+5. [x] **[Agent] Add Dokploy-specific Caddyfile (port 8080)**
+    - Do not modify the existing `infra/caddy/Caddyfile` (kept for non-Dokploy compose).
+    - Add `infra/caddy/Caddyfile.dokploy` that listens on `:8080` HTTP-only (no TLS), retains `/api/*` → `backend:8000`, and defaults to `frontend:80`. Add comments noting TLS is terminated by Dokploy’s Traefik.
+    - Wire this file into `infra/docker-compose.dokploy.yml` for the `reverse-proxy` service.
+6. [x] **[Agent] Prepare environment scaffolding**
+    - Add documented templates `infra/.env.production.template` and `infra/.env.staging.template` (kept out of git once populated) covering DB/Redis/Mail/Turnstile, CORS origins, cookie domain/security, and base URLs.
+    - Defaults should point to in-compose hosts (`db`, `redis`), set `AUTH_COOKIE_SECURE=true` for production, and reflect the planned domains (`proficiency-evaluations.online`, `staging.proficiency-evaluations.online`).
+    - Ensure frontend `VITE_API_BASE_URL` and backend CORS/UI URLs are consistent per environment.
+7. [x] **[Agent] Update infra documentation**
+    - Refresh `infra/README.md` to document:
+        - The new `infra/docker-compose.dokploy.yml` and how to deploy it via Dokploy (no host ports; attach to `dokploy-network`).
+        - Usage of `infra/caddy/Caddyfile.dokploy` and Traefik TLS termination.
+        - Two Dokploy apps (production and staging) using the same compose file; isolation via project/app names for volumes/secrets.
+        - The `uploads_data` volume persistence for `/app/app/static/uploads`.
+        - Environment templates and recommended values per environment.
+    - Update `docs/database-schema.md` only if schema commentary requires environment-specific notes (not expected for Phase 2).
 
 ### Phase 3 — CI/CD, GHCR, and Cloudflare R2 (Mixed ownership; run after Phase 2)
 
