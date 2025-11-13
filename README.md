@@ -323,6 +323,11 @@ root/
 
 Additional layout or infra clarifications live in `infra/README.md` (Redis auth, worker scaling, deployment tips).
 
+### Ops: VPS Security Baseline
+
+- Harden SSH access is complete on the Hostinger VPS: key-only auth for `proficiency-deploy`, root SSH disabled, and SSH moved to port `22222` via systemd socket override. See `infra/README.md` for the exact runbook and verification commands.
+- Hostinger firewall + UFW + Fail2Ban are configured to allow only TCP 22222/80/443 and protect SSH from brute-force attempts. The full runbook and troubleshooting steps are in `infra/README.md`.
+
 ## Prerequisites
 
 -   Node 22.20.0

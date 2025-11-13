@@ -1,0 +1,18 @@
+{
+  # Dokploy handles TLS via Traefik; keep this listener HTTP-only.
+  auto_https off
+}
+
+:8080 {
+  encode gzip zstd
+
+  # Forward API calls to the FastAPI backend service.
+  handle_path /api/* {
+    reverse_proxy backend:8000
+  }
+
+  # Serve the React frontend via the Nginx container for all other routes.
+  handle {
+    reverse_proxy frontend:80
+  }
+}
