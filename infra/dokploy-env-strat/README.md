@@ -15,3 +15,5 @@ This directory captures how we split configuration between Dokploy **Project** v
 1. **Create project-level vars first**, using `project.env.example` as the source of truth. Dokploy will inject them into every Compose deployment unless an environment overrides a key.
 2. **Populate each environment** (Production, Staging, …) with the matching example file, customizing secrets per environment.
 3. When you add new backend `.env` keys, decide whether the value should be universal (project scope) or per environment, then update this directory so Dokploy config stays discoverable.
+
+> **Compose interpolation note:** `infra/docker-compose.dokploy.yml` now uses the standard Docker Compose syntax (`${VAR}`) for every variable. Dokploy still decides the value source (Project vs Environment scopes) by exporting those keys before running `docker compose`, so be sure the variable names you add here match the ones referenced in the compose file.
