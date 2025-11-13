@@ -138,7 +138,7 @@ services:
             MAIL_FROM: ${MAIL_FROM}
             MAIL_FROM_NAME: ${MAIL_FROM_NAME}
             MAIL_TLS: ${MAIL_TLS}
-            GOOGLE_GENAI_API_KEY: ${GOOGLE_GENAI_API_KEY}
+            GEMINI_API_KEY: ${GEMINI_API_KEY}
             GEMINI_DEFAULT_MODEL: ${GEMINI_DEFAULT_MODEL}
             ONNX_MODEL_DIR: ${ONNX_MODEL_DIR}
             HF_HOME: ${HF_HOME}
@@ -288,7 +288,7 @@ services:
             MAIL_FROM: ${MAIL_FROM}
             MAIL_FROM_NAME: ${MAIL_FROM_NAME}
             MAIL_TLS: ${MAIL_TLS}
-            GOOGLE_GENAI_API_KEY: ${GOOGLE_GENAI_API_KEY}
+            GEMINI_API_KEY: ${GEMINI_API_KEY}
             GEMINI_DEFAULT_MODEL: ${GEMINI_DEFAULT_MODEL}
             ONNX_MODEL_DIR: ${ONNX_MODEL_DIR}
             HF_HOME: ${HF_HOME}
