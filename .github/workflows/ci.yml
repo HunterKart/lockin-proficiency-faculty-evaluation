@@ -85,7 +85,8 @@ jobs:
               env:
                   DATABASE_URL: mysql+aiomysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
                   ALEMBIC_DATABASE_URL: mysql+pymysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
-                  GEO_DATA_DIR: ${{ github.workspace }}/docs/geo/countries-states-cities-database-3.0/csv
+                  GEO_DATA_DIR: ${{ github.workspace }}/backend/geo_data
+                  GEO_SQL_DIR: ${{ github.workspace }}/backend/geo_sql
               run: alembic -c backend/alembic.ini upgrade head
 
             - name: Unit tests
@@ -93,7 +94,8 @@ jobs:
                   DATABASE_URL: mysql+aiomysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
                   ALEMBIC_DATABASE_URL: mysql+pymysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
                   REDIS_URL: memory://
-                  GEO_DATA_DIR: ${{ github.workspace }}/docs/geo/countries-states-cities-database-3.0/csv
+                  GEO_DATA_DIR: ${{ github.workspace }}/backend/geo_data
+                  GEO_SQL_DIR: ${{ github.workspace }}/backend/geo_sql
               run: pytest -q backend/tests
 
             - name: Byte-compile backend sources
