@@ -271,4 +271,54 @@ References and entry points (clickable):
 
 Tasks marked **[Manual]** require direct Hostinger, Cloudflare, or Dokploy console access and must be executed by a human operator following the detailed steps. Tasks marked **[Agent]** can be carried out within the repository by the AI agent once manual prerequisites are complete.
 
+## 10) Hotfix: Dokploy Env Resolution + Backend Boot
+
+Summary of findings (root cause analysis)
+
+- Compose interpolation: initial errors came from Docker Compose seeing raw Dokploy placeholders. Escaping placeholders as `$${{...}}` in `infra/docker-compose.dokploy.yml` prevents Compose from parsing them and allows Dokploy to render values first (confirmed by successful deploy after change).
+- Backend crash: Pydantic Settings v2 attempts to JSON-decode complex types (e.g., `list[str]`) from environment before model validators run. The `cors_origins` env value was empty/invalid, leading to `JSONDecodeError` and boot failure. Any list/dict-type env set to an empty string will produce the same error. These keys must be valid JSON (e.g., `[]` or `["https://domain"]`) or be omitted.
+- Affected env keys (ensure JSON or omit):
+  - `CORS_ORIGINS` (list of strings)
+  - `AUTH_*_IP_ALLOWLIST` (all allowlist variables)
+  - `AUTH_PIN_VERIFY_LADDER_SECONDS` (list of ints)
+- Redis warning: host kernel `vm.overcommit_memory` is 0. Redis recommends `vm.overcommit_memory=1` to avoid background save issues. This is a host-level sysctl, not container-scoped; set it on the VPS and persist via `/etc/sysctl.conf`.
+
+Hotfix plan (do first, then re-deploy)
+
+1) Validate Dokploy variable rendering [Manual]
+- In Dokploy → Project → Variables and Environment → Variables (Production/Staging), ensure every referenced key exists and is non-empty when required. Avoid creating keys with blank values.
+- For list/dict-like keys, use valid JSON strings:
+  - Production `CORS_ORIGINS`: `["https://proficiency-evaluations.online","https://www.proficiency-evaluations.online"]`
+  - Staging `CORS_ORIGINS`: `["https://staging.proficiency-evaluations.online"]`
+  - All `*_IP_ALLOWLIST`: `[]` unless you need entries.
+  - `AUTH_PIN_VERIFY_LADDER_SECONDS`: `[]` or `[0,5,30,300,1800]` as desired.
+- If a variable is optional and unused, delete the key instead of leaving an empty string.
+
+2) Smoke-check the injected values [Manual]
+- After saving variables, trigger a redeploy. Then in Dokploy → Logs or with a one-off exec, inspect env from the backend container:
+  - `docker compose -f infra/docker-compose.dokploy.yml exec backend env | egrep '^(CORS_ORIGINS|AUTH_.*_IP_ALLOWLIST|AUTH_PIN_VERIFY_LADDER_SECONDS)='`
+- Confirm `CORS_ORIGINS` shows a JSON array string and allowlists show `[]` or valid JSON.
+
+3) Host sysctl for Redis [Manual]
+- On the VPS (as root):
+  - `sysctl -w vm.overcommit_memory=1`
+  - Persist by appending `vm.overcommit_memory = 1` to `/etc/sysctl.conf` and running `sysctl -p` (or reboot).
+- Optionally set `net.core.somaxconn = 1024` to improve Redis connection backlog handling.
+
+4) Redeploy and verify health [Manual]
+- Trigger redeploy in Dokploy. Confirm backend boots and `/healthz` reports 200.
+- Verify logs no longer show `JSONDecodeError` for settings and Redis warning is gone after sysctl change.
+
+5) Documentation hardening [Agent]
+- Update `infra/dokploy-env-strat/README.md` and `infra/README.md` to explicitly state: list/dict envs must be valid JSON; use `[]` for empty lists; do not create empty-string keys. Note behavior for Pydantic Settings v2.
+- Add a short “Env troubleshooting” snippet under `docs/operations/runbooks.md` to check env values and common fixes.
+
+Acceptance for hotfix
+
+- No Compose variable warnings during deploy; backend container boots without Pydantic Settings errors.
+- Backend `/healthz` is healthy in production and staging; CORS works from the configured origins.
+- Redis warning about memory overcommit no longer appears after sysctl change.
+
+— End of plan (hotfix section). Awaiting approval before executing any hotfix tasks.
+
 — End of plan. Awaiting approval before making any code, infrastructure, or database changes.
