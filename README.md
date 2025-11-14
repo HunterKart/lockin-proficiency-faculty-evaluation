@@ -211,16 +211,16 @@ Run `make help` for the full list; the most common shortcuts are:
 
 Alembic migration `0018_seed_geo_reference` imports the CountryStateCity dataset from CSV files. The repo now carries a copy under `backend/geo_data/{countries,states,cities}.csv`, so the backend image automatically has a default dataset at `/app/geo_data`.
 
-- **Docker dev stack:** `infra/docker-compose.dev.yml` still mounts the original `./docs/geo/countries-states-cities-database-3.0/csv` over `/app/geo_data` so you can update the dataset without rebuilding. After `make up`, run `make migrate-dc` to load (or refresh) the data.
+- **Docker dev stack:** `infra/docker-compose.dev.yml` mounts the repo's `../backend` folder, so the checked-in CSVs under `backend/geo_data` are available at `/app/geo_data` automatically. After `make up`, run `make migrate-dc` to load (or refresh) the data.
 - **Outside Docker:** point `GEO_DATA_DIR` at the folder containing `countries.csv`, `states.csv`, and `cities.csv` (the checked-in copy lives under `backend/geo_data/`) before running Alembic:
 
   ```bash
-  export GEO_DATA_DIR=/abs/path/to/docs/geo/countries-states-cities-database-3.0/csv
+  export GEO_DATA_DIR=/abs/path/to/backend/geo_data
   alembic upgrade head
   ```
 
 - **CI / test runs:** export `GEO_SEED=false` to skip the heavy import; the tests rely on lightweight fixtures instead.
-- **Production builds:** either copy the CSV directory into the image during `docker build` or mount it as a volume; keep `GEO_DATA_DIR` aligned with that location before applying migrations.
+- **Production builds:** the backend image already copies `backend/geo_data` into `/app/geo_data`. If you replace the dataset or host it elsewhere, update `GEO_DATA_DIR` before applying migrations.
 - **SQL seeds & staging tables:** the repo also ships trimmed SQL inserts under `backend/geo_sql`. Migration `0019_geo_reference_staging` loads them into prefixed staging tables (`geo_reference_countries_raw`, `geo_reference_states_raw`, `geo_reference_cities_raw`) inside the same database before syncing the canonical tables. Set `GEO_SQL_DIR` if you relocate those files; regenerate them whenever you pull a new CountryStateCity dump.
 
 #### Populating shared dev/prod databases
@@ -229,11 +229,9 @@ If you manage a shared MySQL instance outside Docker Compose, load the CSC SQL o
 
 ```bash
 # assumes mysql client credentials in ~/.my.cnf or replace with -u/-p
-mysql < docs/geo/countries-states-cities-database-3.0/sql/regions.sql
-mysql < docs/geo/countries-states-cities-database-3.0/sql/subregions.sql
-mysql < docs/geo/countries-states-cities-database-3.0/sql/countries.sql
-mysql < docs/geo/countries-states-cities-database-3.0/sql/states.sql
-mysql < docs/geo/countries-states-cities-database-3.0/sql/cities.sql
+mysql < backend/geo_sql/countries.sql
+mysql < backend/geo_sql/states.sql
+mysql < backend/geo_sql/cities.sql
 ```
 
 - For Docker Compose dev, `make migrate-dc` already handles seeding; the SQL imports are only needed when provisioning shared environments directly.

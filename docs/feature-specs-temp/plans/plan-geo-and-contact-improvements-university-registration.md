@@ -44,7 +44,7 @@ Clarifications and decisions (confirmed):
 
 1. Geo Reference Data
 
--   Import CSC SQL dumps from `docs/geo/countries-states-cities-database-3.0/sql` into the main DB as read-only reference tables: `countries`, `states`, `cities` (plus `regions`, `subregions` for FK integrity).
+-   Import CSC SQL dumps from `backend/geo_sql` (trimmed inserts committed to the repo) into the main DB as read-only reference tables: `countries`, `states`, `cities` (plus any auxiliary tables the dataset eventually exposes, such as `regions` and `subregions`).
 -   Expose minimal REST endpoints for cascading selects (iso case-insensitive; light rate limit):
     -   `GET /api/v1/geo/countries` → `[ { code: iso2, name } ]`
     -   `GET /api/v1/geo/countries/{iso2}/states` → `[ { id, iso2, name } ]` (always return both id and iso2 when available)
@@ -178,7 +178,7 @@ Each checkbox maps directly to plan sections above. Keep this list updated durin
 
 ## 1) Geo Reference Ingestion
 
--   [x] Write developer doc snippet under `README.md` explaining how to import CSC SQL from `docs/geo/countries-states-cities-database-3.0/sql` into the main DB (order: regions → subregions → countries → states → cities).
+-   [x] Write developer doc snippet under `README.md` explaining how to import CSC SQL from `backend/geo_sql` into the main DB (order: countries → states → cities; include auxiliary files if/when we add them).
 -   [x] Add Makefile target `geo-import` with instructions (manual import acceptable, but target echoes steps and caveats).
 -   [x] Verify imported tables exist and have rows in dev (`make geo-verify`).
 -   [x] Create minimal test fixtures for PH → Cebu → Mandaue City (or similar) without full dump for integration tests (see `backend/tests/integration/conftest.py:16`).
@@ -258,12 +258,12 @@ Each checkbox maps directly to plan sections above. Keep this list updated durin
 -   [x] Ensure container images pick up the new `phonenumbers` dependency:
     -   [x] Recompile `backend/requirements-docker-dev.txt` so the CPU image mirrors `requirements-dev.txt`.
     -   [x] Document/reiterate in README that backend images must be rebuilt (`docker compose build backend`) whenever `requirements*.txt` changes.
--   [x] Import CSC SQL dumps (`docs/geo/countries-states-cities-database-3.0/sql`) into shared dev/prod databases; add a short how-to snippet to README while §8 docs work is pending.
+-   [x] Import CSC SQL dumps (`backend/geo_sql`) into shared dev/prod databases; add a short how-to snippet to README while §8 docs work is pending.
     -   [x] README now includes a “Populating shared dev/prod databases” snippet covering the import order and when to use it; keep this until §8 documentation is finalized.
 -   [x] Frontend status check should no longer render a blank shell; show the form immediately and use an inline “Checking registration status…” overlay while the `/status` query resolves (still prevent submission once status returns blocked).
 -   [x] Seed CSC reference data via Alembic migration:
     -   [x] Create a dedicated `geo_reference` schema + staging tables.
-    -   [x] Copy raw SQL files (`docs/geo/.../regions.sql`, etc.) into the repo under `docs/geo/sql` for Alembic to read. (Trimmed SQL copies now live under `backend/geo_sql/`).
+    -   [x] Copy raw SQL files into the repo (`backend/geo_sql/`) so Alembic and manual imports can read them without depending on external archives. Trimmed SQL copies now live under `backend/geo_sql/`.
     -   [x] Write a migration that loads regions → subregions → countries → states → cities into staging tables, then inserts/updates the canonical `countries`, `states`, `cities` tables idempotently (e.g., `INSERT ... ON DUPLICATE KEY UPDATE` / MySQL MERGE pattern).
     -   [x] Document how to refresh the data (`alembic upgrade head` runs the migration once; `README` explains updating CSV/SQL seeds and re-running migrations).
 
@@ -277,7 +277,7 @@ Symptoms
 Root Causes
 
 -   The migration computes the repo root by climbing four parent directories from `/app/alembic/versions/0018_seed_geo_reference.py`. In the container, `Path(...).parents[4]` is out of range; correct root is `parents[2]` (i.e., `/app`).
--   Even with a correct path, the migration attempts to read from the source tree `docs/geo/...` which is not copied into the backend image at build time (Dockerfile copies `app/` and alembic scripts, not `docs/`). Therefore the dataset is absent in the running container.
+-   Earlier attempts referenced `docs/geo/...`, which Docker never copied into the backend image (only `app/` ships). Relocating the dataset to `backend/geo_data`/`backend/geo_sql` ensures Docker images and local dev both see the files.
 -   Tightly coupling migrations to on-disk repo paths is brittle; the proper pattern is to pull data from a location that exists in the runtime (mounted volume or baked into the image), or provide an explicit environment variable and fail with a clear message when missing.
 
 New Failure (after first hotfix)
@@ -291,7 +291,7 @@ Plan — Migration Seeding Robustness
     -   [x] Replace brittle path math with an explicit env var `GEO_DATA_DIR` (default: `/app/geo_data`).
     -   [x] If the directory is missing, fail with a clear, actionable error (`DATA_DIR not found; mount docs CSVs into /app/geo_data or set GEO_DATA_DIR`).
 -   Docker dev integration
-    -   [x] Update `infra/docker-compose.dev.yml` to mount `./docs/geo/countries-states-cities-database-3.0/csv` into the backend container at `/app/geo_data`.
+    -   [x] Ensure `../backend` is mounted in dev compose so `backend/geo_data` appears at `/app/geo_data` automatically (no extra bind required once the dataset lives inside the backend tree).
     -   [x] Document the mount and the env var in README; clarify that prod builds can either bake the CSVs into the image at `/app/geo_data` or run the seed in a job with a volume.
 -   Migration shape
     -   [x] Modify `0018_seed_geo_reference.py` to resolve `DATA_DIR` from `os.environ.get('GEO_DATA_DIR', '/app/geo_data')` and stream batches (already implemented) with idempotent upserts.

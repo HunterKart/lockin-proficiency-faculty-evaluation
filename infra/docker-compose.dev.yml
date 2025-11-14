@@ -60,7 +60,6 @@ services:
       exec rq worker default"
     volumes:
       - ../backend:/app
-      - ../docs/geo/countries-states-cities-database-3.0/csv:/app/geo_data:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -81,12 +80,12 @@ services:
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
       TZ: Asia/Manila
       GEO_DATA_DIR: /app/geo_data
+      GEO_SQL_DIR: /app/geo_sql
     command: >-
       bash -lc ". /opt/venv/bin/activate &&
       exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     volumes:
       - ../backend:/app
-      - ../docs/geo/countries-states-cities-database-3.0/csv:/app/geo_data:ro
     ports:
       - '8000:8000'
     depends_on:
