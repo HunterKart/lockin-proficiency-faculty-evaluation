@@ -6,6 +6,7 @@ References and entry points (clickable):
 
 -   Production compose stack: `infra/docker-compose.yml`
 -   Dev compose stack: `infra/docker-compose.dev.yml`
+-   Registry compose stack (images, no host ports; used by Dokploy apps): `infra/docker-compose.dokploy.registry.yml` (to be added in Phase 3)
 -   Reverse proxy rules: `infra/caddy/Caddyfile`
 -   Backend image: `backend/Dockerfile`
 -   Frontend image: `frontend/Dockerfile`
@@ -34,7 +35,7 @@ References and entry points (clickable):
 ## 2) Target Environment & Architecture
 
 -   Host hardware: Hostinger KVM-4 VPS (Ubuntu 24.04 LTS + Dokploy pre-installed). Dokploy’s Traefik ingress listens on ports 80/443; only SSH (custom port) and Dokploy should be directly exposed to the Internet.
--   Domain plan (all A records in Cloudflare must be **DNS only** / grey-clouded so Traefik can pass ACME challenges):
+-   Domain plan (Hostinger DNS Manager; create A/CNAME records pointing to the VPS public IP; no proxy/CDN layer is assumed so Traefik can complete ACME challenges):
     -   `proficiency-evaluations.online` (apex) — serves the production UI (frontend) and proxies `/api/*` to the backend through the internal Caddy layer.
     -   `www.proficiency-evaluations.online` — CNAME/ANAME pointing to the apex with Dokploy handling the redirect.
     -   `staging.proficiency-evaluations.online` — full staging environment with its own database, Redis, uploads, and secrets.
@@ -156,9 +157,9 @@ References and entry points (clickable):
 -   **Security baseline** — SSH hardened (key-only, non-standard port, root disabled), Hostinger firewall + `ufw`/iptables aligned to only SSH + 80/443, Fail2Ban active, antivirus/malware scanner scheduled, unattended upgrades enabled, IPv6 disabled or justified.
 -   **Repository readiness** — A Dokploy-aligned compose file exists with `dokploy-network`, persistent volumes under `../files`, healthchecks per service, and environment files (.env.production/.env.staging) documented (but not committed). Caddy listens on 8080 with HTTP-only routing.
 -   **Staging isolation** — Staging compose app uses distinct volume names, MySQL schema/credentials, Redis DB/password, mail + TURNSTILE credentials, and optional HTTP basic auth so no staging component hits production data.
--   **CI/CD flows** — `staging` branch created and protected, CI runs on `staging` + `main`, GHCR build workflow publishes backend/frontend images with deterministic tags, and Dokploy deployment webhooks are invoked only after CI succeeds.
--   **Dokploy configuration** — Production and staging compose apps created, secrets stored via Dokploy, GHCR credentials tested, and all domains (`proficiency-evaluations.online`, `www`, `staging`, `admin`) serve via HTTPS with valid Let’s Encrypt certs sourced through Cloudflare DNS-only A records.
--   **Backups & recovery** — Nightly encrypted dumps and weekly volume snapshots are pushed to Cloudflare R2 with documented retention (14/30 days) and at least one successful restore drill on staging.
+-   **CI/CD flows** — `staging` branch created and protected, CI runs on `staging` + `main`, GHCR build workflow publishes backend/frontend images with deterministic tags (branch aliases + commit SHA), and deployments are triggered after CI (recommended: Dokploy API trigger from CI; alternative: Dokploy Git auto-deploy on push with `pull_policy: always`).
+-   **Dokploy configuration** — Production and staging compose apps created, secrets stored via Dokploy, GHCR credentials tested, and all domains (`proficiency-evaluations.online`, `www`, `staging`, `admin`) serve via HTTPS with valid Let’s Encrypt certs using Hostinger DNS A/CNAME records.
+-   **Backups & recovery** — Dokploy Volume Backups enabled for database and uploads with documented retention (e.g., prod daily 14 days; staging weekly 30 days) and at least one successful restore drill on staging; plus a minimal weekly offsite DB dump to Cloudflare R2 (optional but recommended).
 -   **Operations** — Healthchecks monitored, cutover + rollback runbooks published, and runbooks exist for scaling workers, rotating secrets, and handling certificates.
 
 ## 9) Task Checklist (sequential, with manual vs agent ownership)
@@ -214,42 +215,55 @@ References and entry points (clickable):
 ### Phase 3 — CI/CD, GHCR, and Cloudflare R2 (Mixed ownership; run after Phase 2)
 
 8. [ ] **[Agent] Align Git branching & CI**
-    - Create/protect the `staging` branch; update `.github/workflows/ci.yml` to run on `staging` + `main`; ensure lint/test/build pass for both frontend and backend.
+    - Create/protect the `staging` branch; run CI on `staging` + `main`; ensure lint/test/build pass for both frontend and backend.
+    - Tagging convention for images: use stable branch aliases (`staging`, `prod`) and an immutable `${{ github.sha }}` tag for each push.
 9. [ ] **[Agent] Implement GHCR build workflow**
-    - Add `docker-build.yml` that logs into GHCR, builds backend/frontend images, tags them with commit SHA + branch alias, and pushes to GHCR.
-10. [ ] **[Agent] Trigger Dokploy deploys from CI**
-    - Extend the workflow to call Dokploy’s deployment webhook (different URLs for staging vs main) only after image pushes succeed; include audit logging of the deployment request.
-11. [ ] **[Manual] Provision Cloudflare R2**
-    1. Log into Cloudflare → “R2” → “Create bucket”; name it `proficiency-evals-backups` and leave it in the default region.
-    2. Under “Manage R2 API Tokens” → “Create API token”, choose “Edit” permissions limited to this bucket; Cloudflare will show an Access Key ID and Secret.
-    3. Copy the bucket name, Access Key ID, Secret Access Key, Account ID, and Endpoint URL `https://<accountid>.r2.cloudflarestorage.com`; store them in your password manager and in an encrypted ops secrets vault.
-    4. Note which encryption tool will wrap dumps (e.g., `age` public key stored at `docs/operations/keys.md`); these values will be entered into Dokploy secrets in Phase 4.
+    - Add a workflow that logs into GHCR and builds/pushes both images:
+        - Backend: `ghcr.io/<owner>/<repo>-backend:{staging|prod|<sha>}`
+        - Frontend: `ghcr.io/<owner>/<repo>-frontend:{staging|prod|<sha>}` with correct Vite build args per branch (`VITE_API_BASE_URL`, keys).
+    - Use `docker/metadata-action` to generate tags and `docker/build-push-action` to build/push. Cache is optional.
+10. [ ] **[Agent] Trigger Dokploy deploys from CI (recommended)**
+    - After images push, call Dokploy’s deploy API for the target app (staging vs production) so Dokploy pulls fresh tags deterministically.
+    - Alternative: keep Dokploy Git auto-deploy “on push”, but set `pull_policy: always` on image-based services in the registry compose to force image pulls on each deploy.
+11. [ ] **[Manual] Provision Cloudflare R2 (uploads + backups)**
+    1. In Cloudflare → R2, create buckets for uploads (e.g., `proficiency-uploads`) and backups (e.g., `proficiency-evals-backups`).
+    2. Under “Manage R2 API Tokens”, create an API token with “Edit” limited to those buckets; note Access Key ID, Secret, Account ID.
+    3. Endpoint URL: `https://<accountid>.r2.cloudflarestorage.com`. Store values in a password manager and ops secrets vault.
+    4. Env keys to use later: `R2_ENDPOINT`, `R2_REGION=auto`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_UPLOADS`, `R2_BUCKET_BACKUPS`, `R2_PRESIGN_TTL`.
+    5. App integration plan (production only, lean): backend writes to R2 and returns pre‑signed GET URLs for reads; dev/minimal staging remain on local volume storage to keep tests and DX unchanged.
 
 ### Phase 4 — Dokploy Configuration, DNS, and Backups (Manual with agent follow-up; depends on Phases 1–3)
 
-12. [ ] **[Manual] Ensure Cloudflare DNS readiness**
-    1. In Cloudflare → “Websites” → `proficiency-evaluations.online` → “DNS”, create/adjust the following records with “Proxy status: DNS only”:
+Status summary: Production apex domain is live and healthy; Hostinger DNS is in use. Provider/registry wiring, staging app, and backups are pending per the tasks below.
+
+12. [ ] **[Manual] Ensure Hostinger DNS readiness**
+    1. In Hostinger → “Domains” → select `proficiency-evaluations.online` → “DNS / Manage DNS”, create/adjust the following records:
         - `@` (A) → `<VPS-IP>`
         - `www` (CNAME) → `proficiency-evaluations.online`
         - `staging` (A) → `<VPS-IP>`
-        - `admin` (A) → `<VPS-IP>`  
-          Set each TTL to 300 seconds.
+        - `admin` (A) → `<VPS-IP>`
+        - Set TTL to 300 seconds where supported; no proxy/CDN required.
+       Status: Production apex and `www` are already configured and serving; `staging` and `admin` will be added when those apps are created.
     2. From a local shell, run `dig +short proficiency-evaluations.online`, `dig +short www.proficiency-evaluations.online`, etc., ensuring they resolve to the VPS IP. Save the outputs (or screenshots) in `docs/operations/dns-checks.md`.
 13. [ ] **[Manual] Configure Dokploy providers**
     1. Sign in at `https://admin.proficiency-evaluations.online` (Dokploy). Navigate to “Settings” → “Providers” → “GitHub” → “Configure”. Copy the provided public key, add it as a “Deploy Key” with write access in GitHub (`Settings` → `Deploy keys`), then click “Verify connection” in Dokploy.
     2. Under “Registries” → “Add Registry”, choose Docker → enter `ghcr.io`, your GitHub username, and a PAT with `read:packages`. Use “Test connection” to ensure Dokploy can pull from GHCR.
-    3. Under “Secrets” → “Add Secret”, create entries for `R2_ACCESS_KEY`, `R2_SECRET_KEY`, `R2_ENDPOINT`, and `R2_BUCKET`. Paste the values from Phase 3 and mark them available to both production and staging compose apps.
+    3. Under “Secrets” → “Add Secret”, create entries for `R2_ENDPOINT`, `R2_REGION`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_UPLOADS`, `R2_BUCKET_BACKUPS`, and `R2_PRESIGN_TTL`. Mark them available to both production and staging apps.
 14. [ ] **[Manual] Create Dokploy compose apps**
-    1. In Dokploy → “Projects” → “New Docker Compose”, set Name = `proficiency-prod`, Git = GitHub provider, Repository = this repo, Branch = `main`, Path = `/infra`, Compose File = `docker-compose.dokploy.yml`. In “Environment variables”, paste values matching `.env.production` (DATABASE_URL, ALEMBIC_DATABASE_URL, REDIS_URL, SECRET_KEY, MAIL settings, TURNSTILE keys, etc.). Confirm volumes map to `../files/mysql_data` etc.
-    2. Repeat for staging (`proficiency-staging`) but set Branch = `staging`, use staging secrets (different DB name/user/pass, Redis DB, mail sandbox credentials, TURNSTILE test keys), and rename volumes to `mysql_data_staging`, `redis_data_staging`, `uploads_staging`, `caddy_data_staging`.
+    1. Production (keep current flow): In Dokploy → “Projects” → “New Docker Compose”, set Name = `proficiency-prod`, Git = GitHub provider, Repository = this repo, Branch = `main`, Path = `/infra`, Compose File = `docker-compose.dokploy.yml`. In “Environment variables”, paste values matching `.env.production` (DATABASE_URL, ALEMBIC_DATABASE_URL, REDIS_URL, SECRET_KEY, MAIL settings, TURNSTILE keys, etc.). Confirm volumes map to `../files/mysql_data` etc. Status: Production app exists and is serving traffic.
+    2. Staging (registry mode): Create `proficiency-staging` using the same repo and Branch = `staging`, but set Compose File = `docker-compose.dokploy.registry.yml` (image-based; no host port bindings). Use staging secrets (different DB name/user/pass, Redis DB, mail sandbox credentials, TURNSTILE test keys). Ensure no `ports:` are declared to avoid collisions; use `expose:` where necessary and attach to `dokploy-network`.
 15. [ ] **[Manual] Wire domains & TLS**
-    1. Under the production compose app → “Domains” → “Add Domain”, set Host = `proficiency-evaluations.online`, Scheme = HTTPS, Container Port = `8080`, Enable Let’s Encrypt, Certificate Resolver = `letsencrypt`. Add a redirect domain for `www.proficiency-evaluations.online` pointing to the same router. Watch Dokploy → “Logs” → “Traefik” to ensure ACME succeeds (look for `Server responded with a certificate`).
+    1. Under the production compose app → “Domains” → “Add Domain”, set Host = `proficiency-evaluations.online`, Scheme = HTTPS, Container Port = `8080`, Enable Let’s Encrypt, Certificate Resolver = `letsencrypt`. Add a redirect domain for `www.proficiency-evaluations.online` pointing to the same router. Watch Dokploy → “Logs” → “Traefik” to ensure ACME succeeds (look for `Server responded with a certificate`). Status: Production apex (`proficiency-evaluations.online`) is already live and healthy.
     2. In the staging compose app, add Host = `staging.proficiency-evaluations.online`, Container Port = `8080`, HTTPS enabled. Under “Middlewares”, optionally add HTTP Basic Auth with credentials stored as Dokploy secrets so only testers can access.
     3. Confirm `admin.proficiency-evaluations.online` remains configured in Dokploy’s global settings (Settings → General → Domain). Visit each domain in a browser to confirm valid certificates and content routing.
 16. [ ] **[Manual] Configure backups & schedules**
-    1. In each compose app → “Backups”, enable Volume Backups for `mysql_data*`, `redis_data*`, and `uploads*`. Set production frequency to daily with 14-day retention; staging weekly with 30-day retention. Select the Cloudflare R2 destination configured earlier.
-    2. Go to “Scheduled Jobs” → “Add Job”: command `bash -lc "mysqldump --default-character-set=utf8mb4 -u root -p$MYSQL_ROOT_PASSWORD $MYSQL_DATABASE | gzip | age -r <public-key> > /tmp/${APP_NAME}-$(date +%F).sql.gz.age && rclone r2:proficiency-evals-backups/prod/mysql/ $(/tmp file)"` (adjust for staging paths). Reference Dokploy secrets for credentials and ensure the job environment includes `R2_*` variables.
-    3. Record each job’s schedule, command, and encryption key fingerprint in `docs/operations/backups.md`; include instructions for decrypting with `age -d`.
+    1. In each compose app → “Backups”, enable Volume Backups for `mysql_data*` and `uploads*` (optionally `redis_data*`). Set production frequency to daily with 14‑day retention; staging weekly with 30‑day retention. If Dokploy supports S3 destinations for volume backups, select the R2 destination configured earlier; otherwise keep on‑server snapshots.
+    2. Optional offsite logical dump (lean): in “Scheduled Jobs” add a weekly job that creates a gzipped dump and uploads to R2 using AWS CLI.
+       Example steps (adjust paths/secrets):
+       - Dump: `mysqldump --single-transaction --no-tablespaces -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" | gzip > /tmp/db-$(date +%F).sql.gz`
+       - Upload: `aws --endpoint-url "$R2_ENDPOINT" --region auto s3 cp /tmp/db-$(date +%F).sql.gz s3://$R2_BUCKET_BACKUPS/prod/mysql/`
+       Ensure the job environment includes `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_BACKUPS`.
+    3. Record each job’s schedule/command in `docs/operations/backups.md`; include quick restore instructions for staging.
 
 ### Phase 5 — Verification, Restore Drills, and Runbooks (Agent + Manual; final sign-off)
 
