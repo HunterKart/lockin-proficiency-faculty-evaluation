@@ -146,22 +146,17 @@ Don’t
 -   Ask for clarification via plan updates and keep changes small, reviewed, and tested.
 
 ## Recent Changes
+- 006-faculty-evaluation-flow: Added Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 22.20 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod
 
 -   005-super-admin-university-registration: Added Backend Python 3.12.10 (async FastAPI); Frontend TypeScript (React 19) under Node 22.20+. + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, fastapi-users, Pydantic v2, fastapi-mail; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router & Query, Axios, Zod, React Hook Form, date-fns.
 
 -   004-auth-shell-foundation: Added Backend: Python 3.12.10; Frontend: Node 22.20+ with TypeScript (React 19) + Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic, Redis, RQ, slowapi, fastapi-users 14.0.1, Pydantic v2, fastapi-mail, email-validator; Frontend: React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod
 
--   003-tenant-auth-rbac: Added Python 3.12.10 (backend), Node 22.20+ (frontend) + FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2
 
 ## Active Technologies
+- Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 22.20 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod (006-faculty-evaluation-flow)
+- MySQL 8 for relational data (templates, criteria, assignments, submissions, flags); Redis for rate limits and RQ jobs; existing object storage for optional attachments (006-faculty-evaluation-flow)
 
--   Backend Python 3.12.10 (async FastAPI); Frontend TypeScript (React 19) under Node 22.20+. + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, fastapi-users, Pydantic v2, fastapi-mail; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router & Query, Axios, Zod, React Hook Form, date-fns. (005-super-admin-university-registration)
--   MySQL 8 for core data; Redis for transient state/notifications; existing file storage for attachments. (005-super-admin-university-registration)
 
 ## Fine-Tuning Notes
 
--   GPU training: activate `backend/.venv` after `make setup` (pulls CUDA wheels from `requirements-dev.txt`) or build images with `--build-arg REQUIREMENTS_FILE=requirements-dev.txt` when the host has a GPU.
--   Training outputs: keep scripts/config under `backend/app/ml/` (or similar), log hyper-parameters, and move the model to CPU before saving (`model.to("cpu")`, `torch.save`). Always keep tokenizer/config artifacts alongside the weights.
--   CPU verification: dev compose builds use `backend/requirements-docker-dev.txt` (PyTorch CPU wheel + no CUDA extras). Rebuild and run inference there to match production behaviour; ensure services fail clearly if artifacts are missing.
--   Production packaging: `backend/Dockerfile` copies `app/`, so storing the fine-tuned assets under `backend/app/models/<model-name>/` makes them part of both dev and prod images. For huge checkpoints prefer an external artifact store and fetch during startup.
--   Dependency hygiene: when pins change run `make compile-reqs` to refresh `backend/requirements-dev.txt`, then sync `backend/requirements-docker-dev.txt` (the only differences should remain the CPU PyTorch wheel and dropped NVIDIA packages).

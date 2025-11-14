@@ -1,0 +1,430 @@
+openapi: 3.0.3
+info:
+  title: Evaluator Flows API
+  version: 0.1.0
+paths:
+  /api/v1/me/evaluations/pending:
+    get:
+      summary: List pending evaluation tasks for the authenticated evaluator
+      tags: [Evaluator Tasks]
+      parameters:
+        - in: query
+          name: role
+          schema:
+            type: string
+            enum: [student, department_head]
+        - in: query
+          name: term_id
+          schema:
+            type: integer
+        - in: query
+          name: assessment_period
+          schema:
+            type: string
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: sort
+          schema:
+            type: string
+            enum: [faculty_name_asc, faculty_name_desc, subject_code_asc, subject_code_desc]
+      responses:
+        "200":
+          description: Pending task list grouped per faculty/faculty-subject pair.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingTasksResponse"
+  /api/v1/me/evaluations/tasks/{taskId}:
+    get:
+      summary: Retrieve task metadata + template preview before submission
+      tags: [Evaluator Tasks]
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskDetail"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/me/evaluations/tasks/{taskId}/submit:
+    post:
+      summary: Submit evaluation for the specified task (single-use)
+      tags: [Evaluator Tasks]
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmissionInput"
+      responses:
+        "201":
+          description: Submission accepted; pending list will refresh.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Submission"
+        "409":
+          description: Task already submitted or period closed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/me/evaluations/history:
+    get:
+      summary: Paginated evaluation history for the evaluator
+      tags: [Evaluation History]
+      parameters:
+        - in: query
+          name: term_id
+          schema:
+            type: integer
+        - in: query
+          name: assessment_period
+          schema:
+            type: string
+        - in: query
+          name: faculty_id
+          schema:
+            type: integer
+        - in: query
+          name: subject_id
+          schema:
+            type: integer
+        - in: query
+          name: sort
+          schema:
+            type: string
+            enum: [submitted_desc, submitted_asc]
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+          default: 1
+        - in: query
+          name: page_size
+          schema:
+            type: integer
+            default: 25
+            maximum: 100
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryPage"
+  /api/v1/evaluations/submissions/{submissionId}:
+    get:
+      summary: Retrieve a read-only view of a single submission
+      tags: [Evaluation History]
+      parameters:
+        - $ref: "#/components/parameters/SubmissionId"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Submission"
+        "403":
+          description: Evaluator attempting to access someone else’s submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  parameters:
+    TaskId:
+      in: path
+      required: true
+      name: taskId
+      schema:
+        type: integer
+        minimum: 1
+    SubmissionId:
+      in: path
+      required: true
+      name: submissionId
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    NotFound:
+      description: Resource missing
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    PendingTasksResponse:
+      type: object
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/PendingTask"
+    PendingTask:
+      type: object
+      required:
+        - id
+        - faculty
+        - evaluator_role
+        - due_at
+      properties:
+        id:
+          type: integer
+        faculty:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            school_id:
+              type: string
+        subject:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: integer
+            code:
+              type: string
+            name:
+              type: string
+            edp_code:
+              type: string
+        evaluator_role:
+          type: string
+          enum: [student, department_head]
+        period:
+          type: object
+          properties:
+            id:
+              type: integer
+            term_label:
+              type: string
+            assessment_period:
+              type: string
+        due_at:
+          type: string
+          format: date-time
+        nudges_preview:
+          type: array
+          items:
+            type: string
+    TaskDetail:
+      type: object
+      properties:
+        task:
+          $ref: "#/components/schemas/PendingTask"
+        template:
+          $ref: "#/components/schemas/RenderedTemplate"
+        countdown_seconds:
+          type: integer
+        guidance_text:
+          type: string
+    RenderedTemplate:
+      type: object
+      properties:
+        likert_scale:
+          type: string
+          enum: [4_point,5_point,7_point]
+        criteria:
+          type: array
+          items:
+            $ref: "#/components/schemas/RenderedCriterion"
+        open_ended_questions:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              prompt:
+                type: string
+              is_required:
+                type: boolean
+    RenderedCriterion:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        weight_pct:
+          type: number
+        questions:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              prompt:
+                type: string
+              is_required:
+                type: boolean
+    SubmissionInput:
+      type: object
+      required: [likert_answers, open_ended_answers, template_version]
+      properties:
+        template_version:
+          type: integer
+          description: Latest version id provided by task detail; ensures optimistic locking.
+        likert_answers:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [question_id, value]
+            properties:
+              question_id:
+                type: integer
+              value:
+                type: integer
+                description: Value relative to assigned Likert scale (1–4,1–5,1–7)
+        open_ended_answers:
+          type: array
+          items:
+            type: object
+            required: [question_id, value]
+            properties:
+              question_id:
+                type: integer
+              value:
+                type: string
+                maxLength: 5000
+        nudges_dismissed:
+          type: array
+          items:
+            type: string
+            enum: [identical_scores, fast_completion]
+    Submission:
+      type: object
+      properties:
+        id:
+          type: integer
+        task_id:
+          type: integer
+        submitted_at:
+          type: string
+          format: date-time
+        evaluator_role:
+          type: string
+        faculty:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        subject:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        period:
+          type: object
+          properties:
+            term_label:
+              type: string
+            assessment_period:
+              type: string
+        responses:
+          type: array
+          items:
+            type: object
+            properties:
+              question_id:
+                type: integer
+              question_prompt:
+                type: string
+              type:
+                type: string
+              likert_value:
+                type: integer
+              text_value:
+                type: string
+        flags:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+                enum: [low_variance, empty_open_ended, recycled_content]
+              detected_at:
+                type: string
+                format: date-time
+              detected_by:
+                type: string
+                enum: [client, server]
+    HistoryPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/SubmissionSummary"
+        pagination:
+          type: object
+          properties:
+            page:
+              type: integer
+            page_size:
+              type: integer
+            total_items:
+              type: integer
+    SubmissionSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        faculty_name:
+          type: string
+        subject_name:
+          type: string
+          nullable: true
+        submitted_at:
+          type: string
+          format: date-time
+        term_label:
+          type: string
+        assessment_period:
+          type: string
+        overall_score:
+          type: number
+          format: float
+    ErrorResponse:
+      type: object
+      required: [error, requestId]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+        requestId:
+          type: string
