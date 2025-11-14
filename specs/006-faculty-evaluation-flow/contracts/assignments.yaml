@@ -1,0 +1,336 @@
+openapi: 3.0.3
+info:
+  title: Evaluation Period Assignments API
+  version: 0.1.0
+paths:
+  /api/v1/evaluations/periods:
+    get:
+      summary: List evaluation periods with assigned templates
+      tags: [Evaluation Periods]
+      parameters:
+        - in: query
+          name: state
+          schema:
+            type: string
+            enum: [scheduled, active, ended, archived]
+        - in: query
+          name: term_id
+          schema:
+            type: integer
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+          default: 1
+        - in: query
+          name: page_size
+          schema:
+            type: integer
+            maximum: 100
+          default: 20
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeriodPage"
+    post:
+      summary: Create a period + assignments
+      tags: [Evaluation Periods]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeriodInput"
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Period"
+        "409":
+          description: Selected template invalid (inactive/assigned)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/evaluations/periods/{periodId}:
+    get:
+      summary: Retrieve a single period with template usage summary
+      tags: [Evaluation Periods]
+      parameters:
+        - $ref: "#/components/parameters/PeriodId"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Period"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      summary: Update a scheduled period (dates/templates)
+      tags: [Evaluation Periods]
+      parameters:
+        - $ref: "#/components/parameters/PeriodId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeriodPatch"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Period"
+        "409":
+          description: Cannot edit when period already active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      summary: Cancel a scheduled period
+      tags: [Evaluation Periods]
+      parameters:
+        - $ref: "#/components/parameters/PeriodId"
+      responses:
+        "204":
+          description: Deleted.
+        "409":
+          description: Cannot delete active/ended period.
+  /api/v1/evaluations/templates/{templateId}/usage:
+    get:
+      summary: Usage summary for admin view (X active, Y scheduled + detail listing)
+      tags: [Evaluation Templates]
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      responses:
+        "200":
+          description: List of periods referencing the template.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateUsage"
+components:
+  parameters:
+    PeriodId:
+      in: path
+      required: true
+      name: periodId
+      schema:
+        type: integer
+        minimum: 1
+    TemplateId:
+      in: path
+      required: true
+      name: templateId
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    NotFound:
+      description: Period not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    PeriodPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/PeriodSummary"
+        pagination:
+          type: object
+          properties:
+            page:
+              type: integer
+            total_pages:
+              type: integer
+            total_items:
+              type: integer
+    PeriodSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        term_id:
+          type: integer
+        term_label:
+          type: string
+        assessment_period:
+          type: string
+          enum: [prelim, midterm, final, custom]
+        state:
+          type: string
+          enum: [scheduled, active, ended, archived]
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        template_assignments:
+          type: array
+          items:
+            $ref: "#/components/schemas/PeriodTemplateAssignment"
+    Period:
+      allOf:
+        - $ref: "#/components/schemas/PeriodSummary"
+        - type: object
+          properties:
+            summary_snapshot:
+              type: object
+            evaluator_counts:
+              type: object
+              properties:
+                students:
+                  type: integer
+                department_heads:
+                  type: integer
+            usage_metrics:
+              type: object
+              properties:
+                pending_tasks:
+                  type: integer
+                submitted:
+                  type: integer
+    PeriodTemplateAssignment:
+      type: object
+      properties:
+        role:
+          type: string
+          enum: [student, department_head]
+        template_id:
+          type: integer
+        template_name:
+          type: string
+        intended_evaluator:
+          type: string
+        state:
+          type: string
+          enum: [scheduled, active, released]
+        warnings:
+          type: array
+          items:
+            type: string
+    PeriodInput:
+      type: object
+      required:
+        - term_id
+        - assessment_period
+        - start_at
+        - end_at
+        - template_assignments
+      properties:
+        term_id:
+          type: integer
+        assessment_period:
+          type: string
+          enum: [prelim, midterm, final, custom]
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        template_assignments:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/AssignmentInput"
+        allow_cross_role_templates:
+          type: boolean
+          default: false
+    AssignmentInput:
+      type: object
+      required: [role, template_id]
+      properties:
+        role:
+          type: string
+          enum: [student, department_head]
+        template_id:
+          type: integer
+        force_mismatch:
+          type: boolean
+          default: false
+          description: Must be true to confirm mismatched intended evaluator.
+    PeriodPatch:
+      type: object
+      properties:
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        template_assignments:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssignmentInput"
+        unassign_templates:
+          type: array
+          items:
+            type: string
+            enum: [student, department_head]
+          description: Roles to unassign (only allowed when state=scheduled)
+    TemplateUsage:
+      type: object
+      properties:
+        template_id:
+          type: integer
+        active_count:
+          type: integer
+        scheduled_count:
+          type: integer
+        periods:
+          type: array
+          items:
+            type: object
+            properties:
+              period_id:
+                type: integer
+              term_label:
+                type: string
+              assessment_period:
+                type: string
+              state:
+                type: string
+              evaluator_role:
+                type: string
+              start_at:
+                type: string
+                format: date-time
+              end_at:
+                type: string
+                format: date-time
+    ErrorResponse:
+      type: object
+      required: [error, requestId]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+        requestId:
+          type: string
