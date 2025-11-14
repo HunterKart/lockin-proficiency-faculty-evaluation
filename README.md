@@ -56,10 +56,6 @@ This feature focuses on creating a secure and user-friendly evaluation submissio
     -   **Recycled Content Detection:** The system flags evaluations that appear to contain duplicated content across open-ended questions, helping to identify disengaged submissions.
     -   **Tuned for Accuracy:** Both server-side checks are designed with adjustable thresholds to minimize false positives and ensure that only genuinely low-quality submissions are flagged.
 
-Perfect—here’s your original **3. Analysis Pipeline**, kept in the same style but now filled with your chosen options, simplified to avoid over-engineering, and written so both devs and agentic tools can execute it without guesswork.
-
----
-
 ### **3. Analysis Pipeline**
 
 This core feature orchestrates the asynchronous and hybrid processing of evaluation data, combining real-time and batch processing to ensure performance and stability under varying traffic loads.
@@ -194,16 +190,16 @@ These documents are project-specific and reference `frontend/package.json` and `
 
 Run `make help` for the full list; the most common shortcuts are:
 
-| Command                                                                 | Purpose                                                                            |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `make setup`                                                            | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
-| `make dev-backend` / `make dev-frontend`                                | Start FastAPI and Vite dev servers for local development.                          |
-| `make up` / `make down` / `make clean`                                  | Manage the Docker dev stack (clean also drops volumes).                            |
+| Command                                                                 | Purpose                                                                                                                                                                                 |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make setup`                                                            | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend.                                                                                                      |
+| `make dev-backend` / `make dev-frontend`                                | Start FastAPI and Vite dev servers for local development.                                                                                                                               |
+| `make up` / `make down` / `make clean`                                  | Manage the Docker dev stack (clean also drops volumes).                                                                                                                                 |
 | `make migrate` / `make migrate-dc`                                      | Apply Alembic migrations locally or inside the Docker backend. (Re-run `docker compose build backend` whenever `backend/requirements*.txt` changes so the container picks up new deps.) |
-| `make fmt` / `make fmt-check`                                           | Apply or check formatting (Ruff + Prettier).                                       |
-| `make lint`, `make typecheck`, `make test`, `make ci`                   | Run the quality gates individually or together.                                    |
-| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services (worker covers RQ jobs).                            |
-| `make db-tz-load` / `make db-tz-check`                                  | Populate and verify MySQL timezone tables in Docker.                               |
+| `make fmt` / `make fmt-check`                                           | Apply or check formatting (Ruff + Prettier).                                                                                                                                            |
+| `make lint`, `make typecheck`, `make test`, `make ci`                   | Run the quality gates individually or together.                                                                                                                                         |
+| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services (worker covers RQ jobs).                                                                                                                                 |
+| `make db-tz-load` / `make db-tz-check`                                  | Populate and verify MySQL timezone tables in Docker.                                                                                                                                    |
 
 ---
 
@@ -211,17 +207,17 @@ Run `make help` for the full list; the most common shortcuts are:
 
 Alembic migration `0018_seed_geo_reference` imports the CountryStateCity dataset from CSV files. The repo now carries a copy under `backend/geo_data/{countries,states,cities}.csv`, so the backend image automatically has a default dataset at `/app/geo_data`.
 
-- **Docker dev stack:** `infra/docker-compose.dev.yml` mounts the repo's `../backend` folder, so the checked-in CSVs under `backend/geo_data` are available at `/app/geo_data` automatically. After `make up`, run `make migrate-dc` to load (or refresh) the data.
-- **Outside Docker:** point `GEO_DATA_DIR` at the folder containing `countries.csv`, `states.csv`, and `cities.csv` (the checked-in copy lives under `backend/geo_data/`) before running Alembic:
+-   **Docker dev stack:** `infra/docker-compose.dev.yml` mounts the repo's `../backend` folder, so the checked-in CSVs under `backend/geo_data` are available at `/app/geo_data` automatically. After `make up`, run `make migrate-dc` to load (or refresh) the data.
+-   **Outside Docker:** point `GEO_DATA_DIR` at the folder containing `countries.csv`, `states.csv`, and `cities.csv` (the checked-in copy lives under `backend/geo_data/`) before running Alembic:
 
-  ```bash
-  export GEO_DATA_DIR=/abs/path/to/backend/geo_data
-  alembic upgrade head
-  ```
+    ```bash
+    export GEO_DATA_DIR=/abs/path/to/backend/geo_data
+    alembic upgrade head
+    ```
 
-- **CI / test runs:** export `GEO_SEED=false` to skip the heavy import; the tests rely on lightweight fixtures instead.
-- **Production builds:** the backend image already copies `backend/geo_data` into `/app/geo_data`. If you replace the dataset or host it elsewhere, update `GEO_DATA_DIR` before applying migrations.
-- **SQL seeds & staging tables:** the repo also ships trimmed SQL inserts under `backend/geo_sql`. Migration `0019_geo_reference_staging` loads them into prefixed staging tables (`geo_reference_countries_raw`, `geo_reference_states_raw`, `geo_reference_cities_raw`) inside the same database before syncing the canonical tables. Set `GEO_SQL_DIR` if you relocate those files; regenerate them whenever you pull a new CountryStateCity dump.
+-   **CI / test runs:** export `GEO_SEED=false` to skip the heavy import; the tests rely on lightweight fixtures instead.
+-   **Production builds:** the backend image already copies `backend/geo_data` into `/app/geo_data`. If you replace the dataset or host it elsewhere, update `GEO_DATA_DIR` before applying migrations.
+-   **SQL seeds & staging tables:** the repo also ships trimmed SQL inserts under `backend/geo_sql`. Migration `0019_geo_reference_staging` loads them into prefixed staging tables (`geo_reference_countries_raw`, `geo_reference_states_raw`, `geo_reference_cities_raw`) inside the same database before syncing the canonical tables. Set `GEO_SQL_DIR` if you relocate those files; regenerate them whenever you pull a new CountryStateCity dump.
 
 #### Populating shared dev/prod databases
 
@@ -234,19 +230,18 @@ mysql < backend/geo_sql/states.sql
 mysql < backend/geo_sql/cities.sql
 ```
 
-- For Docker Compose dev, `make migrate-dc` already handles seeding; the SQL imports are only needed when provisioning shared environments directly.
-- To refresh the canonical dataset in any environment: update `backend/geo_data/*.csv` and/or `backend/geo_sql/*.sql`, then run `alembic upgrade head` (or `make migrate`/`make migrate-dc`).
+-   For Docker Compose dev, `make migrate-dc` already handles seeding; the SQL imports are only needed when provisioning shared environments directly.
+-   To refresh the canonical dataset in any environment: update `backend/geo_data/*.csv` and/or `backend/geo_sql/*.sql`, then run `alembic upgrade head` (or `make migrate`/`make migrate-dc`).
 
 ### Geo API endpoints & rate limiting
 
-- Public lookup endpoints (all case-insensitive `iso2`):
-  - `GET /api/v1/geo/countries` → `{ code, name }[]`
-  - `GET /api/v1/geo/countries/{countryIso2}/states` → `{ id, iso2, name }[]`
-  - `GET /api/v1/geo/countries/{countryIso2}/states/{stateIso2}/cities?q=` → `{ id, name }[]` (also accepts `?stateId=` for canonical lookups)
-  - `GET /api/v1/geo/countries/{countryIso2}/cities?q=` → `{ id, name }[]` for countries without states.
-- `countryIso2`, `stateIso2`, and query params are normalized to uppercase on the server so callers don’t have to worry about casing.
-- Rate limiting is controlled by `GEO_REFERENCE_RATE_LIMIT` (default `300/minute` in `.env`); adjust this env var if you need higher limits for internal tooling.
-
+-   Public lookup endpoints (all case-insensitive `iso2`):
+    -   `GET /api/v1/geo/countries` → `{ code, name }[]`
+    -   `GET /api/v1/geo/countries/{countryIso2}/states` → `{ id, iso2, name }[]`
+    -   `GET /api/v1/geo/countries/{countryIso2}/states/{stateIso2}/cities?q=` → `{ id, name }[]` (also accepts `?stateId=` for canonical lookups)
+    -   `GET /api/v1/geo/countries/{countryIso2}/cities?q=` → `{ id, name }[]` for countries without states.
+-   `countryIso2`, `stateIso2`, and query params are normalized to uppercase on the server so callers don’t have to worry about casing.
+-   Rate limiting is controlled by `GEO_REFERENCE_RATE_LIMIT` (default `300/minute` in `.env`); adjust this env var if you need higher limits for internal tooling.
 
 ---
 
@@ -323,8 +318,8 @@ Additional layout or infra clarifications live in `infra/README.md` (Redis auth,
 
 ### Ops: VPS Security Baseline
 
-- Harden SSH access is complete on the Hostinger VPS: key-only auth for `proficiency-deploy`, root SSH disabled, and SSH moved to port `22222` via systemd socket override. See `infra/README.md` for the exact runbook and verification commands.
-- Hostinger firewall + UFW + Fail2Ban are configured to allow only TCP 22222/80/443 and protect SSH from brute-force attempts. The full runbook and troubleshooting steps are in `infra/README.md`.
+-   Harden SSH access is complete on the Hostinger VPS: key-only auth for `proficiency-deploy`, root SSH disabled, and SSH moved to port `22222` via systemd socket override. See `infra/README.md` for the exact runbook and verification commands.
+-   Hostinger firewall + UFW + Fail2Ban are configured to allow only TCP 22222/80/443 and protect SSH from brute-force attempts. The full runbook and troubleshooting steps are in `infra/README.md`.
 
 ## Prerequisites
 
@@ -484,39 +479,39 @@ The tables below describe every supported variable so humans (and tooling) know 
 
 #### Rate Limiting & Throttling
 
-| Variable                                                               | Description                                                                         | Example          |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------- |
-| `RATE_LIMIT`                                                           | Default SlowAPI ceiling applied globally (format `requests/window`).                | `100/minute`     |
-| `AUTH_LOGIN_RATE_LIMIT`                                                | SlowAPI rate limit for `/auth/login`.                                               | `10/minute`      |
-| `AUTH_FORGOT_PASSWORD_RATE_LIMIT`                                      | SlowAPI rate limit for `/auth/forgot-password`.                                     | `5/minute`       |
-| `REGISTRATION_PUBLIC_SUBMISSION_RATE_LIMIT`                            | SlowAPI rate limit for `/public/university-registration`.                           | `5/hour`         |
-| `AUTH_FORGOT_POLICY_ENABLED`                                           | Toggle the identifier-based limiter + Turnstile integration on/off per environment. | `true`           |
-| `AUTH_FORGOT_DAILY_LIMIT`                                              | Rolling 24h cap per identifier.                                                     | `5`              |
-| `AUTH_FORGOT_COOLDOWN_SECONDS`                                         | Cooldown duration between accepted attempts (seconds).                              | `900`            |
-| `AUTH_FORGOT_VERIFICATION_START_INDEX` / `_END_INDEX`                  | Attempt index (inclusive) range requiring human verification before dispatch.       | `3` / `5`        |
-| `AUTH_FORGOT_IP_WINDOW_SECONDS`                                        | Sliding window (seconds) for the IP backstop counter.                               | `120`            |
-| `AUTH_FORGOT_IP_FRICTION_THRESHOLD` / `_DEFER_THRESHOLD`               | Attempt counts that trigger verification friction or a defer message for the IP.    | `20` / `50`      |
-| `AUTH_FORGOT_IP_DEFER_SECONDS`                                         | Deferral duration (seconds) when an IP is temporarily throttled.                    | `60`             |
-| `AUTH_FORGOT_IP_ALLOWLIST`                                             | Comma-separated CIDRs/IPs exempt from the backstop (support tools, corporate).      | `203.0.113.0/24` |
-| `TURNSTILE_ENABLED`                                                    | Enables server-side Turnstile validation (requires `TURNSTILE_SECRET_KEY`).         | `true`           |
-| `TURNSTILE_SECRET_KEY`                                                 | Cloudflare Turnstile secret key used to validate tokens.                            | `0x000…`         |
-| `AUTH_PIN_VERIFY_RATE_LIMIT`                                           | SlowAPI rate limit for `/auth/pin/verify`.                                          | `10/minute`      |
-| `AUTH_PIN_VERIFY_WINDOW_SECONDS`                                       | Quiet window (seconds) for counting consecutive PIN failures; ladder resets after.  | `3600`           |
-| `AUTH_PIN_VERIFY_STORAGE_TTL_SECONDS`                                  | TTL (seconds) for PIN throttle state; also used as hard-lock duration upper bound.  | `86400`          |
-| `AUTH_PIN_VERIFY_LADDER_SECONDS`                                       | Per-failure delay schedule in seconds (JSON or comma list). Start with `0` for grace.| `[0,5,30,300,1800]` |
-| `AUTH_PIN_CHANGE_RATE_LIMIT`                                           | SlowAPI rate limit for `/auth/pin/change`.                                          | `20/minute`      |
-| `AUTH_PIN_CHANGE_POLICY_ENABLED`                                       | Toggle PIN change policy enforcement (cooldown, daily limits, verification, IP).    | `true`           |
-| `AUTH_PIN_CHANGE_DAILY_LIMIT`                                          | Rolling 24h cap per user for accepted PIN change attempts.                          | `5`              |
-| `AUTH_PIN_CHANGE_COOLDOWN_SECONDS`                                     | Cooldown duration (seconds) between accepted PIN changes.                           | `900`            |
-| `AUTH_PIN_CHANGE_VERIFICATION_START_INDEX` / `_END_INDEX`              | Attempt index (inclusive) range requiring Turnstile verification.                   | `3` / `5`        |
-| `AUTH_PIN_CHANGE_IP_WINDOW_SECONDS`                                    | Sliding window (seconds) for the per-IP backstop counter during PIN change.         | `120`            |
-| `AUTH_PIN_CHANGE_IP_FRICTION_THRESHOLD` / `_DEFER_THRESHOLD`           | Attempt counts that trigger verification friction or a defer message for the IP.    | `20` / `50`      |
-| `AUTH_PIN_CHANGE_IP_DEFER_SECONDS`                                     | Deferral duration (seconds) when an IP is temporarily throttled.                    | `60`             |
-| `AUTH_PIN_CHANGE_IP_ALLOWLIST`                                         | Comma-separated CIDRs/IPs exempt from the PIN-change IP backstop.                   | `203.0.113.0/24` |
-| `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` | Rolling window + max failures per user identifier before delays kick in.            | `300`, `5`       |
-| `AUTH_LOGIN_IP_WINDOW_SECONDS` / `AUTH_LOGIN_IP_THRESHOLD`             | Same concept but keyed by client IP.                                                | `300`, `20`      |
-| `AUTH_LOGIN_DELAY_BASE_SECONDS` / `AUTH_LOGIN_DELAY_CAP_SECONDS`       | Progressive delay curve (quadratic) and its cap.                                    | `15`, `900`      |
-| `AUTH_LOGIN_LOCK_THRESHOLD` / `AUTH_LOGIN_LOCK_DURATION_SECONDS`       | Hard-lock trigger count and lock duration (seconds) within the 24h safety window.   | `25`, `1800`     |
+| Variable                                                               | Description                                                                           | Example             |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------- |
+| `RATE_LIMIT`                                                           | Default SlowAPI ceiling applied globally (format `requests/window`).                  | `100/minute`        |
+| `AUTH_LOGIN_RATE_LIMIT`                                                | SlowAPI rate limit for `/auth/login`.                                                 | `10/minute`         |
+| `AUTH_FORGOT_PASSWORD_RATE_LIMIT`                                      | SlowAPI rate limit for `/auth/forgot-password`.                                       | `5/minute`          |
+| `REGISTRATION_PUBLIC_SUBMISSION_RATE_LIMIT`                            | SlowAPI rate limit for `/public/university-registration`.                             | `5/hour`            |
+| `AUTH_FORGOT_POLICY_ENABLED`                                           | Toggle the identifier-based limiter + Turnstile integration on/off per environment.   | `true`              |
+| `AUTH_FORGOT_DAILY_LIMIT`                                              | Rolling 24h cap per identifier.                                                       | `5`                 |
+| `AUTH_FORGOT_COOLDOWN_SECONDS`                                         | Cooldown duration between accepted attempts (seconds).                                | `900`               |
+| `AUTH_FORGOT_VERIFICATION_START_INDEX` / `_END_INDEX`                  | Attempt index (inclusive) range requiring human verification before dispatch.         | `3` / `5`           |
+| `AUTH_FORGOT_IP_WINDOW_SECONDS`                                        | Sliding window (seconds) for the IP backstop counter.                                 | `120`               |
+| `AUTH_FORGOT_IP_FRICTION_THRESHOLD` / `_DEFER_THRESHOLD`               | Attempt counts that trigger verification friction or a defer message for the IP.      | `20` / `50`         |
+| `AUTH_FORGOT_IP_DEFER_SECONDS`                                         | Deferral duration (seconds) when an IP is temporarily throttled.                      | `60`                |
+| `AUTH_FORGOT_IP_ALLOWLIST`                                             | Comma-separated CIDRs/IPs exempt from the backstop (support tools, corporate).        | `203.0.113.0/24`    |
+| `TURNSTILE_ENABLED`                                                    | Enables server-side Turnstile validation (requires `TURNSTILE_SECRET_KEY`).           | `true`              |
+| `TURNSTILE_SECRET_KEY`                                                 | Cloudflare Turnstile secret key used to validate tokens.                              | `0x000…`            |
+| `AUTH_PIN_VERIFY_RATE_LIMIT`                                           | SlowAPI rate limit for `/auth/pin/verify`.                                            | `10/minute`         |
+| `AUTH_PIN_VERIFY_WINDOW_SECONDS`                                       | Quiet window (seconds) for counting consecutive PIN failures; ladder resets after.    | `3600`              |
+| `AUTH_PIN_VERIFY_STORAGE_TTL_SECONDS`                                  | TTL (seconds) for PIN throttle state; also used as hard-lock duration upper bound.    | `86400`             |
+| `AUTH_PIN_VERIFY_LADDER_SECONDS`                                       | Per-failure delay schedule in seconds (JSON or comma list). Start with `0` for grace. | `[0,5,30,300,1800]` |
+| `AUTH_PIN_CHANGE_RATE_LIMIT`                                           | SlowAPI rate limit for `/auth/pin/change`.                                            | `20/minute`         |
+| `AUTH_PIN_CHANGE_POLICY_ENABLED`                                       | Toggle PIN change policy enforcement (cooldown, daily limits, verification, IP).      | `true`              |
+| `AUTH_PIN_CHANGE_DAILY_LIMIT`                                          | Rolling 24h cap per user for accepted PIN change attempts.                            | `5`                 |
+| `AUTH_PIN_CHANGE_COOLDOWN_SECONDS`                                     | Cooldown duration (seconds) between accepted PIN changes.                             | `900`               |
+| `AUTH_PIN_CHANGE_VERIFICATION_START_INDEX` / `_END_INDEX`              | Attempt index (inclusive) range requiring Turnstile verification.                     | `3` / `5`           |
+| `AUTH_PIN_CHANGE_IP_WINDOW_SECONDS`                                    | Sliding window (seconds) for the per-IP backstop counter during PIN change.           | `120`               |
+| `AUTH_PIN_CHANGE_IP_FRICTION_THRESHOLD` / `_DEFER_THRESHOLD`           | Attempt counts that trigger verification friction or a defer message for the IP.      | `20` / `50`         |
+| `AUTH_PIN_CHANGE_IP_DEFER_SECONDS`                                     | Deferral duration (seconds) when an IP is temporarily throttled.                      | `60`                |
+| `AUTH_PIN_CHANGE_IP_ALLOWLIST`                                         | Comma-separated CIDRs/IPs exempt from the PIN-change IP backstop.                     | `203.0.113.0/24`    |
+| `AUTH_LOGIN_USERNAME_WINDOW_SECONDS` / `AUTH_LOGIN_USERNAME_THRESHOLD` | Rolling window + max failures per user identifier before delays kick in.              | `300`, `5`          |
+| `AUTH_LOGIN_IP_WINDOW_SECONDS` / `AUTH_LOGIN_IP_THRESHOLD`             | Same concept but keyed by client IP.                                                  | `300`, `20`         |
+| `AUTH_LOGIN_DELAY_BASE_SECONDS` / `AUTH_LOGIN_DELAY_CAP_SECONDS`       | Progressive delay curve (quadratic) and its cap.                                      | `15`, `900`         |
+| `AUTH_LOGIN_LOCK_THRESHOLD` / `AUTH_LOGIN_LOCK_DURATION_SECONDS`       | Hard-lock trigger count and lock duration (seconds) within the 24h safety window.     | `25`, `1800`        |
 
 #### Session & Remember-me Controls
 
