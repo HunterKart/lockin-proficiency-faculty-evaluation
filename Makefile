@@ -6,8 +6,8 @@ COMPOSE_PROD := infra/docker-compose.yml
 BACKEND_VENV_BIN := backend/.venv/bin
 FRONTEND_DIR := frontend
 MYSQL_ROOT_PASSWORD ?= root
-GEO_SQL_SOURCE ?= docs/geo/countries-states-cities-database-3.0/sql
-GEO_SQL_FILES := regions.sql subregions.sql countries.sql states.sql cities.sql
+GEO_SQL_SOURCE ?= backend/geo_sql
+GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 
 .PHONY: help setup compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify

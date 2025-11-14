@@ -4,9 +4,9 @@ This document is the implementation-ready plan for deploying Proficiency to the 
 
 References and entry points (clickable):
 
--   Production compose stack: `infra/docker-compose.yml`
+-   Production compose stack: `infra/docker-compose.dokploy.yml`
+-   Registry compose stack (GHCR images, Dokploy-managed): `infra/docker-compose.dokploy.registry.yml`
 -   Dev compose stack: `infra/docker-compose.dev.yml`
--   Registry compose stack (images, no host ports; used by Dokploy apps): `infra/docker-compose.dokploy.registry.yml` (to be added in Phase 3)
 -   Reverse proxy rules: `infra/caddy/Caddyfile`
 -   Backend image: `backend/Dockerfile`
 -   Frontend image: `frontend/Dockerfile`
@@ -240,10 +240,11 @@ References and entry points (clickable):
 Status summary: Production apex domain is live and healthy; Hostinger DNS is in use. Provider/registry wiring, staging app, and backups are pending per the tasks below.
 
 Safety guardrails (do not break production):
-- Do not modify the production compose app or switch its compose file until staging has been validated end-to-end and a separate approval is granted.
-- Do not enable production auto-deploy in CI; keep all deploy steps staging-only.
-- Do not change existing production domains or certificates; only add staging/admin entries.
-- Perform new backup jobs in staging first; apply to production during off-peak hours once verified.
+
+-   Do not modify the production compose app or switch its compose file until staging has been validated end-to-end and a separate approval is granted.
+-   Do not enable production auto-deploy in CI; keep all deploy steps staging-only.
+-   Do not change existing production domains or certificates; only add staging/admin entries.
+-   Perform new backup jobs in staging first; apply to production during off-peak hours once verified.
 
 12. [ ] **[Manual] Ensure Hostinger DNS readiness**
     1. In Hostinger → “Domains” → select `proficiency-evaluations.online` → “DNS / Manage DNS”, create/adjust the following records:
@@ -252,7 +253,7 @@ Safety guardrails (do not break production):
         - `staging` (A) → `<VPS-IP>`
         - `admin` (A) → `<VPS-IP>`
         - Set TTL to 300 seconds where supported; no proxy/CDN required.
-       Status: Production apex and `www` are already configured and serving; `staging` and `admin` will be added when those apps are created.
+          Status: Production apex and `www` are already configured and serving; `staging` and `admin` will be added when those apps are created.
     2. From a local shell, run `dig +short proficiency-evaluations.online`, `dig +short www.proficiency-evaluations.online`, etc., ensuring they resolve to the VPS IP. Save the outputs (or screenshots) in `docs/operations/dns-checks.md`.
 13. [ ] **[Manual] Configure Dokploy providers**
     1. Sign in at `https://admin.proficiency-evaluations.online` (Dokploy). Navigate to “Settings” → “Providers” → “GitHub” → “Configure”. Copy the provided public key, add it as a “Deploy Key” with write access in GitHub (`Settings` → `Deploy keys`), then click “Verify connection” in Dokploy.
@@ -269,9 +270,9 @@ Safety guardrails (do not break production):
     1. In each compose app → “Backups”, enable Volume Backups for `mysql_data*` and `uploads*` (optionally `redis_data*`). Set production frequency to daily with 14‑day retention; staging weekly with 30‑day retention. If Dokploy supports S3 destinations for volume backups, select the R2 destination configured earlier; otherwise keep on‑server snapshots.
     2. Optional offsite logical dump (lean): in “Scheduled Jobs” add a weekly job that creates a gzipped dump and uploads to R2 using AWS CLI. Test this first in staging.
        Example steps (adjust paths/secrets):
-       - Dump: `mysqldump --single-transaction --no-tablespaces -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" | gzip > /tmp/db-$(date +%F).sql.gz`
-       - Upload: `aws --endpoint-url "$R2_ENDPOINT" --region auto s3 cp /tmp/db-$(date +%F).sql.gz s3://$R2_BUCKET_BACKUPS/prod/mysql/`
-       Ensure the job environment includes `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_BACKUPS`.
+        - Dump: `mysqldump --single-transaction --no-tablespaces -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" | gzip > /tmp/db-$(date +%F).sql.gz`
+        - Upload: `aws --endpoint-url "$R2_ENDPOINT" --region auto s3 cp /tmp/db-$(date +%F).sql.gz s3://$R2_BUCKET_BACKUPS/prod/mysql/`
+          Ensure the job environment includes `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_BACKUPS`.
     3. Record each job’s schedule/command in `docs/operations/backups.md`; include quick restore instructions for staging. For production, schedule during off‑peak and monitor load.
 
 ### Phase 5 — Verification, Restore Drills, and Runbooks (Agent + Manual; final sign-off)
@@ -298,56 +299,62 @@ Tasks marked **[Manual]** require direct Hostinger, Cloudflare, or Dokploy conso
 
 Summary of findings (root cause analysis)
 
-- Compose interpolation: initial errors came from Docker Compose seeing raw Dokploy placeholders. Escaping placeholders as `$${{...}}` in `infra/docker-compose.dokploy.yml` prevents Compose from parsing them and allows Dokploy to render values first (confirmed by successful deploy after change).
-- Backend crash: Pydantic Settings v2 attempts to JSON-decode complex types (e.g., `list[str]`) from environment before model validators run. The `cors_origins` env value was empty/invalid, leading to `JSONDecodeError` and boot failure. Any list/dict-type env set to an empty string will produce the same error. These keys must be valid JSON (e.g., `[]` or `["https://domain"]`) or be omitted.
-- Affected env keys (ensure JSON or omit):
-  - `CORS_ORIGINS` (list of strings)
-  - `AUTH_*_IP_ALLOWLIST` (all allowlist variables)
-  - `AUTH_PIN_VERIFY_LADDER_SECONDS` (list of ints)
-- Redis warning: host kernel `vm.overcommit_memory` is 0. Redis recommends `vm.overcommit_memory=1` to avoid background save issues. This is a host-level sysctl, not container-scoped; set it on the VPS and persist via `/etc/sysctl.conf`.
+-   Compose interpolation: initial errors came from Docker Compose seeing raw Dokploy placeholders. Escaping placeholders as `$${{...}}` in `infra/docker-compose.dokploy.yml` prevents Compose from parsing them and allows Dokploy to render values first (confirmed by successful deploy after change).
+-   Backend crash: Pydantic Settings v2 attempts to JSON-decode complex types (e.g., `list[str]`) from environment before model validators run. The `cors_origins` env value was empty/invalid, leading to `JSONDecodeError` and boot failure. Any list/dict-type env set to an empty string will produce the same error. These keys must be valid JSON (e.g., `[]` or `["https://domain"]`) or be omitted.
+-   Affected env keys (ensure JSON or omit):
+    -   `CORS_ORIGINS` (list of strings)
+    -   `AUTH_*_IP_ALLOWLIST` (all allowlist variables)
+    -   `AUTH_PIN_VERIFY_LADDER_SECONDS` (list of ints)
+-   Redis warning: host kernel `vm.overcommit_memory` is 0. Redis recommends `vm.overcommit_memory=1` to avoid background save issues. This is a host-level sysctl, not container-scoped; set it on the VPS and persist via `/etc/sysctl.conf`.
 
 Hotfix plan (do first, then re-deploy)
 
-1) Validate Dokploy variable rendering [Manual]
-- In Dokploy → Project → Variables and Environment → Variables (Production/Staging), ensure every referenced key exists and is non-empty when required. Avoid creating keys with blank values.
-- For list/dict-like keys, use valid JSON strings:
-  - Production `CORS_ORIGINS`: `["https://proficiency-evaluations.online","https://www.proficiency-evaluations.online"]`
-  - Staging `CORS_ORIGINS`: `["https://staging.proficiency-evaluations.online"]`
-  - All `*_IP_ALLOWLIST`: `[]` unless you need entries.
-  - `AUTH_PIN_VERIFY_LADDER_SECONDS`: `[]` or `[0,5,30,300,1800]` as desired.
-- If a variable is optional and unused, delete the key instead of leaving an empty string.
+1. Validate Dokploy variable rendering [Manual]
 
-2) Smoke-check the injected values [Manual]
-- After saving variables, trigger a redeploy. Then in Dokploy → Logs or with a one-off exec, inspect env from the backend container:
-  - `docker compose -f infra/docker-compose.dokploy.yml exec backend env | egrep '^(CORS_ORIGINS|AUTH_.*_IP_ALLOWLIST|AUTH_PIN_VERIFY_LADDER_SECONDS)='`
-- Confirm `CORS_ORIGINS` shows a JSON array string and allowlists show `[]` or valid JSON.
+-   In Dokploy → Project → Variables and Environment → Variables (Production/Staging), ensure every referenced key exists and is non-empty when required. Avoid creating keys with blank values.
+-   For list/dict-like keys, use valid JSON strings:
+    -   Production `CORS_ORIGINS`: `["https://proficiency-evaluations.online","https://www.proficiency-evaluations.online"]`
+    -   Staging `CORS_ORIGINS`: `["https://staging.proficiency-evaluations.online"]`
+    -   All `*_IP_ALLOWLIST`: `[]` unless you need entries.
+    -   `AUTH_PIN_VERIFY_LADDER_SECONDS`: `[]` or `[0,5,30,300,1800]` as desired.
+-   If a variable is optional and unused, delete the key instead of leaving an empty string.
 
-3) Host sysctl for Redis [Manual]
-- On the VPS (as root):
-  - `sysctl -w vm.overcommit_memory=1`
-  - Persist by appending `vm.overcommit_memory = 1` to `/etc/sysctl.conf` and running `sysctl -p` (or reboot).
-- Optionally set `net.core.somaxconn = 1024` to improve Redis connection backlog handling.
+2. Smoke-check the injected values [Manual]
 
-4) Redeploy and verify health [Manual]
-- Trigger redeploy in Dokploy. Confirm backend boots and `/healthz` reports 200.
-- Verify logs no longer show `JSONDecodeError` for settings and Redis warning is gone after sysctl change.
+-   After saving variables, trigger a redeploy. Then in Dokploy → Logs or with a one-off exec, inspect env from the backend container:
+    -   `docker compose -f infra/docker-compose.dokploy.yml exec backend env | egrep '^(CORS_ORIGINS|AUTH_.*_IP_ALLOWLIST|AUTH_PIN_VERIFY_LADDER_SECONDS)='`
+-   Confirm `CORS_ORIGINS` shows a JSON array string and allowlists show `[]` or valid JSON.
 
-5) Documentation hardening [Agent]
-- Update `infra/dokploy-env-strat/README.md` and `infra/README.md` to explicitly state: list/dict envs must be valid JSON; use `[]` for empty lists; do not create empty-string keys. Note behavior for Pydantic Settings v2.
-- Add a short “Env troubleshooting” snippet under `docs/operations/runbooks.md` to check env values and common fixes.
+3. Host sysctl for Redis [Manual]
+
+-   On the VPS (as root):
+    -   `sysctl -w vm.overcommit_memory=1`
+    -   Persist by appending `vm.overcommit_memory = 1` to `/etc/sysctl.conf` and running `sysctl -p` (or reboot).
+-   Optionally set `net.core.somaxconn = 1024` to improve Redis connection backlog handling.
+
+4. Redeploy and verify health [Manual]
+
+-   Trigger redeploy in Dokploy. Confirm backend boots and `/healthz` reports 200.
+-   Verify logs no longer show `JSONDecodeError` for settings and Redis warning is gone after sysctl change.
+
+5. Documentation hardening [Agent]
+
+-   Update `infra/dokploy-env-strat/README.md` and `infra/README.md` to explicitly state: list/dict envs must be valid JSON; use `[]` for empty lists; do not create empty-string keys. Note behavior for Pydantic Settings v2.
+-   Add a short “Env troubleshooting” snippet under `docs/operations/runbooks.md` to check env values and common fixes.
 
 Acceptance for hotfix
 
-- No Compose variable warnings during deploy; backend container boots without Pydantic Settings errors.
-- Backend `/healthz` is healthy in production and staging; CORS works from the configured origins.
-- Redis warning about memory overcommit no longer appears after sysctl change.
+-   No Compose variable warnings during deploy; backend container boots without Pydantic Settings errors.
+-   Backend `/healthz` is healthy in production and staging; CORS works from the configured origins.
+-   Redis warning about memory overcommit no longer appears after sysctl change.
 
 — End of plan (hotfix section). Awaiting approval before executing any hotfix tasks.
 
 — End of plan. Awaiting approval before making any code, infrastructure, or database changes.
+
 ### Safe Execution Defaults (Zero‑Risk Principle)
 
-- Production stays on the existing Dokploy app and `infra/docker-compose.dokploy.yml` until staging is healthy and approved.
-- All new automation and image pulls target staging first; production deploys remain manual/off by default.
-- DNS changes only add staging/admin records; no edits to existing production records.
-- Backups and new jobs are introduced in staging first and applied to production during off‑peak windows.
+-   Production stays on the existing Dokploy app and `infra/docker-compose.dokploy.yml` until staging is healthy and approved.
+-   All new automation and image pulls target staging first; production deploys remain manual/off by default.
+-   DNS changes only add staging/admin records; no edits to existing production records.
+-   Backups and new jobs are introduced in staging first and applied to production during off‑peak windows.
