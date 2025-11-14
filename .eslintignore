@@ -1,0 +1,10 @@
+# Generated per repository tooling requirements; ESLint ignores still primarily live in the flat config.
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+**/build/
+coverage/
+**/coverage/
+*.min.js

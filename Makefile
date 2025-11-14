@@ -5,6 +5,7 @@ COMPOSE_DEV := infra/docker-compose.dev.yml
 COMPOSE_PROD := infra/docker-compose.yml
 BACKEND_VENV_BIN := backend/.venv/bin
 FRONTEND_DIR := frontend
+DEV_BACKEND_PORT ?= 8000
 MYSQL_ROOT_PASSWORD ?= root
 GEO_SQL_SOURCE ?= backend/geo_sql
 GEO_SQL_FILES := countries.sql states.sql cities.sql
@@ -27,7 +28,7 @@ compile-reqs: ## Regenerate requirements*.txt inside pinned toolchain container
 	docker run --rm -v "$(PWD)/backend:/app" -w /app python:3.12.10-slim bash -lc "python -m pip install pip==25.0.1 pip-tools==7.5.1 && pip-compile --output-file=requirements.txt requirements-prod.in && pip-compile --output-file=requirements-dev.txt requirements-dev.in"
 
 dev-backend: ## Start FastAPI dev server (requires make setup)
-	cd backend && source .venv/bin/activate && uvicorn app.main:app --reload --port 8000
+	cd backend && source .venv/bin/activate && uvicorn app.main:app --reload --port $(DEV_BACKEND_PORT)
 
 dev-frontend: ## Start Vite dev server
 	npm --prefix $(FRONTEND_DIR) run dev
