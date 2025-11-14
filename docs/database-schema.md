@@ -324,6 +324,7 @@ CREATE TABLE `subjects` (
     `edp_code` VARCHAR(50) NOT NULL COMMENT 'Official, unique university code for the subject.',
     `subject_name_abbreviated` VARCHAR(50) NOT NULL COMMENT 'Abbreviated version of the subject name; which may even look like a code (e.g., ENGL100, MATH101)',
     `subject_full_name` VARCHAR(255) NULL COMMENT 'This is nullable due to the fact that some universities may not provide a full descriptive name of the subject and choose to opt with the subject code instead. This basically pertains to the full descriptive name of the subject (e.g., ENGL100 -> English for Daily Life and Traveling, Math101 -> Daily Mathematics and Calculus, etc.)',
+    `subject_type` ENUM('Standard', 'Elective', 'Lab', 'Other') NOT NULL COMMENT 'This pertains to the type of the subject, either a Standard subject, an Elective subject, a Lab subject, or an Other subject',
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `fk_subjects_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
