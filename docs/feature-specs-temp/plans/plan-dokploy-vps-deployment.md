@@ -214,17 +214,20 @@ References and entry points (clickable):
 
 ### Phase 3 — CI/CD, GHCR, and Cloudflare R2 (Mixed ownership; run after Phase 2)
 
-8. [ ] **[Agent] Align Git branching & CI**
-    - Create/protect the `staging` branch; run CI on `staging` + `main`; ensure lint/test/build pass for both frontend and backend.
+8. [ ] **[Agent] Align Git branching & CI (staging-first, production-frozen)**
+    - Create/protect the `staging` branch; run CI on `staging` + `main` for checks only. Initial deploy automation must target `staging` only.
     - Tagging convention for images: use stable branch aliases (`staging`, `prod`) and an immutable `${{ github.sha }}` tag for each push.
-9. [ ] **[Agent] Implement GHCR build workflow**
-    - Add a workflow that logs into GHCR and builds/pushes both images:
+    - Guardrail: protect `main` and keep production deploy jobs disabled (commented or gated) until explicit sign-off.
+9. [ ] **[Agent] Implement GHCR build workflow (safe defaults)**
+    - Add a workflow that logs into GHCR and builds/pushes images:
         - Backend: `ghcr.io/<owner>/<repo>-backend:{staging|prod|<sha>}`
         - Frontend: `ghcr.io/<owner>/<repo>-frontend:{staging|prod|<sha>}` with correct Vite build args per branch (`VITE_API_BASE_URL`, keys).
     - Use `docker/metadata-action` to generate tags and `docker/build-push-action` to build/push. Cache is optional.
-10. [ ] **[Agent] Trigger Dokploy deploys from CI (recommended)**
-    - After images push, call Dokploy’s deploy API for the target app (staging vs production) so Dokploy pulls fresh tags deterministically.
-    - Alternative: keep Dokploy Git auto-deploy “on push”, but set `pull_policy: always` on image-based services in the registry compose to force image pulls on each deploy.
+    - Guardrail: enable push + deploy steps for `staging` only; for `main`, allow build/push but keep deploy disabled (no API call, no webhook) until approved.
+10. [ ] **[Agent] Trigger Dokploy deploys from CI (staging-only)**
+    - After images push, call Dokploy’s deploy API for the staging app so Dokploy pulls fresh tags deterministically.
+    - Keep production deploy API step commented/disabled; switch it on only after a separate approval window.
+    - Alternative: use Dokploy Git auto-deploy “on push” for `staging` and set `pull_policy: always` on image-based services to force pulls. Keep `main` auto-deploy off.
 11. [ ] **[Manual] Provision Cloudflare R2 (uploads + backups)**
     1. In Cloudflare → R2, create buckets for uploads (e.g., `proficiency-uploads`) and backups (e.g., `proficiency-evals-backups`).
     2. Under “Manage R2 API Tokens”, create an API token with “Edit” limited to those buckets; note Access Key ID, Secret, Account ID.
@@ -235,6 +238,12 @@ References and entry points (clickable):
 ### Phase 4 — Dokploy Configuration, DNS, and Backups (Manual with agent follow-up; depends on Phases 1–3)
 
 Status summary: Production apex domain is live and healthy; Hostinger DNS is in use. Provider/registry wiring, staging app, and backups are pending per the tasks below.
+
+Safety guardrails (do not break production):
+- Do not modify the production compose app or switch its compose file until staging has been validated end-to-end and a separate approval is granted.
+- Do not enable production auto-deploy in CI; keep all deploy steps staging-only.
+- Do not change existing production domains or certificates; only add staging/admin entries.
+- Perform new backup jobs in staging first; apply to production during off-peak hours once verified.
 
 12. [ ] **[Manual] Ensure Hostinger DNS readiness**
     1. In Hostinger → “Domains” → select `proficiency-evaluations.online` → “DNS / Manage DNS”, create/adjust the following records:
@@ -256,14 +265,14 @@ Status summary: Production apex domain is live and healthy; Hostinger DNS is in 
     1. Under the production compose app → “Domains” → “Add Domain”, set Host = `proficiency-evaluations.online`, Scheme = HTTPS, Container Port = `8080`, Enable Let’s Encrypt, Certificate Resolver = `letsencrypt`. Add a redirect domain for `www.proficiency-evaluations.online` pointing to the same router. Watch Dokploy → “Logs” → “Traefik” to ensure ACME succeeds (look for `Server responded with a certificate`). Status: Production apex (`proficiency-evaluations.online`) is already live and healthy.
     2. In the staging compose app, add Host = `staging.proficiency-evaluations.online`, Container Port = `8080`, HTTPS enabled. Under “Middlewares”, optionally add HTTP Basic Auth with credentials stored as Dokploy secrets so only testers can access.
     3. Confirm `admin.proficiency-evaluations.online` remains configured in Dokploy’s global settings (Settings → General → Domain). Visit each domain in a browser to confirm valid certificates and content routing.
-16. [ ] **[Manual] Configure backups & schedules**
+16. [ ] **[Manual] Configure backups & schedules (staging-first)**
     1. In each compose app → “Backups”, enable Volume Backups for `mysql_data*` and `uploads*` (optionally `redis_data*`). Set production frequency to daily with 14‑day retention; staging weekly with 30‑day retention. If Dokploy supports S3 destinations for volume backups, select the R2 destination configured earlier; otherwise keep on‑server snapshots.
-    2. Optional offsite logical dump (lean): in “Scheduled Jobs” add a weekly job that creates a gzipped dump and uploads to R2 using AWS CLI.
+    2. Optional offsite logical dump (lean): in “Scheduled Jobs” add a weekly job that creates a gzipped dump and uploads to R2 using AWS CLI. Test this first in staging.
        Example steps (adjust paths/secrets):
        - Dump: `mysqldump --single-transaction --no-tablespaces -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" | gzip > /tmp/db-$(date +%F).sql.gz`
        - Upload: `aws --endpoint-url "$R2_ENDPOINT" --region auto s3 cp /tmp/db-$(date +%F).sql.gz s3://$R2_BUCKET_BACKUPS/prod/mysql/`
        Ensure the job environment includes `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_BACKUPS`.
-    3. Record each job’s schedule/command in `docs/operations/backups.md`; include quick restore instructions for staging.
+    3. Record each job’s schedule/command in `docs/operations/backups.md`; include quick restore instructions for staging. For production, schedule during off‑peak and monitor load.
 
 ### Phase 5 — Verification, Restore Drills, and Runbooks (Agent + Manual; final sign-off)
 
@@ -336,3 +345,9 @@ Acceptance for hotfix
 — End of plan (hotfix section). Awaiting approval before executing any hotfix tasks.
 
 — End of plan. Awaiting approval before making any code, infrastructure, or database changes.
+### Safe Execution Defaults (Zero‑Risk Principle)
+
+- Production stays on the existing Dokploy app and `infra/docker-compose.dokploy.yml` until staging is healthy and approved.
+- All new automation and image pulls target staging first; production deploys remain manual/off by default.
+- DNS changes only add staging/admin records; no edits to existing production records.
+- Backups and new jobs are introduced in staging first and applied to production during off‑peak windows.
