@@ -24,9 +24,9 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 
 **Purpose**: Confirm environment, tooling, and baseline project wiring for evaluation work.
 
-- [ ] T001 Verify backend and frontend dev environment using `make setup`, `make dev-backend`, `make dev-frontend` as documented in README and quickstart (`/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/Makefile`)
-- [ ] T002 [P] Ensure backend `.env` includes evaluation-related configuration keys (e.g., overlap limits, anonymity thresholds) in `backend/.env`
-- [ ] T003 [P] Ensure frontend `.env` points to the correct API base URL for evaluations in `frontend/.env`
+ - [X] T001 Verify backend and frontend dev environment using `make setup`, `make dev-backend`, `make dev-frontend` as documented in README and quickstart (`/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/Makefile`)
+ - [X] T002 [P] Ensure backend `.env` includes evaluation-related configuration keys (e.g., overlap limits, anonymity thresholds) in `backend/.env`
+ - [X] T003 [P] Ensure frontend `.env` points to the correct API base URL for evaluations in `frontend/.env`
 
 ---
 
@@ -34,19 +34,19 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 
 **Purpose**: Core evaluation infrastructure that MUST be complete before any user story implementation.
 
-- [ ] T004 Add evaluation lifecycle SQLAlchemy models and relationships as per data model in `backend/app/models/evaluations.py`
-- [ ] T005 Create Alembic migration to add evaluation tables (templates, criteria, questions, periods, tasks, submissions, flags, usage view/materialization) in `backend/app/db/migrations/versions/<revision>_evaluation_lifecycle.py`
-- [ ] T006 [P] Register evaluation models in SQLAlchemy metadata and import wiring in `backend/app/db/base.py`
-- [ ] T007 [P] Add evaluation-specific settings (e.g., max template overlap, minimum evaluators for aggregation, flag thresholds) to `backend/app/core/config.py`
-- [ ] T008 Implement shared evaluation domain service skeletons (templates, periods, tasks, submissions) in `backend/app/services/evaluations/__init__.py`
-- [ ] T009 Wire base evaluations API router module into main API router in `backend/app/api/v1/router.py`
-- [ ] T010 [P] Add MSW evaluation handlers file and registration stub for pending/history/templates/assignments in `frontend/src/test/api/evaluations.ts`
-- [ ] T011 [P] Add evaluation feature index and route stubs (admin + evaluator areas) in `frontend/src/features/evaluations/index.ts` and `frontend/src/pages` TanStack Router config
+ - [X] T004 Add evaluation lifecycle SQLAlchemy models and relationships as per data model in `backend/app/models/evaluations.py`
+ - [X] T005 Create Alembic migration to add evaluation tables (templates, criteria, questions, periods, tasks, submissions, flags, usage view/materialization) in `backend/app/db/migrations/versions/<revision>_evaluation_lifecycle.py`
+ - [X] T006 [P] Register evaluation models in SQLAlchemy metadata and import wiring in `backend/app/db/base.py`
+ - [X] T007 [P] Add evaluation-specific settings (e.g., max template overlap, minimum evaluators for aggregation, flag thresholds) to `backend/app/core/config.py`
+ - [X] T008 Implement shared evaluation domain service skeletons (templates, periods, tasks, submissions) in `backend/app/services/evaluations/__init__.py`
+ - [X] T009 Wire base evaluations API router module into main API router in `backend/app/api/v1/router.py`
+ - [X] T010 [P] Add MSW evaluation handlers file and registration stub for pending/history/templates/assignments in `frontend/src/test/api/evaluations.ts`
+ - [X] T011 [P] Add evaluation feature index and route stubs (admin + evaluator areas) in `frontend/src/features/evaluations/index.ts` and `frontend/src/pages` TanStack Router config
 
-- [ ] T069 [P] Add pytest tests for evaluation models and relationships in `backend/tests/models/test_evaluations_models.py`
-- [ ] T070 [P] Add migration integration tests ensuring evaluation tables apply cleanly in a test database in `backend/tests/integration/test_evaluations_migrations.py`
-- [ ] T071 [P] Extend MSW setup to register evaluation handlers for new routes in `frontend/src/test/setup.ts` and `frontend/src/test/api/evaluations.ts`
-- [ ] T072 [P] Extend backend test fixtures and respx configuration to cover new evaluation endpoints in `backend/tests/conftest.py`
+- [X] T069 [P] Add pytest tests for evaluation models and relationships in `backend/tests/models/test_evaluations_models.py`
+- [X] T070 [P] Add migration integration tests ensuring evaluation tables apply cleanly in a test database in `backend/tests/integration/test_evaluations_migrations.py`
+ - [X] T071 [P] Extend MSW setup to register evaluation handlers for new routes in `frontend/src/test/setup.ts` and `frontend/src/test/api/evaluations.ts`
+- [X] T072 [P] Extend backend test fixtures and respx configuration to cover new evaluation endpoints in `backend/tests/conftest.py`
 
 **Checkpoint**: Foundational evaluation infrastructure is in place; user story phases can begin in parallel.
 

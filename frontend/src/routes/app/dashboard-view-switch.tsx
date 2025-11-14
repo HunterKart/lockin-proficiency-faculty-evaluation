@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { useRouterState } from '@tanstack/react-router'
 
 import type { RoleName } from '@/api/auth'
+import { hasEvaluationView, renderEvaluationView } from '@/features/evaluations'
 import ManageProfile from '@/features/profile/ManageProfile'
 import ContactView from '@/features/shell/ContactView'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
@@ -41,6 +42,10 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
 
   if (view === 'contact') {
     return <ContactView />
+  }
+
+  if (hasEvaluationView(view)) {
+    return renderEvaluationView(view)
   }
 
   return (

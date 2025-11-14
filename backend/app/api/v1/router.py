@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     admin_tickets,
     auth,
+    evaluations,
     geo,
     health,
     public_contact,
@@ -19,6 +20,7 @@ api_router.include_router(public_contact.router)
 api_router.include_router(geo.router)
 api_router.include_router(public_university_registration.router)
 api_router.include_router(auth.router)
+api_router.include_router(evaluations.router)
 api_router.include_router(users.router)
 api_router.include_router(admin_tickets.router)
 api_router.include_router(super_admin_registration_requests.router)

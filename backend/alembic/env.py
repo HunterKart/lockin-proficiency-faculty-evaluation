@@ -11,9 +11,9 @@ backend_path = Path(__file__).resolve().parents[1]
 if str(backend_path) not in sys.path:
     sys.path.insert(0, str(backend_path))
 
-from app.core.config import settings
-from app.core.timezone import MYSQL_TIMEZONE_OFFSET
-from app.db.base import Base, import_all_models
+from app.core.config import settings  # noqa: E402
+from app.core.timezone import MYSQL_TIMEZONE_OFFSET  # noqa: E402
+from app.db.base import Base, import_all_models  # noqa: E402
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -45,16 +45,19 @@ def _configure_online_context(connection) -> None:
             email_nullable = connection.execute(
                 text(
                     "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
-                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'email'"
+                    "WHERE TABLE_SCHEMA = DATABASE() "
+                    "AND TABLE_NAME = 'users' "
+                    "AND COLUMN_NAME = 'email'"
                 )
             ).scalar_one_or_none()
             if email_nullable == 'YES':
                 context.log.warn(
                     "Detected schema drift: users.email is nullable but alembic_version is still "
-                    "at 0011_user_prefs_profile_image. Run `alembic stamp 0012_make_users_email_nullable` "
+                    "at 0011_user_prefs_profile_image. "
+                    "Run `alembic stamp 0012_make_users_email_nullable` "
                     "to realign before upgrading."
                 )
-    else:
+    elif dialect_name != 'sqlite':
         connection.execute(text("SET time_zone = :tz"), {'tz': MYSQL_TIMEZONE_OFFSET})
 
 
