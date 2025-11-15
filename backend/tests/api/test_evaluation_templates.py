@@ -208,6 +208,25 @@ async def test_create_template_invalid_weights_returns_error(
 
 
 @pytest.mark.asyncio
+async def test_create_template_save_as_draft_allows_invalid_weights(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await _login(api_client, admin_context)
+    payload = build_template_payload(name='Draft Template')
+    payload['criteria'][0]['weight_pct'] = 60
+    payload['criteria'][1]['weight_pct'] = 25
+    payload['criteria'][2]['weight_pct'] = 5
+    payload['intent'] = 'save_draft'
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_201_CREATED
+    body = response.json()
+    assert body['status'] == 'draft'
+    assert body['name'] == 'Draft Template'
+
+
+@pytest.mark.asyncio
 async def test_update_template_detects_version_conflict(
     api_client: AsyncClient,
     admin_context: AdminContext,
@@ -227,6 +246,62 @@ async def test_update_template_detects_version_conflict(
     )
     assert conflict.status_code == status.HTTP_409_CONFLICT
     assert conflict.json()['error']['code'] == 'TEMPLATE_VERSION_CONFLICT'
+
+
+@pytest.mark.asyncio
+async def test_update_template_save_as_draft_allows_missing_question_counts(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await _login(api_client, admin_context)
+    created = await api_client.post('/api/v1/evaluations/templates', json=build_template_payload())
+    assert created.status_code == status.HTTP_201_CREATED
+    template_id = created.json()['id']
+
+    detail = await api_client.get(f'/api/v1/evaluations/templates/{template_id}')
+    assert detail.status_code == status.HTTP_200_OK
+    detail_body = detail.json()
+    first_criterion_id = detail_body['criteria'][0]['id']
+
+    trimmed_questions: list[dict[str, Any]] = []
+    removed = 0
+    for question in detail_body['questions']:
+        if (
+            question['criterion_id'] == first_criterion_id
+            and question['type'] == 'likert'
+            and removed < 2
+        ):
+            removed += 1
+            continue
+        trimmed_questions.append(question)
+
+    update_payload: dict[str, Any] = {
+        'name': 'Updated Draft Template',
+        'intended_evaluator': detail_body['intended_evaluator'],
+        'likert_scale': detail_body['likert_scale'],
+        'criteria': [
+            {
+                'id': criterion['id'],
+                'title': criterion['title'],
+                'description': criterion['description'],
+                'weight_pct': criterion['weight_pct'],
+                'order_index': criterion['order_index'],
+            }
+            for criterion in detail_body['criteria']
+        ],
+        'questions': trimmed_questions,
+        'version': detail_body['version'],
+        'intent': 'save_draft',
+    }
+
+    response = await api_client.put(
+        f'/api/v1/evaluations/templates/{template_id}',
+        json=update_payload,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['status'] == 'draft'
+    assert any(q['criterion_id'] == first_criterion_id for q in body['questions'])
 
 
 @pytest.mark.asyncio

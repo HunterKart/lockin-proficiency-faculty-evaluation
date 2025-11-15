@@ -80,6 +80,7 @@ export type TemplateUpsertPayload = {
   criteria: TemplateCriterionInput[]
   questions: TemplateQuestionInput[]
   version?: number
+  intent?: 'activate' | 'save_draft'
 }
 
 export type TemplateStatusFilter = 'all' | TemplateStatus

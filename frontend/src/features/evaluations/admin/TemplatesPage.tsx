@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useRouter, useRouterState } from '@tanstack/react-router'
 
 import type {
   TemplateStatusFilter,
@@ -8,7 +9,7 @@ import type {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { TemplatePreviewAndArchive } from '@/features/evaluations/admin/TemplatePreviewAndArchive'
-import { TemplateWizard } from '@/features/evaluations/admin/TemplateWizard'
+import TemplateWizardPage from '@/features/evaluations/admin/TemplateWizardPage'
 import { useEvaluationTemplates, useTemplateDetail } from '@/hooks/useEvaluationTemplates'
 import { cn } from '@/lib/utils'
 
@@ -19,6 +20,14 @@ const STATUS_TABS: { label: string; value: TemplateStatusFilter }[] = [
   { label: 'Assigned', value: 'assigned' },
   { label: 'Archived', value: 'archived' },
 ]
+
+type TemplateFiltersSearch = {
+  view?: string
+  templateStatus?: TemplateStatusFilter
+  templateSearch?: string
+  templateMode?: 'create' | 'edit'
+  templateId?: string
+}
 
 function getStatusBadgeClass(status: TemplateSummary['status']) {
   switch (status) {
@@ -34,11 +43,27 @@ function getStatusBadgeClass(status: TemplateSummary['status']) {
 }
 
 export default function TemplatesPage() {
-  const [statusFilter, setStatusFilter] = useState<TemplateStatusFilter>('all')
-  const [searchTerm, setSearchTerm] = useState('')
-  const [wizardOpen, setWizardOpen] = useState(false)
-  const [wizardMode, setWizardMode] = useState<'create' | 'edit'>('create')
-  const [editingTemplateId, setEditingTemplateId] = useState<number | null>(null)
+  const router = useRouter()
+  const location = useRouterState({ select: (state) => state.location })
+  const searchState = location.search as TemplateFiltersSearch
+  const statusFilter = STATUS_TABS.some((tab) => tab.value === searchState.templateStatus)
+    ? (searchState.templateStatus as TemplateStatusFilter)
+    : 'all'
+  const searchTerm =
+    typeof searchState.templateSearch === 'string' ? searchState.templateSearch : ''
+  const sourceView = typeof searchState.view === 'string' ? searchState.view : 'evaluation_form'
+  const templateMode =
+    searchState.templateMode === 'create' || searchState.templateMode === 'edit'
+      ? searchState.templateMode
+      : undefined
+  const templateIdParam =
+    templateMode === 'edit' && typeof searchState.templateId === 'string'
+      ? Number(searchState.templateId)
+      : null
+  const editingTemplateId =
+    templateMode === 'edit' && Number.isFinite(templateIdParam) ? (templateIdParam as number) : null
+  const isWizard = Boolean(templateMode)
+
   const [previewTemplateId, setPreviewTemplateId] = useState<number | null>(null)
   const [archiveTemplateId, setArchiveTemplateId] = useState<number | null>(null)
 
@@ -47,45 +72,110 @@ export default function TemplatesPage() {
     [statusFilter, searchTerm],
   )
 
-  const { templatesQuery, createTemplate, updateTemplate, archiveTemplate, isSaving, isArchiving } =
+  const { templatesQuery, archiveTemplate, createTemplate, updateTemplate, isSaving, isArchiving } =
     useEvaluationTemplates(queryParams)
-
-  const editingDetail = useTemplateDetail(editingTemplateId)
-  const previewDetail = useTemplateDetail(previewTemplateId)
-  const archiveDetail = useTemplateDetail(archiveTemplateId)
+  const previewDetail = useTemplateDetail(isWizard ? null : previewTemplateId)
+  const archiveDetail = useTemplateDetail(isWizard ? null : archiveTemplateId)
 
   const templates = templatesQuery.data?.data ?? []
 
-  async function handleCreate(payload: TemplateUpsertPayload) {
-    await createTemplate(payload)
+  function setSearch(
+    updater: (prev: TemplateFiltersSearch) => TemplateFiltersSearch,
+    options?: { replace?: boolean },
+  ) {
+    void router.navigate({
+      to: location.pathname,
+      search: (prev: TemplateFiltersSearch) => {
+        const next = updater(prev)
+        next.view = sourceView
+        if (!next.templateSearch) delete next.templateSearch
+        if (!next.templateStatus) delete next.templateStatus
+        if (!next.templateMode) delete next.templateMode
+        if (!next.templateId) delete next.templateId
+        return next
+      },
+      replace: options?.replace ?? false,
+    } as unknown as {
+      to: string
+      search: (prev: TemplateFiltersSearch) => TemplateFiltersSearch
+      replace?: boolean
+    })
   }
 
-  async function handleUpdate(payload: TemplateUpsertPayload) {
-    if (!editingDetail.data) return
-    await updateTemplate({ templateId: editingDetail.data.id, payload })
+  function updateFilters(partial: Partial<TemplateFiltersSearch>) {
+    setSearch((prev) => ({ ...prev, ...partial }), { replace: true })
   }
 
-  function closeWizard() {
-    setWizardOpen(false)
-    setWizardMode('create')
-    setEditingTemplateId(null)
+  function handleStatusChange(nextStatus: TemplateStatusFilter) {
+    updateFilters({ templateStatus: nextStatus })
+  }
+
+  function handleSearchChange(nextValue: string) {
+    updateFilters({ templateSearch: nextValue.length > 0 ? nextValue : undefined })
   }
 
   function openCreateWizard() {
-    setWizardMode('create')
-    setEditingTemplateId(null)
-    setWizardOpen(true)
+    setSearch((prev) => ({
+      ...prev,
+      templateMode: 'create',
+      templateId: undefined,
+      templateStatus: statusFilter,
+      templateSearch: searchTerm || undefined,
+    }))
   }
 
   function openEditWizard(templateId: number) {
-    setWizardMode('edit')
-    setEditingTemplateId(templateId)
-    setWizardOpen(true)
+    setSearch((prev) => ({
+      ...prev,
+      templateMode: 'edit',
+      templateId: String(templateId),
+      templateStatus: statusFilter,
+      templateSearch: searchTerm || undefined,
+    }))
+  }
+
+  function closeWizard(replace = true) {
+    setSearch(
+      (prev) => ({
+        ...prev,
+        templateMode: undefined,
+        templateId: undefined,
+      }),
+      { replace },
+    )
+  }
+
+  async function handleWizardSubmit(payload: TemplateUpsertPayload) {
+    if (templateMode === 'edit') {
+      if (!editingTemplateId) {
+        throw new Error('Template ID missing for edit mode')
+      }
+      await updateTemplate({ templateId: editingTemplateId, payload })
+    } else {
+      await createTemplate(payload)
+    }
+    closeWizard(true)
+  }
+
+  function handleWizardCancel() {
+    closeWizard(true)
   }
 
   async function handleArchiveConfirm(templateId: number, phrase: string) {
     await archiveTemplate({ templateId, confirmationPhrase: phrase })
     setArchiveTemplateId(null)
+  }
+
+  if (isWizard && templateMode) {
+    return (
+      <TemplateWizardPage
+        mode={templateMode}
+        templateId={templateMode === 'edit' ? editingTemplateId : null}
+        isSubmitting={isSaving}
+        onSubmit={handleWizardSubmit}
+        onCancel={handleWizardCancel}
+      />
+    )
   }
 
   return (
@@ -101,7 +191,7 @@ export default function TemplatesPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Input
             value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
+            onChange={(event) => handleSearchChange(event.target.value)}
             placeholder="Search by name or code"
             className="w-64"
           />
@@ -121,7 +211,7 @@ export default function TemplatesPage() {
                 : 'bg-muted text-muted-foreground hover:bg-muted/70',
             )}
             aria-pressed={statusFilter === tab.value}
-            onClick={() => setStatusFilter(tab.value)}
+            onClick={() => handleStatusChange(tab.value)}
           >
             {tab.label}
           </button>
@@ -200,22 +290,6 @@ export default function TemplatesPage() {
           </div>
         )}
       </div>
-
-      <TemplateWizard
-        open={wizardOpen}
-        mode={wizardMode}
-        initialTemplate={wizardMode === 'edit' ? editingDetail.data : undefined}
-        isSubmitting={isSaving}
-        onOpenChange={(open) => {
-          if (!open) {
-            closeWizard()
-          } else {
-            setWizardOpen(true)
-          }
-        }}
-        onSubmit={wizardMode === 'edit' ? handleUpdate : handleCreate}
-      />
-
       <TemplatePreviewAndArchive
         previewTemplate={previewDetail.data ?? null}
         archiveTemplate={archiveDetail.data ?? null}

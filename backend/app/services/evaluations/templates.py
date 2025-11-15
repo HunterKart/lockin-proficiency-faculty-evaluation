@@ -6,7 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.core.timezone import now
@@ -206,14 +206,21 @@ class TemplatesService(BaseEvaluationService):
         user_id: int,
         payload: TemplateCreateRequest,
     ) -> EvaluationTemplate:
-        structure = self._prepare_structure(payload)
+        allow_partial = payload.intent == 'save_draft'
+        structure = self._prepare_structure(payload, allow_partial=allow_partial)
         template = EvaluationTemplate(
             university_id=university_id,
             code=self._generate_code(),
             name=payload.name.strip(),
             intended_evaluator=payload.intended_evaluator,
             likert_scale=payload.likert_scale,
-            status=TemplateStatus.ACTIVE if structure.activation_ready else TemplateStatus.DRAFT,
+            status=(
+                TemplateStatus.DRAFT
+                if allow_partial
+                else TemplateStatus.ACTIVE
+                if structure.activation_ready
+                else TemplateStatus.DRAFT
+            ),
             version=1,
             created_by=user_id,
             updated_by=user_id,
@@ -242,19 +249,34 @@ class TemplatesService(BaseEvaluationService):
         if template.version != payload.version:
             raise TemplateVersionConflict
 
-        structure = self._prepare_structure(payload)
+        await self.session.refresh(template, attribute_names=['criteria', 'questions'])
+
+        allow_partial = payload.intent == 'save_draft'
+        structure = self._prepare_structure(payload, allow_partial=allow_partial)
         template.name = payload.name.strip()
         template.intended_evaluator = payload.intended_evaluator
         template.likert_scale = payload.likert_scale
         template.status = (
-            TemplateStatus.ACTIVE if structure.activation_ready else TemplateStatus.DRAFT
+            TemplateStatus.DRAFT
+            if allow_partial
+            else TemplateStatus.ACTIVE
+            if structure.activation_ready
+            else TemplateStatus.DRAFT
         )
         template.version += 1
         template.updated_by = user_id
-        template.criteria.clear()
-        template.questions.clear()
-        template.criteria.extend(structure.criteria)
-        template.questions.extend(structure.questions)
+        await self.session.execute(
+            delete(TemplateQuestion).where(TemplateQuestion.template_id == template.id)
+        )
+        await self.session.execute(
+            delete(TemplateCriterion).where(TemplateCriterion.template_id == template.id)
+        )
+        for criterion in structure.criteria:
+            criterion.template_id = template.id
+            self.session.add(criterion)
+        for question in structure.questions:
+            question.template_id = template.id
+            self.session.add(question)
         await self.session.flush()
         await self._create_version_snapshot(template)
         await self.session.commit()
@@ -289,9 +311,16 @@ class TemplatesService(BaseEvaluationService):
         university_id: int,
         template_id: int,
     ) -> EvaluationTemplate | None:
-        stmt = select(EvaluationTemplate).where(
-            EvaluationTemplate.university_id == university_id,
-            EvaluationTemplate.id == template_id,
+        stmt = (
+            select(EvaluationTemplate)
+            .options(
+                selectinload(EvaluationTemplate.criteria),
+                selectinload(EvaluationTemplate.questions),
+            )
+            .where(
+                EvaluationTemplate.university_id == university_id,
+                EvaluationTemplate.id == template_id,
+            )
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
@@ -335,9 +364,12 @@ class TemplatesService(BaseEvaluationService):
     def _prepare_structure(
         self,
         payload: TemplateCreateRequest | TemplateUpdateRequest,
+        *,
+        allow_partial: bool = False,
     ) -> PreparedTemplateStructure:
-        if len(payload.criteria) != 3:
-            raise TemplateValidationError('Exactly three criteria are required.')
+        criteria_count = len(payload.criteria)
+        if criteria_count < 1 or criteria_count > 10:
+            raise TemplateValidationError('Criteria must be between 1 and 10 entries.')
         total_weight = Decimal('0')
         seen_orders: set[int] = set()
         criterion_lookup: dict[int, TemplateCriterion] = {}
@@ -365,7 +397,7 @@ class TemplatesService(BaseEvaluationService):
             criterion_lookup[key] = criterion
             question_counts[key] = 0
 
-        if abs(total_weight - WEIGHT_TARGET) > WEIGHT_TOLERANCE:
+        if not allow_partial and abs(total_weight - WEIGHT_TARGET) > WEIGHT_TOLERANCE:
             raise TemplateValidationError('Criterion weights must total 100%.')
 
         questions: list[TemplateQuestion] = []
@@ -380,7 +412,10 @@ class TemplatesService(BaseEvaluationService):
 
             normalized_prompt = question.prompt.strip()
             if not normalized_prompt:
-                raise TemplateValidationError('Question prompts cannot be empty.')
+                if allow_partial:
+                    activation_ready = False
+                else:
+                    raise TemplateValidationError('Question prompts cannot be empty.')
 
             model = TemplateQuestion(
                 type=question.type,
