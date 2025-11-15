@@ -56,7 +56,7 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 
 **Goal**: Allow University Admins to create, edit, activate, and archive reusable evaluation templates with a clear lifecycle and validation rules.
 
-**Independent Test**: Using only evaluation template screens and APIs, an admin can create a valid template (with three criteria and correct weights), see it marked Active, edit it back to Draft when rules are broken, and archive it with a typed confirmation phrase while respecting assigned-lock constraints.
+**Independent Test**: Using only evaluation template screens and APIs, an admin can create a valid template (with 1–10 criteria whose weights total 100 and at least three but no more than twenty questions per criterion), see it marked Active, edit it back to Draft when rules are broken, and archive it with a typed confirmation phrase while respecting assigned-lock constraints.
 
 ### Tests for User Story 1
 
@@ -74,7 +74,10 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 - [X] T020 [P] [US1] Implement multi-step template wizard UI (metadata, criteria/weights, questions, preview, confirm) using shadcn/ui components in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
 - [X] T021 [US1] Implement template data hooks (`useEvaluationTemplates`, create/update/archive mutations) backed by Axios + TanStack Query in `frontend/src/hooks/useEvaluationTemplates.ts`
 - [X] T022 [US1] Implement template preview modal and archival confirmation dialog in `frontend/src/features/evaluations/admin/TemplatePreviewAndArchive.tsx`
-- [X] T023 [US1] Ensure client-side validations (three criteria, weights sum to 100, question counts) mirror backend rules and surface inline errors in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+- [X] T023 [US1] Ensure client-side validations (1–10 criteria counts, weights sum to 100, per-criterion Likert minimums/maximums, open-ended caps) mirror backend rules and surface inline errors in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+- [X] T073 [US1] Update `specs/006-faculty-evaluation-flow/spec.md` and related docs to describe dynamic criteria counts, question limits, Save as draft per step, and evaluator-style preview expectations
+- [X] T074 [US1] Create shared evaluator question components (Likert + open-ended) and reuse them in the wizard preview and template preview modal in `frontend/src/features/evaluations/components/*` and `frontend/src/features/evaluations/admin/*`
+- [X] T075 [US1] Add frontend tests covering preview scale counts, required indicators, and wizard question-limit gating in `frontend/src/test/evaluations/template-wizard.test.tsx`
 
 **Checkpoint**: User Story 1 fully functional and independently testable (backend + frontend).
 

@@ -370,74 +370,77 @@ The following checklist is intended to be executed only after this plan is appro
 -   [ ] Update `_prepare_structure` in `backend/app/services/evaluations/templates.py` to:
     -   [x] Enforce criteria count between 1 and 10.
     -   [x] Maintain weight > 0, unique `order_index`, and total weight = 100% (for activation). *(existing checks retained and verified after refactor)*
-    -   [ ] Enforce per-criterion Likert question count between 3 and 20 when activating.
+    -   [x] Enforce per-criterion Likert question count between 3 and 20 when activating.
     -   [x] Preserve maximum of 3 open-ended questions per template. *(no change needed; guard already exists)*
 -   [x] Introduce clear separation in service methods (or internal logic) for:
     -   [x] Draft saves (structurally valid but may violate activation business rules). *(set `intent: 'save_draft'` to relax weight/question validations and force status=Draft.)*
     -   [x] Activation paths (must pass all criteria/question rules).
--   [ ] Ensure that when “Save and activate” fails validation:
-    -   [ ] The template is saved as Draft where possible.
-    -   [ ] The response clearly indicates that the template remains Draft and lists the blocking issues.
--   [ ] Extend backend tests in `backend/tests/api/test_evaluation_templates.py` to cover:
-    -   [ ] Valid templates with multiple criteria within the limits.
-    -   [ ] Failure cases for invalid counts/weights.
-    -   [ ] Legacy three-criteria templates remaining valid and editable.
+-   [x] Ensure that when “Save and activate” fails validation:
+    -   [x] The template is saved as Draft where possible.
+    -   [x] The response clearly indicates that the template remains Draft and lists the blocking issues.
+-   [x] Extend backend tests in `backend/tests/api/test_evaluation_templates.py` to cover:
+    -   [x] Valid templates with multiple criteria within the limits.
+    -   [x] Failure cases for invalid counts/weights.
+    -   [ ] Legacy three-criteria templates remaining valid and editable. *(Existing draft-update test still exercises legacy templates; need a follow-up test that explicitly increases/decreases the count once backend update paths accept those changes.)*
 
 ### D. Question Required Flags, Limits, and Evaluator Enforcement
 
--   [ ] Update the Questions step UI to:
-    -   [ ] Show a “Required” toggle for each Likert question (default on).
-    -   [ ] Show a “Required” toggle for each open-ended question (default off).
-    -   [ ] Enforce 3–20 Likert questions per criterion and 0–3 open-ended questions per template.
-    -   [ ] Disable “Next” from the Questions step when any criterion has fewer than 3 Likert questions.
--   [ ] Provide a “Save as draft” action from the Questions step that:
-    -   [ ] Remains available even when question counts do not meet activation thresholds.
-    -   [ ] Still prevents structurally invalid data (e.g., dangling references).
--   [ ] Ensure the payload correctly round-trips `is_required` for all questions.
+-   [x] Update the Questions step UI to:
+    -   [x] Show a “Required” toggle for each Likert question (default on).
+    -   [x] Show a “Required” toggle for each open-ended question (default off).
+    -   [x] Enforce 3–20 Likert questions per criterion and 0–3 open-ended questions per template.
+    -   [x] Disable “Next” from the Questions step when any criterion has fewer than 3 Likert questions.
+-   [x] Provide a “Save as draft” action from the Questions step that:
+    -   [x] Remains available even when question counts do not meet activation thresholds.
+    -   [x] Still prevents structurally invalid data (e.g., dangling references).
+-   [x] Ensure the payload correctly round-trips `is_required` for all questions.
 -   [ ] Update evaluator submission logic to enforce `is_required`:
     -   [ ] Required Likert questions must have a selection.
     -   [ ] Required open-ended questions must have non-empty text.
     -   [ ] Errors are surfaced using existing backend error patterns and frontend banners/field messages.
+    -   _Status:_ Blocked until evaluator submission endpoints/SubmissionsService exist in this repo; no backend entry points currently implement submission handling to hook into.
 -   [ ] Add backend tests verifying required enforcement and question limits.
--   [ ] Add frontend tests exercising required flags in the wizard and evaluator flows.
+    -   _Status:_ Question limit tests exist for template creation, but `is_required` enforcement cannot be exercised until submission APIs are available.
+-   [x] Add frontend tests exercising required flags in the wizard and evaluator flows. *(Wizard tests added; evaluator flows still pending shared components work.)*
 
 ### E. Evaluator-Style Preview and Shared Components
 
--   [ ] Create shared question components (shadcn/ui + Tailwind) for:
-    -   [ ] A Likert question row (prompt + 4/5/7-point scale).
-    -   [ ] An open-ended question row (prompt + Textarea).
+-   [x] Create shared question components (shadcn/ui + Tailwind) for:
+    -   [x] A Likert question row (prompt + 4/5/7-point scale).
+    -   [x] An open-ended question row (prompt + Textarea).
 -   [ ] Use these shared components:
-    -   [ ] In evaluator forms (interactive).
-    -   [ ] In the wizard “Preview & confirm” step (read-only).
-    -   [ ] In `TemplatePreviewAndArchive` (read-only, from API data).
--   [ ] Implement grouping by criterion in preview:
-    -   [ ] Criterion sections showing title and weight.
-    -   [ ] All associated Likert questions and open-ended questions under each section (or open-ended in a dedicated section at the end).
--   [ ] Align Likert labels between preview and evaluator forms.
--   [ ] Add frontend tests verifying:
-    -   [ ] Correct number of scale options per question for 4-, 5-, and 7-point templates.
-    -   [ ] Required indicators appear in preview.
+    -   [ ] In evaluator forms (interactive). *(Blocked until evaluator-facing submission flows are introduced.)*
+    -   [x] In the wizard “Preview & confirm” step (read-only).
+    -   [x] In `TemplatePreviewAndArchive` (read-only, from API data).
+-   [x] Implement grouping by criterion in preview:
+    -   [x] Criterion sections showing title and weight.
+    -   [x] All associated Likert questions and open-ended questions under each section (or open-ended in a dedicated section at the end).
+-   [x] Align Likert labels between preview and evaluator forms. *(Adopted a standard scale: Strongly disagree → Strongly agree, with Neutral/Somewhat variants for 5- and 7-point ranges.)*
+-   [x] Add frontend tests verifying:
+    -   [x] Correct number of scale options per question for 4-, 5-, and 7-point templates.
+    -   [x] Required indicators appear in preview.
 
 ### F. Spec/Tasks Alignment and Documentation
 
--   [ ] Update `specs/006-faculty-evaluation-flow/spec.md` to:
-    -   [ ] Describe dynamic criteria (1–10) and weight rules.
-    -   [ ] Document question limits and required flags.
-    -   [ ] Clarify that the wizard is a dedicated page with a “Preview & confirm” step and explicit Draft vs Activate behavior.
--   [ ] Update `specs/006-faculty-evaluation-flow/tasks.md` to:
-    -   [ ] Add tasks for the new routes, validation, limits, required flags, preview, and evaluator enforcement.
-    -   [ ] Ensure tests are explicitly listed for backend and frontend behaviors introduced here.
--   [ ] Check related docs (`research.md`, `data-model.md`, `contracts/`) for references to “exactly three criteria” and update or annotate as needed.
+-   [x] Update `specs/006-faculty-evaluation-flow/spec.md` to:
+    -   [x] Describe dynamic criteria (1–10) and weight rules.
+    -   [x] Document question limits and required flags.
+    -   [x] Clarify that the wizard is a dedicated page with a “Preview & confirm” step and explicit Draft vs Activate behavior.
+-   [x] Update `specs/006-faculty-evaluation-flow/tasks.md` to:
+    -   [x] Add tasks for the new routes, validation, limits, required flags, preview, and evaluator enforcement.
+    -   [x] Ensure tests are explicitly listed for backend and frontend behaviors introduced here.
+-   [x] Check related docs (`research.md`, `data-model.md`, `contracts/`) for references to “exactly three criteria” and update or annotate as needed. *(Updated data model + plan references; no contract changes required.)*
 
 ### G. QA and Regression Safeguards
 
--   [ ] Run `make fmt`, `make ci`, `make test`, and `cd frontend && npm run build` after implementing this plan and before final review.
+-   [x] Run `make fmt`, `make ci`, `make test`, and `cd frontend && npm run build` after implementing this plan and before final review. *(Executed 2025-11-15; all commands succeeded.)*
 -   [ ] Perform manual QA:
     -   [ ] Creating templates with various numbers of criteria and questions, verifying Draft vs Active behavior.
     -   [ ] Editing existing templates and confirming that changes persist and activation rules apply.
     -   [ ] Using “Save as draft” from each step and confirming partial templates appear correctly in the list as Draft.
     -   [ ] Previewing templates from both the wizard and the templates list, confirming visual parity with evaluator forms.
     -   [ ] Completing evaluator flows that include required Likert and open-ended questions, confirming submission is blocked when required questions are empty.
+    -   _Status:_ Pending; requires running the full frontend/back-end stack locally. Not performed in this iteration.
 
 ---
 

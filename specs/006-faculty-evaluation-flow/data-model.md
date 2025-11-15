@@ -25,7 +25,7 @@ The evaluation lifecycle introduces relational entities that complement the exis
 | `created_at`/`updated_at` | DATETIME TZ | PST via `app.core.timezone` |
 
 **Rules**
-- Exactly three criteria per template (enforced via FK constraint + validation).
+- Between one and ten criteria per template (validated in service layer; FK relationships remain unchanged).
 - Transition matrix: `draft -> active` (validation pass), `active -> draft` (when editing), `active -> assigned` (when period attaches), `assigned -> active` (once all linked periods end), `active/draft -> archived` (if unassigned), `archived -> deleted` (after soft delete window or manual purge).
 
 ### 2. `evaluation_template_versions`
@@ -46,7 +46,7 @@ Stores immutable snapshots for auditing + preview share links.
 |-------|------|-------|
 | `id` | BIGINT PK |
 | `template_id` | BIGINT FK | On delete cascade |
-| `order_index` | TINYINT | 0–2 |
+| `order_index` | TINYINT | 0–9 (enforced via validation) |
 | `title` | VARCHAR(255) |
 | `description` | TEXT NULL |
 | `weight_pct` | DECIMAL(5,2) | Must total 100.00 per template |
@@ -65,8 +65,9 @@ Stores immutable snapshots for auditing + preview share links.
 | `order_index` | SMALLINT | Sequencing within criterion or tail section |
 
 **Validation**
-- At least three `likert` rows per criterion.
+- At least three and no more than twenty `likert` rows per criterion when activating.
 - Up to three `open_ended` rows per template; always appended after `likert` sections.
+- `is_required` defaults to `true` for `likert` questions and `false` for `open_ended` questions, but admins may toggle either way; evaluator submissions must respect the stored flag.
 
 ### 5. `evaluation_periods`
 
@@ -184,8 +185,8 @@ This ensures admins can see “X active, Y scheduled” and drill-down to refere
 
 ## Validation Summary
 
-- Exactly three criteria per template; total weight must equal 100.00.
-- At least three Likert questions per criterion; ≤3 open-ended overall.
+- Between one and ten criteria per template; total weight must equal 100.00.
+- Between three and twenty Likert questions per criterion (activation rule); ≤3 open-ended overall.
 - Template editing disabled when any `evaluation_period_templates.assigned_state IN ('scheduled','active')` unless admin unassigns from scheduled periods.
 - Period start must be ≥ now; end > start.
 - Evaluator tasks enforce unique constraint; submissions require a matching `evaluation_tasks` row with `status='pending' or 'started'`.
