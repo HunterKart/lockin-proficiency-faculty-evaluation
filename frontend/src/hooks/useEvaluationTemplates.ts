@@ -5,6 +5,7 @@ import {
   createTemplate,
   fetchTemplateDetail,
   listTemplates,
+  unarchiveTemplate,
   updateTemplate,
 } from '@/api/evaluations/templates'
 import type {
@@ -62,12 +63,24 @@ export function useTemplateMutations() {
     },
   })
 
+  const unarchiveMutation = useMutation({
+    mutationFn: ({ templateId }: { templateId: number }) => unarchiveTemplate(templateId),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({
+        queryKey: [...TEMPLATE_QUERY_KEY, 'detail', variables.templateId],
+      })
+    },
+  })
+
   return {
     createTemplate: createMutation.mutateAsync,
     updateTemplate: updateMutation.mutateAsync,
     archiveTemplate: archiveMutation.mutateAsync,
+    unarchiveTemplate: unarchiveMutation.mutateAsync,
     isSaving: createMutation.isPending || updateMutation.isPending,
     isArchiving: archiveMutation.isPending,
+    isUnarchiving: unarchiveMutation.isPending,
   }
 }
 

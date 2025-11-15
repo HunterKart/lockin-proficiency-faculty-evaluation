@@ -492,7 +492,8 @@ export function getEvaluationHandlers(): HttpHandler[] {
             { status: 404 },
           )
         }
-        if ((payload.confirmation_phrase ?? '').toUpperCase() !== 'ARCHIVE TEMPLATE') {
+        const targetPhrase = `${detail.code}-Archive-Confirm`
+        if ((payload.confirmation_phrase ?? '') !== targetPhrase) {
           return HttpResponse.json(
             {
               error: { code: 'TEMPLATE_ARCHIVE_CONFIRMATION_INVALID', message: 'Invalid phrase.' },
@@ -505,6 +506,25 @@ export function getEvaluationHandlers(): HttpHandler[] {
         return HttpResponse.text('', { status: 204 })
       },
     ),
+    http.post(`${API_BASE_URL}/evaluations/templates/:templateId/unarchive`, ({ params }) => {
+      const templateId = Number(params.templateId)
+      const detail = evaluationState.templates.find((template) => template.id === templateId)
+      if (!detail) {
+        return HttpResponse.json(
+          { error: { code: 'NOT_FOUND', message: 'Template missing' }, requestId: 'missing' },
+          { status: 404 },
+        )
+      }
+      if (detail.status !== 'archived') {
+        return HttpResponse.json(
+          { error: { code: 'TEMPLATE_LOCKED', message: 'Template not archived.' } },
+          { status: 409 },
+        )
+      }
+      detail.status = 'draft'
+      detail.updated_at = new Date().toISOString()
+      return HttpResponse.text('', { status: 204 })
+    }),
     http.get(`${API_BASE_URL}/evaluations/periods`, () =>
       HttpResponse.json({
         ...buildPagination(evaluationState.periods),

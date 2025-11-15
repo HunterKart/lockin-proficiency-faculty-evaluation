@@ -1,5 +1,10 @@
-import type { TemplateUpsertPayload } from '@/api/evaluations/templates'
-import { TemplateWizard } from '@/features/evaluations/admin/TemplateWizard'
+import { useRef } from 'react'
+
+import type { TemplateDetail, TemplateUpsertPayload } from '@/api/evaluations/templates'
+import {
+  TemplateWizard,
+  type TemplateWizardHandle,
+} from '@/features/evaluations/admin/TemplateWizard'
 import { useTemplateDetail } from '@/hooks/useEvaluationTemplates'
 import { Button } from '@/components/ui/button'
 
@@ -7,8 +12,11 @@ type TemplateWizardPageProps = {
   mode: 'create' | 'edit'
   templateId?: number | null
   isSubmitting?: boolean
-  onSubmit: (payload: TemplateUpsertPayload) => Promise<void> | void
+  onSubmit: (
+    payload: TemplateUpsertPayload,
+  ) => Promise<TemplateDetail | void> | TemplateDetail | void
   onCancel: () => void
+  lastSubmittedTemplate?: TemplateDetail | null
 }
 
 function TemplateWizardPage({
@@ -17,15 +25,27 @@ function TemplateWizardPage({
   isSubmitting = false,
   onSubmit,
   onCancel,
+  lastSubmittedTemplate,
 }: TemplateWizardPageProps) {
   const templateDetailQuery = useTemplateDetail(mode === 'edit' && templateId ? templateId : null)
+  const wizardRef = useRef<TemplateWizardHandle | null>(null)
 
   async function handleSubmit(payload: TemplateUpsertPayload) {
-    await onSubmit(payload)
+    return onSubmit(payload)
   }
 
   const isLoadingDetail = mode === 'edit' && templateId != null && templateDetailQuery.isLoading
   const loadError = templateDetailQuery.error as Error | null
+  const hydratedTemplate =
+    lastSubmittedTemplate ?? (mode === 'edit' ? (templateDetailQuery.data ?? null) : null)
+
+  function handleBackToTemplates() {
+    if (wizardRef.current) {
+      wizardRef.current.requestExit()
+      return
+    }
+    onCancel()
+  }
 
   return (
     <section className="space-y-6 rounded-3xl border border-border bg-background p-6 shadow-sm">
@@ -39,7 +59,7 @@ function TemplateWizardPage({
             Use the multi-step builder to configure criteria, questions, and preview before saving.
           </p>
         </div>
-        <Button variant="outline" type="button" onClick={onCancel}>
+        <Button variant="outline" type="button" onClick={handleBackToTemplates}>
           Back to templates
         </Button>
       </div>
@@ -64,8 +84,9 @@ function TemplateWizardPage({
 
       {mode === 'create' || (templateId && templateDetailQuery.data) ? (
         <TemplateWizard
+          ref={wizardRef}
           mode={mode}
-          initialTemplate={mode === 'edit' ? templateDetailQuery.data : undefined}
+          initialTemplate={hydratedTemplate ?? undefined}
           isSubmitting={isSubmitting}
           onSubmit={handleSubmit}
           onCancel={onCancel}

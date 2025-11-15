@@ -9,7 +9,7 @@ from uuid import uuid4
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import selectinload
 
-from app.core.timezone import now
+from app.core.timezone import ensure_timezone, now
 from app.models.evaluations import (
     AssignmentState,
     EvaluationPeriodTemplate,
@@ -28,7 +28,7 @@ from app.schemas.evaluations.templates import (
 )
 from app.services.evaluations.base import BaseEvaluationService
 
-ARCHIVE_CONFIRMATION_PHRASE = 'ARCHIVE TEMPLATE'
+ARCHIVE_CONFIRMATION_SUFFIX = 'ARCHIVE TEMPLATE'
 SOFT_DELETE_DAYS = 30
 WEIGHT_TARGET = Decimal('100.00')
 WEIGHT_TOLERANCE = Decimal('0.01')
@@ -59,6 +59,14 @@ class TemplateLockedError(TemplateError):
 
 class TemplateArchiveConfirmationError(TemplateError):
     """Raised when the typed archival confirmation phrase does not match."""
+
+    def __init__(self, expected_phrase: str) -> None:
+        super().__init__(expected_phrase)
+        self.expected_phrase = expected_phrase
+
+
+def build_archive_confirmation_phrase(template: EvaluationTemplate) -> str:
+    return f'{template.code}-Archive-Confirm'
 
 
 @dataclass(slots=True)
@@ -297,8 +305,9 @@ class TemplatesService(BaseEvaluationService):
         template = await self._get_template_for_update(university_id, template_id)
         if template is None:
             raise TemplateNotFoundError
-        if payload.confirmation_phrase != ARCHIVE_CONFIRMATION_PHRASE:
-            raise TemplateArchiveConfirmationError
+        expected_phrase = build_archive_confirmation_phrase(template)
+        if payload.confirmation_phrase.strip() != expected_phrase:
+            raise TemplateArchiveConfirmationError(expected_phrase)
         if template.status == TemplateStatus.ASSIGNED:
             raise TemplateLockedError('Assigned templates cannot be archived until released.')
         if template.status == TemplateStatus.ARCHIVED:
@@ -306,6 +315,29 @@ class TemplatesService(BaseEvaluationService):
         template.status = TemplateStatus.ARCHIVED
         template.soft_delete_expires_at = now() + timedelta(days=SOFT_DELETE_DAYS)
         template.locked_at = None
+        template.updated_by = user_id
+        self.session.add(template)
+        await self.session.commit()
+
+    async def unarchive_template(
+        self,
+        *,
+        university_id: int,
+        template_id: int,
+        user_id: int,
+    ) -> None:
+        template = await self._get_template_for_update(university_id, template_id)
+        if template is None:
+            raise TemplateNotFoundError
+        if template.status != TemplateStatus.ARCHIVED:
+            raise TemplateLockedError('Only archived templates can be unarchived.')
+        if template.soft_delete_expires_at is None:
+            raise TemplateLockedError('This template can no longer be unarchived.')
+        expires_at = ensure_timezone(template.soft_delete_expires_at)
+        if expires_at < now():
+            raise TemplateLockedError('This template can no longer be unarchived.')
+        template.status = TemplateStatus.DRAFT
+        template.soft_delete_expires_at = None
         template.updated_by = user_id
         self.session.add(template)
         await self.session.commit()
@@ -419,7 +451,7 @@ class TemplatesService(BaseEvaluationService):
                 if allow_partial:
                     activation_ready = False
                 else:
-                    raise TemplateValidationError('Question prompts cannot be empty.')
+                    raise TemplateValidationError('Question prompt is required.')
 
             model = TemplateQuestion(
                 type=question.type,

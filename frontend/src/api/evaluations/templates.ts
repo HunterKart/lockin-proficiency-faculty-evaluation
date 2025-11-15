@@ -137,3 +137,7 @@ export async function archiveTemplate(
     data: { confirmation_phrase: confirmationPhrase },
   })
 }
+
+export async function unarchiveTemplate(templateId: number): Promise<void> {
+  await apiClient.post(`/api/v1/evaluations/templates/${templateId}/unarchive`)
+}

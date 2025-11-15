@@ -89,6 +89,7 @@ Don’t
 -   ECharts for data viz; prioritize clarity and legibility.
 -   Provide loading/empty/error/success states; accessible labels/roles/keyboard nav.
 -   All interactive controls (buttons, links, checkboxes, toggles, select triggers) must show a pointer cursor; disabled states switch to not-allowed/default and keep the UI consistent.
+-   **Search bars:** keep typing responsive by debouncing filter/query updates (≈250–300 ms) and holding a local input state; only push router/query changes after the debounce or on Enter/blur so users don’t see rapid “blink” refreshes.
 
 ## Configuration & Security
 
@@ -159,4 +160,3 @@ Don’t
 
 
 ## Fine-Tuning Notes
-
