@@ -4,16 +4,15 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from fastapi import status
-from fastapi_users.password import PasswordHelper
-from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.models.evaluations import EvaluationTemplate, TemplateStatus
 from app.models.role import Role, RoleName
 from app.models.university import University
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from fastapi import status
+from fastapi_users.password import PasswordHelper
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 password_helper = PasswordHelper()
 ADMIN_PIN = '123456'

@@ -13,8 +13,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { cn } from '@/lib/utils'
-
 type DraftCriterion = {
   key: string
   id?: number
@@ -243,7 +241,7 @@ export function TemplateWizard({
       const payload = buildPayload()
       await onSubmit(payload)
       onOpenChange(false)
-    } catch (error) {
+    } catch {
       setFormError('Something went wrong while saving the template. Please try again.')
     }
   }

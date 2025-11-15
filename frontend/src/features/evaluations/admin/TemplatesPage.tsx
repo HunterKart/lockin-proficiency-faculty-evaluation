@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 
 import type {
-  TemplateDetail,
+  TemplateStatusFilter,
   TemplateSummary,
   TemplateUpsertPayload,
 } from '@/api/evaluations/templates'
@@ -9,11 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { TemplatePreviewAndArchive } from '@/features/evaluations/admin/TemplatePreviewAndArchive'
 import { TemplateWizard } from '@/features/evaluations/admin/TemplateWizard'
-import {
-  TemplateStatusFilter,
-  useEvaluationTemplates,
-  useTemplateDetail,
-} from '@/hooks/useEvaluationTemplates'
+import { useEvaluationTemplates, useTemplateDetail } from '@/hooks/useEvaluationTemplates'
 import { cn } from '@/lib/utils'
 
 const STATUS_TABS: { label: string; value: TemplateStatusFilter }[] = [

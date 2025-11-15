@@ -5,13 +5,12 @@ import {
   createTemplate,
   fetchTemplateDetail,
   listTemplates,
-  TemplateDetail,
-  TemplateListParams,
-  TemplateListResponse,
-  TemplateStatusFilter,
-  TemplateSummary,
-  TemplateUpsertPayload,
   updateTemplate,
+} from '@/api/evaluations/templates'
+import type {
+  TemplateListParams,
+  TemplateStatusFilter,
+  TemplateUpsertPayload,
 } from '@/api/evaluations/templates'
 
 const TEMPLATE_QUERY_KEY = ['evaluations', 'templates'] as const

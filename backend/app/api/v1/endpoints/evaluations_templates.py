@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
 from app.db.session import get_session
+from app.models.evaluations import IntendedEvaluator, TemplateStatus
 from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.evaluations.templates import (
@@ -32,7 +33,6 @@ from app.services.evaluations.templates import (
     TemplateValidationError,
     TemplateVersionConflict,
 )
-from app.models.evaluations import IntendedEvaluator, TemplateStatus
 
 router = APIRouter(prefix='/templates', tags=['Evaluation Templates'])
 
@@ -87,11 +87,13 @@ async def _ensure_admin_access(
 async def list_templates(
     request: Request,
     user: SessionUser,
-    status_filter: str = Query('all', alias='status'),
-    intended_evaluator: IntendedEvaluator | None = Query(None, alias='intended_evaluator'),
-    q: str | None = Query(None, max_length=120),
-    page: int = Query(1, ge=1),
-    page_size: int = Query(25, ge=10, le=100),
+    status_filter: Annotated[str, Query(alias='status')] = 'all',
+    intended_evaluator: Annotated[
+        IntendedEvaluator | None, Query(alias='intended_evaluator')
+    ] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=10, le=100)] = 25,
     service: TemplatesService = Depends(get_templates_service),  # noqa: B008
 ) -> TemplatePage | Response:
     access_denied = await _ensure_admin_access(request=request, user=user, service=service)
@@ -135,7 +137,7 @@ async def list_templates(
 async def create_template(
     request: Request,
     user: SessionUser,
-    payload: TemplateCreateRequest = Body(...),
+    payload: TemplateCreateRequest,
     service: TemplatesService = Depends(get_templates_service),  # noqa: B008
 ) -> TemplateRead | Response:
     access_denied = await _ensure_admin_access(request=request, user=user, service=service)
@@ -189,7 +191,7 @@ async def update_template(
     request: Request,
     user: SessionUser,
     template_id: int,
-    payload: TemplateUpdateRequest = Body(...),
+    payload: TemplateUpdateRequest,
     service: TemplatesService = Depends(get_templates_service),  # noqa: B008
 ) -> TemplateRead | Response:
     access_denied = await _ensure_admin_access(request=request, user=user, service=service)
@@ -239,7 +241,7 @@ async def archive_template(
     request: Request,
     user: SessionUser,
     template_id: int,
-    payload: TemplateArchiveRequest = Body(...),
+    payload: TemplateArchiveRequest,
     service: TemplatesService = Depends(get_templates_service),  # noqa: B008
 ) -> Response:
     access_denied = await _ensure_admin_access(request=request, user=user, service=service)
