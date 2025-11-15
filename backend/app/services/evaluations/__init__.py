@@ -7,33 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 
-
-@dataclass(slots=True)
-class BaseEvaluationService:
-    """Common dependency container for evaluation domain services."""
-
-    session: AsyncSession
-    settings: Settings
-
-
-class TemplatesService(BaseEvaluationService):
-    """Business logic for creating and managing evaluation templates."""
-
-    async def list_templates(self, *, status: str | None = None) -> list[Any]:
-        """Return templates filtered by lifecycle tab."""
-        raise NotImplementedError
-
-    async def create_template(self, payload: dict[str, Any]) -> Any:
-        """Persist a new template draft/active state per FR-002–FR-004."""
-        raise NotImplementedError
-
-    async def update_template(self, template_id: int, payload: dict[str, Any]) -> Any:
-        """Update a template with optimistic-locking + lifecycle transitions."""
-        raise NotImplementedError
-
-    async def archive_template(self, template_id: int, *, confirmed: bool) -> None:
-        """Archive a template by starting the soft-delete countdown."""
-        raise NotImplementedError
+from .base import BaseEvaluationService
+from .templates import TemplatesService
 
 
 class PeriodsService(BaseEvaluationService):
@@ -110,6 +85,7 @@ def build_evaluation_services(
 
 
 __all__ = [
+    'BaseEvaluationService',
     'EvaluationServices',
     'PeriodsService',
     'SubmissionsService',

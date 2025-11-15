@@ -1,0 +1,262 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+from fastapi import status
+from fastapi_users.password import PasswordHelper
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.evaluations import EvaluationTemplate, TemplateStatus
+from app.models.role import Role, RoleName
+from app.models.university import University
+from app.models.user import User, UserStatus
+from app.models.user_role import UserRole
+
+password_helper = PasswordHelper()
+ADMIN_PIN = '123456'
+
+
+def build_template_payload(name: str = 'Faculty Evaluation') -> dict[str, Any]:
+    criteria: list[dict[str, Any]] = []
+    weights = [45.0, 35.0, 20.0]
+    for idx, weight in enumerate(weights):
+        criteria.append(
+            {
+                'id': -(idx + 1),
+                'title': f'Criterion {idx + 1}',
+                'description': f'Focus area {idx + 1}',
+                'weight_pct': weight,
+                'order_index': idx,
+            }
+        )
+
+    questions: list[dict[str, Any]] = []
+    order_index = 0
+    for criterion in criteria:
+        for question_index in range(3):
+            questions.append(
+                {
+                    'id': -(order_index + 1) - 100,
+                    'criterion_id': criterion['id'],
+                    'type': 'likert',
+                    'prompt': f'{criterion["title"]} Q{question_index + 1}',
+                    'placeholder': None,
+                    'is_required': True,
+                    'order_index': order_index,
+                }
+            )
+            order_index += 1
+
+    questions.append(
+        {
+            'id': -999,
+            'criterion_id': None,
+            'type': 'open_ended',
+            'prompt': 'Additional feedback',
+            'placeholder': 'Share specifics to help faculty improve.',
+            'is_required': False,
+            'order_index': order_index,
+        }
+    )
+
+    return {
+        'name': name,
+        'intended_evaluator': 'student',
+        'likert_scale': '5_point',
+        'criteria': criteria,
+        'questions': questions,
+    }
+
+
+@dataclass(slots=True)
+class AdminContext:
+    user: User
+    university: University
+    password: str
+
+
+@pytest.fixture
+async def roles(db_session: AsyncSession) -> dict[RoleName, Role]:
+    mapping: dict[RoleName, Role] = {}
+    for role_name in RoleName:
+        record = Role(name=role_name.value)
+        db_session.add(record)
+        await db_session.flush()
+        mapping[role_name] = record
+    await db_session.commit()
+    return mapping
+
+
+@pytest.fixture
+async def admin_context(
+    db_session: AsyncSession,
+    university_factory,
+    roles: dict[RoleName, Role],
+) -> AdminContext:
+    university = await university_factory(name='Evaluation University')
+    password = 'SecurePass!2'
+    user = User(
+        university_id=university.id,
+        school_id='S-1100',
+        first_name='Ava',
+        last_name='Admin',
+        username='ava.admin',
+        email='ava.admin@example.edu',
+        hashed_password=password_helper.hash(password),
+        pin_hash=password_helper.hash(ADMIN_PIN),
+        status=UserStatus.ACTIVE,
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+    )
+    db_session.add(user)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=user.id, role_id=roles[RoleName.UNIVERSITY_ADMIN].id))
+    await db_session.commit()
+    await db_session.refresh(user)
+    return AdminContext(user=user, university=university, password=password)
+
+
+async def _login(api_client: AsyncClient, ctx: AdminContext) -> None:
+    response = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': ctx.user.email, 'password': ctx.password},
+    )
+    if response.status_code == status.HTTP_202_ACCEPTED:
+        challenge = response.json().get('pin_challenge_id')
+        verify = await api_client.post(
+            '/api/v1/auth/pin/verify',
+            json={'pin_challenge_id': challenge, 'pin': ADMIN_PIN},
+        )
+        assert verify.status_code == status.HTTP_200_OK
+        return
+
+    assert response.status_code == status.HTTP_200_OK
+
+
+@pytest.mark.asyncio
+async def test_list_templates_filters_by_status(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    evaluation_template_factory,
+) -> None:
+    await _login(api_client, admin_context)
+
+    active = await evaluation_template_factory(
+        university=admin_context.university,
+        status=TemplateStatus.ACTIVE,
+    )
+    draft = await evaluation_template_factory(
+        university=admin_context.university,
+        status=TemplateStatus.DRAFT,
+    )
+    await evaluation_template_factory(status=TemplateStatus.ACTIVE)
+
+    response = await api_client.get(
+        '/api/v1/evaluations/templates',
+        params={'status': 'active'},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['pagination']['total_items'] == 1
+    assert body['data'][0]['id'] == active.id
+
+    search = await api_client.get(
+        '/api/v1/evaluations/templates',
+        params={'q': draft.name},
+    )
+    assert search.status_code == status.HTTP_200_OK
+    search_body = search.json()
+    assert search_body['pagination']['total_items'] == 1
+    assert search_body['data'][0]['id'] == draft.id
+
+
+@pytest.mark.asyncio
+async def test_create_template_returns_active_when_valid(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await _login(api_client, admin_context)
+    payload = build_template_payload(name='Student Feedback Form')
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_201_CREATED
+    body = response.json()
+    assert body['status'] == 'active'
+    assert body['version'] == 1
+    assert len(body['criteria']) == 3
+    assert any(question['type'] == 'open_ended' for question in body['questions'])
+
+
+@pytest.mark.asyncio
+async def test_create_template_invalid_weights_returns_error(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await _login(api_client, admin_context)
+    payload = build_template_payload()
+    payload['criteria'][0]['weight_pct'] = 60
+    payload['criteria'][1]['weight_pct'] = 25
+    payload['criteria'][2]['weight_pct'] = 10
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_payload = response.json()
+    assert error_payload['error']['code'] == 'TEMPLATE_VALIDATION_ERROR'
+
+
+@pytest.mark.asyncio
+async def test_update_template_detects_version_conflict(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await _login(api_client, admin_context)
+    payload = build_template_payload(name='Faculty Pulse v1')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert created.status_code == status.HTTP_201_CREATED
+    template_id = created.json()['id']
+
+    update_payload = build_template_payload(name='Faculty Pulse v2')
+    update_payload['version'] = 0
+
+    conflict = await api_client.put(
+        f'/api/v1/evaluations/templates/{template_id}',
+        json=update_payload,
+    )
+    assert conflict.status_code == status.HTTP_409_CONFLICT
+    assert conflict.json()['error']['code'] == 'TEMPLATE_VERSION_CONFLICT'
+
+
+@pytest.mark.asyncio
+async def test_archive_template_requires_phrase(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await _login(api_client, admin_context)
+    payload = build_template_payload(name='Retiring Template')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    template_id = created.json()['id']
+
+    wrong = await api_client.request(
+        'DELETE',
+        f'/api/v1/evaluations/templates/{template_id}',
+        json={'confirmation_phrase': 'NOPE'},
+    )
+    assert wrong.status_code == status.HTTP_400_BAD_REQUEST
+    assert wrong.json()['error']['code'] == 'TEMPLATE_ARCHIVE_CONFIRMATION_INVALID'
+
+    ok = await api_client.request(
+        'DELETE',
+        f'/api/v1/evaluations/templates/{template_id}',
+        json={'confirmation_phrase': 'ARCHIVE TEMPLATE'},
+    )
+    assert ok.status_code == status.HTTP_204_NO_CONTENT
+
+    record = await db_session.get(EvaluationTemplate, template_id)
+    assert record is not None
+    assert record.status == TemplateStatus.ARCHIVED
+    assert record.soft_delete_expires_at is not None
