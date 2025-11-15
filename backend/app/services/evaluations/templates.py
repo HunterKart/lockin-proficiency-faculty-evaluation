@@ -1,0 +1,426 @@
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import timedelta
+from decimal import Decimal
+from typing import Iterable, Sequence
+from uuid import uuid4
+
+from sqlalchemy import case, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core.timezone import now
+from app.models.evaluations import (
+    AssignmentState,
+    EvaluationPeriodTemplate,
+    EvaluationTemplate,
+    EvaluationTemplateVersion,
+    IntendedEvaluator,
+    LikertScale,
+    QuestionType,
+    TemplateCriterion,
+    TemplateQuestion,
+    TemplateStatus,
+)
+from app.services.evaluations.base import BaseEvaluationService
+from app.schemas.evaluations.templates import (
+    TemplateArchiveRequest,
+    TemplateCreateRequest,
+    TemplateUpdateRequest,
+)
+
+ARCHIVE_CONFIRMATION_PHRASE = 'ARCHIVE TEMPLATE'
+SOFT_DELETE_DAYS = 30
+WEIGHT_TARGET = Decimal('100.00')
+WEIGHT_TOLERANCE = Decimal('0.01')
+MAX_OPEN_ENDED = 3
+
+
+class TemplateError(Exception):
+    """Base error for template operations."""
+
+
+class TemplateValidationError(TemplateError):
+    """Raised when the payload fails business validation rules."""
+
+
+class TemplateNotFoundError(TemplateError):
+    """Raised when a template cannot be located for the tenant."""
+
+
+class TemplateVersionConflict(TemplateError):
+    """Raised when optimistic-lock version checking fails."""
+
+
+class TemplateLockedError(TemplateError):
+    """Raised when lifecycle status prevents modifications."""
+
+
+class TemplateArchiveConfirmationError(TemplateError):
+    """Raised when the typed archival confirmation phrase does not match."""
+
+
+@dataclass(slots=True)
+class TemplateSummaryRow:
+    template: EvaluationTemplate
+    active_assignments: int
+    scheduled_assignments: int
+
+
+@dataclass(slots=True)
+class PaginationData:
+    page: int
+    page_size: int
+    total_items: int
+
+    @property
+    def total_pages(self) -> int:
+        if self.page_size <= 0 or self.total_items == 0:
+            return 0
+        return math.ceil(self.total_items / self.page_size)
+
+
+@dataclass(slots=True)
+class TemplateListResult:
+    items: list[TemplateSummaryRow]
+    pagination: PaginationData
+
+
+@dataclass(slots=True)
+class PreparedTemplateStructure:
+    criteria: list[TemplateCriterion]
+    questions: list[TemplateQuestion]
+    activation_ready: bool
+
+
+class TemplatesService(BaseEvaluationService):
+    """Business logic for listing and mutating evaluation templates."""
+
+    async def list_templates(
+        self,
+        *,
+        university_id: int,
+        status_filter: TemplateStatus | None,
+        intended: IntendedEvaluator | None,
+        search: str | None,
+        page: int,
+        page_size: int,
+    ) -> TemplateListResult:
+        page = max(1, page)
+        page_size = max(1, min(page_size, 100))
+        filters: list = [EvaluationTemplate.university_id == university_id]
+        if status_filter is not None:
+            filters.append(EvaluationTemplate.status == status_filter)
+        if intended is not None:
+            filters.append(EvaluationTemplate.intended_evaluator == intended)
+        if search:
+            norm = f'%{search.lower()}%'
+            filters.append(
+                or_(
+                    func.lower(EvaluationTemplate.name).like(norm),
+                    func.lower(EvaluationTemplate.code).like(norm),
+                )
+            )
+
+        total_stmt = select(func.count()).select_from(EvaluationTemplate).where(*filters)
+        total_items = await self.session.scalar(total_stmt) or 0
+
+        assignment_counts = (
+            select(
+                EvaluationPeriodTemplate.template_id.label('template_id'),
+                func.sum(
+                    case(
+                        (EvaluationPeriodTemplate.assigned_state == AssignmentState.ACTIVE, 1),
+                        else_=0,
+                    )
+                ).label('active_count'),
+                func.sum(
+                    case(
+                        (EvaluationPeriodTemplate.assigned_state == AssignmentState.SCHEDULED, 1),
+                        else_=0,
+                    )
+                ).label('scheduled_count'),
+            )
+            .group_by(EvaluationPeriodTemplate.template_id)
+            .subquery()
+        )
+
+        offset_value = (page - 1) * page_size
+        stmt = (
+            select(
+                EvaluationTemplate,
+                assignment_counts.c.active_count,
+                assignment_counts.c.scheduled_count,
+            )
+            .outerjoin(
+                assignment_counts,
+                assignment_counts.c.template_id == EvaluationTemplate.id,
+            )
+            .where(*filters)
+            .order_by(EvaluationTemplate.updated_at.desc())
+            .offset(offset_value)
+            .limit(page_size)
+        )
+
+        rows = await self.session.execute(stmt)
+        items = [
+            TemplateSummaryRow(
+                template=row[0],
+                active_assignments=int(row[1] or 0),
+                scheduled_assignments=int(row[2] or 0),
+            )
+            for row in rows.all()
+        ]
+
+        return TemplateListResult(
+            items=items,
+            pagination=PaginationData(page=page, page_size=page_size, total_items=total_items),
+        )
+
+    async def get_template(
+        self,
+        *,
+        university_id: int,
+        template_id: int,
+    ) -> EvaluationTemplate:
+        stmt = (
+            select(EvaluationTemplate)
+            .options(
+                selectinload(EvaluationTemplate.criteria),
+                selectinload(EvaluationTemplate.questions),
+            )
+            .where(
+                EvaluationTemplate.university_id == university_id,
+                EvaluationTemplate.id == template_id,
+            )
+        )
+        result = await self.session.execute(stmt)
+        template = result.scalar_one_or_none()
+        if template is None:
+            raise TemplateNotFoundError
+        return template
+
+    async def create_template(
+        self,
+        *,
+        university_id: int,
+        user_id: int,
+        payload: TemplateCreateRequest,
+    ) -> EvaluationTemplate:
+        structure = self._prepare_structure(payload)
+        template = EvaluationTemplate(
+            university_id=university_id,
+            code=self._generate_code(),
+            name=payload.name.strip(),
+            intended_evaluator=payload.intended_evaluator,
+            likert_scale=payload.likert_scale,
+            status=TemplateStatus.ACTIVE if structure.activation_ready else TemplateStatus.DRAFT,
+            version=1,
+            created_by=user_id,
+            updated_by=user_id,
+        )
+        template.criteria = structure.criteria
+        template.questions = structure.questions
+        self.session.add(template)
+        await self.session.flush()
+        await self._create_version_snapshot(template)
+        await self.session.commit()
+        return await self.get_template(university_id=university_id, template_id=template.id)
+
+    async def update_template(
+        self,
+        *,
+        university_id: int,
+        template_id: int,
+        user_id: int,
+        payload: TemplateUpdateRequest,
+    ) -> EvaluationTemplate:
+        template = await self._get_template_for_update(university_id, template_id)
+        if template is None:
+            raise TemplateNotFoundError
+        if template.status in {TemplateStatus.ASSIGNED, TemplateStatus.ARCHIVED}:
+            raise TemplateLockedError('Template edits are locked while assigned or archived.')
+        if template.version != payload.version:
+            raise TemplateVersionConflict
+
+        structure = self._prepare_structure(payload)
+        template.name = payload.name.strip()
+        template.intended_evaluator = payload.intended_evaluator
+        template.likert_scale = payload.likert_scale
+        template.status = (
+            TemplateStatus.ACTIVE if structure.activation_ready else TemplateStatus.DRAFT
+        )
+        template.version += 1
+        template.updated_by = user_id
+        template.criteria.clear()
+        template.questions.clear()
+        template.criteria.extend(structure.criteria)
+        template.questions.extend(structure.questions)
+        await self.session.flush()
+        await self._create_version_snapshot(template)
+        await self.session.commit()
+        return await self.get_template(university_id=university_id, template_id=template.id)
+
+    async def archive_template(
+        self,
+        *,
+        university_id: int,
+        template_id: int,
+        user_id: int,
+        payload: TemplateArchiveRequest,
+    ) -> None:
+        template = await self._get_template_for_update(university_id, template_id)
+        if template is None:
+            raise TemplateNotFoundError
+        if payload.confirmation_phrase != ARCHIVE_CONFIRMATION_PHRASE:
+            raise TemplateArchiveConfirmationError
+        if template.status == TemplateStatus.ASSIGNED:
+            raise TemplateLockedError('Assigned templates cannot be archived until released.')
+        if template.status == TemplateStatus.ARCHIVED:
+            return
+        template.status = TemplateStatus.ARCHIVED
+        template.soft_delete_expires_at = now() + timedelta(days=SOFT_DELETE_DAYS)
+        template.locked_at = None
+        template.updated_by = user_id
+        self.session.add(template)
+        await self.session.commit()
+
+    async def _get_template_for_update(
+        self,
+        university_id: int,
+        template_id: int,
+    ) -> EvaluationTemplate | None:
+        stmt = select(EvaluationTemplate).where(
+            EvaluationTemplate.university_id == university_id,
+            EvaluationTemplate.id == template_id,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def _create_version_snapshot(self, template: EvaluationTemplate) -> None:
+        payload = {
+            'name': template.name,
+            'intended_evaluator': template.intended_evaluator.value,
+            'likert_scale': template.likert_scale.value,
+            'criteria': [
+                {
+                    'id': criterion.id,
+                    'order_index': criterion.order_index,
+                    'title': criterion.title,
+                    'description': criterion.description,
+                    'weight_pct': float(criterion.weight_pct),
+                }
+                for criterion in template.criteria
+            ],
+            'questions': [
+                {
+                    'id': question.id,
+                    'criterion_id': question.criterion_id,
+                    'type': question.type.value,
+                    'prompt': question.prompt,
+                    'placeholder': question.placeholder,
+                    'is_required': question.is_required,
+                    'order_index': question.order_index,
+                }
+                for question in template.questions
+            ],
+        }
+        snapshot = EvaluationTemplateVersion(
+            template_id=template.id,
+            version_number=template.version,
+            payload=payload,
+        )
+        self.session.add(snapshot)
+        await self.session.flush()
+
+    def _prepare_structure(
+        self,
+        payload: TemplateCreateRequest | TemplateUpdateRequest,
+    ) -> PreparedTemplateStructure:
+        if len(payload.criteria) != 3:
+            raise TemplateValidationError('Exactly three criteria are required.')
+        total_weight = Decimal('0')
+        seen_orders: set[int] = set()
+        criterion_lookup: dict[int, TemplateCriterion] = {}
+        question_counts: dict[int, int] = {}
+        criteria: list[TemplateCriterion] = []
+
+        for idx, data in enumerate(payload.criteria):
+            if data.order_index in seen_orders:
+                raise TemplateValidationError('Criterion order_index values must be unique.')
+            seen_orders.add(data.order_index)
+
+            weight = Decimal(str(data.weight_pct))
+            if weight <= 0:
+                raise TemplateValidationError('Criterion weight must be greater than zero.')
+            total_weight += weight
+
+            criterion = TemplateCriterion(
+                order_index=data.order_index,
+                title=data.title.strip(),
+                description=(data.description or '').strip() or None,
+                weight_pct=float(weight.quantize(Decimal('0.01'))),
+            )
+            criteria.append(criterion)
+            key = data.id if data.id is not None else -(idx + 1)
+            criterion_lookup[key] = criterion
+            question_counts[key] = 0
+
+        if abs(total_weight - WEIGHT_TARGET) > WEIGHT_TOLERANCE:
+            raise TemplateValidationError('Criterion weights must total 100%.')
+
+        questions: list[TemplateQuestion] = []
+        seen_question_orders: set[int] = set()
+        open_ended_count = 0
+        activation_ready = True
+
+        for question in payload.questions:
+            if question.order_index in seen_question_orders:
+                raise TemplateValidationError('Question order_index values must be unique.')
+            seen_question_orders.add(question.order_index)
+
+            normalized_prompt = question.prompt.strip()
+            if not normalized_prompt:
+                raise TemplateValidationError('Question prompts cannot be empty.')
+
+            model = TemplateQuestion(
+                type=question.type,
+                prompt=normalized_prompt,
+                placeholder=(question.placeholder or '').strip() or None,
+                is_required=question.is_required,
+                order_index=question.order_index,
+            )
+
+            if question.type == QuestionType.LIKERT:
+                if question.criterion_id is None:
+                    raise TemplateValidationError('Likert questions must reference a criterion.')
+                criterion = criterion_lookup.get(question.criterion_id)
+                if criterion is None:
+                    raise TemplateValidationError('Invalid criterion reference for question.')
+                model.criterion = criterion
+                question_counts[question.criterion_id] = (
+                    question_counts.get(question.criterion_id, 0) + 1
+                )
+            else:
+                open_ended_count += 1
+                model.criterion = None
+
+            questions.append(model)
+
+        if open_ended_count > MAX_OPEN_ENDED:
+            raise TemplateValidationError('Open-ended questions cannot exceed three entries.')
+
+        for count in question_counts.values():
+            if count < 3:
+                activation_ready = False
+
+        return PreparedTemplateStructure(
+            criteria=sorted(criteria, key=lambda item: item.order_index),
+            questions=sorted(questions, key=lambda item: item.order_index),
+            activation_ready=activation_ready,
+        )
+
+    def _generate_code(self) -> str:
+        return f'TPL-{uuid4().hex[:6].upper()}'

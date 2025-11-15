@@ -60,21 +60,21 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 
 ### Tests for User Story 1
 
-- [ ] T012 [P] [US1] Add pytest API tests for template listing, creation, update, and archival in `backend/tests/api/test_evaluation_templates.py`
-- [ ] T013 [P] [US1] Add frontend Vitest + MSW tests for template tabs (Draft/Active/Assigned/Archived) and wizard flow in `frontend/src/test/evaluations/test_template_wizard.tsx`
+- [X] T012 [P] [US1] Add pytest API tests for template listing, creation, update, and archival in `backend/tests/api/test_evaluation_templates.py`
+- [X] T013 [P] [US1] Add frontend Vitest + MSW tests for template tabs (Draft/Active/Assigned/Archived) and wizard flow in `frontend/src/test/evaluations/test_template_wizard.tsx`
 
 ### Implementation for User Story 1
 
-- [ ] T014 [P] [US1] Implement evaluation template CRUD service methods (create, update with validation, archive with soft-delete window) in `backend/app/services/evaluations/templates.py` (implements FR-002–FR-007)
-- [ ] T015 [P] [US1] Implement evaluation template list/detail/create/update/archive endpoints according to `contracts/templates.yaml` in `backend/app/api/v1/endpoints/evaluations_templates.py` (implements FR-001–FR-008)
-- [ ] T016 [US1] Implement optimistic-locking and lifecycle checks (draft/active/assigned/archived) for templates in `backend/app/services/evaluations/templates.py` (supports FR-005–FR-008, FR-025)
-- [ ] T017 [US1] Implement typed-phrase archival check and 30-day soft-delete behavior for templates in `backend/app/services/evaluations/templates.py` (implements archival behavior in FR-007)
-- [ ] T018 [US1] Add serialization schemas for templates, criteria, and questions aligned to OpenAPI contracts in `backend/app/schemas/evaluations/templates.py`
-- [ ] T019 [P] [US1] Implement admin Evaluation Form page layout with tabbed template listing and metadata columns using shadcn/ui and Tailwind in `frontend/src/features/evaluations/admin/TemplatesPage.tsx`
-- [ ] T020 [P] [US1] Implement multi-step template wizard UI (metadata, criteria/weights, questions, preview, confirm) using shadcn/ui components in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
-- [ ] T021 [US1] Implement template data hooks (`useEvaluationTemplates`, create/update/archive mutations) backed by Axios + TanStack Query in `frontend/src/hooks/useEvaluationTemplates.ts`
-- [ ] T022 [US1] Implement template preview modal and archival confirmation dialog in `frontend/src/features/evaluations/admin/TemplatePreviewAndArchive.tsx`
-- [ ] T023 [US1] Ensure client-side validations (three criteria, weights sum to 100, question counts) mirror backend rules and surface inline errors in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+- [X] T014 [P] [US1] Implement evaluation template CRUD service methods (create, update with validation, archive with soft-delete window) in `backend/app/services/evaluations/templates.py` (implements FR-002–FR-007)
+- [X] T015 [P] [US1] Implement evaluation template list/detail/create/update/archive endpoints according to `contracts/templates.yaml` in `backend/app/api/v1/endpoints/evaluations_templates.py` (implements FR-001–FR-008)
+- [X] T016 [US1] Implement optimistic-locking and lifecycle checks (draft/active/assigned/archived) for templates in `backend/app/services/evaluations/templates.py` (supports FR-005–FR-008, FR-025)
+- [X] T017 [US1] Implement typed-phrase archival check and 30-day soft-delete behavior for templates in `backend/app/services/evaluations/templates.py` (implements archival behavior in FR-007)
+- [X] T018 [US1] Add serialization schemas for templates, criteria, and questions aligned to OpenAPI contracts in `backend/app/schemas/evaluations/templates.py`
+- [X] T019 [P] [US1] Implement admin Evaluation Form page layout with tabbed template listing and metadata columns using shadcn/ui and Tailwind in `frontend/src/features/evaluations/admin/TemplatesPage.tsx`
+- [X] T020 [P] [US1] Implement multi-step template wizard UI (metadata, criteria/weights, questions, preview, confirm) using shadcn/ui components in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+- [X] T021 [US1] Implement template data hooks (`useEvaluationTemplates`, create/update/archive mutations) backed by Axios + TanStack Query in `frontend/src/hooks/useEvaluationTemplates.ts`
+- [X] T022 [US1] Implement template preview modal and archival confirmation dialog in `frontend/src/features/evaluations/admin/TemplatePreviewAndArchive.tsx`
+- [X] T023 [US1] Ensure client-side validations (three criteria, weights sum to 100, question counts) mirror backend rules and surface inline errors in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
 
 **Checkpoint**: User Story 1 fully functional and independently testable (backend + frontend).
 
