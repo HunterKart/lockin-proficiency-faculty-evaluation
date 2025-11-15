@@ -4,11 +4,9 @@ import math
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
-from typing import Iterable, Sequence
 from uuid import uuid4
 
 from sqlalchemy import case, func, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.timezone import now
@@ -18,18 +16,17 @@ from app.models.evaluations import (
     EvaluationTemplate,
     EvaluationTemplateVersion,
     IntendedEvaluator,
-    LikertScale,
     QuestionType,
     TemplateCriterion,
     TemplateQuestion,
     TemplateStatus,
 )
-from app.services.evaluations.base import BaseEvaluationService
 from app.schemas.evaluations.templates import (
     TemplateArchiveRequest,
     TemplateCreateRequest,
     TemplateUpdateRequest,
 )
+from app.services.evaluations.base import BaseEvaluationService
 
 ARCHIVE_CONFIRMATION_PHRASE = 'ARCHIVE TEMPLATE'
 SOFT_DELETE_DAYS = 30
