@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -388,7 +389,8 @@ async def test_archive_template_requires_phrase(
     await _login(api_client, admin_context)
     payload = build_template_payload(name='Retiring Template')
     created = await api_client.post('/api/v1/evaluations/templates', json=payload)
-    template_id = created.json()['id']
+    created_body = created.json()
+    template_id = created_body['id']
 
     wrong = await api_client.request(
         'DELETE',
@@ -398,10 +400,12 @@ async def test_archive_template_requires_phrase(
     assert wrong.status_code == status.HTTP_400_BAD_REQUEST
     assert wrong.json()['error']['code'] == 'TEMPLATE_ARCHIVE_CONFIRMATION_INVALID'
 
+    expected_phrase = f'{created_body["code"]}-Archive-Confirm'
+
     ok = await api_client.request(
         'DELETE',
         f'/api/v1/evaluations/templates/{template_id}',
-        json={'confirmation_phrase': 'ARCHIVE TEMPLATE'},
+        json={'confirmation_phrase': expected_phrase},
     )
     assert ok.status_code == status.HTTP_204_NO_CONTENT
 
@@ -409,3 +413,64 @@ async def test_archive_template_requires_phrase(
     assert record is not None
     assert record.status == TemplateStatus.ARCHIVED
     assert record.soft_delete_expires_at is not None
+
+
+@pytest.mark.asyncio
+async def test_unarchive_template_returns_to_draft(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await _login(api_client, admin_context)
+    payload = build_template_payload(name='Retiring Template')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    created_body = created.json()
+    template_id = created_body['id']
+    phrase = f'{created_body["code"]}-Archive-Confirm'
+
+    archive_response = await api_client.request(
+        'DELETE',
+        f'/api/v1/evaluations/templates/{template_id}',
+        json={'confirmation_phrase': phrase},
+    )
+    assert archive_response.status_code == status.HTTP_204_NO_CONTENT
+
+    response = await api_client.post(f'/api/v1/evaluations/templates/{template_id}/unarchive')
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+
+    record = await db_session.get(EvaluationTemplate, template_id)
+    assert record is not None
+    assert record.status == TemplateStatus.DRAFT
+    assert record.soft_delete_expires_at is None
+
+
+@pytest.mark.asyncio
+async def test_unarchive_template_respects_soft_delete_window(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await _login(api_client, admin_context)
+    payload = build_template_payload(name='Expired Archive')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    created_body = created.json()
+    template_id = created_body['id']
+    phrase = f'{created_body["code"]}-Archive-Confirm'
+
+    archive_response = await api_client.request(
+        'DELETE',
+        f'/api/v1/evaluations/templates/{template_id}',
+        json={'confirmation_phrase': phrase},
+    )
+    assert archive_response.status_code == status.HTTP_204_NO_CONTENT
+
+    record = await db_session.get(EvaluationTemplate, template_id)
+    assert record is not None
+    assert record.soft_delete_expires_at is not None
+    record.soft_delete_expires_at = record.soft_delete_expires_at - timedelta(days=40)
+    await db_session.commit()
+
+    response = await api_client.post(f'/api/v1/evaluations/templates/{template_id}/unarchive')
+    assert response.status_code == status.HTTP_409_CONFLICT
+    body = response.json()
+    assert body['error']['code'] == 'TEMPLATE_LOCKED'

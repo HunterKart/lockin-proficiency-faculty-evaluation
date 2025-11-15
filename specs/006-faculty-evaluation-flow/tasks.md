@@ -75,6 +75,9 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 - [X] T021 [US1] Implement template data hooks (`useEvaluationTemplates`, create/update/archive mutations) backed by Axios + TanStack Query in `frontend/src/hooks/useEvaluationTemplates.ts`
 - [X] T022 [US1] Implement template preview modal and archival confirmation dialog in `frontend/src/features/evaluations/admin/TemplatePreviewAndArchive.tsx`
 - [X] T023 [US1] Ensure client-side validations (1–10 criteria counts, weights sum to 100, per-criterion Likert minimums/maximums, open-ended caps) mirror backend rules and surface inline errors in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+- [x] T083 [US1] Improve template wizard validation UX by replaying backend validation messages per-step, keeping the wizard open when activation blockers occur, and rendering the blockers panel in `frontend/src/features/evaluations/admin/TemplateWizard.tsx` plus related hooks/routes.
+- [x] T081 [US1] Implement template unarchive service + endpoint + tests (dynamic confirmation messaging, soft-delete window enforcement) in `backend/app/services/evaluations/templates.py`, `backend/app/api/v1/endpoints/evaluations_templates.py`, and `backend/tests/api/test_evaluation_templates.py`
+- [x] T082 [US1] Add frontend unarchive UX (list action, confirmation dialog, TanStack Query mutation, MSW/Vitest coverage) in `frontend/src/features/evaluations/admin/TemplatesPage.tsx`, `frontend/src/features/evaluations/admin/TemplatePreviewAndArchive.tsx`, `frontend/src/hooks/useEvaluationTemplates.ts`, `frontend/src/api/evaluations/templates.ts`, and `frontend/src/test/evaluations/template-preview-and-archive.test.tsx`
 - [X] T073 [US1] Update `specs/006-faculty-evaluation-flow/spec.md` and related docs to describe dynamic criteria counts, question limits, Save as draft per step, and evaluator-style preview expectations
 - [X] T074 [US1] Create shared evaluator question components (Likert + open-ended) and reuse them in the wizard preview and template preview modal in `frontend/src/features/evaluations/components/*` and `frontend/src/features/evaluations/admin/*`
 - [X] T075 [US1] Add frontend tests covering preview scale counts, required indicators, and wizard question-limit gating in `frontend/src/test/evaluations/template-wizard.test.tsx`
@@ -227,7 +230,7 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 - [ ] T065 [P] Review and refine evaluation-related error responses to ensure requestId inclusion and user-safe messaging in `backend/app/api/v1/endpoints/evaluations_*.py`
 - [ ] T066 [P] Add or update feature documentation for admin and evaluator flows in `docs/evaluations/README.md`
 - [ ] T067 [P] Optimize key evaluation queries (templates, tasks, history) to avoid N+1 issues using eager loading where appropriate in `backend/app/services/evaluations/*.py`
-- [ ] T068 Run full CI (`make ci`) and resolve any evaluation-related lint/type/test issues in the repository root
+- [X] T068 Run full CI (`make ci`) and resolve any evaluation-related lint/type/test issues in the repository root (baseline run after US1 template wizard adjustments)
 
 - [ ] T077 [P] Design and document a load/performance test scenario for evaluation submissions and assignment saves that validates SC-001–SC-003 in `docs/evaluations/performance-testing.md`
 - [ ] T078 [P] Define a UX validation checklist for evaluation flows (history correctness, trust in anonymity, completion times) that maps to SC-004–SC-005 and SC-009 in `docs/evaluations/ux-validation.md`

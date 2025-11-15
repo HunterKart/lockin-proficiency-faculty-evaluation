@@ -72,6 +72,13 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 -   When introducing new primitives, extend or compose existing shadcn/ui components so these cursor and focus behaviors stay consistent without per-screen overrides.
 -   Design interactive flows to reduce friction, not amplify it: provide light-touch affordances (e.g., “Do not show this again” for repeated warnings) and avoid over-engineering controls that slow users down.
 
+#### **Search & Filtering Interactions**
+
+-   Apply optimistic filtering only after short inactivity windows to avoid “blink” refreshes. Search bars must maintain a local input value and debounce network/filter updates by ~250–300 ms so each keystroke doesn’t hammer rerenders or requests.
+-   Keep input state synced with router/query params so deep links and back/forward navigation honor the last filter value; when the canonical value changes externally, mirror it back into the input without skipping the debounce.
+-   Pair search inputs with clear placeholders (“Search by name or code”) and always show the current filter criteria in accompanying chips/tabs so users know what’s applied.
+-   Avoid instantaneous navigation during typing—only commit filters on debounce, blur, or explicit action (e.g., pressing Enter). For very expensive searches, consider showing a subtle “Searching…” indicator after the debounce fires.
+
 #### **Accessibility**
 
 -   Ensure semantic roles, labels, and keyboard navigation for all interactive elements.

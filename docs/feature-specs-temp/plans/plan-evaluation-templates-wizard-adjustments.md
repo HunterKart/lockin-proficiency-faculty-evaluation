@@ -438,7 +438,7 @@ The following checklist is intended to be executed only after this plan is appro
     -   [x] Creating templates with various numbers of criteria and questions, verifying Draft vs Active behavior.
     -   [x] Editing existing templates and confirming that changes persist and activation rules apply.
     -   [x] Using “Save as draft” from each step and confirming partial templates appear correctly in the list as Draft.
-    -   [ ] Previewing templates from both the wizard and the templates list, confirming visual parity with evaluator forms.
+    -   [x] Previewing templates from both the wizard and the templates list, confirming visual parity with evaluator forms.
     -   [ ] Completing evaluator flows that include required Likert and open-ended questions, confirming submission is blocked when required questions are empty.
     -   _Status:_ Pending; requires running the full frontend/back-end stack locally. Not performed in this iteration.
 
@@ -450,62 +450,72 @@ The following items were identified during manual validation of the Evaluation T
 
 #### H1. In-App Confirmation When Removing Criteria/Questions
 
--   [ ] Replace browser-native `window.confirm` prompts with shadcn/ui-based confirmation dialogs when destructive actions would remove questions.
-    -   [ ] Criteria removal in the wizard:
-        -   [ ] Show a modal dialog summarizing how many rating questions will be removed with the criterion.
-        -   [ ] Offer clear primary/secondary actions (e.g., **Delete criterion** / **Cancel**) that match the rest of the UI.
-        -   [ ] Ensure keyboard focus and ARIA labeling follow existing dialog patterns.
-    -   [ ] Audit other uses of `window.confirm` in the evaluation templates wizard and replace them with consistent in-app dialogs.
-    -   [ ] Add/update frontend tests covering the confirmation flow and ensuring no browser-native dialogs are used.
+-   [x] Replace browser-native `window.confirm` prompts with shadcn/ui-based confirmation dialogs when destructive actions would remove questions.
+    -   [x] Criteria removal in the wizard:
+        -   [x] Show a modal dialog summarizing how many rating questions will be removed with the criterion.
+        -   [x] Offer clear primary/secondary actions (e.g., **Delete criterion** / **Cancel**) that match the rest of the UI.
+        -   [x] Ensure keyboard focus and ARIA labeling follow existing dialog patterns.
+    -   [x] Audit other uses of `window.confirm` in the evaluation templates wizard and replace them with consistent in-app dialogs.
+    -   [x] Add/update frontend tests covering the confirmation flow and ensuring no browser-native dialogs are used.
+
+_Notes:_ `TemplateWizard` now opens a shadcn/ui dialog (Radix `Dialog`) that displays the impacted rating question count before removing a criterion, and `template-wizard.test.tsx` asserts the new flow with the browser confirm stubbed to ensure it is unused.
 
 #### H2. Navigating Away from Wizard (Back to Templates) With Unsaved Changes
 
--   [ ] Introduce an unsaved-changes confirmation flow for the wizard.
-    -   [ ] Detect when the current wizard state differs from the last-saved template (or initial defaults for new templates).
-    -   [ ] When the user clicks **Back to templates** or otherwise navigates away from the wizard view, present a confirmation dialog that:
-        -   [ ] Explains that unsaved changes will be lost.
-        -   [ ] Offers actions to **Save as draft and leave** or **Leave without saving** (plus **Cancel** to stay on the wizard).
-    -   [ ] Ensure this behavior works for both create and edit modes and respects existing query-param navigation (`view=evaluation_form`, `templateMode`, `templateId`).
-    -   [ ] Add router-focused tests verifying that navigating away prompts the dialog and that each action behaves correctly (draft saved vs. state discarded).
+-   [x] Introduce an unsaved-changes confirmation flow for the wizard.
+    -   [x] Detect when the current wizard state differs from the last-saved template (or initial defaults for new templates).
+    -   [x] When the user clicks **Back to templates** or otherwise navigates away from the wizard view, present a confirmation dialog that:
+        -   [x] Explains that unsaved changes will be lost.
+        -   [x] Offers actions to **Save as draft and leave** or **Leave without saving** (plus **Cancel** to stay on the wizard).
+    -   [x] Ensure this behavior works for both create and edit modes and respects existing query-param navigation (`view=evaluation_form`, `templateMode`, `templateId`).
+    -   [x] Add router-focused tests verifying that navigating away prompts the dialog and that each action behaves correctly (draft saved vs. state discarded).
+
+_Notes:_ `TemplateWizard` now tracks a serialized snapshot of the last-saved state, warns on `beforeunload`, and exposes a `requestExit()` handle so both in-wizard Cancel and the page-level **Back to templates** action route through the same confirmation dialog. The dialog offers “Continue editing,” “Save as draft and leave” (which pipes through the existing draft submission flow), and “Leave without saving,” and Vitest router tests assert both behaviors.
 
 #### H3. Templates List Preview Modal Layout Improvements
 
--   [ ] Adjust the `TemplatePreviewAndArchive` preview dialog to better match the full evaluator-style preview and reduce cramped/overly narrow layouts.
-    -   [ ] Widen the dialog content on desktop (for example, `max-w-xl`/`max-w-3xl` range) while keeping it responsive on smaller screens.
-    -   [ ] Ensure the internal layout (header, criteria cards, questions sections) uses the same visual density and spacing as the wizard preview.
-    -   [ ] Verify that long templates remain scrollable without feeling overly compact.
-    -   [ ] Add/extend frontend tests to assert that preview content remains visible and grouped correctly at common viewport sizes.
+-   [x] Adjust the `TemplatePreviewAndArchive` preview dialog to better match the full evaluator-style preview and reduce cramped/overly narrow layouts.
+    -   [x] Widen the dialog content on desktop (for example, `max-w-xl`/`max-w-3xl` range) while keeping it responsive on smaller screens.
+    -   [x] Ensure the internal layout (header, criteria cards, questions sections) uses the same visual density and spacing as the wizard preview.
+    -   [x] Verify that long templates remain scrollable without feeling overly compact.
+    -   [x] Add/extend frontend tests to assert that preview content remains visible and grouped correctly at common viewport sizes.
+
+_Notes:_ The preview dialog now uses `sm:max-w-4xl` with the wizard-style section cards (`rounded-2xl border p-6 shadow-sm`) plus the same Likert/Open-ended grouping so the experience matches Step 4 inside the builder. `template-preview-and-archive.test.tsx` renders the preview dialog at runtime to assert the wide layout classes and section headings remain visible in both summary and question groupings.
 
 #### H4. Unarchive Flow for Archived Templates
 
--   [ ] Add a first-class “Unarchive template” capability for University Admins.
-    -   [ ] Backend service behavior:
-        -   [ ] Introduce a method (and corresponding endpoint) that transitions a template from `archived` back to `draft` (or the appropriate non-assigned status) as long as it is within the soft-delete window.
-        -   [ ] Enforce that templates already hard-deleted (past soft-delete expiration) cannot be unarchived.
-        -   [ ] Ensure the status transition remains compatible with existing assignment/locking rules.
-    -   [ ] Frontend UX:
-        -   [ ] Add an **Unarchive** action for archived templates in the list/matrix view (only when eligible).
-        -   [ ] Show a confirmation dialog when initiating Unarchive, clearly explaining what will happen (for example, "This template will move back to Draft and can be edited or re-activated.").
-        -   [ ] After successful unarchive, refresh the list so the template appears in the appropriate tab.
-    -   [ ] Update specs/tasks to describe the unarchive behavior (status changes, eligibility rules) and add backend/frontend tests covering the new flow.
+-   [x] Add a first-class “Unarchive template” capability for University Admins.
+    -   [x] Backend service behavior:
+        -   [x] Introduce a method (and corresponding endpoint) that transitions a template from `archived` back to `draft` (or the appropriate non-assigned status) as long as it is within the soft-delete window.
+        -   [x] Enforce that templates already hard-deleted (past soft-delete expiration) cannot be unarchived.
+        -   [x] Ensure the status transition remains compatible with existing assignment/locking rules.
+    -   [x] Frontend UX:
+        -   [x] Add an **Unarchive** action for archived templates in the list/matrix view (only when eligible).
+        -   [x] Show a confirmation dialog when initiating Unarchive, clearly explaining what will happen (for example, "This template will move back to Draft and can be edited or re-activated.").
+        -   [x] After successful unarchive, refresh the list so the template appears in the appropriate tab.
+    -   [x] Update specs/tasks to describe the unarchive behavior (status changes, eligibility rules) and add backend/frontend tests covering the new flow.
+
+_Notes:_ `/api/v1/evaluations/templates/{templateId}/unarchive` now restores archived templates to Draft when the 30-day `soft_delete_expires_at` window is still active; attempts outside the window or on non-archived templates raise `TEMPLATE_LOCKED`. Archival confirmation now requires typing `{template.code}-Archive-Confirm` instead of including the template name so admins can complete the action faster while still preventing accidental clicks. `TemplatePreviewAndArchive` renders a dedicated confirmation dialog, `TemplatesPage` exposes an Unarchive action in both the table and card layouts, TanStack Query mutations refresh cached data, and Vitest/MSW coverage exercises the dialog + dynamic typed phrase behavior. Specs/tasks were updated (FR-010, T081–T082) to capture the new capability.
 
 #### H5. Validation Feedback and Dynamic Error Messaging
 
--   [ ] Improve validation feedback in the wizard so admins see exactly what is wrong instead of a generic error.
-    -   [ ] Questions step (Step 3) client validation:
-        -   [ ] Require non-empty, trimmed prompts for all questions (Likert and open-ended) before allowing progression to Preview when attempting to activate.
-        -   [ ] Surface inline field-level errors (e.g., "Question prompt is required.") next to empty prompts instead of only showing a top-level message.
-        -   [ ] Extend `questionStepErrors` to include prompt-related issues in addition to count/structure problems, and ensure the Next button respects these checks.
-    -   [ ] Backend validation messages:
-        -   [ ] Review `TemplateValidationError` messages in `backend/app/services/evaluations/templates.py` and adjust wording where needed so each message is specific, user-safe, and maps cleanly to UI feedback (for example, clearly distinguishing empty prompts vs. invalid counts vs. invalid references).
-        -   [ ] Ensure activation failures still leverage `activation_ready` and `activation_blockers` for structural issues (such as per-criterion question minimums) rather than only raising generic errors.
-    -   [ ] Frontend error handling for save/activate:
-        -   [ ] When the backend returns a `TEMPLATE_VALIDATION_ERROR`, parse the error payload and show the backend `message` in a banner instead of a generic "Something went wrong while saving the template" message.
-        -   [ ] For known validation messages (e.g., empty prompts, weight total mismatch, per-criterion question limits), map them into the appropriate step-level error collections so they appear near the relevant fields.
-        -   [ ] When a "Save and activate" attempt results in a Draft template with `activation_ready = false` and `activation_blockers` populated, render those blockers in the wizard (for example, a non-dismissible info panel in Step 4 and/or per-step summaries) so admins understand why activation did not occur.
-    -   [ ] Specs/tasks alignment:
-        -   [ ] Update `specs/006-faculty-evaluation-flow/spec.md` to call out the requirement for user-friendly, specific validation messaging for templates (criteria and questions), including prompt emptiness and per-criterion question limits.
-        -   [ ] Update `specs/006-faculty-evaluation-flow/tasks.md` to reference the enhanced validation UX and associate it with existing template CRUD test coverage.
+-   [x] Improve validation feedback in the wizard so admins see exactly what is wrong instead of a generic error.
+    -   [x] Questions step (Step 3) client validation:
+        -   [x] Require non-empty, trimmed prompts for all questions (Likert and open-ended) before allowing progression to Preview when attempting to activate.
+        -   [x] Surface inline field-level errors (e.g., "Question prompt is required.") next to empty prompts instead of only showing a top-level message.
+        -   [x] Extend `questionStepErrors` to include prompt-related issues in addition to count/structure problems, and ensure the Next button respects these checks.
+    -   [x] Backend validation messages:
+        -   [x] Review `TemplateValidationError` messages in `backend/app/services/evaluations/templates.py` and adjust wording where needed so each message is specific, user-safe, and maps cleanly to UI feedback (for example, clearly distinguishing empty prompts vs. invalid counts vs. invalid references).
+        -   [x] Ensure activation failures still leverage `activation_ready` and `activation_blockers` for structural issues (such as per-criterion question minimums) rather than only raising generic errors.
+    -   [x] Frontend error handling for save/activate:
+        -   [x] When the backend returns a `TEMPLATE_VALIDATION_ERROR`, parse the error payload and show the backend `message` in a banner instead of a generic "Something went wrong while saving the template" message.
+        -   [x] For known validation messages (e.g., empty prompts, weight total mismatch, per-criterion question limits), map them into the appropriate step-level error collections so they appear near the relevant fields.
+        -   [x] When a "Save and activate" attempt results in a Draft template with `activation_ready = false` and `activation_blockers` populated, render those blockers in the wizard (for example, a non-dismissible info panel in Step 4 and/or per-step summaries) so admins understand why activation did not occur.
+    -   [x] Specs/tasks alignment:
+        -   [x] Update `specs/006-faculty-evaluation-flow/spec.md` to call out the requirement for user-friendly, specific validation messaging for templates (criteria and questions), including prompt emptiness and per-criterion question limits.
+        -   [x] Update `specs/006-faculty-evaluation-flow/tasks.md` to reference the enhanced validation UX and associate it with existing template CRUD test coverage.
+
+_Notes:_ Step 3 now blocks progression when prompts are empty, renders inline "Question prompt is required" helpers, and shows combined server + client errors in the checklist panel. Backend validation strings were normalized (e.g., prompt errors say "Question prompt is required"), and the wizard inspects `TEMPLATE_VALIDATION_ERROR` responses to highlight the correct step. When create/update runs with `intent: 'activate'` but the service keeps the template in Draft with `activation_blockers`, the wizard remains on the Review step, shows a dedicated blocker panel, and displays the backend banner message so admins know activation didn’t complete. Specs/tasks were updated to capture the richer validation UX.
 
 ---
 

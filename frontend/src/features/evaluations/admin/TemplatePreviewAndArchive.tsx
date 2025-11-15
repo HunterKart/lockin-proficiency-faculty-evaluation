@@ -1,11 +1,12 @@
 import type { FormEvent } from 'react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import type { TemplateDetail } from '@/api/evaluations/templates'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -17,26 +18,42 @@ import { EvaluationLikertQuestion, EvaluationOpenQuestion } from '@/features/eva
 type TemplatePreviewAndArchiveProps = {
   previewTemplate: TemplateDetail | null
   archiveTemplate: TemplateDetail | null
+  unarchiveTemplate: TemplateDetail | null
   previewOpen: boolean
   archiveOpen: boolean
+  unarchiveOpen: boolean
   isArchiving?: boolean
+  isUnarchiving?: boolean
   onClosePreview: () => void
   onCloseArchive: () => void
+  onCloseUnarchive: () => void
   onConfirmArchive: (templateId: number, confirmationPhrase: string) => Promise<void>
+  onConfirmUnarchive: (templateId: number) => Promise<void>
 }
 
 export function TemplatePreviewAndArchive({
   previewTemplate,
   archiveTemplate,
+  unarchiveTemplate,
   previewOpen,
   archiveOpen,
+  unarchiveOpen,
   isArchiving = false,
+  isUnarchiving = false,
   onClosePreview,
   onCloseArchive,
+  onCloseUnarchive,
   onConfirmArchive,
+  onConfirmUnarchive,
 }: TemplatePreviewAndArchiveProps) {
   const [confirmationPhrase, setConfirmationPhrase] = useState('')
-  const canArchive = confirmationPhrase.trim().toUpperCase() === 'ARCHIVE TEMPLATE'
+  const archiveConfirmationTarget = useMemo(() => {
+    if (!archiveTemplate) return ''
+    return `${archiveTemplate.code}-Archive-Confirm`
+  }, [archiveTemplate])
+  const canArchive = archiveTemplate
+    ? confirmationPhrase.trim() === archiveConfirmationTarget
+    : false
 
   async function handleArchive(event: FormEvent) {
     event.preventDefault()
@@ -45,12 +62,24 @@ export function TemplatePreviewAndArchive({
     setConfirmationPhrase('')
   }
 
+  async function handleUnarchive() {
+    if (!unarchiveTemplate) return
+    await onConfirmUnarchive(unarchiveTemplate.id)
+  }
+
   return (
     <>
       <Dialog open={previewOpen} onOpenChange={(open) => !open && onClosePreview()}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{previewTemplate?.name ?? 'Loading template…'}</DialogTitle>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+          <DialogHeader className="text-left">
+            <DialogTitle className="text-2xl">
+              {previewTemplate?.name ?? 'Loading template…'}
+            </DialogTitle>
+            {previewTemplate ? (
+              <DialogDescription>
+                Preview how evaluators will experience this template before you archive or reuse it.
+              </DialogDescription>
+            ) : null}
           </DialogHeader>
           {previewTemplate ? (
             <TemplatePreviewDetails template={previewTemplate} />
@@ -80,13 +109,25 @@ export function TemplatePreviewAndArchive({
                 from the Active tab and starts the 30-day soft-delete window.
               </p>
               <div>
-                <Label htmlFor="archive-confirm">Type ARCHIVE TEMPLATE to confirm</Label>
+                <Label htmlFor="archive-confirm">
+                  {archiveConfirmationTarget ? (
+                    <>
+                      Type{' '}
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {archiveConfirmationTarget}
+                      </span>{' '}
+                      to confirm
+                    </>
+                  ) : (
+                    'Type the confirmation phrase to confirm'
+                  )}
+                </Label>
                 <Input
                   id="archive-confirm"
                   className="mt-2"
                   value={confirmationPhrase}
                   onChange={(event) => setConfirmationPhrase(event.target.value)}
-                  placeholder="ARCHIVE TEMPLATE"
+                  placeholder={archiveConfirmationTarget || 'Code-Name ARCHIVE TEMPLATE'}
                 />
               </div>
               <DialogFooter>
@@ -98,6 +139,43 @@ export function TemplatePreviewAndArchive({
                 </Button>
               </DialogFooter>
             </form>
+          ) : (
+            <p className="text-sm text-muted-foreground">Loading template details…</p>
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={unarchiveOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            onCloseUnarchive()
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unarchive template</DialogTitle>
+            <DialogDescription>
+              Move this template back to Draft so it can be edited or activated again. Templates
+              past their soft-delete window cannot be restored.
+            </DialogDescription>
+          </DialogHeader>
+          {unarchiveTemplate ? (
+            <div className="space-y-4 text-sm">
+              <p className="text-muted-foreground">
+                You are about to restore{' '}
+                <span className="font-medium">{unarchiveTemplate.name}</span> (
+                {unarchiveTemplate.code}).
+              </p>
+              <DialogFooter>
+                <Button type="button" variant="ghost" onClick={onCloseUnarchive}>
+                  Cancel
+                </Button>
+                <Button type="button" onClick={handleUnarchive} disabled={isUnarchiving}>
+                  {isUnarchiving ? 'Restoring…' : 'Unarchive template'}
+                </Button>
+              </DialogFooter>
+            </div>
           ) : (
             <p className="text-sm text-muted-foreground">Loading template details…</p>
           )}
@@ -128,9 +206,9 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
   })
 
   return (
-    <div className="space-y-4 text-sm">
-      <div className="rounded-lg border p-4">
-        <dl className="grid gap-2 text-sm sm:grid-cols-2">
+    <div className="space-y-6 text-sm">
+      <div className="rounded-2xl border p-6 shadow-sm">
+        <dl className="grid gap-4 sm:grid-cols-2">
           <div>
             <dt className="text-xs uppercase text-muted-foreground">Intended evaluator</dt>
             <dd className="capitalize">{template.intended_evaluator.replace('_', ' ')}</dd>
@@ -149,14 +227,14 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
           </div>
         </dl>
       </div>
-      <div className="space-y-4">
+      <div className="space-y-6">
         {template.criteria.map((criterion) => {
           const criterionQuestions = likertByCriterion.get(criterion.id) ?? []
           return (
-            <div key={criterion.id} className="rounded-lg border p-4">
+            <div key={criterion.id} className="rounded-2xl border p-6 shadow-sm">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <h4 className="text-base font-semibold">{criterion.title}</h4>
+                  <h4 className="text-lg font-semibold">{criterion.title}</h4>
                   {criterion.description ? (
                     <p className="text-xs text-muted-foreground">{criterion.description}</p>
                   ) : null}
@@ -184,9 +262,9 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
           )
         })}
       </div>
-      <div className="rounded-lg border p-4">
+      <div className="rounded-2xl border p-6 shadow-sm">
         <div className="flex items-center justify-between">
-          <h4 className="text-base font-semibold">Open-ended questions</h4>
+          <h4 className="text-lg font-semibold">Open-ended questions</h4>
           <span className="text-xs text-muted-foreground">{openEndedQuestions.length} of 3</span>
         </div>
         <div className="mt-4 space-y-4">

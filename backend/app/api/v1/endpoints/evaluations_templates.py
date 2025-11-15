@@ -24,7 +24,6 @@ from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
 from app.services.evaluations import TemplatesService, build_evaluation_services
 from app.services.evaluations.templates import (
-    ARCHIVE_CONFIRMATION_PHRASE,
     TemplateArchiveConfirmationError,
     TemplateListResult,
     TemplateLockedError,
@@ -262,11 +261,45 @@ async def archive_template(
             message='Template not found.',
             request_id=request_id,
         )
-    except TemplateArchiveConfirmationError:
+    except TemplateArchiveConfirmationError as exc:
         return error_response(
             status_code=status.HTTP_400_BAD_REQUEST,
             code='TEMPLATE_ARCHIVE_CONFIRMATION_INVALID',
-            message=f"Type '{ARCHIVE_CONFIRMATION_PHRASE}' to archive this template.",
+            message=f"Type '{exc.expected_phrase}' to archive this template.",
+            request_id=request_id,
+        )
+    except TemplateLockedError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='TEMPLATE_LOCKED',
+            message=str(exc),
+            request_id=request_id,
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post('/{template_id}/unarchive', status_code=status.HTTP_204_NO_CONTENT)
+async def unarchive_template(
+    request: Request,
+    user: SessionUser,
+    template_id: int,
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+) -> Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        await service.unarchive_template(
+            university_id=user.university_id,
+            template_id=template_id,
+            user_id=user.id,
+        )
+    except TemplateNotFoundError:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='TEMPLATE_NOT_FOUND',
+            message='Template not found.',
             request_id=request_id,
         )
     except TemplateLockedError as exc:
