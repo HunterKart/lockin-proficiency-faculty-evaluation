@@ -5,11 +5,16 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { EvaluationLikertQuestion, EvaluationOpenQuestion } from '@/features/evaluations/components'
 
 const MIN_CRITERIA = 1
 const MAX_CRITERIA = 10
 const WEIGHT_TOLERANCE = 0.01
+const MIN_LIKERT_QUESTIONS = 3
+const MAX_LIKERT_QUESTIONS = 20
+const MAX_OPEN_ENDED = 3
 
 type DraftCriterion = {
   key: string
@@ -170,6 +175,27 @@ export function TemplateWizard({
     return map
   }, [criteria])
 
+  const likertQuestionsByCriterion = useMemo(() => {
+    const map = new Map<string, DraftQuestion[]>()
+    criteria.forEach((criterion) => {
+      map.set(criterion.key, [])
+    })
+    questions.forEach((question) => {
+      if (question.type === 'likert' && question.criterionKey) {
+        const bucket = map.get(question.criterionKey)
+        if (bucket) {
+          bucket.push(question)
+        }
+      }
+    })
+    return map
+  }, [criteria, questions])
+
+  const openEndedQuestions = useMemo(
+    () => questions.filter((question) => question.type === 'open_ended'),
+    [questions],
+  )
+
   function updateCriterion(index: number, updates: Partial<DraftCriterion>) {
     setCriteria((prev) => {
       const next = [...prev]
@@ -217,13 +243,19 @@ export function TemplateWizard({
   }
 
   function addLikertQuestion(criterionKey: string) {
+    const likertCount = questions.filter(
+      (question) => question.type === 'likert' && question.criterionKey === criterionKey,
+    ).length
+    if (likertCount >= MAX_LIKERT_QUESTIONS) {
+      return
+    }
     setQuestions((prev) => [
       ...prev,
       {
         key: `${criterionKey}-extra-${prev.length}`,
         criterionKey,
         type: 'likert',
-        prompt: 'New question',
+        prompt: '',
         placeholder: '',
         isRequired: true,
       },
@@ -231,13 +263,17 @@ export function TemplateWizard({
   }
 
   function addOpenEndedQuestion() {
+    const openCount = questions.filter((question) => question.type === 'open_ended').length
+    if (openCount >= MAX_OPEN_ENDED) {
+      return
+    }
     setQuestions((prev) => [
       ...prev,
       {
         key: `open-${prev.length}`,
         criterionKey: null,
         type: 'open_ended',
-        prompt: 'Additional feedback',
+        prompt: '',
         placeholder: 'Share specifics to help faculty improve.',
         isRequired: false,
       },
@@ -283,6 +319,29 @@ export function TemplateWizard({
 
   const canProceedFromDetails = Boolean(name.trim())
   const canProceedFromCriteria = criteriaStepErrors.length === 0
+  const hasDanglingLikertRefs = questions.some(
+    (question) =>
+      question.type === 'likert' &&
+      Boolean(question.criterionKey) &&
+      !criteria.some((criterion) => criterion.key === question.criterionKey),
+  )
+  const questionStepErrors: string[] = []
+  if (hasDanglingLikertRefs) {
+    questionStepErrors.push('All rating questions must reference an existing criterion.')
+  }
+  criteria.forEach((criterion) => {
+    const count = likertQuestionsByCriterion.get(criterion.key)?.length ?? 0
+    if (count < MIN_LIKERT_QUESTIONS) {
+      questionStepErrors.push(
+        `${criterion.title || 'Untitled criterion'} requires at least ${MIN_LIKERT_QUESTIONS} rating questions.`,
+      )
+    }
+  })
+  if (openEndedQuestions.length > MAX_OPEN_ENDED) {
+    questionStepErrors.push('Only three open-ended questions are allowed.')
+  }
+  const canProceedFromQuestions = questionStepErrors.length === 0
+  const openEndedLimitReached = openEndedQuestions.length >= MAX_OPEN_ENDED
 
   function buildPayload(intent: WizardIntent): TemplateUpsertPayload {
     const criteriaPayload = criteria.map((criterion, index) => ({
@@ -329,7 +388,7 @@ export function TemplateWizard({
   const showQuestionsDraftAction = stepIndex === 2
   const canSaveDraftOnCriteria =
     criteria.length >= MIN_CRITERIA && criteria.every((criterion) => criterion.title.trim())
-  const canSaveDraftOnQuestions = criteria.length >= MIN_CRITERIA
+  const canSaveDraftOnQuestions = criteria.length >= MIN_CRITERIA && !hasDanglingLikertRefs
   const isSaveDraftVisible = showCriteriaDraftAction || showQuestionsDraftAction
   const canSaveDraft = showCriteriaDraftAction
     ? canSaveDraftOnCriteria
@@ -508,28 +567,51 @@ export function TemplateWizard({
 
           {stepIndex === 2 && (
             <section className="space-y-6">
+              {questionStepErrors.length > 0 ? (
+                <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                  <p className="font-medium">Complete the missing question requirements:</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5">
+                    {questionStepErrors.map((error) => (
+                      <li key={error}>{error}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Provide at least three rating questions per criterion (maximum of{' '}
+                  {MAX_LIKERT_QUESTIONS}
+                  each). Templates may also include up to {MAX_OPEN_ENDED} open-ended prompts.
+                </p>
+              )}
               {criteria.map((criterion) => {
-                const criterionQuestions = questions.filter(
-                  (question) =>
-                    question.criterionKey === criterion.key && question.type === 'likert',
-                )
+                const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
+                const likertLimitReached = criterionQuestions.length >= MAX_LIKERT_QUESTIONS
                 return (
                   <div key={criterion.key} className="rounded-lg border p-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-start justify-between gap-4">
                       <div>
                         <h4 className="text-sm font-medium">{criterion.title}</h4>
                         <p className="text-xs text-muted-foreground">
-                          Provide at least three rating questions per criterion.
+                          Provide at least {MIN_LIKERT_QUESTIONS} rating questions for this
+                          criterion.
                         </p>
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        type="button"
-                        onClick={() => addLikertQuestion(criterion.key)}
-                      >
-                        Add question
-                      </Button>
+                      <div className="flex flex-col items-end">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          type="button"
+                          onClick={() => addLikertQuestion(criterion.key)}
+                          disabled={likertLimitReached}
+                        >
+                          Add question
+                        </Button>
+                        {likertLimitReached ? (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Maximum of {MAX_LIKERT_QUESTIONS} questions reached.
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
                     <div className="mt-4 space-y-3">
                       {criterionQuestions.map((question, index) => (
@@ -549,6 +631,21 @@ export function TemplateWizard({
                             className="mt-2"
                             placeholder="Describe the behaviour you want evaluators to rate"
                           />
+                          <div className="mt-2 flex items-center gap-2">
+                            <Switch
+                              id={`${question.key}-required`}
+                              checked={question.isRequired}
+                              onCheckedChange={(checked) =>
+                                updateQuestion(
+                                  questions.findIndex((item) => item.key === question.key),
+                                  { isRequired: checked },
+                                )
+                              }
+                            />
+                            <Label htmlFor={`${question.key}-required`} className="text-xs">
+                              Required
+                            </Label>
+                          </div>
                           {criterionQuestions.length > 0 && (
                             <Button
                               type="button"
@@ -577,66 +674,67 @@ export function TemplateWizard({
                     variant="ghost"
                     size="sm"
                     onClick={addOpenEndedQuestion}
-                    disabled={
-                      questions.filter((question) => question.type === 'open_ended').length >= 3
-                    }
+                    disabled={openEndedLimitReached}
                   >
                     Add open question
                   </Button>
                 </div>
+                {openEndedLimitReached ? (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
+                  </p>
+                ) : null}
                 <div className="mt-4 space-y-3">
-                  {questions
-                    .filter((question) => question.type === 'open_ended')
-                    .map((question, index) => (
-                      <div key={question.key} className="rounded-md border p-3">
-                        <Label htmlFor={`${question.key}-prompt`} className="text-xs">
-                          Open question {index + 1}
-                        </Label>
-                        <Textarea
-                          id={`${question.key}-prompt`}
-                          value={question.prompt}
+                  {openEndedQuestions.map((question, index) => (
+                    <div key={question.key} className="rounded-md border p-3">
+                      <Label htmlFor={`${question.key}-prompt`} className="text-xs">
+                        Open question {index + 1}
+                      </Label>
+                      <Textarea
+                        id={`${question.key}-prompt`}
+                        value={question.prompt}
+                        onChange={(event) =>
+                          updateQuestion(
+                            questions.findIndex((item) => item.key === question.key),
+                            { prompt: event.target.value },
+                          )
+                        }
+                        className="mt-2"
+                        placeholder="Invite qualitative feedback"
+                      />
+                      <div className="mt-2 flex items-center gap-2">
+                        <Checkbox
+                          id={`${question.key}-required`}
+                          checked={question.isRequired}
                           onChange={(event) =>
                             updateQuestion(
                               questions.findIndex((item) => item.key === question.key),
-                              { prompt: event.target.value },
+                              { isRequired: event.target.checked },
                             )
                           }
-                          className="mt-2"
-                          placeholder="Invite qualitative feedback"
                         />
-                        <div className="mt-2 flex items-center gap-2">
-                          <Checkbox
-                            id={`${question.key}-required`}
-                            checked={question.isRequired}
-                            onChange={(event) =>
-                              updateQuestion(
-                                questions.findIndex((item) => item.key === question.key),
-                                { isRequired: event.target.checked },
-                              )
-                            }
-                          />
-                          <Label htmlFor={`${question.key}-required`} className="text-xs">
-                            Required
-                          </Label>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="mt-2 text-xs text-destructive"
-                          onClick={() => removeQuestion(question.key)}
-                        >
-                          Remove question
-                        </Button>
+                        <Label htmlFor={`${question.key}-required`} className="text-xs">
+                          Required
+                        </Label>
                       </div>
-                    ))}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="mt-2 text-xs text-destructive"
+                        onClick={() => removeQuestion(question.key)}
+                      >
+                        Remove question
+                      </Button>
+                    </div>
+                  ))}
                 </div>
               </div>
             </section>
           )}
 
           {stepIndex === 3 && (
-            <section className="space-y-4 text-sm">
+            <section className="space-y-6 text-sm">
               <div className="rounded-lg border p-4">
                 <h4 className="text-base font-semibold">Template summary</h4>
                 <dl className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -654,25 +752,67 @@ export function TemplateWizard({
                   </div>
                 </dl>
               </div>
-              <div className="rounded-lg border p-4">
-                <h4 className="text-base font-semibold">Criteria & weights</h4>
-                <ul className="mt-3 space-y-2">
-                  {criteria.map((criterion) => (
-                    <li key={criterion.key} className="flex items-center justify-between text-sm">
-                      <span>{criterion.title}</span>
-                      <span className="text-muted-foreground">{criterion.weight}%</span>
-                    </li>
-                  ))}
-                </ul>
+              <div className="space-y-4">
+                {criteria.map((criterion) => {
+                  const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
+                  return (
+                    <div key={criterion.key} className="rounded-lg border p-4">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <h4 className="text-base font-semibold">
+                            {criterion.title || 'Untitled criterion'}
+                          </h4>
+                          {criterion.description ? (
+                            <p className="text-xs text-muted-foreground">{criterion.description}</p>
+                          ) : null}
+                        </div>
+                        <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Weight: {criterion.weight}%
+                        </span>
+                      </div>
+                      <div className="mt-4 space-y-4">
+                        {criterionQuestions.length > 0 ? (
+                          criterionQuestions.map((question) => (
+                            <EvaluationLikertQuestion
+                              key={question.key}
+                              prompt={question.prompt}
+                              required={question.isRequired}
+                              likertScale={likertScale}
+                              readOnly
+                            />
+                          ))
+                        ) : (
+                          <p className="text-xs text-muted-foreground">
+                            No questions added for this criterion yet.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
               <div className="rounded-lg border p-4">
-                <h4 className="text-base font-semibold">Questions</h4>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {questions.filter((question) => question.type === 'likert').length} rating
-                  questions ·{' '}
-                  {questions.filter((question) => question.type === 'open_ended').length} open
-                  prompts
-                </p>
+                <div className="flex items-center justify-between">
+                  <h4 className="text-base font-semibold">Open-ended questions</h4>
+                  <span className="text-xs text-muted-foreground">
+                    {openEndedQuestions.length} of {MAX_OPEN_ENDED}
+                  </span>
+                </div>
+                <div className="mt-4 space-y-4">
+                  {openEndedQuestions.length > 0 ? (
+                    openEndedQuestions.map((question) => (
+                      <EvaluationOpenQuestion
+                        key={question.key}
+                        prompt={question.prompt}
+                        placeholder={question.placeholder}
+                        required={question.isRequired}
+                        readOnly
+                      />
+                    ))
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No open-ended prompts yet.</p>
+                  )}
+                </div>
               </div>
             </section>
           )}
@@ -709,7 +849,9 @@ export function TemplateWizard({
                     ? !canProceedFromDetails
                     : stepIndex === 1
                       ? !canProceedFromCriteria
-                      : false
+                      : stepIndex === 2
+                        ? !canProceedFromQuestions
+                        : false
                 }
               >
                 Next

@@ -92,6 +92,8 @@ class TemplateSummary(BaseModel):
 class TemplateRead(TemplateSummary):
     criteria: list[TemplateCriterionRead]
     questions: list[TemplateQuestionRead]
+    activation_ready: bool = True
+    activation_blockers: list[str] = Field(default_factory=list)
 
 
 class PaginationMeta(BaseModel):

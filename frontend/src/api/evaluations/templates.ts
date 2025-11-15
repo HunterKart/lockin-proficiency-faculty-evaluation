@@ -43,6 +43,8 @@ export type TemplateSummary = {
 export type TemplateDetail = TemplateSummary & {
   criteria: TemplateCriterion[]
   questions: TemplateQuestion[]
+  activation_ready: boolean
+  activation_blockers: string[]
 }
 
 export type TemplateListResponse = {

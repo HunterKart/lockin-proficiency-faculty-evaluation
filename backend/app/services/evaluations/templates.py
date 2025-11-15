@@ -33,6 +33,8 @@ SOFT_DELETE_DAYS = 30
 WEIGHT_TARGET = Decimal('100.00')
 WEIGHT_TOLERANCE = Decimal('0.01')
 MAX_OPEN_ENDED = 3
+MIN_LIKERT_PER_CRITERION = 3
+MAX_LIKERT_PER_CRITERION = 20
 
 
 class TemplateError(Exception):
@@ -90,6 +92,7 @@ class PreparedTemplateStructure:
     criteria: list[TemplateCriterion]
     questions: list[TemplateQuestion]
     activation_ready: bool
+    activation_blockers: list[str]
 
 
 class TemplatesService(BaseEvaluationService):
@@ -197,6 +200,7 @@ class TemplatesService(BaseEvaluationService):
         template = result.scalar_one_or_none()
         if template is None:
             raise TemplateNotFoundError
+        self._attach_activation_status(template)
         return template
 
     async def create_template(
@@ -432,9 +436,12 @@ class TemplatesService(BaseEvaluationService):
                 if criterion is None:
                     raise TemplateValidationError('Invalid criterion reference for question.')
                 model.criterion = criterion
-                question_counts[question.criterion_id] = (
-                    question_counts.get(question.criterion_id, 0) + 1
-                )
+                count = question_counts.get(question.criterion_id, 0) + 1
+                if count > MAX_LIKERT_PER_CRITERION:
+                    raise TemplateValidationError(
+                        'Likert questions per criterion cannot exceed twenty entries.'
+                    )
+                question_counts[question.criterion_id] = count
             else:
                 open_ended_count += 1
                 model.criterion = None
@@ -444,15 +451,53 @@ class TemplatesService(BaseEvaluationService):
         if open_ended_count > MAX_OPEN_ENDED:
             raise TemplateValidationError('Open-ended questions cannot exceed three entries.')
 
-        for count in question_counts.values():
-            if count < 3:
-                activation_ready = False
+        activation_blockers = self._build_activation_blockers(question_counts, criterion_lookup)
+        if activation_blockers:
+            activation_ready = False
 
         return PreparedTemplateStructure(
             criteria=sorted(criteria, key=lambda item: item.order_index),
             questions=sorted(questions, key=lambda item: item.order_index),
             activation_ready=activation_ready,
+            activation_blockers=activation_blockers,
         )
 
     def _generate_code(self) -> str:
         return f'TPL-{uuid4().hex[:6].upper()}'
+
+    def _build_activation_blockers(
+        self,
+        question_counts: dict[int, int],
+        criteria_lookup: dict[int, TemplateCriterion],
+    ) -> list[str]:
+        blockers: list[str] = []
+        for key, criterion in criteria_lookup.items():
+            count = question_counts.get(key, 0)
+            if count < MIN_LIKERT_PER_CRITERION:
+                title = criterion.title or f'Criterion {criterion.order_index + 1}'
+                blockers.append(
+                    (
+                        'Criterion "{title}" requires at least '
+                        f'{MIN_LIKERT_PER_CRITERION} Likert questions (currently {count}).'
+                    ).format(title=title)
+                )
+        return blockers
+
+    def _attach_activation_status(self, template: EvaluationTemplate) -> None:
+        counts: dict[int, int] = {}
+        lookup: dict[int, TemplateCriterion] = {}
+        for criterion in template.criteria:
+            if criterion.id is None:
+                continue
+            counts[criterion.id] = 0
+            lookup[criterion.id] = criterion
+        for question in template.questions:
+            if (
+                question.type == QuestionType.LIKERT
+                and question.criterion_id is not None
+                and question.criterion_id in counts
+            ):
+                counts[question.criterion_id] += 1
+        blockers = self._build_activation_blockers(counts, lookup)
+        template.activation_blockers = blockers
+        template.activation_ready = len(blockers) == 0

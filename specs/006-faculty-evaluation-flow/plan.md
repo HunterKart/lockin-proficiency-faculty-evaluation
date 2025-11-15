@@ -157,7 +157,7 @@ Preview behavior for the admin template wizard is intentionally client-side only
 - Enumerate user-facing actions (template CRUD, assignment CRUD, evaluator pending list, submission POST, evaluation history list/detail, integrity flag fetch).
 - Design RESTful endpoints under `/api/v1/evaluations/*` (e.g., `POST /templates`, `POST /periods`, `GET /me/evaluations/pending`, `POST /me/evaluations/{task_id}/submit`).
 - Produce OpenAPI snippets (YAML/JSON) or JSON schema files inside `/specs/006-faculty-evaluation-flow/contracts/` grouped by domain (templates, assignments, submissions, history).
-- Ensure contracts specify request/response DTOs, validation rules (weights must total 100, exactly three criteria, single submission per task), and error shapes referencing `requestId`.
+- Ensure contracts specify request/response DTOs, validation rules (weights must total 100, 1–10 criteria with per-criterion Likert limits, single submission per task), and error shapes referencing `requestId`.
 
 ### Quickstart & Agent Context
 

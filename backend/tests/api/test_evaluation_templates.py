@@ -18,9 +18,15 @@ password_helper = PasswordHelper()
 ADMIN_PIN = '123456'
 
 
-def build_template_payload(name: str = 'Faculty Evaluation') -> dict[str, Any]:
+def build_template_payload(
+    name: str = 'Faculty Evaluation',
+    *,
+    criteria_weights: list[float] | None = None,
+    likert_counts: list[int] | None = None,
+    open_ended_questions: int = 1,
+) -> dict[str, Any]:
     criteria: list[dict[str, Any]] = []
-    weights = [45.0, 35.0, 20.0]
+    weights = criteria_weights or [45.0, 35.0, 20.0]
     for idx, weight in enumerate(weights):
         criteria.append(
             {
@@ -32,10 +38,14 @@ def build_template_payload(name: str = 'Faculty Evaluation') -> dict[str, Any]:
             }
         )
 
+    question_targets = likert_counts or [3] * len(criteria)
+    if len(question_targets) != len(criteria):
+        raise ValueError('likert_counts must match the number of criteria when provided.')
+
     questions: list[dict[str, Any]] = []
     order_index = 0
-    for criterion in criteria:
-        for question_index in range(3):
+    for criterion, question_total in zip(criteria, question_targets, strict=True):
+        for question_index in range(question_total):
             questions.append(
                 {
                     'id': -(order_index + 1) - 100,
@@ -49,17 +59,19 @@ def build_template_payload(name: str = 'Faculty Evaluation') -> dict[str, Any]:
             )
             order_index += 1
 
-    questions.append(
-        {
-            'id': -999,
-            'criterion_id': None,
-            'type': 'open_ended',
-            'prompt': 'Additional feedback',
-            'placeholder': 'Share specifics to help faculty improve.',
-            'is_required': False,
-            'order_index': order_index,
-        }
-    )
+    for open_index in range(open_ended_questions):
+        questions.append(
+            {
+                'id': -999 - open_index,
+                'criterion_id': None,
+                'type': 'open_ended',
+                'prompt': 'Additional feedback',
+                'placeholder': 'Share specifics to help faculty improve.',
+                'is_required': False,
+                'order_index': order_index,
+            }
+        )
+        order_index += 1
 
     return {
         'name': name,
@@ -188,6 +200,69 @@ async def test_create_template_returns_active_when_valid(
     assert body['version'] == 1
     assert len(body['criteria']) == 3
     assert any(question['type'] == 'open_ended' for question in body['questions'])
+    assert body['activation_ready'] is True
+    assert body['activation_blockers'] == []
+
+
+@pytest.mark.asyncio
+async def test_create_template_supports_variable_criteria_counts(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await _login(api_client, admin_context)
+    payload = build_template_payload(
+        name='Extended Feedback Form',
+        criteria_weights=[20.0, 15.0, 15.0, 10.0, 10.0, 10.0, 10.0, 5.0, 3.0, 2.0],
+        likert_counts=[3] * 10,
+    )
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_201_CREATED
+    body = response.json()
+    assert body['status'] == 'active'
+    assert body['activation_ready'] is True
+    assert body['activation_blockers'] == []
+    assert len(body['criteria']) == 10
+
+
+@pytest.mark.asyncio
+async def test_create_template_returns_draft_with_blockers_when_likert_counts_low(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await _login(api_client, admin_context)
+    payload = build_template_payload(
+        name='Needs More Questions',
+        likert_counts=[2, 3, 3],
+    )
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_201_CREATED
+    body = response.json()
+    assert body['status'] == 'draft'
+    assert body['activation_ready'] is False
+    assert len(body['activation_blockers']) == 1
+    assert (
+        'Criterion "Criterion 1" requires at least 3 Likert questions'
+        in body['activation_blockers'][0]
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_template_enforces_likert_question_ceiling(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await _login(api_client, admin_context)
+    payload = build_template_payload(
+        name='Too Many Questions',
+        likert_counts=[21, 3, 3],
+    )
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_payload = response.json()
+    assert error_payload['error']['code'] == 'TEMPLATE_VALIDATION_ERROR'
 
 
 @pytest.mark.asyncio
