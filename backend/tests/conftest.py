@@ -138,6 +138,44 @@ def _create_geo_reference_tables(connection) -> None:
     )
 
 
+def _seed_academic_reference_tables(connection) -> None:
+    connection.execute(
+        text(
+            """
+            INSERT INTO school_years (id, university_id, year_start, year_end, is_active)
+            VALUES
+                (1, NULL, 2024, 2025, 1),
+                (2, NULL, 2025, 2026, 1)
+            """
+        )
+    )
+    connection.execute(
+        text(
+            """
+            INSERT INTO school_terms (id, school_year_id, semester, university_id)
+            VALUES
+                (1, 1, '1st Semester', NULL),
+                (2, 1, '2nd Semester', NULL),
+                (3, 1, 'Summer', NULL),
+                (4, 2, '1st Semester', NULL),
+                (5, 2, '2nd Semester', NULL),
+                (6, 2, 'Summer', NULL)
+            """
+        )
+    )
+    connection.execute(
+        text(
+            """
+            INSERT INTO modalities (id, name)
+            VALUES
+                (1, 'Online'),
+                (2, 'Face-to-Face'),
+                (3, 'Hybrid')
+            """
+        )
+    )
+
+
 @dataclass
 class _LoginState:
     failure_count: int = 0
@@ -617,6 +655,7 @@ async def clean_database(engine: AsyncEngine) -> AsyncGenerator[None, None]:
         await conn.exec_driver_sql('PRAGMA foreign_keys = ON')
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_create_geo_reference_tables)
+        await conn.run_sync(_seed_academic_reference_tables)
     yield
 
 

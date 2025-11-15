@@ -28,6 +28,7 @@ from app.db.base import Base
 SQLBigInt = BigInteger().with_variant(Integer, 'sqlite')
 
 if TYPE_CHECKING:
+    from app.models.academic import Modality, SchoolTerm  # pragma: no cover
     from app.models.user import User  # pragma: no cover
 
 
@@ -278,8 +279,8 @@ class EvaluationPeriod(Base):
     )
     term_id: Mapped[int] = mapped_column(
         SQLBigInt,
+        ForeignKey('school_terms.id', ondelete='RESTRICT'),
         nullable=False,
-        comment='FK to academic term table when available',
     )
     assessment_period: Mapped[str] = mapped_column(String(32), nullable=False)
     state: Mapped[PeriodState] = mapped_column(
@@ -315,10 +316,19 @@ class EvaluationPeriod(Base):
         onupdate=func.now(),
     )
 
+    modality_id: Mapped[int] = mapped_column(
+        SQLBigInt,
+        ForeignKey('modalities.id', ondelete='RESTRICT'),
+        nullable=False,
+        default=2,
+        server_default='2',
+    )
     assignments: Mapped[list[EvaluationPeriodTemplate]] = relationship(
         back_populates='period',
         cascade='all, delete-orphan',
     )
+    term: Mapped[SchoolTerm] = relationship(back_populates='periods')
+    modality: Mapped[Modality] = relationship(back_populates='periods')
 
 
 class EvaluationPeriodTemplate(Base):

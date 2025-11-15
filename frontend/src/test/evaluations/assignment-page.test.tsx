@@ -1,12 +1,22 @@
-import { screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import AssignmentPage from '@/features/evaluations/admin/AssignmentPage'
+import { getTestApiBase } from '@/test/api'
+import { server } from '../msw/server'
 import { renderWithQueryClient } from '@/test/utils'
 
+const API_BASE_URL = `${getTestApiBase()}/api/v1`
+
 async function fillBaseForm(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText(/school term/i), '3025')
+  const yearSelect = await screen.findByLabelText(/school year/i)
+  await user.selectOptions(yearSelect, '2')
+  const termSelect = screen.getByLabelText(/semester/i)
+  await user.selectOptions(termSelect, '4')
+  const modalitySelect = screen.getByLabelText(/modality/i)
+  await user.selectOptions(modalitySelect, '2')
   const startInput = screen.getByLabelText(/start date/i)
   await user.type(startInput, '2025-11-19T08:00')
   const endInput = screen.getByLabelText(/end date/i)
@@ -14,9 +24,38 @@ async function fillBaseForm(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('AssignmentPage', () => {
+  it('only exposes midterms and finals for assessment period', async () => {
+    renderWithQueryClient(<AssignmentPage />)
+    const select = await screen.findByLabelText(/assessment period/i)
+    const options = within(select)
+      .getAllByRole('option')
+      .map((option) => option.textContent)
+    expect(options).toEqual(['Midterms', 'Finals'])
+  })
+
+  it('blocks invalid window durations before review', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AssignmentPage />)
+
+    await fillBaseForm(user)
+    const endInput = screen.getByLabelText(/end date/i)
+    await user.clear(endInput)
+    await user.type(endInput, '2025-11-20T08:00')
+    await user.click(screen.getByRole('button', { name: /review & schedule/i }))
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(/evaluation windows must run for at least 3 days/i),
+      ).toBeInTheDocument(),
+    )
+    expect(screen.queryByText(/confirm evaluation period/i)).not.toBeInTheDocument()
+  })
+
   it('lists existing periods and allows cancellation', async () => {
     renderWithQueryClient(<AssignmentPage />)
-    await waitFor(() => expect(screen.getByText(/ay 2025 - 2026/i)).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument(),
+    )
 
     const cancelButton = screen.getByRole('button', { name: /cancel/i })
     await userEvent.click(cancelButton)
@@ -54,8 +93,108 @@ describe('AssignmentPage', () => {
     await user.click(screen.getByRole('button', { name: /review & schedule/i }))
 
     await waitFor(() => expect(screen.getByText(/confirm evaluation period/i)).toBeInTheDocument())
-    await user.click(screen.getByRole('button', { name: /confirm & schedule/i }))
+    const confirmButton = screen.getByRole('button', { name: /confirm & schedule/i })
+    expect(confirmButton).toBeDisabled()
+    const confirmationInput = screen.getByPlaceholderText(/confirmation phrase/i)
+    await user.type(confirmationInput, ' SCHEDULE ')
+    await waitFor(() => expect(confirmButton).toBeEnabled())
+    await user.click(confirmButton)
 
-    await waitFor(() => expect(screen.getByText(/Term 3025/i)).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getAllByText(/AY 2025 - 2026 · 1st Semester/i)).toHaveLength(2),
+    )
+  })
+
+  it('surfaces backend errors inline while keeping the dialog open', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.post(`${API_BASE_URL}/evaluations/periods`, () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'PERIOD_WINDOW_INVALID',
+              message: 'Evaluation windows cannot exceed 45 days.',
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    renderWithQueryClient(<AssignmentPage />)
+
+    await fillBaseForm(user)
+    const studentSelect = screen.getByLabelText(/student evaluators/i)
+    await user.selectOptions(studentSelect, '1')
+    await user.click(screen.getByRole('button', { name: /review & schedule/i }))
+
+    await waitFor(() => expect(screen.getByText(/confirm evaluation period/i)).toBeInTheDocument())
+    const confirmationInput = screen.getByPlaceholderText(/confirmation phrase/i)
+    const confirmButton = screen.getByRole('button', { name: /confirm & schedule/i })
+    await user.type(confirmationInput, 'SCHEDULE')
+    await waitFor(() => expect(confirmButton).toBeEnabled())
+    await user.click(confirmButton)
+
+    const inlineError = await screen.findByRole('alert')
+    expect(inlineError).toHaveTextContent(/cannot exceed 45 days/i)
+    expect(screen.getByText(/confirm evaluation period/i)).toBeInTheDocument()
+  })
+
+  it('allows managing school years inline', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AssignmentPage />)
+
+    await user.click(screen.getByRole('button', { name: /manage school years/i }))
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(/manage academic years for this university/i).length,
+      ).toBeGreaterThan(0),
+    )
+
+    const statusSelect = screen.getByLabelText(/filter school years/i)
+    const yearInput = screen.getByLabelText(/year start/i)
+    const currentYear = new Date().getFullYear()
+    const futureYear = currentYear + 3
+    await user.clear(yearInput)
+    await user.type(yearInput, String(futureYear))
+    await user.click(screen.getByRole('button', { name: /create school year/i }))
+
+    const futureLabel = `AY ${futureYear} - ${futureYear + 1}`
+    await waitFor(() => expect(screen.getByText(futureLabel)).toBeInTheDocument())
+    const futureRow = screen.getByText(futureLabel).closest('tr')
+    expect(futureRow).not.toBeNull()
+    const retireButton = within(futureRow as HTMLTableRowElement).getByRole('button', {
+      name: /retire/i,
+    })
+    await user.click(retireButton)
+
+    await waitFor(() => expect(statusSelect).toHaveValue('inactive'))
+    const inactiveRow = screen.getByText(futureLabel).closest('tr')
+    expect(inactiveRow).not.toBeNull()
+    const activateButton = within(inactiveRow as HTMLTableRowElement).getByRole('button', {
+      name: /activate/i,
+    })
+    await user.click(activateButton)
+    await waitFor(() => expect(statusSelect).toHaveValue('active'))
+
+    const historicalYear = currentYear - 3
+    await user.clear(yearInput)
+    await user.type(yearInput, String(historicalYear))
+    await user.click(screen.getByRole('button', { name: /create school year/i }))
+    await waitFor(() => expect(statusSelect).toHaveValue('inactive'))
+    const historicalLabel = `AY ${historicalYear} - ${historicalYear + 1}`
+    const historicalRow = screen.getByText(historicalLabel).closest('tr')
+    expect(historicalRow).not.toBeNull()
+    expect(
+      within(historicalRow as HTMLTableRowElement).getByText(/historical only/i),
+    ).toBeInTheDocument()
+    expect(
+      within(historicalRow as HTMLTableRowElement).queryByRole('button', { name: /activate/i }),
+    ).toBeNull()
+
+    await user.clear(yearInput)
+    await user.type(yearInput, String(futureYear))
+    await user.click(screen.getByRole('button', { name: /create school year/i }))
+    const feedback = await screen.findByRole('alert')
+    expect(feedback).toHaveTextContent(/already exists/i)
   })
 })

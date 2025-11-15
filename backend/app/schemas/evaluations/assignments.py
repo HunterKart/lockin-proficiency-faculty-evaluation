@@ -16,6 +16,7 @@ class TemplateAssignmentInput(BaseModel):
 
 class PeriodCreateRequest(BaseModel):
     term_id: int
+    modality_id: int
     assessment_period: Literal['prelim', 'midterm', 'final', 'custom']
     start_at: datetime
     end_at: datetime
@@ -26,6 +27,8 @@ class PeriodCreateRequest(BaseModel):
 class PeriodUpdateRequest(BaseModel):
     start_at: datetime | None = None
     end_at: datetime | None = None
+    term_id: int | None = None
+    modality_id: int | None = None
     template_assignments: list[TemplateAssignmentInput] | None = None
     unassign_templates: list[IntendedEvaluator] | None = None
 
@@ -43,6 +46,7 @@ class PeriodTemplateAssignmentRead(BaseModel):
 
 class PeriodSummarySnapshot(BaseModel):
     term_label: str
+    modality_label: str
     assessment_period: str
     start_at: datetime
     end_at: datetime
@@ -53,6 +57,8 @@ class PeriodSummary(BaseModel):
     id: int
     term_id: int
     term_label: str
+    modality_id: int
+    modality_label: str
     assessment_period: str
     state: PeriodState
     start_at: datetime
@@ -93,6 +99,8 @@ class PeriodPage(BaseModel):
 class TemplateUsagePeriod(BaseModel):
     period_id: int
     term_label: str
+    modality_label: str
+    modality_id: int
     assessment_period: str
     state: PeriodState
     evaluator_role: IntendedEvaluator

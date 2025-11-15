@@ -5,6 +5,99 @@ import { getTestApiBase } from '@/test/api'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
 
+type TermState = {
+  id: number
+  semester: '1st Semester' | '2nd Semester' | 'Summer'
+  label: string
+}
+
+type SchoolYearState = {
+  id: number
+  year_start: number
+  year_end: number
+  label: string
+  is_active: boolean
+  owned_by_tenant: boolean
+  source: 'system' | 'tenant'
+  terms: TermState[]
+}
+
+const defaultSchoolYears: SchoolYearState[] = [
+  {
+    id: 1,
+    year_start: 2024,
+    year_end: 2025,
+    label: 'AY 2024 - 2025',
+    is_active: true,
+    owned_by_tenant: false,
+    source: 'system',
+    terms: [
+      { id: 1, semester: '1st Semester', label: '1st Semester' },
+      { id: 2, semester: '2nd Semester', label: '2nd Semester' },
+      { id: 3, semester: 'Summer', label: 'Summer' },
+    ],
+  },
+  {
+    id: 2,
+    year_start: 2025,
+    year_end: 2026,
+    label: 'AY 2025 - 2026',
+    is_active: true,
+    owned_by_tenant: false,
+    source: 'system',
+    terms: [
+      { id: 4, semester: '1st Semester', label: '1st Semester' },
+      { id: 5, semester: '2nd Semester', label: '2nd Semester' },
+      { id: 6, semester: 'Summer', label: 'Summer' },
+    ],
+  },
+]
+
+let schoolYearState: SchoolYearState[] = JSON.parse(JSON.stringify(defaultSchoolYears))
+let nextSchoolYearId = 100
+let nextSchoolTermId = 7
+
+function cloneDefaultSchoolYears(): SchoolYearState[] {
+  return JSON.parse(JSON.stringify(defaultSchoolYears))
+}
+
+function resetAcademicReferenceState(): void {
+  schoolYearState = cloneDefaultSchoolYears()
+  nextSchoolYearId = 100
+  nextSchoolTermId = 7
+}
+
+function buildAcademicTermsResponse(): { data: SchoolYearState[] } {
+  const activeYears = schoolYearState.filter((year) => year.is_active)
+  return { data: activeYears }
+}
+
+function createTenantSchoolYear(yearStart: number, isActive: boolean): SchoolYearState {
+  const label = `AY ${yearStart} - ${yearStart + 1}`
+  const newYear: SchoolYearState = {
+    id: nextSchoolYearId++,
+    year_start: yearStart,
+    year_end: yearStart + 1,
+    label,
+    is_active: isActive,
+    owned_by_tenant: true,
+    source: 'tenant',
+    terms: [
+      { id: nextSchoolTermId++, semester: '1st Semester', label: '1st Semester' },
+      { id: nextSchoolTermId++, semester: '2nd Semester', label: '2nd Semester' },
+      { id: nextSchoolTermId++, semester: 'Summer', label: 'Summer' },
+    ],
+  }
+  schoolYearState.unshift(newYear)
+  return newYear
+}
+
+const academicModalities = [
+  { id: 1, name: 'Online', label: 'Online' },
+  { id: 2, name: 'Face-to-Face', label: 'Face-to-Face' },
+  { id: 3, name: 'Hybrid', label: 'Hybrid' },
+]
+
 type TemplateStatus = 'draft' | 'active' | 'assigned' | 'archived'
 
 type TemplateCriterionStub = {
@@ -74,6 +167,8 @@ type PeriodStub = {
   id: number
   term_id: number
   term_label: string
+  modality_id: number
+  modality_label: string
   assessment_period: 'prelim' | 'midterm' | 'final' | 'custom'
   state: 'scheduled' | 'active' | 'ended' | 'archived'
   start_at: string
@@ -81,6 +176,7 @@ type PeriodStub = {
   template_assignments: PeriodAssignmentStub[]
   summary_snapshot?: {
     term_label: string
+    modality_label: string
     assessment_period: string
     start_at: string
     end_at: string
@@ -342,8 +438,10 @@ const defaultEvaluationState: EvaluationState = {
   periods: [
     {
       id: 11,
-      term_id: 2025,
-      term_label: 'AY 2025 - 2026',
+      term_id: 4,
+      term_label: 'AY 2025 - 2026 · 1st Semester',
+      modality_id: 2,
+      modality_label: 'Face-to-Face',
       assessment_period: 'midterm',
       state: 'scheduled',
       start_at: new Date(Date.now() + 86400000).toISOString(),
@@ -374,7 +472,7 @@ const defaultEvaluationState: EvaluationState = {
       id: 301,
       faculty_name: 'Prof. dela Cruz',
       subject_name: 'Physics 101',
-      term_label: 'AY 2024 - 2025',
+      term_label: 'AY 2024 - 2025 · 2nd Semester',
       assessment_period: 'final',
       submitted_at: new Date(Date.now() - 86400000 * 90).toISOString(),
       overall_score: 4.45,
@@ -560,15 +658,20 @@ export function getEvaluationHandlers(): HttpHandler[] {
     http.post(`${API_BASE_URL}/evaluations/periods`, async ({ request }) => {
       const payload = (await request.json()) as {
         term_id: number
+        modality_id: number
         assessment_period: PeriodStub['assessment_period']
         start_at: string
         end_at: string
         template_assignments: Array<{ role: PeriodAssignmentStub['role']; template_id: number }>
       }
+      const termLabel = resolveTermLabel(payload.term_id)
+      const modalityLabel = resolveModalityLabel(payload.modality_id)
       const newPeriod: PeriodStub = {
         id: evaluationState.nextPeriodId++,
         term_id: payload.term_id,
-        term_label: `Term ${payload.term_id}`,
+        term_label: termLabel,
+        modality_id: payload.modality_id,
+        modality_label: modalityLabel,
         assessment_period: payload.assessment_period,
         state: 'scheduled',
         start_at: payload.start_at,
@@ -589,6 +692,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
       }
       newPeriod.summary_snapshot = {
         term_label: newPeriod.term_label,
+        modality_label: newPeriod.modality_label,
         assessment_period: newPeriod.assessment_period,
         start_at: newPeriod.start_at,
         end_at: newPeriod.end_at,
@@ -609,6 +713,14 @@ export function getEvaluationHandlers(): HttpHandler[] {
       }
       if (payload.start_at) period.start_at = payload.start_at
       if (payload.end_at) period.end_at = payload.end_at
+      if (typeof payload.term_id === 'number') {
+        period.term_id = payload.term_id
+        period.term_label = resolveTermLabel(payload.term_id)
+      }
+      if (typeof payload.modality_id === 'number') {
+        period.modality_id = payload.modality_id
+        period.modality_label = resolveModalityLabel(payload.modality_id)
+      }
       return HttpResponse.json(serializePeriod(period))
     }),
     http.delete(`${API_BASE_URL}/evaluations/periods/:periodId`, ({ params }) => {
@@ -624,6 +736,8 @@ export function getEvaluationHandlers(): HttpHandler[] {
           .map((assignment) => ({
             period_id: period.id,
             term_label: period.term_label,
+            modality_label: period.modality_label,
+            modality_id: period.modality_id,
             assessment_period: period.assessment_period,
             state: period.state,
             evaluator_role: assignment.role,
@@ -660,10 +774,122 @@ export function getEvaluationHandlers(): HttpHandler[] {
   ]
 }
 
+export function getAcademicReferenceHandlers(): HttpHandler[] {
+  return [
+    http.get(`${API_BASE_URL}/academic/terms`, () =>
+      HttpResponse.json(buildAcademicTermsResponse(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/academic/modalities`, () =>
+      HttpResponse.json({ data: academicModalities }, { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/academic/school-years`, ({ request }) => {
+      const url = new URL(request.url)
+      const statusFilter = url.searchParams.get('status') ?? 'active'
+      let data = [...schoolYearState]
+      if (statusFilter === 'active') {
+        data = data.filter((year) => year.is_active)
+      } else if (statusFilter === 'inactive') {
+        data = data.filter((year) => !year.is_active)
+      }
+      return HttpResponse.json({ data }, { status: 200 })
+    }),
+    http.post(`${API_BASE_URL}/academic/school-years`, async ({ request }) => {
+      const payload = (await request.json()) as { year_start: number; is_active?: boolean }
+      const duplicate = schoolYearState.find(
+        (year) => year.year_start === payload.year_start && year.owned_by_tenant,
+      )
+      if (duplicate) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'SCHOOL_YEAR_DUPLICATE',
+              message: 'A school year with the same range already exists.',
+            },
+          },
+          { status: 409 },
+        )
+      }
+      const currentYear = new Date().getFullYear()
+      const isPast = payload.year_start <= currentYear - 2
+      const requestedActive = payload.is_active ?? true
+      const record = createTenantSchoolYear(payload.year_start, isPast ? false : requestedActive)
+      return HttpResponse.json(record, { status: 201 })
+    }),
+    http.patch(
+      `${API_BASE_URL}/academic/school-years/:schoolYearId`,
+      async ({ params, request }) => {
+        const payload = (await request.json()) as { is_active: boolean }
+        const yearId = Number(params.schoolYearId)
+        const target = schoolYearState.find((year) => year.id === yearId)
+        if (!target) {
+          return HttpResponse.json(
+            { error: { code: 'SCHOOL_YEAR_NOT_FOUND', message: 'School year not found.' } },
+            { status: 404 },
+          )
+        }
+        if (!target.owned_by_tenant) {
+          return HttpResponse.json(
+            { error: { code: 'SCHOOL_YEAR_FORBIDDEN', message: 'Not editable' } },
+            { status: 403 },
+          )
+        }
+        const currentYear = new Date().getFullYear()
+        if (payload.is_active) {
+          if (target.is_active) {
+            return HttpResponse.json(
+              {
+                error: {
+                  code: 'SCHOOL_YEAR_INVALID_PATCH',
+                  message: 'No changes were requested.',
+                },
+              },
+              { status: 400 },
+            )
+          }
+          if (target.year_start <= currentYear - 2) {
+            return HttpResponse.json(
+              {
+                error: {
+                  code: 'SCHOOL_YEAR_PAST',
+                  message: 'Past school years cannot be reactivated.',
+                },
+              },
+              { status: 400 },
+            )
+          }
+          target.is_active = true
+        } else {
+          if (!target.is_active) {
+            return HttpResponse.json(
+              {
+                error: {
+                  code: 'SCHOOL_YEAR_INACTIVE',
+                  message: 'Inactive school years cannot be edited.',
+                },
+              },
+              { status: 409 },
+            )
+          }
+          target.is_active = false
+        }
+        return HttpResponse.json(target, { status: 200 })
+      },
+    ),
+  ]
+}
+
 function serializePeriod(period: PeriodStub) {
+  const snapshot = period.summary_snapshot ?? {
+    term_label: period.term_label,
+    modality_label: period.modality_label,
+    assessment_period: period.assessment_period,
+    start_at: period.start_at,
+    end_at: period.end_at,
+    assignments: period.template_assignments,
+  }
   return {
     ...period,
-    summary_snapshot: period.summary_snapshot ?? null,
+    summary_snapshot: snapshot,
     evaluator_counts: { students: 0, department_heads: 0 },
     usage_metrics: { pending_tasks: 0, submitted: 0 },
   }
@@ -684,6 +910,22 @@ function buildPagination<T>(collection: T[]): {
   }
 }
 
+function resolveTermLabel(termId: number): string {
+  for (const year of schoolYearState) {
+    const term = year.terms.find((item) => item.id === termId)
+    if (term) {
+      return `${year.label} · ${term.label}`
+    }
+  }
+  return `Term ${termId}`
+}
+
+function resolveModalityLabel(modalityId: number): string {
+  const modality = academicModalities.find((item) => item.id === modalityId)
+  return modality?.label ?? 'Face-to-Face'
+}
+
 export function resetEvaluationTestState(): void {
   evaluationState = JSON.parse(JSON.stringify(defaultEvaluationState))
+  resetAcademicReferenceState()
 }

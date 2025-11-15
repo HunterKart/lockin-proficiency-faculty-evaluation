@@ -16,6 +16,7 @@ export type PeriodTemplateAssignment = {
 
 export type PeriodSummarySnapshot = {
   term_label: string
+  modality_label: string
   assessment_period: AssessmentPeriod
   start_at: string
   end_at: string
@@ -26,6 +27,8 @@ export type PeriodSummary = {
   id: number
   term_id: number
   term_label: string
+  modality_id: number
+  modality_label: string
   assessment_period: AssessmentPeriod
   state: PeriodState
   start_at: string
@@ -63,6 +66,7 @@ export type TemplateAssignmentInput = {
 
 export type PeriodCreatePayload = {
   term_id: number
+  modality_id: number
   assessment_period: AssessmentPeriod
   start_at: string
   end_at: string
@@ -71,6 +75,8 @@ export type PeriodCreatePayload = {
 }
 
 export type PeriodPatchPayload = {
+  term_id?: number
+  modality_id?: number
   start_at?: string
   end_at?: string
   template_assignments?: TemplateAssignmentInput[]
@@ -84,6 +90,8 @@ export type TemplateUsage = {
   periods: Array<{
     period_id: number
     term_label: string
+    modality_label: string
+    modality_id: number
     assessment_period: AssessmentPeriod
     state: PeriodState
     evaluator_role: EvaluatorRole

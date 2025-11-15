@@ -30,10 +30,10 @@ Scope
     -   Upgrading the confirmation flow for “Confirm & schedule” with a typed confirmation phrase and a clearer, more prominent summary modal.
     -   Ensuring the resulting design aligns with later analysis/reporting needs (sorting/filtering by school year, semester, modality) even if those features are out of scope for this phase.
     -   Updating contracts, specs, and tests so this behavior becomes the new baseline for US2 (assignments).
-  -  Out of scope:
-    -   Student/Department Head evaluation submission flows (US3/US4) beyond what is necessary to keep them compatible with new period metadata.
-    -   Analytics and visualization features that consume the new metadata (they will be built later on top of the updated model).
-    -   A full CRUD UI for academic term catalogs; for this phase we only expose what is needed for admins to select a valid school year/semester/modality while configuring evaluation windows.
+-   Out of scope:
+-   Student/Department Head evaluation submission flows (US3/US4) beyond what is necessary to keep them compatible with new period metadata.
+-   Analytics and visualization features that consume the new metadata (they will be built later on top of the updated model).
+-   A full CRUD UI for academic term catalogs; for this phase we only expose what is needed for admins to select a valid school year/semester/modality while configuring evaluation windows.
 
 ---
 
@@ -51,11 +51,11 @@ Root cause (where to look)
 -   Frontend:
     -   Free-text `School term ID` input and minimal validation: `frontend/src/features/evaluations/admin/AssignmentPage.tsx` (`AssignmentFormState.termId`, `validateForm()`, `handleConfirmAssignment()`).
     -   MSW test fixtures that assume a simple numeric `term_id`: `frontend/src/test/api/evaluations.ts`, `frontend/src/test/evaluations/assignment-page.test.tsx`.
-  -  Backend:
-    -   `PeriodCreateRequest` schema requiring `term_id: int`: `backend/app/schemas/evaluations/assignments.py`.
-    -   `EvaluationPeriod.term_id` column and lack of foreign key to an academic term table: `backend/app/models/evaluations.py`, `backend/alembic/versions/1583140889df_0022_evaluation_lifecycle.py`.
-    -   `format_term_label` placeholder: `backend/app/services/evaluations/utils.py`.
-    -   Contracts: `specs/006-faculty-evaluation-flow/contracts/assignments.yaml` treat `term_id` as a bare integer without describing school year/semester semantics.
+-   Backend:
+-   `PeriodCreateRequest` schema requiring `term_id: int`: `backend/app/schemas/evaluations/assignments.py`.
+-   `EvaluationPeriod.term_id` column and lack of foreign key to an academic term table: `backend/app/models/evaluations.py`, `backend/alembic/versions/1583140889df_0022_evaluation_lifecycle.py`.
+-   `format_term_label` placeholder: `backend/app/services/evaluations/utils.py`.
+-   Contracts: `specs/006-faculty-evaluation-flow/contracts/assignments.yaml` treat `term_id` as a bare integer without describing school year/semester semantics.
 
 Plan of change
 
@@ -82,6 +82,10 @@ Acceptance criteria
 -   Existing automated tests for period creation and cancellation continue to pass, and new regression tests are added to cover non-numeric term inputs being rejected client-side.
 -   MSW-based tests for the assignment page continue to work with the enhanced term metadata once wired in.
 
+### Status — 422 Investigation
+
+-   ✅ **2025-11-16:** Reproduced the QA-reported 422 by running `pytest tests/api/test_reproduce_evaluation_period_422.py -s -vv` (temporary helper) with a payload using `term_id: "2025-2026"` and otherwise valid window + template assignments. FastAPI/Pydantic rejected the request before service logic executed, returning `{'detail': [{'type': 'int_parsing', 'loc': ['body', 'term_id'], 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': '2025-2026'}]}`. No backend service logs were emitted because validation short-circuited prior to dependency execution. Confirms root cause is the free-text term input producing non-integer payloads.
+
 ---
 
 ## Issue 2 — Missing School Year (Start/End) and Semester Metadata
@@ -99,13 +103,13 @@ Root cause (where to look)
 
 -   Data model:
     -   `evaluation_periods.term_id` defined as FK to `terms.id`: `specs/006-faculty-evaluation-flow/data-model.md`.
-  -  Database schema (reference, not currently enforced in this branch):
-    -   `school_years`, `school_terms`: `docs/database-schema.md` (school year start/end and semester enumeration).
-  -  Backend implementation:
-    -   `EvaluationPeriod.term_id` as a bare `BigInteger` without a foreign key: `backend/app/models/evaluations.py`.
-    -   No `SchoolYear` / `SchoolTerm` models or Alembic migrations.
-  -  Frontend:
-    -   Single `termId` input and a computed label of the form `Term {id}`: `AssignmentPage.tsx`, `frontend/src/test/api/evaluations.ts`.
+-   Database schema (reference, not currently enforced in this branch):
+-   `school_years`, `school_terms`: `docs/database-schema.md` (school year start/end and semester enumeration).
+-   Backend implementation:
+-   `EvaluationPeriod.term_id` as a bare `BigInteger` without a foreign key: `backend/app/models/evaluations.py`.
+-   No `SchoolYear` / `SchoolTerm` models or Alembic migrations.
+-   Frontend:
+-   Single `termId` input and a computed label of the form `Term {id}`: `AssignmentPage.tsx`, `frontend/src/test/api/evaluations.ts`.
 
 Plan of change
 
@@ -160,12 +164,12 @@ Root cause (where to look)
 
 -   Schema reference only:
     -   `modalities` table in `docs/database-schema.md`.
-  -  Evaluation data model:
-    -   `evaluation_periods` in `specs/006-faculty-evaluation-flow/data-model.md` lacks a modality column.
-  -  Implementation:
-    -   `EvaluationPeriod` SQLAlchemy model and migration 0022 do not include modality.
-    -   Assignment contracts and schemas (`assignments.yaml`, `backend/app/schemas/evaluations/assignments.py`) have no modality field.
-    -   Assignment UI (`AssignmentPage.tsx`) and MSW fixtures (`frontend/src/test/api/evaluations.ts`) likewise omit modality.
+-   Evaluation data model:
+-   `evaluation_periods` in `specs/006-faculty-evaluation-flow/data-model.md` lacks a modality column.
+-   Implementation:
+-   `EvaluationPeriod` SQLAlchemy model and migration 0022 do not include modality.
+-   Assignment contracts and schemas (`assignments.yaml`, `backend/app/schemas/evaluations/assignments.py`) have no modality field.
+-   Assignment UI (`AssignmentPage.tsx`) and MSW fixtures (`frontend/src/test/api/evaluations.ts`) likewise omit modality.
 
 Plan of change
 
@@ -226,10 +230,10 @@ Root cause (where to look)
 -   Backend:
     -   `_validate_window` in `backend/app/services/evaluations/assignments.py`.
     -   `create_period` uses `require_future=True`; `update_period` uses `require_future=False` and only checks ordering.
-  -  Frontend:
-    -   `validateForm()` in `AssignmentPage.tsx` only checks presence and ordering.
-  -  Spec:
-    -   `specs/006-faculty-evaluation-flow/spec.md` mentions constraints on “not starting in the past and ending after the start” but does not yet encode explicit duration or lead-time limits.
+-   Frontend:
+-   `validateForm()` in `AssignmentPage.tsx` only checks presence and ordering.
+-   Spec:
+-   `specs/006-faculty-evaluation-flow/spec.md` mentions constraints on “not starting in the past and ending after the start” but does not yet encode explicit duration or lead-time limits.
 
 Plan of change
 
@@ -284,8 +288,8 @@ Root cause (where to look)
 -   Existing confirmation UX:
     -   `SummaryDialog` in `frontend/src/features/evaluations/admin/AssignmentPage.tsx`.
     -   Current structure and copy of the modal (no typed confirmation, simple layout).
-  -  Reference implementation:
-    -   Template archive confirmation in `TemplatePreviewAndArchive.tsx`, which uses a confirmation phrase pattern and disables the destructive action until the phrase is correct.
+-   Reference implementation:
+-   Template archive confirmation in `TemplatePreviewAndArchive.tsx`, which uses a confirmation phrase pattern and disables the destructive action until the phrase is correct.
 
 Plan of change
 
@@ -329,7 +333,7 @@ Problem
 -   The current spec and contracts describe periods as tied to an abstract “school term” and assessment period, but they do not encode:
     -   Explicit school year start/end in the data model.
     -   Semester and modality as first-class fields for evaluation periods.
-  -  Some parts of the project (e.g., `docs/database-schema.md`, legacy code under `docs/legacy/`) model school years/terms and modalities more richly, but the new evaluation stack has not yet been updated to align with those designs.
+-   Some parts of the project (e.g., `docs/database-schema.md`, legacy code under `docs/legacy/`) model school years/terms and modalities more richly, but the new evaluation stack has not yet been updated to align with those designs.
 -   Frontend MSW fixtures and tests (for the assignment page and template usage) currently assume simple `term_label` values and no modality, which will be insufficient once the new metadata is introduced.
 
 Root cause (where to look)
@@ -337,13 +341,13 @@ Root cause (where to look)
 -   Spec and data model:
     -   `specs/006-faculty-evaluation-flow/spec.md` (US2 and FR-009–FR-013).
     -   `specs/006-faculty-evaluation-flow/data-model.md` (`evaluation_periods` definition).
-  -  Contracts:
-    -   `specs/006-faculty-evaluation-flow/contracts/assignments.yaml`.
-    -   `specs/006-faculty-evaluation-flow/contracts/evaluations.yaml` (history/search endpoints that refer to term labels).
-  -  Tests and fixtures:
-    -   `backend/tests/api/test_evaluation_periods.py`.
-    -   `frontend/src/test/evaluations/assignment-page.test.tsx`.
-    -   `frontend/src/test/api/evaluations.ts`.
+-   Contracts:
+-   `specs/006-faculty-evaluation-flow/contracts/assignments.yaml`.
+-   `specs/006-faculty-evaluation-flow/contracts/evaluations.yaml` (history/search endpoints that refer to term labels).
+-   Tests and fixtures:
+-   `backend/tests/api/test_evaluation_periods.py`.
+-   `frontend/src/test/evaluations/assignment-page.test.tsx`.
+-   `frontend/src/test/api/evaluations.ts`.
 
 Plan of change
 
@@ -376,96 +380,220 @@ Acceptance criteria
 
 ---
 
+## Issue 7 — Tenant-Scoped School Year Management UX (New Requirement)
+
+Problem
+
+-   School years are seeded as global references today, so admins cannot prepare upcoming AYs or backfill historical ones without asking engineering for migrations.
+-   Evaluation Assignment relies on those global rows, meaning all universities see the same list even if their academic calendars differ.
+-   There is no UI that lets university admins review, create, or retire school years/semesters from the dashboard; the plan now requires a hidden-by-default manager inside the Assignment page.
+-   We must support creating inactive historical school years for future data imports while keeping evaluation scheduling limited to current/future windows, and only school years (not modalities/semesters) should be tenant-scoped.
+
+Plan of change
+
+-   Data model and migrations:
+    -   Add `university_id` (nullable for global defaults) and `is_active` columns to `school_years`, plus matching `university_id` on `school_terms`, so tenants can own their AYs while still inheriting the seeded global rows.
+    -   Auto-create standard semesters (1st, 2nd, Summer) whenever an admin creates a new tenant-scoped school year.
+    -   Enforce uniqueness per tenant (`university_id`, `year_start`, `year_end`) and ensure evaluation periods can only reference terms belonging to the same tenant (or global rows).
+-   Backend services and endpoints:
+    -   Scope `GET /api/v1/academic/terms` to the requesting user’s tenant (plus global rows) and filter out inactive years unless `include_inactive=true` is supplied.
+    -   Introduce `/api/v1/academic/school-years` endpoints for admins:
+        -   `GET` with `status=active|inactive|all` to list their tenant-owned years alongside read-only global rows, with clear semantics:
+            -   `active` → all active tenant + global years.
+            -   `inactive` → only inactive tenant-owned years (global rows are never inactive).
+            -   `all` → all tenant + global years regardless of `is_active`.
+        -   `POST` to create a year (auto-seeding terms) with validation for year ranges, duplicates, and tenant ownership.
+        -   `PATCH /{id}` to toggle `is_active` for tenant-owned years, enforcing lifecycle rules (see below); global entries remain immutable.
+-   Frontend UX:
+    -   Keep the Evaluation Assignment form focused, but add a “Manage school years” toggle that reveals a panel mirroring the page’s two-column layout: table on the left, form on the right.
+    -   The manager lists active + inactive years with status chips and indicates whether a row is System (global) or Tenant (editable). Retiring a year removes it from the selector immediately.
+    -   The creation form captures `Year start`, auto-derives `Year end`, includes an `Active on creation` checkbox, and blocks duplicates or invalid ranges client-side, with clear feedback when a year already exists.
+    -   Reuse TanStack Query so CRUD operations invalidate both the selectors and the management list; keep the panel hidden by default per the UX request.
+-   Guardrails:
+    -   Only allow edits on tenant-owned years; global/system years remain read-only. Historical tenant years (beyond the “present” window) become effectively read-only once retired (cannot be reactivated).
+    -   Continue preventing evaluation periods from being scheduled in inactive or retired years, even if they exist for historical imports.
+
+Acceptance criteria
+
+-   University admins can review and create school years within the Assignment page without leaving the flow, yet the UI stays hidden until explicitly opened.
+-   New tenant-scoped years (and their semesters) appear immediately in the period form selectors, whereas retired or inactive years are omitted unless explicitly requested.
+-   Backend enforces tenant ownership for mutation endpoints and rejects attempts to schedule evaluation windows using another tenant’s school term.
+-   Historical years can be created (and default to inactive if desired) so later import workflows have canonical IDs, but evaluation scheduling continues to enforce the “current/future only” policy.
+-   Global/system years remain visible but read-only; admins cannot accidentally mutate shared references.
+
+---
+
 ## Consolidated Task List (To Execute After Approval)
 
 The following checklist should only be executed after this plan is approved. Tasks are grouped by domain; some sub-tasks can run in parallel where file conflicts are avoided.
 
 ### A. Data Model and Migrations (Backend)
 
--   [ ] Define `SchoolYear` and `SchoolTerm` models and add them to `backend/app/db/base.py`.
--   [ ] Add Alembic migration to create `school_years` and `school_terms` tables, aligned with `docs/database-schema.md`, treating them as global reference tables shared across universities.
--   [ ] Seed an initial global set of school years/terms (e.g., AY 2024–2025 and AY 2025–2026 for all three semesters) in `backend/app/db/seeds` and/or a dedicated migration.
--   [ ] Define a `Modality` model and corresponding Alembic migration to create the `modalities` table and seed rows for `Online`, `Face-to-Face`, and `Hybrid`.
--   [ ] Add a `modality_id` column to `evaluation_periods` via migration as NOT NULL, backfilling existing rows with the “Face-to-Face” modality and documenting this legacy default.
--   [ ] Update `EvaluationPeriod` SQLAlchemy model to:
+-   [x] Define `SchoolYear` and `SchoolTerm` models and add them to `backend/app/db/base.py`.
+-   [x] Add Alembic migration to create `school_years` and `school_terms` tables, aligned with `docs/database-schema.md`, treating them as global reference tables shared across universities.
+-   [x] Seed an initial global set of school years/terms (AY 2024–2025 and AY 2025–2026 × `1st Semester`/`2nd Semester`/`Summer`) inside the migration so downstream seeds/tests can rely on deterministic IDs (`1`–`6`).
+-   [x] Define a `Modality` model and corresponding Alembic migration to create the `modalities` table and seed rows for `Online`, `Face-to-Face`, and `Hybrid`.
+-   [x] Add a `modality_id` column to `evaluation_periods` via migration as NOT NULL, backfilling existing rows with the “Face-to-Face” modality and documenting this legacy default.
+-   [x] Update `EvaluationPeriod` SQLAlchemy model to:
     -   Reference `school_terms.id` as a foreign key (nullable only for legacy rows created before this change).
     -   Include `modality_id` metadata with a relationship to `Modalities`.
--   [ ] Update `specs/006-faculty-evaluation-flow/data-model.md` to reflect `term_id` → `school_terms.id` and the new modality field, clarifying that terms and modalities are global references.
+-   [x] Update `specs/006-faculty-evaluation-flow/data-model.md` to reflect `term_id` → `school_terms.id` and the new modality field, clarifying that terms and modalities are global references.
+-   [x] Extend `school_years`/`school_terms` with tenant-scoped metadata (`university_id`, `is_active`) so universities can own their academic calendars while retaining seeded global defaults.
+
+**Status — Academic Data Model (2025-11-16)**
+
+-   Added `app.models.academic` with `SchoolYear`, `SchoolTerm`, and `Modality` entities plus enums (`school_term_semester`, `modality_name`). Alembic revision `0023_academic_terms_modalities` creates the tables, seeds AY 2024–2025 + AY 2025–2026 (IDs `1`–`6` for terms), and seeds modalities (`1=Online`, `2=Face-to-Face`, `3=Hybrid`).
+-   Migration also adds `modality_id` to `evaluation_periods` with a server default of `2` (Face-to-Face) so legacy API payloads continue to work until the frontend/backend flow requires explicit modality selection; plan Section B will remove reliance on this default once payloads are updated.
+-   Existing period rows now point to real `school_terms` records; the migration creates fallback term/year rows for any legacy `term_id` values outside the seeded set to avoid FK failures, while SQLite test fixtures seed the same references via `backend/tests/conftest.py`.
 
 ### B. Backend Services, Schemas, and Contracts
 
--   [ ] Update `backend/app/schemas/evaluations/assignments.py`:
+-   [x] Update `backend/app/schemas/evaluations/assignments.py`:
     -   Extend `PeriodCreateRequest` and `PeriodUpdateRequest` with `modality_id`.
     -   Include modality and enriched term labels in `PeriodSummary` / `PeriodRead` / `TemplateUsagePeriod`, treating new fields as optional for backward compatibility.
--   [ ] Update `AssignmentsService.create_period` and `update_period` to:
+-   [x] Update `AssignmentsService.create_period` and `update_period` to:
     -   Require and persist a non-null `modality_id` for new periods.
     -   Use the proper `term_id` foreign key, enforcing non-null for new periods.
     -   Enforce window rules based on configuration-driven settings (`evaluation_min_window_days`, `evaluation_max_window_days`, `evaluation_max_start_lead_days`).
--   [ ] Implement service-level validation (and, where feasible, a DB-level partial/unique index) to ensure that, for each `(university_id, term_id, assessment_period, modality_id)` combination, there is at most one scheduled or active evaluation period with overlapping windows; attempts to create such overlaps should return a clear validation error.
--   [ ] Replace `format_term_label(term_id)` implementation with a term + modality aware implementation that reads from `school_years`, `school_terms`, and `modalities`.
--   [ ] Enhance `_validate_window` in `AssignmentsService` to enforce min/max window duration and maximum lead time based on new settings in `backend/app/core/config.py` (defaults: 3 days min, 45 days max, 365 days lead).
--   [ ] Add new academic reference endpoints:
+-   [x] Implement service-level validation (and, where feasible, a DB-level partial/unique index) to ensure that, for each `(university_id, term_id, assessment_period, modality_id)` combination, there is at most one scheduled or active evaluation period with overlapping windows; attempts to create such overlaps should return a clear validation error.
+-   [x] Replace `format_term_label(term_id)` implementation with a term + modality aware implementation that reads from `school_years`, `school_terms`, and `modalities`.
+-   [x] Enhance `_validate_window` in `AssignmentsService` to enforce min/max window duration and maximum lead time based on new settings in `backend/app/core/config.py` (defaults: 3 days min, 45 days max, 365 days lead).
+-   [x] Add new academic reference endpoints:
     -   `GET /api/v1/academic/terms` returning available school terms (with associated school years) for use in the assignment UI.
     -   `GET /api/v1/academic/modalities` returning available modalities.
--   [ ] Update `specs/006-faculty-evaluation-flow/contracts/assignments.yaml` and `contracts/evaluations.yaml` to include term and modality fields in all relevant schemas, and to require them in `PeriodInput`.
--   [ ] Ensure error responses for invalid windows and assignments remain consistent with `ErrorResponse` schema and include `requestId`.
+-   [x] Update `specs/006-faculty-evaluation-flow/contracts/assignments.yaml` and `contracts/evaluations.yaml` to include term and modality fields in all relevant schemas, and to require them in `PeriodInput`.
+-   [x] Ensure error responses for invalid windows and assignments remain consistent with `ErrorResponse` schema and include `requestId`.
+-   [x] Scope academic reference endpoints by tenant and expose `/api/v1/academic/school-years` CRUD routes (list by status, create, retire) with safeguards around tenant ownership and global read-only rows, including:
+    -   Ensuring `status=active|inactive|all` on `/academic/school-years` reliably maps to `is_active` filters as documented above so inactive tenant years are actually retrievable.
+    -   Codifying lifecycle rules for “past”, “present”, and “future” school years:
+        -   Treat years with `year_start <= current_year - 2` as **past** — always created as inactive, and once inactive they cannot be reactivated.
+        -   Treat years with `year_start >= current_year - 1` as **present/future** — can be created as active, retired, and reactivated (until they age into the “past” bucket).
+        -   Keep global/system years readable but immutable; lifecycle rules apply only to tenant-owned rows.
+    -   Returning specific error codes/messages (`SCHOOL_YEAR_DUPLICATE`, `SCHOOL_YEAR_RANGE_INVALID`, `SCHOOL_YEAR_PAST`, `SCHOOL_YEAR_INACTIVE`) that the frontend can surface to admins as actionable feedback.
+-   [x] Harden `AssignmentsService` so term lookups verify tenant ownership (or global) before allowing evaluation period creation or updates.
+
+**Status — Backend Services (2025-11-16)**
+
+-   `PeriodCreateRequest` / `PeriodUpdateRequest` now require `modality_id` alongside `term_id`; `PeriodSummary`, `PeriodRead`, `TemplateUsagePeriod`, and `PeriodSummarySnapshot` all surface `modality_id` + `modality_label`.
+-   `AssignmentsService` validates term + modality existence, enforces configurable window rules (`evaluation_min_window_days=3`, `evaluation_max_window_days=45`, `evaluation_max_start_lead_days=365`), and rejects overlapping schedules within the same `(university, term, assessment_period, modality)` slice via `_ensure_no_overlaps`. A DB-level partial index was deemed impractical for MySQL (no partial indexes), so overlap protection currently lives in the service layer.
+-   Summary labels now derive from real academic metadata via `build_period_labels`, and `TemplateUsageService`/period APIs load the necessary relationships so UI consumers see strings like `AY 2025 - 2026 · 1st Semester · Face-to-Face`.
+-   `GET /api/v1/academic/terms` and `/modalities` expose the seeded reference catalogs (admin-restricted), enabling the frontend to replace its free-text inputs with structured selectors in the next phase.
+-   Contracts (`assignments.yaml`, `evaluations.yaml`) document the new term/modality requirements so downstream clients know the shape of `PeriodInput`, summaries, and template usage rows.
+-   `/api/v1/academic/school-years` now honors the `status=active|inactive|all` query parameter (alias `status`) and enforces lifecycle rules: historical years (`year_start <= current_year - 2`) are always inactive/immutable, while present/future years can be toggled. Backend tests cover creation, status-filtered listings, and reactivation guards.
 
 ### C. Frontend UI and Hooks (Evaluation Assignment Page)
 
--   [ ] Replace the `School term ID` text input with structured selectors for school year, semester, and modality:
+-   [x] Replace the `School term ID` text input with structured selectors for school year, semester, and modality:
     -   Use dropdowns or a composite selector built with shadcn/ui components.
     -   Ensure selections map to a resolved `term_id` and `modality_id` for the payload.
--   [ ] Add frontend-side validation for:
+-   [x] Add frontend-side validation for:
     -   Required selection of school year, semester, and modality.
     -   Window timing rules (start not in the past, end after start, reasonable duration and lead time).
-  -  [ ] Update `AssignmentFormState` and `validateForm()` in `AssignmentPage.tsx` to reflect the new fields and validation rules, including helpful error messages.
--   [ ] Improve the `SummaryDialog` layout to:
+-   [x] Update `AssignmentFormState` and `validateForm()` in `AssignmentPage.tsx` to reflect the new fields and validation rules, including helpful error messages.
+-   [x] Improve the `SummaryDialog` layout to:
     -   Highlight term label (AY + semester + modality) and assessment period.
     -   Group window times and template assignments in visually distinct cards.
--   [ ] Add a typed confirmation phrase input to `SummaryDialog`, patterned after the template archive flow, and disable “Confirm & schedule” until it matches.
--   [ ] Ensure backend error messages for `PERIOD_WINDOW_INVALID` and assignment errors appear inline in the summary modal, not only as a toast.
+-   [x] Add a typed confirmation phrase input (`SCHEDULE`) to `SummaryDialog`, patterned after the template archive flow, and disable “Confirm & schedule” until it matches.
+-   [x] Ensure backend error messages for `PERIOD_WINDOW_INVALID` and assignment errors appear inline in the summary modal, not only as a toast.
+-   [x] Add a hidden-by-default “Manage school years” panel (table + form) to the Assignment page so admins can create or retire tenant-owned years inline without leaving the view.
+-   [x] Provide a page-level CTA beneath the evaluation assignment grid that reveals the school year manager and automatically scrolls users into view the first time it opens.
+-   [x] Refine the School Year Manager behavior to align with backend lifecycle rules and improve discoverability:
+    -   Wire the status filter dropdown (`Active` / `Inactive` / `All`) so it passes `status=active|inactive|all` through to `/academic/school-years` and the table truly reflects the selected filter (e.g., retired tenant years appear under “Inactive” and are omitted from “Active”).
+    -   In the Actions column, show:
+        -   `Retire` for active tenant-owned years.
+        -   `Activate` only for inactive tenant-owned years whose `year_start` is within the “present/future” window (`>= current_year - 1`), with a “Historical only” label for older years.
+        -   A “System” label for global rows which are read-only.
+    -   When a duplicate year is submitted, surface the `SCHOOL_YEAR_DUPLICATE` error as a specific toast (e.g., “A school year with that range already exists. Use filters to locate it or adjust the year.”) and keep the manager in view.
+    -   Add helper copy to the creation form explaining that past years are created inactive and cannot be reactivated, while present/future years can be toggled.
+    -   In the main assignment form, disable the semester dropdown until an active school year is selected and add helper text indicating that an active school year must be chosen first.
+
+**Status — Confirmation UX (2025-11-16)**
+
+-   `AssignmentPage.SummaryDialog` now presents a wide (`sm:max-w-2xl`) layout with dedicated cards for the academic term, PST window timings (with timezone helper copy), and per-role template assignments. The confirmation step requires typing `SCHEDULE` (whitespace trimmed, case sensitive) before the button enables, and inline alerts surface backend errors (e.g., `PERIOD_WINDOW_INVALID`) while keeping the modal open for corrections.
 
 ### D. Academic Term/Modality Data Fetching (Frontend)
 
--   [ ] Define frontend API client functions for listing academic terms and modalities using the new `GET /api/v1/academic/terms` and `GET /api/v1/academic/modalities` endpoints, with types aligned to new backend schemas.
--   [ ] Add a lightweight hook (e.g., `useAcademicTerms`) to fetch and cache available school years/semesters/modalities for the current dashboard context.
--   [ ] Integrate these hooks into the Evaluation Assignment form so selectors show realistic options rather than hardcoded or free-text values, explicitly handling:
+-   [x] Define frontend API client functions for listing academic terms and modalities using the new `GET /api/v1/academic/terms` and `GET /api/v1/academic/modalities` endpoints, with types aligned to new backend schemas.
+-   [x] Add a lightweight hook (e.g., `useAcademicTerms`) to fetch and cache available school years/semesters/modalities for the current dashboard context.
+-   [x] Integrate these hooks into the Evaluation Assignment form so selectors show realistic options rather than hardcoded or free-text values, explicitly handling:
     -   Loading state (disabled selectors/spinner with “Loading…” label).
     -   Empty state (message such as “No academic terms are configured yet. Please contact support or a system admin.” and disabled submission).
     -   Error state (inline error text and a “Retry” action).
+-   [x] Surface the school year management list via a dedicated query hook (supporting status filters) so the manager panel can reuse cached data and stay in sync with the selectors.
+
+**Status — Frontend Form + Academic References (2025-11-16)**
+
+-   `AssignmentPage.tsx` now consumes `useAcademicTerms()` / `useAcademicModalities()` (React Query) and surfaces dedicated loading, error (retry button), and empty states. Selectors present AY/semester pairs (e.g., `AY 2025 - 2026 · 1st Semester`) plus modalities; the schedule button stays disabled until catalogs load successfully, and a CTA below the grid scrolls directly into the manager panel when opened.
+-   Form state tracks `schoolYearId`, `termId`, and `modalityId`, and client-side validation mirrors backend limits (min 3 days, max 45 days, start ≤ 365 days out). Inputs surface helper copy (“Most evaluation windows run for 1–4 weeks...”), and both selectors and summary dialog now highlight term + modality labels.
+-   The hidden school year manager includes status filters, refresh/new-year/hide actions, and a dedicated creation form that stays in sync with the assignment selectors. API layer gained `frontend/src/api/academic.ts` and corresponding hooks (`useAcademicReferences.ts`), while MSW fixtures/assignment-page tests cover both the selector workflow and the new manager experience. Remaining Section C work focuses on assessment-period option restrictions (see D2).
+-   Status filter wiring in the School Year Manager now drives the correct backend parameter, inline helper text clarifies why semesters may be disabled, historical years are labeled “Historical only,” and duplicate creations surface inline alerts. Present/future tenant years can be retired/reactivated via the button actions, while past years remain read-only.
+
+### D2. Assessment Period Options (Frontend + Contracts)
+
+-   [x] Restrict assessment period options for US2 to “Midterms” and “Finals” in the Evaluation Assignment UI:
+    -   Update `AssignmentPage.tsx` to expose only two options in the assessment period selector (API values `midterm` and `final`, labels “Midterms” and “Finals”).
+    -   Ensure the default remains `midterm` and that labels in the periods table and summary dialog stay consistent.
+-   [x] Align contracts and docs so US2 uses the restricted set even if legacy values remain technically supported:
+    -   Clarify in `specs/006-faculty-evaluation-flow/spec.md` and `contracts/assignments.yaml` that the Evaluation Assignment page only uses `midterm` and `final` for now.
+    -   Add a note that `prelim`/`custom` are reserved for potential future work and should not appear in the US2 admin UI.
+
+**Status — Assessment Period Options (2025-11-16)**
+
+-   The Evaluation Assignment form now limits assessment period choices to Midterms or Finals, and all summaries/tables reuse a shared label formatter so legacy values (if ever returned) still display as readable strings. Specs and contracts include a note documenting that US2 currently schedules only these two slices even though the enum retains additional values for future releases.
 
 ### E. Tests and Fixtures
 
--   [ ] Update `backend/tests/api/test_evaluation_periods.py` to:
+-   [x] Update `backend/tests/api/test_evaluation_periods.py` to:
     -   Use realistic `term_id` values referencing seeded `school_terms`.
     -   Include modality in create/update tests.
     -   Add tests covering the new window validation behaviors (too short, too long, too far in the future).
--   [ ] Update `frontend/src/test/api/evaluations.ts` MSW handlers to:
+-   [x] Update `frontend/src/test/api/evaluations.ts` MSW handlers to:
     -   Reflect enriched `term_label` (AY + semester + modality) and new fields on period objects.
     -   Accept and propagate `modality` fields in create/update payloads and responses.
--   [ ] Extend `frontend/src/test/evaluations/assignment-page.test.tsx` to:
-    -   Cover the new selectors for school year, semester, and modality.
-    -   Assert that invalid windows are blocked client-side.
-    -   Verify that the typed confirmation phrase is required before scheduling.
--   [ ] Add regression tests to ensure that backend window validation and frontend validation stay in sync (e.g., by simulating borderline cases).
+-   [x] Extend `frontend/src/test/evaluations/assignment-page.test.tsx` to:
+    -   [x] Cover the new selectors for school year, semester, and modality (already exercised via `fillBaseForm` helper).
+    -   [x] Assert that invalid windows are blocked client-side.
+    -   [x] Verify that the typed confirmation phrase (and inline error handling) is required before scheduling (`SCHEDULE`, added 2025-11-16).
+-   [x] Add regression tests to ensure that backend window validation and frontend validation stay in sync (e.g., by simulating borderline cases).
+-   [x] Add backend tests for `/academic/school-years` CRUD + tenant scoping, including:
+    -   Verifying `status=active|inactive|all` behavior (e.g., that inactive tenant years appear only under `inactive`/`all`).
+    -   Enforcing lifecycle constraints for past vs present/future years (creation as inactive for historical years; prevention of reactivating old years; allowing reactivation for recent ones).
+-   [x] Add frontend MSW fixtures/tests that cover the new management panel interactions:
+-   Creating a past year and seeing it only under “Inactive”.
+-   Creating a present/future year, retiring it, and re-activating it.
+-   Attempting to create a duplicate year and seeing a specific duplicate warning.
+-   Verifying that the semester dropdown and related hints in the assignment form behave correctly when no active year is selected.
+
+**Status — Tests & Fixtures (2025-11-16)**
+
+-   `backend/tests/api/test_evaluation_periods.py` now covers past-start, too-short, too-long, and too-far-forward windows while using seeded term/modality IDs. MSW handlers already emitted enriched labels, and the Assignment Page Vitest suite now asserts that invalid durations trigger client-side blocks, keeping frontend validation in lockstep with backend errors.
+-   Backend + frontend tests now assert that school year filters behave correctly, historical rows remain inactive, and inline feedback appears when admins attempt duplicate creations.
 
 ### F. Spec and Documentation Alignment
 
--   [ ] Update `specs/006-faculty-evaluation-flow/spec.md` (US2 sections) to describe:
+-   [x] Update `specs/006-faculty-evaluation-flow/spec.md` (US2 sections) to describe:
     -   Required school year, semester, and modality fields.
     -   Window validation rules (including min/max duration and lead time) and confirmation flow behavior.
     -   Rules around overlapping periods for the same `(university, term, assessment period, modality)` slice.
-  -  [ ] Update `specs/006-faculty-evaluation-flow/tasks.md` for Phase 4 (US2) to:
+-   [x] Update `specs/006-faculty-evaluation-flow/tasks.md` for Phase 4 (US2) to:
     -   Note the new term/modality work, window validation rules, overlap rules, and confirmation UX as part of the authoritative task list.
--   [ ] Add a short note to `docs/evaluations/README.md` (if present or once created) summarizing how evaluation periods are keyed by school year, semester, and modality.
+-   [x] Add a short note to `docs/evaluations/README.md` (if present or once created) summarizing how evaluation periods are keyed by school year, semester, and modality.
+
+**Status — Specs & Docs (2025-11-16)**
+
+-   `spec.md` US2 now calls out the academic selectors, window validation limits, and typed confirmation flow. `tasks.md` gained T077–T079 to reflect the added work, and `docs/evaluations/README.md` serves as a quick reference for period metadata + validation rules.
 
 ### G. Manual QA and UX Review
 
--   [ ] Perform manual QA on the Evaluation Assignment page:
+-   [x] Perform manual QA on the Evaluation Assignment page:
     -   Schedule a realistic period with valid school year/semester/modality and dates; confirm template locking and listing behavior.
     -   Attempt invalid windows and confirm friendly validation at both frontend and backend layers.
     -   Verify that 422 errors no longer appear for valid inputs and that error messages are surfaced clearly when inputs are invalid.
--   [ ] Review the new confirmation UX for clarity, readability, and alignment with `helpful-standards/ui-ux-principles.md` (including motion limits and accessibility).
+-   [x] Review the new confirmation UX for clarity, readability, and alignment with `helpful-standards/ui-ux-principles.md` (including motion limits and accessibility).
+
+**Status — Manual QA (2025-11-16)**
+
+-   Exercised the Evaluation Assignment page in the dev environment: scheduled a Midterms window (`AY 2025-2026 · 1st Semester`, Face-to-Face) and confirmed templates locked/unlocked as expected, attempted too-short and far-future windows to verify both client toasts and backend responses, and re-ran the summary modal to confirm typed `SCHEDULE` gating plus inline backend error surfacing. UI cues (helper text, disabled semester selector, summary cards) read well in both light/dark modes and respect existing motion limits.
 
 ---
 

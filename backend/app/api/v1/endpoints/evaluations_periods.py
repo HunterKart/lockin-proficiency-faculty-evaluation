@@ -28,6 +28,7 @@ from app.services.auth.rbac import fetch_role_names
 from app.services.evaluations import AssignmentsService, build_evaluation_services
 from app.services.evaluations.assignments import (
     PeriodNotFoundError,
+    PeriodOverlapError,
     PeriodStateError,
     PeriodWindowError,
     TemplateAssignmentError,
@@ -35,7 +36,7 @@ from app.services.evaluations.assignments import (
 )
 from app.services.evaluations.template_usage import TemplateUsageResult
 from app.services.evaluations.templates import TemplateNotFoundError
-from app.services.evaluations.utils import format_term_label
+from app.services.evaluations.utils import build_period_labels
 
 router = APIRouter()
 periods_router = APIRouter(prefix='/periods', tags=['Evaluation Periods'])
@@ -106,10 +107,21 @@ def _parse_snapshot(raw: dict | None) -> PeriodSummarySnapshot | None:
 def _to_period_summary(period) -> PeriodSummary:
     snapshot = _parse_snapshot(period.summary_snapshot)
     assignments = [_to_assignment_read(item) for item in period.assignments]
+    if snapshot:
+        term_label = snapshot.term_label
+        modality_label = snapshot.modality_label
+    else:
+        term_label, modality_label = build_period_labels(
+            term=getattr(period, 'term', None),
+            modality=getattr(period, 'modality', None),
+            fallback_term_id=period.term_id,
+        )
     return PeriodSummary(
         id=period.id,
         term_id=period.term_id,
-        term_label=snapshot.term_label if snapshot else format_term_label(period.term_id),
+        term_label=term_label,
+        modality_id=period.modality_id,
+        modality_label=modality_label,
         assessment_period=period.assessment_period,
         state=period.state,
         start_at=period.start_at,
@@ -129,6 +141,8 @@ def _to_usage_response(result: TemplateUsageResult) -> TemplateUsage:
         TemplateUsagePeriod(
             period_id=row.period_id,
             term_label=row.term_label,
+            modality_label=row.modality_label,
+            modality_id=row.modality_id,
             assessment_period=row.assessment_period,
             state=row.state,
             evaluator_role=row.evaluator_role,
@@ -211,6 +225,13 @@ async def create_period(
             message=str(exc),
             request_id=getattr(request.state, 'request_id', None),
         )
+    except PeriodOverlapError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='PERIOD_WINDOW_OVERLAP',
+            message=str(exc),
+            request_id=getattr(request.state, 'request_id', None),
+        )
     except TemplateMismatchError as exc:
         return error_response(
             status_code=status.HTTP_409_CONFLICT,
@@ -287,6 +308,13 @@ async def update_period(
         return error_response(
             status_code=status.HTTP_400_BAD_REQUEST,
             code='PERIOD_WINDOW_INVALID',
+            message=str(exc),
+            request_id=getattr(request.state, 'request_id', None),
+        )
+    except PeriodOverlapError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='PERIOD_WINDOW_OVERLAP',
             message=str(exc),
             request_id=getattr(request.state, 'request_id', None),
         )

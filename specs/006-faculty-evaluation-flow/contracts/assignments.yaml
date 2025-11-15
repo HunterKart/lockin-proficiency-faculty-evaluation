@@ -165,9 +165,16 @@ components:
           type: integer
         term_label:
           type: string
+        modality_id:
+          type: integer
+        modality_label:
+          type: string
         assessment_period:
           type: string
           enum: [prelim, midterm, final, custom]
+          description: >
+            University Admin UI currently schedules only the midterm and final slices; other enum
+            values remain reserved for future flows even if legacy data contains them.
         state:
           type: string
           enum: [scheduled, active, ended, archived]
@@ -225,6 +232,7 @@ components:
       type: object
       required:
         - term_id
+        - modality_id
         - assessment_period
         - start_at
         - end_at
@@ -232,9 +240,14 @@ components:
       properties:
         term_id:
           type: integer
+        modality_id:
+          type: integer
         assessment_period:
           type: string
           enum: [prelim, midterm, final, custom]
+          description: >
+            University Admin UI currently submits only midterm or final periods. The remaining enum
+            values are reserved for future requirements and legacy data imports.
         start_at:
           type: string
           format: date-time
@@ -271,6 +284,10 @@ components:
         end_at:
           type: string
           format: date-time
+        term_id:
+          type: integer
+        modality_id:
+          type: integer
         template_assignments:
           type: array
           items:
@@ -299,6 +316,10 @@ components:
                 type: integer
               term_label:
                 type: string
+              modality_label:
+                type: string
+              modality_id:
+                type: integer
               assessment_period:
                 type: string
               state:

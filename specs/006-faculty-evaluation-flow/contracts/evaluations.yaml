@@ -210,6 +210,8 @@ components:
               type: integer
             term_label:
               type: string
+            modality_label:
+              type: string
             assessment_period:
               type: string
         due_at:
@@ -338,6 +340,8 @@ components:
           properties:
             term_label:
               type: string
+            modality_label:
+              type: string
             assessment_period:
               type: string
         responses:
@@ -399,6 +403,8 @@ components:
           type: string
           format: date-time
         term_label:
+          type: string
+        modality_label:
           type: string
         assessment_period:
           type: string
