@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +32,7 @@ class TemplateMutationBase(BaseModel):
     likert_scale: LikertScale
     criteria: list[TemplateCriterionInput]
     questions: list[TemplateQuestionInput]
+    intent: Literal['activate', 'save_draft'] = 'activate'
 
 
 class TemplateCreateRequest(TemplateMutationBase):

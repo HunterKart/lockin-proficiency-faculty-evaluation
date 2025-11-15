@@ -27,9 +27,8 @@ export const templateDetailQueryOptions = (templateId: number) =>
     queryFn: () => fetchTemplateDetail(templateId),
   })
 
-export function useEvaluationTemplates(params: TemplateListParams) {
+export function useTemplateMutations() {
   const queryClient = useQueryClient()
-  const templatesQuery = useQuery(templateListQueryOptions(params))
 
   const createMutation = useMutation({
     mutationFn: createTemplate,
@@ -64,12 +63,21 @@ export function useEvaluationTemplates(params: TemplateListParams) {
   })
 
   return {
-    templatesQuery,
     createTemplate: createMutation.mutateAsync,
     updateTemplate: updateMutation.mutateAsync,
     archiveTemplate: archiveMutation.mutateAsync,
     isSaving: createMutation.isPending || updateMutation.isPending,
     isArchiving: archiveMutation.isPending,
+  }
+}
+
+export function useEvaluationTemplates(params: TemplateListParams) {
+  const templatesQuery = useQuery(templateListQueryOptions(params))
+  const mutations = useTemplateMutations()
+
+  return {
+    templatesQuery,
+    ...mutations,
   }
 }
 

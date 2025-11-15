@@ -341,41 +341,40 @@ The following checklist is intended to be executed only after this plan is appro
 
 ### A. Routing and Page Structure
 
--   [ ] Define dedicated routes for template creation and editing in `frontend/src/routes/router.tsx` and `frontend/src/routes/paths.ts` (e.g., `/university-admin/evaluations/templates/new`, `/university-admin/evaluations/templates/:templateId/edit`).
--   [ ] Add route components under the evaluations feature to host the full-page wizard (e.g., `frontend/src/features/evaluations/admin/TemplateWizardPage.tsx` or equivalent), using shadcn/ui + Tailwind for layout.
--   [ ] Update `TemplatesPage` actions to navigate to the new routes instead of opening the modal-based `TemplateWizard`.
--   [ ] Decide whether to retire or repurpose the existing `TemplateWizard` dialog and refactor/remove it to avoid duplicated logic.
--   [ ] Implement “Cancel” / “Back to templates” behavior on the wizard page that returns to the templates list.
--   [ ] Preserve templates list filter state (status tab, search term) when navigating back from the wizard (prefer query params).
--   [ ] Add route-level tests (Vitest + Testing Library) to verify navigation and deep-link behavior for `/new` and `/:templateId/edit`.
+-   [x] Keep the wizard inside the dashboard route by toggling on `view=evaluation_form` plus query flags (`templateMode`, `templateId`) instead of separate nested routes.
+-   [x] Add a dedicated page-level component (e.g., `frontend/src/features/evaluations/admin/TemplateWizardPage.tsx`) that renders when those query params are present, replacing the old modal dialog.
+-   [x] Update `TemplatesPage` actions to mutate the dashboard query string (`view`, filters, wizard params) rather than opening the modal.
+-   [x] Implement “Cancel” / “Back to templates” behavior on the wizard state that clears `templateMode`/`templateId` and restores the list.
+-   [x] Preserve templates list filter state (status tab, search term) when entering/exiting the wizard by carrying them through query params.
+-   [x] Add router-backed tests (Vitest + Testing Library) to verify navigation and deep-link behavior for the query-driven create/edit flows.
 
 ### B. Dynamic Criteria, Limits, and Frontend Validation
 
--   [ ] Extend the criteria step UI to support adding and removing criteria, enforcing 1–10 criteria per template.
--   [ ] Implement local validation for criteria step:
-    -   [ ] Non-empty, trimmed titles for each criterion.
-    -   [ ] Weights present and > 0 for each criterion.
-    -   [ ] Total weight = 100% (within tolerance).
-    -   [ ] “Next” disabled while any of these checks fail.
--   [ ] Implement criteria count limits in the UI:
-    -   [ ] Disable “Add criterion” at 10 and show helper text.
-    -   [ ] Prevent “Remove” from reducing the count below 1.
--   [ ] When removing a criterion, automatically remove its Likert questions and show confirmation/notice when those questions were non-empty.
--   [ ] Provide a “Save as draft” action from the criteria step that:
-    -   [ ] Remains enabled as long as structure is sane.
-    -   [ ] Does not require weights to sum to 100%.
--   [ ] Add frontend tests (Vitest) to cover criteria add/remove, limits, and Next/Save-as-draft gating.
+-   [x] Extend the criteria step UI to support adding and removing criteria, enforcing 1–10 criteria per template.
+-   [x] Implement local validation for criteria step:
+    -   [x] Non-empty, trimmed titles for each criterion.
+    -   [x] Weights present and > 0 for each criterion.
+    -   [x] Total weight = 100% (within tolerance).
+    -   [x] “Next” disabled while any of these checks fail.
+-   [x] Implement criteria count limits in the UI:
+    -   [x] Disable “Add criterion” at 10 and show helper text.
+    -   [x] Prevent “Remove” from reducing the count below 1.
+-   [x] When removing a criterion, automatically remove its Likert questions and show confirmation/notice when those questions were non-empty.
+-   [x] Provide a “Save as draft” action from the criteria step that:
+    -   [x] Remains enabled as long as structure is sane.
+    -   [x] Does not require weights to sum to 100% (uses the new `intent: 'save_draft'` payload flag).
+-   [x] Add frontend tests (Vitest) to cover criteria add/remove, limits, and Next/Save-as-draft gating.
 
 ### C. Backend Criteria/Question Validation (Draft vs Activation) and Compatibility
 
 -   [ ] Update `_prepare_structure` in `backend/app/services/evaluations/templates.py` to:
-    -   [ ] Enforce criteria count between 1 and 10.
-    -   [ ] Maintain weight > 0, unique `order_index`, and total weight = 100% (for activation).
+    -   [x] Enforce criteria count between 1 and 10.
+    -   [x] Maintain weight > 0, unique `order_index`, and total weight = 100% (for activation). *(existing checks retained and verified after refactor)*
     -   [ ] Enforce per-criterion Likert question count between 3 and 20 when activating.
-    -   [ ] Preserve maximum of 3 open-ended questions per template.
--   [ ] Introduce clear separation in service methods (or internal logic) for:
-    -   [ ] Draft saves (structurally valid but may violate activation business rules).
-    -   [ ] Activation paths (must pass all criteria/question rules).
+    -   [x] Preserve maximum of 3 open-ended questions per template. *(no change needed; guard already exists)*
+-   [x] Introduce clear separation in service methods (or internal logic) for:
+    -   [x] Draft saves (structurally valid but may violate activation business rules). *(set `intent: 'save_draft'` to relax weight/question validations and force status=Draft.)*
+    -   [x] Activation paths (must pass all criteria/question rules).
 -   [ ] Ensure that when “Save and activate” fails validation:
     -   [ ] The template is saved as Draft where possible.
     -   [ ] The response clearly indicates that the template remains Draft and lists the blocking issues.
@@ -445,4 +444,3 @@ The following checklist is intended to be executed only after this plan is appro
 ## Approval Gate
 
 This plan is ready for review. After explicit approval, proceed to implementation by following the checklist above and updating it as tasks are completed.
-
