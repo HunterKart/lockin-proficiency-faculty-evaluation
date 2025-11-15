@@ -1,0 +1,38 @@
+# Dependencies and build artifacts
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+**/build/
+.turbo/
+.vite/
+**/.vite/
+
+# Logs and coverage
+*.log
+*.log.*
+coverage/
+**/coverage/
+
+# Environment and config secrets
+.env
+.env.*
+
+# Editor and tooling caches
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.ruff_cache/
+.pytest_cache/
+
+# Source files not meant for publishing
+specs/
+docs/
+temp/
+.specify/
+progress/
+.codex/
+.windsurf/
+helpful-standards/

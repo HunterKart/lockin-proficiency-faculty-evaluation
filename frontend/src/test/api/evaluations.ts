@@ -61,15 +61,31 @@ type TemplateUpsertPayload = {
   }>
 }
 
+type PeriodAssignmentStub = {
+  role: 'student' | 'department_head'
+  template_id: number
+  template_name: string
+  intended_evaluator: 'student' | 'department_head'
+  state: 'scheduled' | 'active' | 'released'
+  warnings?: string[]
+}
+
 type PeriodStub = {
   id: number
+  term_id: number
   term_label: string
   assessment_period: 'prelim' | 'midterm' | 'final' | 'custom'
   state: 'scheduled' | 'active' | 'ended' | 'archived'
   start_at: string
   end_at: string
-  evaluator_role: 'student' | 'department_head'
-  template_name: string
+  template_assignments: PeriodAssignmentStub[]
+  summary_snapshot?: {
+    term_label: string
+    assessment_period: string
+    start_at: string
+    end_at: string
+    assignments: PeriodAssignmentStub[]
+  }
 }
 
 type PendingTaskStub = {
@@ -204,7 +220,7 @@ const defaultTemplateDetails: TemplateDetailStub[] = [
     id: 2,
     code: 'DH-001',
     name: 'Department Head Evaluation',
-    status: 'draft',
+    status: 'active',
     intended_evaluator: 'department_head',
     likert_scale: '4_point',
     version: 1,
@@ -318,6 +334,7 @@ type EvaluationState = {
   nextTemplateId: number
   nextCriterionId: number
   nextQuestionId: number
+  nextPeriodId: number
 }
 
 const defaultEvaluationState: EvaluationState = {
@@ -325,13 +342,21 @@ const defaultEvaluationState: EvaluationState = {
   periods: [
     {
       id: 11,
+      term_id: 2025,
       term_label: 'AY 2025 - 2026',
       assessment_period: 'midterm',
       state: 'scheduled',
       start_at: new Date(Date.now() + 86400000).toISOString(),
       end_at: new Date(Date.now() + 86400000 * 7).toISOString(),
-      evaluator_role: 'student',
-      template_name: 'Student Faculty Evaluation',
+      template_assignments: [
+        {
+          role: 'student',
+          template_id: 1,
+          template_name: 'Student Faculty Evaluation',
+          intended_evaluator: 'student',
+          state: 'scheduled',
+        },
+      ],
     },
   ],
   pendingTasks: [
@@ -358,6 +383,7 @@ const defaultEvaluationState: EvaluationState = {
   nextTemplateId: 3,
   nextCriterionId: 1000,
   nextQuestionId: 2000,
+  nextPeriodId: 100,
 }
 
 let evaluationState: EvaluationState = JSON.parse(JSON.stringify(defaultEvaluationState))
@@ -527,10 +553,91 @@ export function getEvaluationHandlers(): HttpHandler[] {
     }),
     http.get(`${API_BASE_URL}/evaluations/periods`, () =>
       HttpResponse.json({
-        ...buildPagination(evaluationState.periods),
+        ...buildPagination(evaluationState.periods.map(serializePeriod)),
         requestId: 'mock-evaluations-periods',
       }),
     ),
+    http.post(`${API_BASE_URL}/evaluations/periods`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        term_id: number
+        assessment_period: PeriodStub['assessment_period']
+        start_at: string
+        end_at: string
+        template_assignments: Array<{ role: PeriodAssignmentStub['role']; template_id: number }>
+      }
+      const newPeriod: PeriodStub = {
+        id: evaluationState.nextPeriodId++,
+        term_id: payload.term_id,
+        term_label: `Term ${payload.term_id}`,
+        assessment_period: payload.assessment_period,
+        state: 'scheduled',
+        start_at: payload.start_at,
+        end_at: payload.end_at,
+        template_assignments: payload.template_assignments.map((assignment) => {
+          const template = evaluationState.templates.find(
+            (item) => item.id === assignment.template_id,
+          )
+          return {
+            role: assignment.role,
+            template_id: assignment.template_id,
+            template_name: template?.name ?? `Template ${assignment.template_id}`,
+            intended_evaluator: template?.intended_evaluator ?? assignment.role,
+            state: 'scheduled',
+          }
+        }),
+        summary_snapshot: undefined,
+      }
+      newPeriod.summary_snapshot = {
+        term_label: newPeriod.term_label,
+        assessment_period: newPeriod.assessment_period,
+        start_at: newPeriod.start_at,
+        end_at: newPeriod.end_at,
+        assignments: newPeriod.template_assignments,
+      }
+      evaluationState.periods.unshift(newPeriod)
+      return HttpResponse.json(serializePeriod(newPeriod), { status: 201 })
+    }),
+    http.patch(`${API_BASE_URL}/evaluations/periods/:periodId`, async ({ params, request }) => {
+      const periodId = Number(params.periodId)
+      const payload = (await request.json()) as Partial<PeriodStub>
+      const period = evaluationState.periods.find((item) => item.id === periodId)
+      if (!period) {
+        return HttpResponse.json(
+          { error: { code: 'PERIOD_NOT_FOUND', message: 'Missing' } },
+          { status: 404 },
+        )
+      }
+      if (payload.start_at) period.start_at = payload.start_at
+      if (payload.end_at) period.end_at = payload.end_at
+      return HttpResponse.json(serializePeriod(period))
+    }),
+    http.delete(`${API_BASE_URL}/evaluations/periods/:periodId`, ({ params }) => {
+      const periodId = Number(params.periodId)
+      evaluationState.periods = evaluationState.periods.filter((item) => item.id !== periodId)
+      return HttpResponse.text('', { status: 204 })
+    }),
+    http.get(`${API_BASE_URL}/evaluations/templates/:templateId/usage`, ({ params }) => {
+      const templateId = Number(params.templateId)
+      const periods = evaluationState.periods.flatMap((period) =>
+        period.template_assignments
+          .filter((assignment) => assignment.template_id === templateId)
+          .map((assignment) => ({
+            period_id: period.id,
+            term_label: period.term_label,
+            assessment_period: period.assessment_period,
+            state: period.state,
+            evaluator_role: assignment.role,
+            start_at: period.start_at,
+            end_at: period.end_at,
+          })),
+      )
+      return HttpResponse.json({
+        template_id: templateId,
+        active_count: periods.filter((item) => item.state === 'active').length,
+        scheduled_count: periods.filter((item) => item.state === 'scheduled').length,
+        periods,
+      })
+    }),
     http.get(`${API_BASE_URL}/me/evaluations/pending`, () =>
       HttpResponse.json({
         groups: [
@@ -553,9 +660,18 @@ export function getEvaluationHandlers(): HttpHandler[] {
   ]
 }
 
+function serializePeriod(period: PeriodStub) {
+  return {
+    ...period,
+    summary_snapshot: period.summary_snapshot ?? null,
+    evaluator_counts: { students: 0, department_heads: 0 },
+    usage_metrics: { pending_tasks: 0, submitted: 0 },
+  }
+}
+
 function buildPagination<T>(collection: T[]): {
   data: T[]
-  pagination: { page: number; page_size: number; total_items: number }
+  pagination: { page: number; page_size: number; total_items: number; total_pages: number }
 } {
   return {
     data: collection,
@@ -563,6 +679,7 @@ function buildPagination<T>(collection: T[]): {
       page: 1,
       page_size: collection.length || 1,
       total_items: collection.length,
+      total_pages: 1,
     },
   }
 }

@@ -157,6 +157,12 @@ services:
             KEYWORD_EMBEDDER_MODEL_NAME: ${KEYWORD_EMBEDDER_MODEL_NAME}
             LOG_LEVEL: ${LOG_LEVEL}
             REGISTRATION_UPLOAD_DIR: ${REGISTRATION_UPLOAD_DIR}
+            EVALUATION_MAX_TEMPLATE_OVERLAP: ${EVALUATION_MAX_TEMPLATE_OVERLAP}
+            EVALUATION_TEMPLATE_LOCK_MIN_EVALUATORS: ${EVALUATION_TEMPLATE_LOCK_MIN_EVALUATORS}
+            EVALUATION_LOW_CONFIDENCE_THRESHOLD: ${EVALUATION_LOW_CONFIDENCE_THRESHOLD}
+            EVALUATION_LOW_VARIANCE_THRESHOLD: ${EVALUATION_LOW_VARIANCE_THRESHOLD}
+            EVALUATION_REUSED_TEXT_MIN_SIMILARITY: ${EVALUATION_REUSED_TEXT_MIN_SIMILARITY}
+            EVALUATION_HISTORY_MIN_AGGREGATION_COUNT: ${EVALUATION_HISTORY_MIN_AGGREGATION_COUNT}
             TZ: Asia/Manila
         depends_on:
             db:
@@ -194,17 +200,7 @@ services:
             backend:
                 condition: service_started
         healthcheck:
-            test:
-                [
-                    "CMD",
-                    "wget",
-                    "-T",
-                    "5",
-                    "-q",
-                    "-O",
-                    "/dev/null",
-                    "http://127.0.0.1/healthz",
-                ]
+            test: ["CMD", "wget", "-T", "5", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
             interval: 30s
             timeout: 5s
             retries: 5
@@ -317,6 +313,12 @@ services:
             KEYWORD_EMBEDDER_MODEL_NAME: ${KEYWORD_EMBEDDER_MODEL_NAME}
             LOG_LEVEL: ${LOG_LEVEL}
             REGISTRATION_UPLOAD_DIR: ${REGISTRATION_UPLOAD_DIR}
+            EVALUATION_MAX_TEMPLATE_OVERLAP: ${EVALUATION_MAX_TEMPLATE_OVERLAP}
+            EVALUATION_TEMPLATE_LOCK_MIN_EVALUATORS: ${EVALUATION_TEMPLATE_LOCK_MIN_EVALUATORS}
+            EVALUATION_LOW_CONFIDENCE_THRESHOLD: ${EVALUATION_LOW_CONFIDENCE_THRESHOLD}
+            EVALUATION_LOW_VARIANCE_THRESHOLD: ${EVALUATION_LOW_VARIANCE_THRESHOLD}
+            EVALUATION_REUSED_TEXT_MIN_SIMILARITY: ${EVALUATION_REUSED_TEXT_MIN_SIMILARITY}
+            EVALUATION_HISTORY_MIN_AGGREGATION_COUNT: ${EVALUATION_HISTORY_MIN_AGGREGATION_COUNT}
             TZ: Asia/Manila
         restart: unless-stopped
         stop_grace_period: 1m

@@ -1,22 +1,15 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from app.models.evaluations import EvaluationTemplate, TemplateStatus
-from app.models.role import Role, RoleName
-from app.models.university import University
-from app.models.user import User, UserStatus
-from app.models.user_role import UserRole
 from fastapi import status
-from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-password_helper = PasswordHelper()
-ADMIN_PIN = '123456'
+from .conftest import AdminContext, login_admin
 
 
 def build_template_payload(
@@ -83,79 +76,13 @@ def build_template_payload(
     }
 
 
-@dataclass(slots=True)
-class AdminContext:
-    user: User
-    university: University
-    password: str
-
-
-@pytest.fixture
-async def roles(db_session: AsyncSession) -> dict[RoleName, Role]:
-    mapping: dict[RoleName, Role] = {}
-    for role_name in RoleName:
-        record = Role(name=role_name.value)
-        db_session.add(record)
-        await db_session.flush()
-        mapping[role_name] = record
-    await db_session.commit()
-    return mapping
-
-
-@pytest.fixture
-async def admin_context(
-    db_session: AsyncSession,
-    university_factory,
-    roles: dict[RoleName, Role],
-) -> AdminContext:
-    university = await university_factory(name='Evaluation University')
-    password = 'SecurePass!2'
-    user = User(
-        university_id=university.id,
-        school_id='S-1100',
-        first_name='Ava',
-        last_name='Admin',
-        username='ava.admin',
-        email='ava.admin@example.edu',
-        hashed_password=password_helper.hash(password),
-        pin_hash=password_helper.hash(ADMIN_PIN),
-        status=UserStatus.ACTIVE,
-        is_active=True,
-        is_verified=True,
-        token_version=1,
-    )
-    db_session.add(user)
-    await db_session.flush()
-    db_session.add(UserRole(user_id=user.id, role_id=roles[RoleName.UNIVERSITY_ADMIN].id))
-    await db_session.commit()
-    await db_session.refresh(user)
-    return AdminContext(user=user, university=university, password=password)
-
-
-async def _login(api_client: AsyncClient, ctx: AdminContext) -> None:
-    response = await api_client.post(
-        '/api/v1/auth/login',
-        json={'identifier': ctx.user.email, 'password': ctx.password},
-    )
-    if response.status_code == status.HTTP_202_ACCEPTED:
-        challenge = response.json().get('pin_challenge_id')
-        verify = await api_client.post(
-            '/api/v1/auth/pin/verify',
-            json={'pin_challenge_id': challenge, 'pin': ADMIN_PIN},
-        )
-        assert verify.status_code == status.HTTP_200_OK
-        return
-
-    assert response.status_code == status.HTTP_200_OK
-
-
 @pytest.mark.asyncio
 async def test_list_templates_filters_by_status(
     api_client: AsyncClient,
     admin_context: AdminContext,
     evaluation_template_factory,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
 
     active = await evaluation_template_factory(
         university=admin_context.university,
@@ -191,7 +118,7 @@ async def test_create_template_returns_active_when_valid(
     api_client: AsyncClient,
     admin_context: AdminContext,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     payload = build_template_payload(name='Student Feedback Form')
 
     response = await api_client.post('/api/v1/evaluations/templates', json=payload)
@@ -210,7 +137,7 @@ async def test_create_template_supports_variable_criteria_counts(
     api_client: AsyncClient,
     admin_context: AdminContext,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     payload = build_template_payload(
         name='Extended Feedback Form',
         criteria_weights=[20.0, 15.0, 15.0, 10.0, 10.0, 10.0, 10.0, 5.0, 3.0, 2.0],
@@ -231,7 +158,7 @@ async def test_create_template_returns_draft_with_blockers_when_likert_counts_lo
     api_client: AsyncClient,
     admin_context: AdminContext,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     payload = build_template_payload(
         name='Needs More Questions',
         likert_counts=[2, 3, 3],
@@ -254,7 +181,7 @@ async def test_create_template_enforces_likert_question_ceiling(
     api_client: AsyncClient,
     admin_context: AdminContext,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     payload = build_template_payload(
         name='Too Many Questions',
         likert_counts=[21, 3, 3],
@@ -271,7 +198,7 @@ async def test_create_template_invalid_weights_returns_error(
     api_client: AsyncClient,
     admin_context: AdminContext,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     payload = build_template_payload()
     payload['criteria'][0]['weight_pct'] = 60
     payload['criteria'][1]['weight_pct'] = 25
@@ -288,7 +215,7 @@ async def test_create_template_save_as_draft_allows_invalid_weights(
     api_client: AsyncClient,
     admin_context: AdminContext,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     payload = build_template_payload(name='Draft Template')
     payload['criteria'][0]['weight_pct'] = 60
     payload['criteria'][1]['weight_pct'] = 25
@@ -307,7 +234,7 @@ async def test_update_template_detects_version_conflict(
     api_client: AsyncClient,
     admin_context: AdminContext,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     payload = build_template_payload(name='Faculty Pulse v1')
     created = await api_client.post('/api/v1/evaluations/templates', json=payload)
     assert created.status_code == status.HTTP_201_CREATED
@@ -329,7 +256,7 @@ async def test_update_template_save_as_draft_allows_missing_question_counts(
     api_client: AsyncClient,
     admin_context: AdminContext,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     created = await api_client.post('/api/v1/evaluations/templates', json=build_template_payload())
     assert created.status_code == status.HTTP_201_CREATED
     template_id = created.json()['id']
@@ -386,7 +313,7 @@ async def test_archive_template_requires_phrase(
     admin_context: AdminContext,
     db_session: AsyncSession,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     payload = build_template_payload(name='Retiring Template')
     created = await api_client.post('/api/v1/evaluations/templates', json=payload)
     created_body = created.json()
@@ -421,7 +348,7 @@ async def test_unarchive_template_returns_to_draft(
     admin_context: AdminContext,
     db_session: AsyncSession,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     payload = build_template_payload(name='Retiring Template')
     created = await api_client.post('/api/v1/evaluations/templates', json=payload)
     created_body = created.json()
@@ -450,7 +377,7 @@ async def test_unarchive_template_respects_soft_delete_window(
     admin_context: AdminContext,
     db_session: AsyncSession,
 ) -> None:
-    await _login(api_client, admin_context)
+    await login_admin(api_client, admin_context)
     payload = build_template_payload(name='Expired Archive')
     created = await api_client.post('/api/v1/evaluations/templates', json=payload)
     created_body = created.json()
