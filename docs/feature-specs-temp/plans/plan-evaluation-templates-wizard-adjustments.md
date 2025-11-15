@@ -62,8 +62,8 @@ Root cause (where to look)
 Plan of change
 
 -   Introduce dedicated routes for create/edit:
-    -   Example paths (final names must align with existing route conventions):  
-        -   `/university-admin/evaluations/templates/new`  
+    -   Example paths (final names must align with existing route conventions):
+        -   `/university-admin/evaluations/templates/new`
         -   `/university-admin/evaluations/templates/:templateId/edit`
     -   Render the wizard in-page (no modal) on these routes with a layout consistent with other admin flows.
 -   Adjust `TemplatesPage`:
@@ -369,11 +369,11 @@ The following checklist is intended to be executed only after this plan is appro
 
 -   [ ] Update `_prepare_structure` in `backend/app/services/evaluations/templates.py` to:
     -   [x] Enforce criteria count between 1 and 10.
-    -   [x] Maintain weight > 0, unique `order_index`, and total weight = 100% (for activation). *(existing checks retained and verified after refactor)*
+    -   [x] Maintain weight > 0, unique `order_index`, and total weight = 100% (for activation). _(existing checks retained and verified after refactor)_
     -   [x] Enforce per-criterion Likert question count between 3 and 20 when activating.
-    -   [x] Preserve maximum of 3 open-ended questions per template. *(no change needed; guard already exists)*
+    -   [x] Preserve maximum of 3 open-ended questions per template. _(no change needed; guard already exists)_
 -   [x] Introduce clear separation in service methods (or internal logic) for:
-    -   [x] Draft saves (structurally valid but may violate activation business rules). *(set `intent: 'save_draft'` to relax weight/question validations and force status=Draft.)*
+    -   [x] Draft saves (structurally valid but may violate activation business rules). _(set `intent: 'save_draft'` to relax weight/question validations and force status=Draft.)_
     -   [x] Activation paths (must pass all criteria/question rules).
 -   [x] Ensure that when “Save and activate” fails validation:
     -   [x] The template is saved as Draft where possible.
@@ -381,7 +381,7 @@ The following checklist is intended to be executed only after this plan is appro
 -   [x] Extend backend tests in `backend/tests/api/test_evaluation_templates.py` to cover:
     -   [x] Valid templates with multiple criteria within the limits.
     -   [x] Failure cases for invalid counts/weights.
-    -   [ ] Legacy three-criteria templates remaining valid and editable. *(Existing draft-update test still exercises legacy templates; need a follow-up test that explicitly increases/decreases the count once backend update paths accept those changes.)*
+    -   [ ] Legacy three-criteria templates remaining valid and editable. _(Existing draft-update test still exercises legacy templates; need a follow-up test that explicitly increases/decreases the count once backend update paths accept those changes.)_
 
 ### D. Question Required Flags, Limits, and Evaluator Enforcement
 
@@ -401,7 +401,7 @@ The following checklist is intended to be executed only after this plan is appro
     -   _Status:_ Blocked until evaluator submission endpoints/SubmissionsService exist in this repo; no backend entry points currently implement submission handling to hook into.
 -   [ ] Add backend tests verifying required enforcement and question limits.
     -   _Status:_ Question limit tests exist for template creation, but `is_required` enforcement cannot be exercised until submission APIs are available.
--   [x] Add frontend tests exercising required flags in the wizard and evaluator flows. *(Wizard tests added; evaluator flows still pending shared components work.)*
+-   [x] Add frontend tests exercising required flags in the wizard and evaluator flows. _(Wizard tests added; evaluator flows still pending shared components work.)_
 
 ### E. Evaluator-Style Preview and Shared Components
 
@@ -409,13 +409,13 @@ The following checklist is intended to be executed only after this plan is appro
     -   [x] A Likert question row (prompt + 4/5/7-point scale).
     -   [x] An open-ended question row (prompt + Textarea).
 -   [ ] Use these shared components:
-    -   [ ] In evaluator forms (interactive). *(Blocked until evaluator-facing submission flows are introduced.)*
+    -   [ ] In evaluator forms (interactive). _(Blocked until evaluator-facing submission flows are introduced.)_
     -   [x] In the wizard “Preview & confirm” step (read-only).
     -   [x] In `TemplatePreviewAndArchive` (read-only, from API data).
 -   [x] Implement grouping by criterion in preview:
     -   [x] Criterion sections showing title and weight.
     -   [x] All associated Likert questions and open-ended questions under each section (or open-ended in a dedicated section at the end).
--   [x] Align Likert labels between preview and evaluator forms. *(Adopted a standard scale: Strongly disagree → Strongly agree, with Neutral/Somewhat variants for 5- and 7-point ranges.)*
+-   [x] Align Likert labels between preview and evaluator forms. _(Adopted a standard scale: Strongly disagree → Strongly agree, with Neutral/Somewhat variants for 5- and 7-point ranges.)_
 -   [x] Add frontend tests verifying:
     -   [x] Correct number of scale options per question for 4-, 5-, and 7-point templates.
     -   [x] Required indicators appear in preview.
@@ -429,18 +429,83 @@ The following checklist is intended to be executed only after this plan is appro
 -   [x] Update `specs/006-faculty-evaluation-flow/tasks.md` to:
     -   [x] Add tasks for the new routes, validation, limits, required flags, preview, and evaluator enforcement.
     -   [x] Ensure tests are explicitly listed for backend and frontend behaviors introduced here.
--   [x] Check related docs (`research.md`, `data-model.md`, `contracts/`) for references to “exactly three criteria” and update or annotate as needed. *(Updated data model + plan references; no contract changes required.)*
+-   [x] Check related docs (`research.md`, `data-model.md`, `contracts/`) for references to “exactly three criteria” and update or annotate as needed. _(Updated data model + plan references; no contract changes required.)_
 
 ### G. QA and Regression Safeguards
 
--   [x] Run `make fmt`, `make ci`, `make test`, and `cd frontend && npm run build` after implementing this plan and before final review. *(Executed 2025-11-15; all commands succeeded.)*
+-   [x] Run `make fmt`, `make ci`, `make test`, and `cd frontend && npm run build` after implementing this plan and before final review. _(Executed 2025-11-15; all commands succeeded.)_
 -   [ ] Perform manual QA:
-    -   [ ] Creating templates with various numbers of criteria and questions, verifying Draft vs Active behavior.
-    -   [ ] Editing existing templates and confirming that changes persist and activation rules apply.
-    -   [ ] Using “Save as draft” from each step and confirming partial templates appear correctly in the list as Draft.
+    -   [x] Creating templates with various numbers of criteria and questions, verifying Draft vs Active behavior.
+    -   [x] Editing existing templates and confirming that changes persist and activation rules apply.
+    -   [x] Using “Save as draft” from each step and confirming partial templates appear correctly in the list as Draft.
     -   [ ] Previewing templates from both the wizard and the templates list, confirming visual parity with evaluator forms.
     -   [ ] Completing evaluator flows that include required Likert and open-ended questions, confirming submission is blocked when required questions are empty.
     -   _Status:_ Pending; requires running the full frontend/back-end stack locally. Not performed in this iteration.
+
+---
+
+### H. Post-QA UX Refinements (Templates Wizard & Preview)
+
+The following items were identified during manual validation of the Evaluation Templates flows. They are intended to refine UX and consistency on top of the completed work in Sections A–G.
+
+#### H1. In-App Confirmation When Removing Criteria/Questions
+
+-   [ ] Replace browser-native `window.confirm` prompts with shadcn/ui-based confirmation dialogs when destructive actions would remove questions.
+    -   [ ] Criteria removal in the wizard:
+        -   [ ] Show a modal dialog summarizing how many rating questions will be removed with the criterion.
+        -   [ ] Offer clear primary/secondary actions (e.g., **Delete criterion** / **Cancel**) that match the rest of the UI.
+        -   [ ] Ensure keyboard focus and ARIA labeling follow existing dialog patterns.
+    -   [ ] Audit other uses of `window.confirm` in the evaluation templates wizard and replace them with consistent in-app dialogs.
+    -   [ ] Add/update frontend tests covering the confirmation flow and ensuring no browser-native dialogs are used.
+
+#### H2. Navigating Away from Wizard (Back to Templates) With Unsaved Changes
+
+-   [ ] Introduce an unsaved-changes confirmation flow for the wizard.
+    -   [ ] Detect when the current wizard state differs from the last-saved template (or initial defaults for new templates).
+    -   [ ] When the user clicks **Back to templates** or otherwise navigates away from the wizard view, present a confirmation dialog that:
+        -   [ ] Explains that unsaved changes will be lost.
+        -   [ ] Offers actions to **Save as draft and leave** or **Leave without saving** (plus **Cancel** to stay on the wizard).
+    -   [ ] Ensure this behavior works for both create and edit modes and respects existing query-param navigation (`view=evaluation_form`, `templateMode`, `templateId`).
+    -   [ ] Add router-focused tests verifying that navigating away prompts the dialog and that each action behaves correctly (draft saved vs. state discarded).
+
+#### H3. Templates List Preview Modal Layout Improvements
+
+-   [ ] Adjust the `TemplatePreviewAndArchive` preview dialog to better match the full evaluator-style preview and reduce cramped/overly narrow layouts.
+    -   [ ] Widen the dialog content on desktop (for example, `max-w-xl`/`max-w-3xl` range) while keeping it responsive on smaller screens.
+    -   [ ] Ensure the internal layout (header, criteria cards, questions sections) uses the same visual density and spacing as the wizard preview.
+    -   [ ] Verify that long templates remain scrollable without feeling overly compact.
+    -   [ ] Add/extend frontend tests to assert that preview content remains visible and grouped correctly at common viewport sizes.
+
+#### H4. Unarchive Flow for Archived Templates
+
+-   [ ] Add a first-class “Unarchive template” capability for University Admins.
+    -   [ ] Backend service behavior:
+        -   [ ] Introduce a method (and corresponding endpoint) that transitions a template from `archived` back to `draft` (or the appropriate non-assigned status) as long as it is within the soft-delete window.
+        -   [ ] Enforce that templates already hard-deleted (past soft-delete expiration) cannot be unarchived.
+        -   [ ] Ensure the status transition remains compatible with existing assignment/locking rules.
+    -   [ ] Frontend UX:
+        -   [ ] Add an **Unarchive** action for archived templates in the list/matrix view (only when eligible).
+        -   [ ] Show a confirmation dialog when initiating Unarchive, clearly explaining what will happen (for example, "This template will move back to Draft and can be edited or re-activated.").
+        -   [ ] After successful unarchive, refresh the list so the template appears in the appropriate tab.
+    -   [ ] Update specs/tasks to describe the unarchive behavior (status changes, eligibility rules) and add backend/frontend tests covering the new flow.
+
+#### H5. Validation Feedback and Dynamic Error Messaging
+
+-   [ ] Improve validation feedback in the wizard so admins see exactly what is wrong instead of a generic error.
+    -   [ ] Questions step (Step 3) client validation:
+        -   [ ] Require non-empty, trimmed prompts for all questions (Likert and open-ended) before allowing progression to Preview when attempting to activate.
+        -   [ ] Surface inline field-level errors (e.g., "Question prompt is required.") next to empty prompts instead of only showing a top-level message.
+        -   [ ] Extend `questionStepErrors` to include prompt-related issues in addition to count/structure problems, and ensure the Next button respects these checks.
+    -   [ ] Backend validation messages:
+        -   [ ] Review `TemplateValidationError` messages in `backend/app/services/evaluations/templates.py` and adjust wording where needed so each message is specific, user-safe, and maps cleanly to UI feedback (for example, clearly distinguishing empty prompts vs. invalid counts vs. invalid references).
+        -   [ ] Ensure activation failures still leverage `activation_ready` and `activation_blockers` for structural issues (such as per-criterion question minimums) rather than only raising generic errors.
+    -   [ ] Frontend error handling for save/activate:
+        -   [ ] When the backend returns a `TEMPLATE_VALIDATION_ERROR`, parse the error payload and show the backend `message` in a banner instead of a generic "Something went wrong while saving the template" message.
+        -   [ ] For known validation messages (e.g., empty prompts, weight total mismatch, per-criterion question limits), map them into the appropriate step-level error collections so they appear near the relevant fields.
+        -   [ ] When a "Save and activate" attempt results in a Draft template with `activation_ready = false` and `activation_blockers` populated, render those blockers in the wizard (for example, a non-dismissible info panel in Step 4 and/or per-step summaries) so admins understand why activation did not occur.
+    -   [ ] Specs/tasks alignment:
+        -   [ ] Update `specs/006-faculty-evaluation-flow/spec.md` to call out the requirement for user-friendly, specific validation messaging for templates (criteria and questions), including prompt emptiness and per-criterion question limits.
+        -   [ ] Update `specs/006-faculty-evaluation-flow/tasks.md` to reference the enhanced validation UX and associate it with existing template CRUD test coverage.
 
 ---
 
