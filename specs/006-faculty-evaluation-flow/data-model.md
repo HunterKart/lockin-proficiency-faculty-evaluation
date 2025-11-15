@@ -6,6 +6,35 @@ The evaluation lifecycle introduces relational entities that complement the exis
 
 ## Entities
 
+### 0. Academic Reference Tables (Global)
+
+Global academic metadata is shared across universities for this phase and will be extended with tenant overrides later.
+
+#### `school_years`
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | BIGINT PK | Surrogate key |
+| `year_start` | SMALLINT | Gregorian year (e.g., 2024) |
+| `year_end` | SMALLINT | Typically `year_start + 1`; validation ensures end > start |
+
+#### `school_terms`
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | BIGINT PK |
+| `school_year_id` | BIGINT FK → `school_years.id` | Cascade delete |
+| `semester` | ENUM('1st Semester','2nd Semester','Summer') | Unique per school year |
+
+#### `modalities`
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | BIGINT PK |
+| `name` | ENUM('Online','Face-to-Face','Hybrid') UNIQUE | Acts as lookup label |
+
+These reference tables are seeded with AY 2024–2025 and AY 2025–2026 for all three semesters plus the three core modalities; additional rows can be appended via future tooling.
+
 ### 1. `evaluation_templates`
 
 | Field | Type | Notes |
@@ -75,7 +104,8 @@ Stores immutable snapshots for auditing + preview share links.
 |-------|------|-------|
 | `id` | BIGINT PK |
 | `university_id` | INT FK |
-| `term_id` | BIGINT FK → `terms.id` (from doc schema) |
+| `term_id` | BIGINT FK → `school_terms.id` |
+| `modality_id` | BIGINT FK → `modalities.id` |
 | `assessment_period` | ENUM('prelim','midterm','final','custom') |
 | `state` | ENUM('scheduled','active','ended','archived') |
 | `start_at` / `end_at` | DATETIME (PST) | Validated start>=now, end>start |
@@ -83,6 +113,9 @@ Stores immutable snapshots for auditing + preview share links.
 | `created_by` | INT FK → `users.id` |
 | `updated_by` | INT FK |
 | `created_at`/`updated_at` | DATETIME |
+
+**Notes**
+- `term_label` strings displayed in the UI are derived from `school_years.year_start/year_end`, `school_terms.semester`, and the linked `modalities.name` (e.g., `AY 2025 - 2026 · 1st Semester · Face-to-Face`).
 
 ### 6. `evaluation_period_templates`
 

@@ -25,6 +25,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+DEFAULT_TERM_ID = 1
+DEFAULT_MODALITY_ID = 2
+
 
 @pytest.mark.asyncio
 async def test_template_persists_with_criteria_and_questions(
@@ -72,7 +75,8 @@ async def test_submission_captures_items_and_flags(
 
     period = EvaluationPeriod(
         university_id=template.university_id,
-        term_id=1,
+        term_id=DEFAULT_TERM_ID,
+        modality_id=DEFAULT_MODALITY_ID,
         assessment_period='midterm',
         start_at=datetime.now(tz=UTC),
         end_at=datetime.now(tz=UTC) + timedelta(days=7),

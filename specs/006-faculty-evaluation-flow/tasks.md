@@ -105,7 +105,10 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 - [X] T029 [US2] Implement admin Evaluation Assignment page UI with term/assessment selectors, date-time pickers, and template pickers per role in `frontend/src/features/evaluations/admin/AssignmentPage.tsx`
 - [X] T030 [P] [US2] Implement frontend hooks for periods and usage (`useEvaluationAssignments`, `useTemplateUsage`) in `frontend/src/hooks/useEvaluationAssignments.ts`
 - [X] T031 [US2] Implement mismatch warning modal and confirm flow when assigning templates with non-matching intended evaluator labels in `frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [X] T077 [US2] Add academic metadata enforcement (school year, semester, modality selectors + inline School Year Manager) and lifecycle hints to `frontend/src/features/evaluations/admin/AssignmentPage.tsx` and supporting API endpoints/hooks.
+- [X] T078 [US2] Strengthen assignment confirmation UX (typed phrase, wider summary modal, inline error handling) to mirror template archival safeguards in `frontend/src/features/evaluations/admin/AssignmentPage.tsx`
 - [X] T032 [US2] Implement unassign behavior for scheduled periods only, ensuring template status updates correctly when no non-ended periods reference it in `backend/app/services/evaluations/assignments.py` (implements FR-011c)
+- [X] T079 [US2] Enforce configurable window validation (min/max duration and lead time) in `backend/app/services/evaluations/assignments.py` + mirror client-side validation/messages in `frontend/src/features/evaluations/admin/AssignmentPage.tsx`; add targeted backend + frontend tests.
 
 - [X] T073 [US2] Implement backend Period summary DTO including term, assessment period, window timing, and selected templates for confirmation (implements FR-013) in `backend/app/schemas/evaluations/assignments.py` and `backend/app/services/evaluations/assignments.py`
 - [X] T074 [US2] Implement frontend summary step or modal that shows the Period summary before final confirmation (implements FR-013) in `frontend/src/features/evaluations/admin/AssignmentPage.tsx`

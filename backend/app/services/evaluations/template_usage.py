@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
+from app.models.academic import SchoolTerm
 from app.models.evaluations import (
     AssignmentState,
     EvaluationPeriod,
@@ -16,13 +17,15 @@ from app.models.evaluations import (
 )
 from app.services.evaluations.base import BaseEvaluationService
 from app.services.evaluations.templates import TemplateNotFoundError
-from app.services.evaluations.utils import format_term_label
+from app.services.evaluations.utils import build_period_labels
 
 
 @dataclass(slots=True)
 class TemplateUsagePeriodRow:
     period_id: int
     term_label: str
+    modality_label: str
+    modality_id: int
     assessment_period: str
     state: PeriodState
     evaluator_role: IntendedEvaluator
@@ -54,7 +57,11 @@ class TemplateUsageService(BaseEvaluationService):
         stmt = (
             select(EvaluationPeriodTemplate, EvaluationPeriod)
             .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationPeriodTemplate.period_id)
-            .options(joinedload(EvaluationPeriodTemplate.template))
+            .options(
+                joinedload(EvaluationPeriodTemplate.template),
+                joinedload(EvaluationPeriod.term).joinedload(SchoolTerm.school_year),
+                joinedload(EvaluationPeriod.modality),
+            )
             .where(
                 EvaluationPeriodTemplate.template_id == template_id,
                 EvaluationPeriod.university_id == university_id,
@@ -70,10 +77,17 @@ class TemplateUsageService(BaseEvaluationService):
                 active_count += 1
             elif assignment.assigned_state == AssignmentState.SCHEDULED:
                 scheduled_count += 1
+            term_label, modality_label = build_period_labels(
+                term=period.term,
+                modality=period.modality,
+                fallback_term_id=period.term_id,
+            )
             periods.append(
                 TemplateUsagePeriodRow(
                     period_id=period.id,
-                    term_label=format_term_label(period.term_id),
+                    term_label=term_label,
+                    modality_label=modality_label,
+                    modality_id=period.modality_id,
                     assessment_period=period.assessment_period,
                     state=period.state,
                     evaluator_role=assignment.evaluator_role,

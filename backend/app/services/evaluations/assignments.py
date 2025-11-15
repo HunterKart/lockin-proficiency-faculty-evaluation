@@ -3,12 +3,13 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import selectinload
 
 from app.core.timezone import ensure_timezone, now
+from app.models.academic import Modality, SchoolTerm
 from app.models.evaluations import (
     AssignmentState,
     EvaluationPeriod,
@@ -28,7 +29,7 @@ from app.schemas.evaluations.assignments import (
 from app.services.evaluations.base import BaseEvaluationService
 from app.services.evaluations.template_usage import TemplateUsageResult, TemplateUsageService
 from app.services.evaluations.templates import TemplateNotFoundError
-from app.services.evaluations.utils import format_term_label
+from app.services.evaluations.utils import build_period_labels
 
 
 class PeriodError(Exception):
@@ -53,6 +54,10 @@ class TemplateAssignmentError(PeriodError):
 
 class TemplateMismatchError(TemplateAssignmentError):
     """Raised when template intended evaluator does not match the selected role."""
+
+
+class PeriodOverlapError(PeriodError):
+    """Raised when a term/assessment/modality slice already has an overlapping period."""
 
 
 @dataclass(slots=True)
@@ -119,7 +124,9 @@ class AssignmentsService(BaseEvaluationService):
             .options(
                 selectinload(EvaluationPeriod.assignments).selectinload(
                     EvaluationPeriodTemplate.template
-                )
+                ),
+                selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
+                selectinload(EvaluationPeriod.modality),
             )
             .where(*filters)
             .order_by(EvaluationPeriod.start_at.desc())
@@ -139,7 +146,9 @@ class AssignmentsService(BaseEvaluationService):
             .options(
                 selectinload(EvaluationPeriod.assignments).selectinload(
                     EvaluationPeriodTemplate.template
-                )
+                ),
+                selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
+                selectinload(EvaluationPeriod.modality),
             )
             .where(
                 EvaluationPeriod.university_id == university_id,
@@ -159,7 +168,19 @@ class AssignmentsService(BaseEvaluationService):
         user_id: int,
         payload: PeriodCreateRequest,
     ) -> EvaluationPeriod:
-        self._validate_window(payload.start_at, payload.end_at, require_future=True)
+        term = await self._get_term(term_id=payload.term_id, university_id=university_id)
+        modality = await self._get_modality(payload.modality_id)
+        start_at = ensure_timezone(payload.start_at)
+        end_at = ensure_timezone(payload.end_at)
+        self._validate_window(start_at, end_at, require_future=True)
+        await self._ensure_no_overlaps(
+            university_id=university_id,
+            term_id=term.id,
+            modality_id=modality.id,
+            assessment_period=payload.assessment_period,
+            start_at=start_at,
+            end_at=end_at,
+        )
         assignments = await self._prepare_assignments(
             university_id=university_id,
             assignment_inputs=payload.template_assignments,
@@ -168,15 +189,18 @@ class AssignmentsService(BaseEvaluationService):
 
         period = EvaluationPeriod(
             university_id=university_id,
-            term_id=payload.term_id,
+            term_id=term.id,
+            modality_id=modality.id,
             assessment_period=payload.assessment_period,
             state=PeriodState.SCHEDULED,
-            start_at=ensure_timezone(payload.start_at),
-            end_at=ensure_timezone(payload.end_at),
+            start_at=start_at,
+            end_at=end_at,
             summary_snapshot=None,
             created_by=user_id,
             updated_by=user_id,
         )
+        period.term = term
+        period.modality = modality
         self.session.add(period)
         await self.session.flush()
 
@@ -216,7 +240,26 @@ class AssignmentsService(BaseEvaluationService):
 
         start_at = ensure_timezone(payload.start_at) if payload.start_at else period.start_at
         end_at = ensure_timezone(payload.end_at) if payload.end_at else period.end_at
-        self._validate_window(start_at, end_at, require_future=False)
+        term = period.term
+        if payload.term_id:
+            term = await self._get_term(term_id=payload.term_id, university_id=university_id)
+            period.term_id = term.id
+            period.term = term
+        modality = period.modality
+        if payload.modality_id:
+            modality = await self._get_modality(payload.modality_id)
+            period.modality_id = modality.id
+            period.modality = modality
+        self._validate_window(start_at, end_at, require_future=True)
+        await self._ensure_no_overlaps(
+            university_id=university_id,
+            term_id=period.term_id,
+            modality_id=period.modality_id,
+            assessment_period=period.assessment_period,
+            start_at=start_at,
+            end_at=end_at,
+            exclude_period_id=period.id,
+        )
         period.start_at = start_at
         period.end_at = end_at
         period.updated_by = user_id
@@ -282,8 +325,28 @@ class AssignmentsService(BaseEvaluationService):
         end = ensure_timezone(end_at)
         if end <= start:
             raise PeriodWindowError('Evaluation periods must end after they start.')
-        if require_future and start <= now():
+        current_time = now()
+        if require_future and start <= current_time:
             raise PeriodWindowError('Evaluation periods must start in the future.')
+        duration = end - start
+        min_duration = timedelta(days=self.settings.evaluation_min_window_days)
+        max_duration = timedelta(days=self.settings.evaluation_max_window_days)
+        if duration < min_duration:
+            raise PeriodWindowError(
+                'Evaluation periods must run for at least '
+                f'{self.settings.evaluation_min_window_days} days.'
+            )
+        if duration > max_duration:
+            raise PeriodWindowError(
+                f'Evaluation periods cannot exceed {self.settings.evaluation_max_window_days} days.'
+            )
+        lead = start - current_time
+        max_lead = timedelta(days=self.settings.evaluation_max_start_lead_days)
+        if lead > max_lead:
+            raise PeriodWindowError(
+                'Evaluation periods cannot be scheduled more than '
+                f'{self.settings.evaluation_max_start_lead_days} days in advance.'
+            )
 
     async def _prepare_assignments(
         self,
@@ -321,6 +384,73 @@ class AssignmentsService(BaseEvaluationService):
                 )
             )
         return prepared
+
+    async def _get_term(self, term_id: int, *, university_id: int) -> SchoolTerm:
+        stmt = (
+            select(SchoolTerm)
+            .options(selectinload(SchoolTerm.school_year))
+            .where(SchoolTerm.id == term_id)
+        )
+        result = await self.session.execute(stmt)
+        term = result.scalar_one_or_none()
+        if term is None:
+            raise PeriodError('Selected school term does not exist.')
+        school_year = term.school_year
+        owner_id = school_year.university_id if school_year is not None else term.university_id
+        if owner_id not in (None, university_id):
+            raise PeriodError('Selected school term does not belong to this university.')
+        if school_year is not None and not school_year.is_active:
+            raise PeriodWindowError('Selected school year is inactive.')
+        return term
+
+    async def _get_modality(self, modality_id: int) -> Modality:
+        modality = await self.session.get(Modality, modality_id)
+        if modality is None:
+            raise PeriodError('Selected modality does not exist.')
+        return modality
+
+    async def _ensure_no_overlaps(
+        self,
+        *,
+        university_id: int,
+        term_id: int,
+        modality_id: int,
+        assessment_period: str,
+        start_at: datetime,
+        end_at: datetime,
+        exclude_period_id: int | None = None,
+    ) -> None:
+        stmt = (
+            select(EvaluationPeriod)
+            .options(
+                selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
+                selectinload(EvaluationPeriod.modality),
+            )
+            .where(
+                EvaluationPeriod.university_id == university_id,
+                EvaluationPeriod.term_id == term_id,
+                EvaluationPeriod.modality_id == modality_id,
+                EvaluationPeriod.assessment_period == assessment_period,
+                EvaluationPeriod.state.in_([PeriodState.SCHEDULED, PeriodState.ACTIVE]),
+                EvaluationPeriod.start_at < end_at,
+                EvaluationPeriod.end_at > start_at,
+            )
+            .limit(1)
+        )
+        if exclude_period_id is not None:
+            stmt = stmt.where(EvaluationPeriod.id != exclude_period_id)
+        conflict_result = await self.session.execute(stmt)
+        conflict = conflict_result.scalar_one_or_none()
+        if conflict:
+            term_label, modality_label = build_period_labels(
+                term=conflict.term,
+                modality=conflict.modality,
+                fallback_term_id=conflict.term_id,
+            )
+            raise PeriodOverlapError(
+                'Another evaluation period is already scheduled for this term, modality, '
+                f'and assessment ({term_label} · {modality_label}, {assessment_period}).'
+            )
 
     async def _lock_templates(
         self,
@@ -383,8 +513,14 @@ class AssignmentsService(BaseEvaluationService):
                     warnings=[],
                 )
             )
+        term_label, modality_label = build_period_labels(
+            term=period.term,
+            modality=period.modality,
+            fallback_term_id=period.term_id,
+        )
         return PeriodSummarySnapshot(
-            term_label=format_term_label(period.term_id),
+            term_label=term_label,
+            modality_label=modality_label,
             assessment_period=period.assessment_period,
             start_at=period.start_at,
             end_at=period.end_at,

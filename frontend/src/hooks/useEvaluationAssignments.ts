@@ -68,8 +68,16 @@ export function useEvaluationAssignments(params?: { state?: PeriodState | 'all' 
 }
 
 export function useTemplateUsage(templateId: number | null) {
+  const queryKey =
+    templateId == null ? TEMPLATE_USAGE_KEY : ([...TEMPLATE_USAGE_KEY, templateId] as const)
   return useQuery<TemplateUsage>({
-    ...templateUsageQueryOptions(templateId ?? 0),
+    queryKey,
+    queryFn: () => {
+      if (templateId == null) {
+        throw new Error('Template usage cannot be fetched without a template id.')
+      }
+      return fetchTemplateUsage(templateId)
+    },
     enabled: templateId != null,
   })
 }
