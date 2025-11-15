@@ -1,0 +1,735 @@
+# Developer Environment Setup Guide
+
+This guide explains, step by step, how to set up a development environment for this project on:
+
+- **Windows + WSL2 (recommended for Windows)**
+- **Windows (native, without WSL)**
+- **macOS**
+
+It’s written so that even a **beginner** can follow it. If you already have some tools installed, you can skim and skip the parts you’ve already completed.
+
+The project is **Linux‑first**. That means:
+
+- The backend dev tooling (`make setup`, `make dev-backend`, etc.) assumes a Linux‑like environment.
+- On Windows, the **best experience** is to develop inside **WSL2 Ubuntu** or rely on **Docker** for the backend.
+
+---
+
+## 1. Quick Overview (What You’re Going to Install)
+
+Across all operating systems, you’ll need:
+
+- **Git** – for cloning and updating the repository.
+- **Python 3.12.10** – for the backend (via `pyenv` or a system installer).
+- **Node.js 22.20.0** – for the frontend (via `nvm` or a system installer).
+- **Docker Desktop** – to run MySQL, Redis, backend, frontend, and worker in containers.
+- **A POSIX shell + `make`** – to run the `Makefile` commands.
+
+After installing these tools, your day‑to‑day workflow will look like:
+
+1. Open a terminal (WSL2, macOS Terminal, or similar).
+2. Go to the project folder.
+3. Run `make setup` once (or when dependencies change).
+4. Run:
+   - `make dev-backend` for the FastAPI dev server, and
+   - `make dev-frontend` for the Vite dev server, **or**
+   - `make up` to run the full dev stack in Docker.
+
+---
+
+## 2. Which Setup Should You Use?
+
+Use this mini decision tree:
+
+- You are on **Windows** and comfortable installing WSL → **Use _Windows + WSL2_ (recommended)**.
+- You are on **Windows** and do **not** want WSL → Use **Windows (native)** with Docker‑based backend and native frontend.
+- You are on **macOS** → Use the **macOS** section.
+
+If you’re unsure and you’re on Windows, **pick “Windows + WSL2”**. It matches how the project was developed and avoids many compatibility issues.
+
+---
+
+## 3. Windows + WSL2 (Recommended)
+
+This setup runs your development environment inside an Ubuntu Linux distribution, while still using your Windows machine. It gives you a Linux shell and file system inside Windows.
+
+### 3.1 Install WSL2 and Ubuntu
+
+1. **Open PowerShell as Administrator**
+   - Click the Start menu.
+   - Type `PowerShell`.
+   - Right‑click **Windows PowerShell** (or **Windows Terminal**) and choose **Run as administrator**.
+
+2. **Install WSL and Ubuntu**
+   - Run:
+     ```powershell
+     wsl --install -d Ubuntu
+     ```
+   - If it asks you to reboot, do so.
+   - After reboot, the Ubuntu terminal window will open automatically the first time.
+
+3. **Create your Ubuntu user**
+   - When Ubuntu starts, it will ask for:
+     - A **username** (this is only for Ubuntu, not your Windows account).
+     - A **password** (choose something you can remember).
+
+4. **Verify WSL version is 2**
+   - Back in PowerShell (non‑admin is fine), run:
+     ```powershell
+     wsl -l -v
+     ```
+   - You should see your Ubuntu distribution in the list, with `VERSION` set to `2`.
+   - If not, you can convert it with:
+     ```powershell
+     wsl --set-version Ubuntu 2
+     ```
+
+### 3.2 Install Docker Desktop and Connect it to WSL
+
+1. **Install Docker Desktop for Windows**
+   - Download from: <https://www.docker.com/products/docker-desktop/>
+   - Run the installer and accept the defaults.
+
+2. **Enable WSL2 integration in Docker Desktop**
+   - Open Docker Desktop.
+   - Go to **Settings → General**:
+     - Make sure **Use the WSL 2 based engine** is checked.
+   - Go to **Settings → Resources → WSL Integration**:
+     - Turn on integration for your Ubuntu distribution.
+
+3. **Verify Docker works inside Ubuntu**
+   - Open the **Ubuntu** app (from the Start menu) or select it in **Windows Terminal**.
+   - In the Ubuntu shell, run:
+     ```bash
+     docker version
+     docker compose version
+     ```
+   - Both commands should print version information (if not, check Docker Desktop is running and WSL integration is enabled).
+
+### 3.3 Install Basic Tools in Ubuntu
+
+In the Ubuntu terminal:
+
+1. **Update package lists**
+   ```bash
+   sudo apt update
+   ```
+
+2. **Install Git, make, and build tools**
+   ```bash
+   sudo apt install -y git make build-essential curl
+   ```
+
+3. **(Optional but recommended) Create a folder for your code**
+   ```bash
+   mkdir -p ~/code
+   cd ~/code
+   ```
+
+> From here on, you will typically do all development work **inside this Ubuntu terminal**, not in PowerShell.
+
+### 3.4 Install `pyenv` and Python 3.12.10 in Ubuntu
+
+We’ll use `pyenv` to install and manage Python versions.
+
+1. **Install dependencies for building Python**
+   ```bash
+   sudo apt install -y \
+     build-essential \
+     libssl-dev zlib1g-dev libbz2-dev \
+     libreadline-dev libsqlite3-dev \
+     libncursesw5-dev xz-utils tk-dev \
+     libxml2-dev libxmlsec1-dev \
+     libffi-dev liblzma-dev
+   ```
+
+2. **Install pyenv**
+   - Run the official installer script:
+     ```bash
+     curl https://pyenv.run | bash
+     ```
+
+3. **Add pyenv to your shell configuration**
+   - Append the following lines to your shell profile (usually `~/.bashrc` or `~/.zshrc`):
+     ```bash
+     export PATH="$HOME/.pyenv/bin:$PATH"
+     eval "$(pyenv init -)"
+     eval "$(pyenv virtualenv-init -)"
+     ```
+   - If you’re using the default Ubuntu shell (bash), you can run:
+     ```bash
+     echo 'export PATH="$HOME/.pyenv/bin:$PATH"' >> ~/.bashrc
+     echo 'eval "$(pyenv init -)"' >> ~/.bashrc
+     echo 'eval "$(pyenv virtualenv-init -)"' >> ~/.bashrc
+     ```
+
+4. **Restart your shell**
+   - Close the Ubuntu window and reopen it, **or** run:
+     ```bash
+     exec "$SHELL"
+     ```
+
+5. **Install Python 3.12.10 via pyenv**
+   ```bash
+   pyenv install 3.12.10
+   pyenv global 3.12.10
+   ```
+
+6. **Verify Python**
+   ```bash
+   python --version
+   ```
+   - It should print `Python 3.12.10`.
+
+### 3.5 Install `nvm` and Node.js 22.20.0 in Ubuntu
+
+We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
+
+1. **Install nvm**
+   - Run the official installer script:
+     ```bash
+     curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.0/install.sh | bash
+     ```
+   - This adds the needed lines to your shell profile (e.g., `~/.bashrc`).
+
+2. **Restart your shell (again)**
+   - Close and reopen Ubuntu, or run:
+     ```bash
+     exec "$SHELL"
+     ```
+
+3. **Install Node 22.20.0**
+   ```bash
+   nvm install 22.20.0
+   nvm use 22.20.0
+   ```
+
+4. **Verify Node and npm**
+   ```bash
+   node -v
+   npm -v
+   ```
+   - `node -v` should show `v22.20.0`.
+
+### 3.6 Clone and Set Up the Project in Ubuntu
+
+1. **Navigate to your code folder**
+   ```bash
+   cd ~/code
+   ```
+
+2. **Clone the repository**
+   ```bash
+   git clone <your-repo-url>
+   cd lockin-proficiency-faculty-evaluation
+   ```
+
+3. **Run the initial setup**
+   ```bash
+   make setup
+   ```
+   - This will:
+     - Create a Python virtualenv in `backend/.venv`.
+     - Install backend dependencies.
+     - Install frontend dependencies with `npm ci`.
+
+4. **Start the Docker dev stack (databases + backend + optional frontend)**
+   ```bash
+   make up
+   ```
+
+5. **Run DB migrations inside Docker (one‑time per DB)**
+   ```bash
+   make migrate-dc
+   ```
+
+You are now ready to develop. See **Section 6 (Post‑Setup Workflow)** for everyday commands.
+
+---
+
+## 4. Windows (Native, Without WSL)
+
+This path is primarily for:
+
+- **Frontend development**, and
+- Running the **backend in Docker containers**.
+
+Running the backend Python toolchain **directly** on Windows (outside of Docker) is **not** recommended for this project due to Linux‑only packages in `backend/requirements-dev.txt`.
+
+### 4.1 Install Git for Windows
+
+1. Go to <https://git-scm.com/download/win>.
+2. Download the installer and run it.
+3. During installation:
+   - When asked about the default editor, you can pick Notepad or VS Code.
+   - When asked about PATH, choose **“Git from the command line and also from 3rd‑party software”**.
+
+4. After installation, open **PowerShell** or **Windows Terminal** and run:
+   ```powershell
+   git --version
+   ```
+   - You should see a version number (e.g., `git version 2.x.y`).
+
+### 4.2 Install Docker Desktop (Windows)
+
+1. Download Docker Desktop from <https://www.docker.com/products/docker-desktop/>.
+2. Run the installer and accept the defaults.
+3. After installation, start Docker Desktop.
+4. Verify in PowerShell:
+   ```powershell
+   docker version
+   docker compose version
+   ```
+   - Both commands should print version information.
+
+### 4.3 Install Node.js 22.20.0 via nvm‑windows
+
+1. Go to the nvm‑windows releases page: <https://github.com/coreybutler/nvm-windows/releases>.
+2. Download the latest `nvm-setup.exe` installer.
+3. Run the installer and accept the defaults (it will install to a directory like `C:\Program Files\nvm`).
+
+4. Open a **new** PowerShell window and run:
+   ```powershell
+   nvm install 22.20.0
+   nvm use 22.20.0
+   ```
+
+5. Verify:
+   ```powershell
+   node -v
+   npm -v
+   ```
+   - `node -v` should show `v22.20.0`.
+
+### 4.4 (Optional) Install Python 3.12.10 on Windows
+
+If you only run the backend inside Docker (recommended on Windows), you do **not** need Python installed natively.
+
+If you want Python locally (for small scripts, etc.):
+
+1. Go to <https://www.python.org/downloads/release/python-31210/>.
+2. Download the Windows installer.
+3. Run it and **check** the box “Add Python to PATH”.
+4. After installation, open PowerShell and run:
+   ```powershell
+   python --version
+   ```
+   - It should show `Python 3.12.10` or similar.
+
+> Note: The backend’s dev requirements include Linux‑only CUDA packages (`nvidia-*`), which may not install on native Windows. For full backend work, prefer **WSL2** or **Docker‑only backend**.
+
+### 4.5 Clone the Repository on Windows
+
+1. Choose a folder for your projects, such as `C:\dev`.
+2. Open **PowerShell** and run:
+   ```powershell
+   cd C:\dev
+   git clone <your-repo-url>
+   cd lockin-proficiency-faculty-evaluation
+   ```
+
+### 4.6 Run the Backend and DB via Docker
+
+From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
+
+1. **Start the dev stack**
+   ```powershell
+   docker compose -f infra/docker-compose.dev.yml up --build
+   ```
+   - This will:
+     - Build and start MySQL, Redis, worker, backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
+
+2. **Apply DB migrations inside Docker**
+   - After the containers are up, in another PowerShell window:
+     ```powershell
+     docker compose -f infra/docker-compose.dev.yml exec backend /opt/venv/bin/alembic -c alembic.ini upgrade head
+     ```
+   - This is equivalent to `make migrate-dc`.
+
+3. **Stop the stack**
+   ```powershell
+   docker compose -f infra/docker-compose.dev.yml down
+   ```
+
+### 4.7 Run the Frontend Locally on Windows
+
+You can run the frontend **either** inside Docker (already covered) **or** on your Windows host using Node.
+
+1. Open a new PowerShell and go to the frontend folder:
+   ```powershell
+   cd C:\dev\lockin-proficiency-faculty-evaluation\frontend
+   ```
+
+2. Install dependencies:
+   ```powershell
+   npm ci
+   ```
+
+3. Start the dev server:
+   ```powershell
+   npm run dev
+   ```
+
+4. Open your browser and visit the URL printed in the terminal (typically `http://localhost:5173`).
+
+> Ensure `VITE_API_BASE_URL` in your `.env` or `.env.local` points to the backend running in Docker (usually `http://localhost:8000`).
+
+---
+
+## 5. macOS
+
+This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re comfortable using the Terminal.
+
+### 5.1 Install Xcode Command Line Tools
+
+1. Open **Terminal** (from Applications → Utilities or Spotlight).
+2. Run:
+   ```bash
+   xcode-select --install
+   ```
+3. A dialog will ask to install the command line developer tools. Accept.
+4. After installation, you’ll have Git and basic build tools.
+
+### 5.2 Install Homebrew (Package Manager)
+
+1. Go to <https://brew.sh/>.
+2. Copy the install command shown on the page (it will look like a long `/bin/bash -c "..."` command).
+3. Paste it into Terminal and press Enter.
+4. Follow the prompts. When it finishes, it may show commands to add Homebrew to your PATH.
+   - Follow those instructions (usually adding a line to your `~/.zprofile` or `~/.zshrc`).
+5. Close and reopen Terminal, then run:
+   ```bash
+   brew --version
+   ```
+
+### 5.3 Install Docker Desktop for Mac
+
+1. Download Docker Desktop from <https://www.docker.com/products/docker-desktop/>.
+2. Open the `.dmg` file and drag Docker into your Applications folder.
+3. Launch Docker Desktop from Applications.
+4. Wait until Docker reports that it is running.
+5. In Terminal, verify:
+   ```bash
+   docker version
+   docker compose version
+   ```
+
+### 5.4 Install `pyenv` and Python 3.12.10
+
+1. Install pyenv:
+   ```bash
+   brew install pyenv
+   ```
+
+2. Add pyenv to your shell configuration (for zsh, the default shell on modern macOS):
+   ```bash
+   echo 'export PYENV_ROOT="$HOME/.pyenv"' >> ~/.zshrc
+   echo 'export PATH="$PYENV_ROOT/bin:$PATH"' >> ~/.zshrc
+   echo 'eval "$(pyenv init -)"' >> ~/.zshrc
+   ```
+
+3. Restart Terminal or run:
+   ```bash
+   exec "$SHELL"
+   ```
+
+4. Install Python 3.12.10:
+   ```bash
+   pyenv install 3.12.10
+   pyenv global 3.12.10
+   ```
+
+5. Verify:
+   ```bash
+   python --version
+   ```
+   - It should show `Python 3.12.10`.
+
+### 5.5 Install `nvm` and Node.js 22.20.0
+
+You can install `nvm` via Homebrew or via the official script. Here we’ll use Homebrew.
+
+1. Install nvm:
+   ```bash
+   brew install nvm
+   ```
+
+2. Create an `nvm` directory and add it to your shell configuration:
+   ```bash
+   mkdir -p ~/.nvm
+   echo 'export NVM_DIR="$HOME/.nvm"' >> ~/.zshrc
+   echo '[ -s "/opt/homebrew/opt/nvm/nvm.sh" ] && . "/opt/homebrew/opt/nvm/nvm.sh"' >> ~/.zshrc
+   echo '[ -s "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm" ] && . "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm"' >> ~/.zshrc
+   ```
+   - Note: On Intel Macs, the Homebrew path may be `/usr/local/opt/nvm` instead of `/opt/homebrew/opt/nvm`. Adjust accordingly if needed.
+
+3. Restart Terminal or run:
+   ```bash
+   exec "$SHELL"
+   ```
+
+4. Install Node 22.20.0:
+   ```bash
+   nvm install 22.20.0
+   nvm use 22.20.0
+   ```
+
+5. Verify:
+   ```bash
+   node -v
+   npm -v
+   ```
+
+### 5.6 Clone and Set Up the Project on macOS
+
+1. Choose a directory for your code (for example, `~/code`):
+   ```bash
+   mkdir -p ~/code
+   cd ~/code
+   ```
+
+2. Clone the repository:
+   ```bash
+   git clone <your-repo-url>
+   cd lockin-proficiency-faculty-evaluation
+   ```
+
+3. Run the initial setup:
+   ```bash
+   make setup
+   ```
+
+4. Start the Docker dev stack (optional but recommended for DB + Redis):
+   ```bash
+   make up
+   ```
+
+5. Apply DB migrations inside Docker:
+   ```bash
+   make migrate-dc
+   ```
+
+For local dev without Docker, see the next section.
+
+---
+
+## 6. Environment Files (.env)
+
+The application reads configuration (database URLs, API base URLs, Redis settings, etc.) from **environment variables** loaded via `.env` files. For local development, the repository includes example files you can copy and customize.
+
+> Important: Never commit `.env` files containing real passwords, API keys, or tokens to a public repository.
+
+### 6.1 Backend `.env` files
+
+Relevant files:
+
+- `backend/.env.example`
+- `backend/.env`
+- `backend/.env.docker`
+
+Steps:
+
+1. From the project root, ensure a base backend `.env` exists:
+   ```bash
+   cd lockin-proficiency-faculty-evaluation
+   [ -f backend/.env ] || cp backend/.env.example backend/.env
+   ```
+2. For the Docker dev stack, ensure a Docker‑specific backend `.env` exists:
+   ```bash
+   [ -f backend/.env.docker ] || cp backend/.env.example backend/.env.docker
+   ```
+3. Open `backend/.env` in your editor and review values such as:
+   - `DATABASE_URL`
+   - `ALEMBIC_DATABASE_URL`
+   - `REDIS_*`
+   - `CORS_ORIGINS`
+   - `FRONTEND_BASE_URL`
+
+   For local development, the defaults in the example file are usually safe to start with. Only change these if you know why (for example, if your database host or port differs).
+
+### 6.2 Frontend `.env` files
+
+Relevant files:
+
+- `frontend/.env.example`
+- `frontend/.env`
+- `frontend/.env.docker`
+
+Steps:
+
+1. Ensure a base frontend `.env` exists:
+   ```bash
+   cd lockin-proficiency-faculty-evaluation
+   [ -f frontend/.env ] || cp frontend/.env.example frontend/.env
+   ```
+2. For the Docker dev stack, ensure a Docker‑specific frontend `.env` exists:
+   ```bash
+   [ -f frontend/.env.docker ] || cp frontend/.env.example frontend/.env.docker
+   ```
+3. Open `frontend/.env` and confirm:
+   - `VITE_API_BASE_URL` points to your backend (for example, `http://localhost:8000` for local dev).
+   - Any other variables (such as `VITE_APP_NAME`, `VITE_TURNSTILE_SITE_KEY`) are set appropriately for your environment.
+
+### 6.3 Infra / Docker `.env` files
+
+Relevant files:
+
+- `infra/.env.example`
+- `infra/.env`
+- `infra/.env.staging.template`
+- `infra/.env.production.template`
+
+Steps:
+
+1. For local Docker development, ensure `infra/.env` exists:
+   ```bash
+   cd lockin-proficiency-faculty-evaluation
+   [ -f infra/.env ] || cp infra/.env.example infra/.env
+   ```
+2. The staging/production templates (`infra/.env.staging.template` and `infra/.env.production.template`) are starting points for non‑local environments. When preparing those environments:
+   - Copy the appropriate template to a real `.env` file.
+   - Fill in actual secrets (passwords, tokens, keys) outside of version control.
+
+Again, treat any `.env` files with real secrets as **private** and never commit them to a shared/public repository.
+
+---
+
+## 7. Post‑Setup: Everyday Commands (All Platforms)
+
+Once tools and dependencies are installed, daily development on **WSL2 Ubuntu** or **macOS** (and inside Docker on Windows) looks like this:
+
+### 6.1 Start Backend Dev Server (local FastAPI)
+
+In your terminal:
+
+```bash
+cd lockin-proficiency-faculty-evaluation
+make dev-backend
+```
+
+- This:
+  - Activates the backend virtual environment.
+  - Runs `uvicorn app.main:app` on port `8000`.
+
+Visit: <http://localhost:8000/docs> for the interactive API docs.
+
+### 6.2 Start Frontend Dev Server
+
+In another terminal window:
+
+```bash
+cd lockin-proficiency-faculty-evaluation
+make dev-frontend
+```
+
+- This runs the Vite dev server on port `5173`.
+
+Visit: <http://localhost:5173>.
+
+### 6.3 Run the Full Docker Dev Stack
+
+```bash
+cd lockin-proficiency-faculty-evaluation
+make up
+```
+
+- This builds and starts:
+  - MySQL
+  - Redis
+  - Backend
+  - Worker
+  - Frontend (for dev, via Node container)
+
+To stop:
+
+```bash
+  make down
+  ```
+
+### 7.4 Run Checks (Lint, Tests, Formatting)
+
+From the project root:
+
+- **Backend + frontend formatting check:**
+  ```bash
+  make fmt-check
+  ```
+
+- **Lint (Ruff + ESLint):**
+  ```bash
+  make lint
+  ```
+
+- **Frontend type checking:**
+  ```bash
+  make typecheck
+  ```
+
+- **Tests (backend + frontend):**
+  ```bash
+  make test
+  ```
+
+- **Full CI suite locally:**
+  ```bash
+  make ci
+  ```
+
+---
+
+## 8. Troubleshooting Tips
+
+### 7.1 “Command not found” for `docker`, `python`, `node`, or `nvm`
+
+- Make sure you:
+  - Restarted your terminal after modifying your shell configuration (`.bashrc`, `.zshrc`, etc.).
+  - Completed the installation steps for each tool.
+- On Windows:
+  - Verify Docker Desktop is running.
+  - Make sure you opened a **new** PowerShell window after installing Git, Python, or nvm‑windows.
+
+### 7.2 `make` is not recognized (Windows)
+
+- On native Windows, `make` is not installed by default.
+- Options:
+  - Use **WSL2** (recommended) and run `make` in Ubuntu.
+  - Or install a POSIX environment like Git Bash / MSYS2 that includes `make`, but note that the project is optimized for WSL2/Docker.
+
+### 7.3 Backend Python dependencies fail on native Windows
+
+- If you see errors installing packages like `nvidia-cublas-cu12` or other `nvidia-*` packages on Windows:
+  - This is expected; these wheels are **Linux‑only**.
+  - Use:
+    - **WSL2 Ubuntu** for backend dev, or
+    - **Docker** (`infra/docker-compose.dev.yml`) for the backend and DB.
+
+### 7.4 Ports Already in Use (8000, 5173, 3306, 6379)
+
+- If you see errors about ports being in use:
+  - Check if you already have services running on those ports.
+  - Stop old processes or containers:
+    ```bash
+    docker ps
+    docker stop <container-id>
+    ```
+  - Or change the ports in your local environment if needed (see `Makefile` and compose files).
+
+### 7.5 Line Ending Issues (Windows)
+
+- The project prefers `LF` line endings.
+- On Windows, configure Git to avoid converting line endings automatically:
+  ```powershell
+  git config core.autocrlf input
+  ```
+- This helps avoid noisy diffs when running formatters (Ruff, Prettier).
+
+---
+
+If you follow the steps for your operating system in order, you should end up with a working environment where:
+
+- Backend and frontend dependencies are installed.
+- Docker can run the dev stack.
+- `make` commands work (in WSL2 Ubuntu or macOS).
+- You can run dev servers and tests reliably.
+
+If you run into a specific error, capture the **exact message and command**, and it will be much easier to diagnose and fix. 

@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 
+import AssignmentPage from '@/features/evaluations/admin/AssignmentPage'
 import TemplatesPage from '@/features/evaluations/admin/TemplatesPage'
 
 type EvaluationViewId =
@@ -78,6 +79,9 @@ export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
   const config = evaluationViewRegistry[view]
   if (view === 'evaluation_form') {
     return <TemplatesPage />
+  }
+  if (view === 'evaluation_assignment') {
+    return <AssignmentPage />
   }
   return (
     <div className="space-y-3 rounded-xl border border-border bg-card p-6 shadow-sm">

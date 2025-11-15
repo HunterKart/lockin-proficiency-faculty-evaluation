@@ -7,24 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 
+from .assignments import AssignmentsService
 from .base import BaseEvaluationService
 from .templates import TemplatesService
-
-
-class PeriodsService(BaseEvaluationService):
-    """Handles evaluation periods and template assignments."""
-
-    async def list_periods(self, *, state: str | None = None) -> list[Any]:
-        raise NotImplementedError
-
-    async def create_period(self, payload: dict[str, Any]) -> Any:
-        raise NotImplementedError
-
-    async def update_period(self, period_id: int, payload: dict[str, Any]) -> Any:
-        raise NotImplementedError
-
-    async def cancel_period(self, period_id: int) -> None:
-        raise NotImplementedError
 
 
 class TasksService(BaseEvaluationService):
@@ -64,7 +49,7 @@ class EvaluationServices:
     """Convenience bundle returned by dependency providers."""
 
     templates: TemplatesService
-    periods: PeriodsService
+    periods: AssignmentsService
     tasks: TasksService
     submissions: SubmissionsService
 
@@ -78,7 +63,7 @@ def build_evaluation_services(
     resolved_settings = settings or get_settings()
     return EvaluationServices(
         templates=TemplatesService(session=session, settings=resolved_settings),
-        periods=PeriodsService(session=session, settings=resolved_settings),
+        periods=AssignmentsService(session=session, settings=resolved_settings),
         tasks=TasksService(session=session, settings=resolved_settings),
         submissions=SubmissionsService(session=session, settings=resolved_settings),
     )
@@ -87,7 +72,7 @@ def build_evaluation_services(
 __all__ = [
     'BaseEvaluationService',
     'EvaluationServices',
-    'PeriodsService',
+    'AssignmentsService',
     'SubmissionsService',
     'TasksService',
     'TemplatesService',
