@@ -1,0 +1,403 @@
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from app.models.evaluations import EvaluationTemplate, TemplateStatus
+from fastapi import status
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .conftest import AdminContext, login_admin
+
+
+def build_template_payload(
+    name: str = 'Faculty Evaluation',
+    *,
+    criteria_weights: list[float] | None = None,
+    likert_counts: list[int] | None = None,
+    open_ended_questions: int = 1,
+) -> dict[str, Any]:
+    criteria: list[dict[str, Any]] = []
+    weights = criteria_weights or [45.0, 35.0, 20.0]
+    for idx, weight in enumerate(weights):
+        criteria.append(
+            {
+                'id': -(idx + 1),
+                'title': f'Criterion {idx + 1}',
+                'description': f'Focus area {idx + 1}',
+                'weight_pct': weight,
+                'order_index': idx,
+            }
+        )
+
+    question_targets = likert_counts or [3] * len(criteria)
+    if len(question_targets) != len(criteria):
+        raise ValueError('likert_counts must match the number of criteria when provided.')
+
+    questions: list[dict[str, Any]] = []
+    order_index = 0
+    for criterion, question_total in zip(criteria, question_targets, strict=True):
+        for question_index in range(question_total):
+            questions.append(
+                {
+                    'id': -(order_index + 1) - 100,
+                    'criterion_id': criterion['id'],
+                    'type': 'likert',
+                    'prompt': f'{criterion["title"]} Q{question_index + 1}',
+                    'placeholder': None,
+                    'is_required': True,
+                    'order_index': order_index,
+                }
+            )
+            order_index += 1
+
+    for open_index in range(open_ended_questions):
+        questions.append(
+            {
+                'id': -999 - open_index,
+                'criterion_id': None,
+                'type': 'open_ended',
+                'prompt': 'Additional feedback',
+                'placeholder': 'Share specifics to help faculty improve.',
+                'is_required': False,
+                'order_index': order_index,
+            }
+        )
+        order_index += 1
+
+    return {
+        'name': name,
+        'intended_evaluator': 'student',
+        'likert_scale': '5_point',
+        'criteria': criteria,
+        'questions': questions,
+    }
+
+
+@pytest.mark.asyncio
+async def test_list_templates_filters_by_status(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    evaluation_template_factory,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    active = await evaluation_template_factory(
+        university=admin_context.university,
+        status=TemplateStatus.ACTIVE,
+    )
+    draft = await evaluation_template_factory(
+        university=admin_context.university,
+        status=TemplateStatus.DRAFT,
+    )
+    await evaluation_template_factory(status=TemplateStatus.ACTIVE)
+
+    response = await api_client.get(
+        '/api/v1/evaluations/templates',
+        params={'status': 'active'},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['pagination']['total_items'] == 1
+    assert body['data'][0]['id'] == active.id
+
+    search = await api_client.get(
+        '/api/v1/evaluations/templates',
+        params={'q': draft.name},
+    )
+    assert search.status_code == status.HTTP_200_OK
+    search_body = search.json()
+    assert search_body['pagination']['total_items'] == 1
+    assert search_body['data'][0]['id'] == draft.id
+
+
+@pytest.mark.asyncio
+async def test_create_template_returns_active_when_valid(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(name='Student Feedback Form')
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_201_CREATED
+    body = response.json()
+    assert body['status'] == 'active'
+    assert body['version'] == 1
+    assert len(body['criteria']) == 3
+    assert any(question['type'] == 'open_ended' for question in body['questions'])
+    assert body['activation_ready'] is True
+    assert body['activation_blockers'] == []
+
+
+@pytest.mark.asyncio
+async def test_create_template_supports_variable_criteria_counts(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(
+        name='Extended Feedback Form',
+        criteria_weights=[20.0, 15.0, 15.0, 10.0, 10.0, 10.0, 10.0, 5.0, 3.0, 2.0],
+        likert_counts=[3] * 10,
+    )
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_201_CREATED
+    body = response.json()
+    assert body['status'] == 'active'
+    assert body['activation_ready'] is True
+    assert body['activation_blockers'] == []
+    assert len(body['criteria']) == 10
+
+
+@pytest.mark.asyncio
+async def test_create_template_returns_draft_with_blockers_when_likert_counts_low(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(
+        name='Needs More Questions',
+        likert_counts=[2, 3, 3],
+    )
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_201_CREATED
+    body = response.json()
+    assert body['status'] == 'draft'
+    assert body['activation_ready'] is False
+    assert len(body['activation_blockers']) == 1
+    assert (
+        'Criterion "Criterion 1" requires at least 3 Likert questions'
+        in body['activation_blockers'][0]
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_template_enforces_likert_question_ceiling(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(
+        name='Too Many Questions',
+        likert_counts=[21, 3, 3],
+    )
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_payload = response.json()
+    assert error_payload['error']['code'] == 'TEMPLATE_VALIDATION_ERROR'
+
+
+@pytest.mark.asyncio
+async def test_create_template_invalid_weights_returns_error(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload()
+    payload['criteria'][0]['weight_pct'] = 60
+    payload['criteria'][1]['weight_pct'] = 25
+    payload['criteria'][2]['weight_pct'] = 10
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_payload = response.json()
+    assert error_payload['error']['code'] == 'TEMPLATE_VALIDATION_ERROR'
+
+
+@pytest.mark.asyncio
+async def test_create_template_save_as_draft_allows_invalid_weights(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(name='Draft Template')
+    payload['criteria'][0]['weight_pct'] = 60
+    payload['criteria'][1]['weight_pct'] = 25
+    payload['criteria'][2]['weight_pct'] = 5
+    payload['intent'] = 'save_draft'
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_201_CREATED
+    body = response.json()
+    assert body['status'] == 'draft'
+    assert body['name'] == 'Draft Template'
+
+
+@pytest.mark.asyncio
+async def test_update_template_detects_version_conflict(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(name='Faculty Pulse v1')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert created.status_code == status.HTTP_201_CREATED
+    template_id = created.json()['id']
+
+    update_payload = build_template_payload(name='Faculty Pulse v2')
+    update_payload['version'] = 0
+
+    conflict = await api_client.put(
+        f'/api/v1/evaluations/templates/{template_id}',
+        json=update_payload,
+    )
+    assert conflict.status_code == status.HTTP_409_CONFLICT
+    assert conflict.json()['error']['code'] == 'TEMPLATE_VERSION_CONFLICT'
+
+
+@pytest.mark.asyncio
+async def test_update_template_save_as_draft_allows_missing_question_counts(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    created = await api_client.post('/api/v1/evaluations/templates', json=build_template_payload())
+    assert created.status_code == status.HTTP_201_CREATED
+    template_id = created.json()['id']
+
+    detail = await api_client.get(f'/api/v1/evaluations/templates/{template_id}')
+    assert detail.status_code == status.HTTP_200_OK
+    detail_body = detail.json()
+    first_criterion_id = detail_body['criteria'][0]['id']
+
+    trimmed_questions: list[dict[str, Any]] = []
+    removed = 0
+    for question in detail_body['questions']:
+        if (
+            question['criterion_id'] == first_criterion_id
+            and question['type'] == 'likert'
+            and removed < 2
+        ):
+            removed += 1
+            continue
+        trimmed_questions.append(question)
+
+    update_payload: dict[str, Any] = {
+        'name': 'Updated Draft Template',
+        'intended_evaluator': detail_body['intended_evaluator'],
+        'likert_scale': detail_body['likert_scale'],
+        'criteria': [
+            {
+                'id': criterion['id'],
+                'title': criterion['title'],
+                'description': criterion['description'],
+                'weight_pct': criterion['weight_pct'],
+                'order_index': criterion['order_index'],
+            }
+            for criterion in detail_body['criteria']
+        ],
+        'questions': trimmed_questions,
+        'version': detail_body['version'],
+        'intent': 'save_draft',
+    }
+
+    response = await api_client.put(
+        f'/api/v1/evaluations/templates/{template_id}',
+        json=update_payload,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['status'] == 'draft'
+    assert any(q['criterion_id'] == first_criterion_id for q in body['questions'])
+
+
+@pytest.mark.asyncio
+async def test_archive_template_requires_phrase(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(name='Retiring Template')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    created_body = created.json()
+    template_id = created_body['id']
+
+    wrong = await api_client.request(
+        'DELETE',
+        f'/api/v1/evaluations/templates/{template_id}',
+        json={'confirmation_phrase': 'NOPE'},
+    )
+    assert wrong.status_code == status.HTTP_400_BAD_REQUEST
+    assert wrong.json()['error']['code'] == 'TEMPLATE_ARCHIVE_CONFIRMATION_INVALID'
+
+    expected_phrase = f'{created_body["code"]}-Archive-Confirm'
+
+    ok = await api_client.request(
+        'DELETE',
+        f'/api/v1/evaluations/templates/{template_id}',
+        json={'confirmation_phrase': expected_phrase},
+    )
+    assert ok.status_code == status.HTTP_204_NO_CONTENT
+
+    record = await db_session.get(EvaluationTemplate, template_id)
+    assert record is not None
+    assert record.status == TemplateStatus.ARCHIVED
+    assert record.soft_delete_expires_at is not None
+
+
+@pytest.mark.asyncio
+async def test_unarchive_template_returns_to_draft(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(name='Retiring Template')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    created_body = created.json()
+    template_id = created_body['id']
+    phrase = f'{created_body["code"]}-Archive-Confirm'
+
+    archive_response = await api_client.request(
+        'DELETE',
+        f'/api/v1/evaluations/templates/{template_id}',
+        json={'confirmation_phrase': phrase},
+    )
+    assert archive_response.status_code == status.HTTP_204_NO_CONTENT
+
+    response = await api_client.post(f'/api/v1/evaluations/templates/{template_id}/unarchive')
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+
+    record = await db_session.get(EvaluationTemplate, template_id)
+    assert record is not None
+    assert record.status == TemplateStatus.DRAFT
+    assert record.soft_delete_expires_at is None
+
+
+@pytest.mark.asyncio
+async def test_unarchive_template_respects_soft_delete_window(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(name='Expired Archive')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    created_body = created.json()
+    template_id = created_body['id']
+    phrase = f'{created_body["code"]}-Archive-Confirm'
+
+    archive_response = await api_client.request(
+        'DELETE',
+        f'/api/v1/evaluations/templates/{template_id}',
+        json={'confirmation_phrase': phrase},
+    )
+    assert archive_response.status_code == status.HTTP_204_NO_CONTENT
+
+    record = await db_session.get(EvaluationTemplate, template_id)
+    assert record is not None
+    assert record.soft_delete_expires_at is not None
+    record.soft_delete_expires_at = record.soft_delete_expires_at - timedelta(days=40)
+    await db_session.commit()
+
+    response = await api_client.post(f'/api/v1/evaluations/templates/{template_id}/unarchive')
+    assert response.status_code == status.HTTP_409_CONFLICT
+    body = response.json()
+    assert body['error']['code'] == 'TEMPLATE_LOCKED'

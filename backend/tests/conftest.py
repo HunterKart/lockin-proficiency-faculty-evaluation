@@ -3,9 +3,10 @@ from __future__ import annotations
 import os
 import sys
 import time
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,17 @@ from app.core.rate_limiter import limiter  # noqa: E402
 from app.db.base import Base  # noqa: E402
 from app.db.session import get_session  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models.evaluations import (  # noqa: E402
+    EvaluationTemplate,
+    IntendedEvaluator,
+    LikertScale,
+    QuestionType,
+    TemplateCriterion,
+    TemplateQuestion,
+    TemplateStatus,
+)
+from app.models.university import University  # noqa: E402
+from app.models.user import User, UserStatus  # noqa: E402
 from app.services.auth import user_manager as user_manager_module  # noqa: E402
 from app.services.auth.forgot_policy import (  # noqa: E402
     ForgotPasswordPolicyService,
@@ -65,6 +77,8 @@ from app.services.security.verification_provider import (  # noqa: E402
 )
 
 from ._sqlite_utils import drop_all_tables  # noqa: E402
+
+pytest_plugins = ('respx',)
 
 HARD_LOCK_AFTER = len(THROTTLE_LADDER) + 1
 
@@ -119,6 +133,44 @@ def _create_geo_reference_tables(connection) -> None:
                 FOREIGN KEY(country_id) REFERENCES countries(id) ON DELETE CASCADE,
                 FOREIGN KEY(state_id) REFERENCES states(id) ON DELETE SET NULL
             )
+            """
+        )
+    )
+
+
+def _seed_academic_reference_tables(connection) -> None:
+    connection.execute(
+        text(
+            """
+            INSERT INTO school_years (id, university_id, year_start, year_end, is_active)
+            VALUES
+                (1, NULL, 2024, 2025, 1),
+                (2, NULL, 2025, 2026, 1)
+            """
+        )
+    )
+    connection.execute(
+        text(
+            """
+            INSERT INTO school_terms (id, school_year_id, semester, university_id)
+            VALUES
+                (1, 1, '1st Semester', NULL),
+                (2, 1, '2nd Semester', NULL),
+                (3, 1, 'Summer', NULL),
+                (4, 2, '1st Semester', NULL),
+                (5, 2, '2nd Semester', NULL),
+                (6, 2, 'Summer', NULL)
+            """
+        )
+    )
+    connection.execute(
+        text(
+            """
+            INSERT INTO modalities (id, name)
+            VALUES
+                (1, 'Online'),
+                (2, 'Face-to-Face'),
+                (3, 'Hybrid')
             """
         )
     )
@@ -603,6 +655,7 @@ async def clean_database(engine: AsyncEngine) -> AsyncGenerator[None, None]:
         await conn.exec_driver_sql('PRAGMA foreign_keys = ON')
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_create_geo_reference_tables)
+        await conn.run_sync(_seed_academic_reference_tables)
     yield
 
 
@@ -719,3 +772,136 @@ async def api_client() -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url='https://testserver') as client:
         yield client
+
+
+@pytest.fixture
+async def university_factory(
+    db_session: AsyncSession,
+) -> Callable[..., Awaitable[University]]:
+    async def _factory(**overrides: object) -> University:
+        record = University(
+            name=str(overrides.get('name', 'Evaluation University')),
+            acronym=str(overrides.get('acronym', 'EU')),
+            street='123 Evaluation St',
+            city='Test City',
+            province='Test Province',
+            country='Philippines',
+            postal_code='6000',
+            official_website='https://eval.example.edu',
+            status=str(overrides.get('status', 'active')),
+        )
+        db_session.add(record)
+        await db_session.flush()
+        await db_session.refresh(record)
+        return record
+
+    return _factory
+
+
+@pytest.fixture
+async def user_factory(
+    db_session: AsyncSession,
+    university_factory: Callable[..., Awaitable[University]],
+) -> Callable[..., Awaitable[User]]:
+    async def _factory(
+        *,
+        university: University | None = None,
+        username: str = 'test.user',
+        role: str = 'student',
+    ) -> User:
+        uni = university or await university_factory()
+        user = User(
+            university_id=uni.id,
+            school_id=f'SCH-{username}',
+            first_name='Eval',
+            last_name='User',
+            username=username,
+            email=f'{username}@example.edu',
+            hashed_password='hashed-password',
+            status=UserStatus.ACTIVE,
+            is_active=True,
+            is_verified=True,
+            token_version=1,
+        )
+        db_session.add(user)
+        await db_session.flush()
+        await db_session.refresh(user)
+        return user
+
+    return _factory
+
+
+@pytest.fixture
+async def evaluation_template_factory(
+    db_session: AsyncSession,
+    university_factory: Callable[..., Awaitable[University]],
+    user_factory: Callable[..., Awaitable[User]],
+) -> Callable[..., Awaitable[EvaluationTemplate]]:
+    counter = {'value': 0}
+
+    async def _factory(
+        *,
+        university: University | None = None,
+        created_by: User | None = None,
+        status: TemplateStatus = TemplateStatus.ACTIVE,
+        intended: IntendedEvaluator = IntendedEvaluator.STUDENT,
+    ) -> EvaluationTemplate:
+        counter['value'] += 1
+        uni = university or await university_factory()
+        creator = created_by or await user_factory(
+            university=uni,
+            username=f'creator{counter["value"]}',
+        )
+        template = EvaluationTemplate(
+            university_id=uni.id,
+            code=f'TPL-{counter["value"]:03d}',
+            name=f'Evaluation Template {counter["value"]}',
+            intended_evaluator=intended,
+            likert_scale=LikertScale.FIVE_POINT,
+            status=status,
+            version=1,
+            created_by=creator.id,
+            updated_by=creator.id,
+        )
+        weights = (Decimal('33.34'), Decimal('33.33'), Decimal('33.33'))
+        for idx, weight in enumerate(weights):
+            criterion = TemplateCriterion(
+                order_index=idx,
+                title=f'Criterion {idx + 1}',
+                description='',
+                weight_pct=weight,
+            )
+            template.criteria.append(criterion)
+        for idx in range(3):
+            template.questions.append(
+                TemplateQuestion(
+                    type=QuestionType.LIKERT,
+                    prompt=f'Question {idx + 1}',
+                    is_required=True,
+                    order_index=idx,
+                )
+            )
+        template.questions.append(
+            TemplateQuestion(
+                type=QuestionType.OPEN_ENDED,
+                prompt='General feedback',
+                is_required=False,
+                order_index=99,
+            )
+        )
+        db_session.add(template)
+        await db_session.commit()
+        await db_session.refresh(template)
+        await db_session.refresh(template, attribute_names=['created_by_user'])
+        return template
+
+    return _factory
+
+
+@pytest.fixture
+def evaluation_respx(respx_mock):
+    """Fixture configuring respx for evaluation-related outbound HTTP stubs."""
+
+    respx_mock.assert_all_called = False
+    respx_mock.assert_all_mocked = False
+    return respx_mock

@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.evaluations import IntendedEvaluator, LikertScale, QuestionType, TemplateStatus
+
+
+class TemplateCriterionInput(BaseModel):
+    id: int | None = None
+    title: str
+    description: str | None = None
+    weight_pct: float
+    order_index: int = Field(ge=0)
+
+
+class TemplateQuestionInput(BaseModel):
+    id: int | None = None
+    criterion_id: int | None = None
+    type: QuestionType
+    prompt: str
+    placeholder: str | None = None
+    is_required: bool = True
+    order_index: int = Field(ge=0)
+
+
+class TemplateMutationBase(BaseModel):
+    name: str
+    intended_evaluator: IntendedEvaluator
+    likert_scale: LikertScale
+    criteria: list[TemplateCriterionInput]
+    questions: list[TemplateQuestionInput]
+    intent: Literal['activate', 'save_draft'] = 'activate'
+
+
+class TemplateCreateRequest(TemplateMutationBase):
+    pass
+
+
+class TemplateUpdateRequest(TemplateMutationBase):
+    version: int
+
+
+class TemplateArchiveRequest(BaseModel):
+    confirmation_phrase: str = Field(..., max_length=255)
+
+
+class TemplateCriterionRead(BaseModel):
+    id: int
+    order_index: int
+    title: str
+    description: str | None = None
+    weight_pct: float
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TemplateQuestionRead(BaseModel):
+    id: int
+    criterion_id: int | None = None
+    type: QuestionType
+    prompt: str
+    placeholder: str | None = None
+    is_required: bool
+    order_index: int
+
+    model_config = ConfigDict(use_enum_values=True, from_attributes=True)
+
+
+class TemplateAssignedCounts(BaseModel):
+    active: int = 0
+    scheduled: int = 0
+
+
+class TemplateSummary(BaseModel):
+    id: int
+    code: str
+    name: str
+    intended_evaluator: IntendedEvaluator
+    status: TemplateStatus
+    likert_scale: LikertScale
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    assigned_counts: TemplateAssignedCounts | None = None
+
+    model_config = ConfigDict(use_enum_values=True, from_attributes=True)
+
+
+class TemplateRead(TemplateSummary):
+    criteria: list[TemplateCriterionRead]
+    questions: list[TemplateQuestionRead]
+    activation_ready: bool = True
+    activation_blockers: list[str] = Field(default_factory=list)
+
+
+class PaginationMeta(BaseModel):
+    page: int
+    page_size: int
+    total_items: int
+    total_pages: int
+
+
+class TemplatePage(BaseModel):
+    data: list[TemplateSummary]
+    pagination: PaginationMeta
