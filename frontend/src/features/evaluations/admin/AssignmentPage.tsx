@@ -33,6 +33,7 @@ import {
 import { useEvaluationAssignments, useTemplateUsage } from '@/hooks/useEvaluationAssignments'
 import { useEvaluationTemplates } from '@/hooks/useEvaluationTemplates'
 import { cn } from '@/lib/utils'
+import { logger } from '@/lib/logger'
 
 const ASSESSMENT_PERIOD_OPTIONS = [
   { value: 'midterm', label: 'Midterms' },
@@ -108,6 +109,7 @@ export default function AssignmentPage() {
     assessment: string
   } | null>(null)
   const [summaryError, setSummaryError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   const [pendingMismatches, setPendingMismatches] = useState<EvaluatorRole[] | null>(null)
   const [forcedMismatchRoles, setForcedMismatchRoles] = useState<Set<EvaluatorRole>>(new Set())
   const [allowCrossRoleTemplates, setAllowCrossRoleTemplates] = useState(false)
@@ -196,6 +198,7 @@ export default function AssignmentPage() {
     field: K,
     value: AssignmentFormState[K],
   ) {
+    setFormError(null)
     setFormState((prev) => ({
       ...prev,
       ...(field === 'schoolYearId'
@@ -209,6 +212,7 @@ export default function AssignmentPage() {
     setAllowCrossRoleTemplates(false)
     setForcedMismatchRoles(new Set())
     setUsageTemplateId(null)
+    setFormError(null)
   }
 
   function validateForm(): string | null {
@@ -297,9 +301,11 @@ export default function AssignmentPage() {
   function handleReviewAssignment() {
     const validationMessage = validateForm()
     if (validationMessage) {
+      setFormError(validationMessage)
       toast.error(validationMessage)
       return
     }
+    setFormError(null)
     const mismatches = assignments
       .filter(
         (assignment) =>
@@ -345,7 +351,10 @@ export default function AssignmentPage() {
           : 'Unable to create the evaluation period. Please try again.'
       setSummaryError(message)
       toast.error(message)
-      console.error(error)
+      logger.error({
+        error,
+        context: 'AssignmentPage:createPeriod',
+      })
     }
   }
 
@@ -355,7 +364,10 @@ export default function AssignmentPage() {
       toast.success('Period cancelled.')
     } catch (error) {
       toast.error('Unable to cancel the period. Please try again.')
-      console.error(error)
+      logger.error({
+        error,
+        context: 'AssignmentPage:cancelPeriod',
+      })
     }
   }
 
@@ -565,6 +577,14 @@ export default function AssignmentPage() {
                 role="department_head"
               />
               <UsageSummary usage={usageQuery.data} isLoading={usageQuery.isLoading} />
+              {formError ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+                >
+                  {formError}
+                </div>
+              ) : null}
               <Button
                 className="w-full"
                 onClick={handleReviewAssignment}
@@ -1043,7 +1063,10 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
         : 'Unable to create the school year.'
       setCreateError(message)
       toast.error(message)
-      console.error(error)
+      logger.error({
+        error,
+        context: 'SchoolYearManager:create',
+      })
     }
   }
 
@@ -1058,7 +1081,10 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
           ? error.response.data.error.message
           : 'Unable to retire the school year.'
       toast.error(message)
-      console.error(error)
+      logger.error({
+        error,
+        context: 'SchoolYearManager:retire',
+      })
     }
   }
 
@@ -1073,7 +1099,10 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
           ? error.response.data.error.message
           : 'Unable to activate the school year.'
       toast.error(message)
-      console.error(error)
+      logger.error({
+        error,
+        context: 'SchoolYearManager:activate',
+      })
     }
   }
 
@@ -1139,7 +1168,7 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
             </p>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-border/70">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm" aria-label="School year records">
                 <thead>
                   <tr className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
                     <th className="py-2 pl-3 text-left font-medium">Year</th>
