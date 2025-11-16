@@ -158,9 +158,10 @@ describe('AssignmentPage', () => {
     await user.type(yearInput, String(futureYear))
     await user.click(screen.getByRole('button', { name: /create school year/i }))
 
+    const managerTable = await screen.findByRole('table', { name: /school year records/i })
     const futureLabel = `AY ${futureYear} - ${futureYear + 1}`
-    await waitFor(() => expect(screen.getByText(futureLabel)).toBeInTheDocument())
-    const futureRow = screen.getByText(futureLabel).closest('tr')
+    const futureCell = await within(managerTable).findByText(futureLabel)
+    const futureRow = futureCell.closest('tr')
     expect(futureRow).not.toBeNull()
     const retireButton = within(futureRow as HTMLTableRowElement).getByRole('button', {
       name: /retire/i,
@@ -168,11 +169,11 @@ describe('AssignmentPage', () => {
     await user.click(retireButton)
 
     await waitFor(() => expect(statusSelect).toHaveValue('inactive'))
-    const inactiveRow = screen.getByText(futureLabel).closest('tr')
+    const inactiveTable = await screen.findByRole('table', { name: /school year records/i })
+    const activateButton = await within(inactiveTable).findByRole('button', { name: /activate/i })
+    const inactiveRow = activateButton.closest('tr')
     expect(inactiveRow).not.toBeNull()
-    const activateButton = within(inactiveRow as HTMLTableRowElement).getByRole('button', {
-      name: /activate/i,
-    })
+    expect(within(inactiveRow as HTMLTableRowElement).getByText(futureLabel)).toBeInTheDocument()
     await user.click(activateButton)
     await waitFor(() => expect(statusSelect).toHaveValue('active'))
 
@@ -181,8 +182,10 @@ describe('AssignmentPage', () => {
     await user.type(yearInput, String(historicalYear))
     await user.click(screen.getByRole('button', { name: /create school year/i }))
     await waitFor(() => expect(statusSelect).toHaveValue('inactive'))
+    const historicalTable = await screen.findByRole('table', { name: /school year records/i })
     const historicalLabel = `AY ${historicalYear} - ${historicalYear + 1}`
-    const historicalRow = screen.getByText(historicalLabel).closest('tr')
+    const historicalCell = await within(historicalTable).findByText(historicalLabel)
+    const historicalRow = historicalCell.closest('tr')
     expect(historicalRow).not.toBeNull()
     expect(
       within(historicalRow as HTMLTableRowElement).getByText(/historical only/i),
