@@ -10,6 +10,10 @@
 
 ---
 
+## Developer Environment Setup
+
+For detailed, step-by-step instructions on setting up your development environment on Windows (with or without WSL2) and macOS, see [DEVELOPER-SETUP.md](DEVELOPER-SETUP.md).
+
 ## **Core Features**
 
 ### **1. Dynamic Evaluation Forms & Templating**

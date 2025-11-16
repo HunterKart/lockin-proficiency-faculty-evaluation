@@ -121,6 +121,16 @@ class Settings(BaseSettings):
     mail_from_name: str | None = None
     mail_tls: bool | None = True
 
+    evaluation_max_template_overlap: int = 3
+    evaluation_template_lock_min_evaluators: int = 5
+    evaluation_history_min_aggregation_count: int = 5
+    evaluation_low_confidence_threshold: float = 0.0
+    evaluation_low_variance_threshold: float = 0.0
+    evaluation_reused_text_min_similarity: float = 0.85
+    evaluation_min_window_days: int = 3
+    evaluation_max_window_days: int = 45
+    evaluation_max_start_lead_days: int = 365
+
     registration_public_status_url: str = 'http://localhost:5173/signup/register-university'
     registration_activation_url_template: str = (
         'http://localhost:5173/signup/university-activation/{token}'

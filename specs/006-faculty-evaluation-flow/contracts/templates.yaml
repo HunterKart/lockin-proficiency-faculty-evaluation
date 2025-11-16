@@ -1,0 +1,358 @@
+openapi: 3.0.3
+info:
+  title: Faculty Evaluation Templates API
+  version: 0.1.0
+paths:
+  /api/v1/evaluations/templates:
+    get:
+      summary: List evaluation templates
+      tags: [Evaluation Templates]
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [all, draft, active, assigned, archived]
+          description: Filter by lifecycle tab; defaults to `all`.
+        - in: query
+          name: intended_evaluator
+          schema:
+            type: string
+            enum: [student, department_head, shared]
+        - in: query
+          name: q
+          schema:
+            type: string
+            maxLength: 120
+          description: Search by template name or code.
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+          default: 1
+        - in: query
+          name: page_size
+          schema:
+            type: integer
+            minimum: 10
+            maximum: 100
+          default: 25
+      responses:
+        "200":
+          description: Paginated list of templates for the current university.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplatePage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      summary: Create a template (draft or active)
+      tags: [Evaluation Templates]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateDraftInput"
+      responses:
+        "201":
+          description: Template saved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/evaluations/templates/{templateId}:
+    get:
+      summary: Retrieve template detail + version metadata
+      tags: [Evaluation Templates]
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      summary: Update template content (returns draft/active depending on validation)
+      tags: [Evaluation Templates]
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/TemplateDraftInput"
+                - type: object
+                  properties:
+                    version:
+                      type: integer
+                      description: Latest known version for optimistic locking.
+      responses:
+        "200":
+          description: Template saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "409":
+          description: Version conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      summary: Archive template (30-day soft delete)
+      tags: [Evaluation Templates]
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmation_phrase]
+              properties:
+                confirmation_phrase:
+                  type: string
+                  maxLength: 255
+      responses:
+        "204":
+          description: Template archived.
+        "409":
+          description: Cannot archive while assigned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  parameters:
+    TemplateId:
+      in: path
+      required: true
+      name: templateId
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    Unauthorized:
+      description: Authentication required.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Template not found for this tenant.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ValidationError:
+      description: Invalid payload (weights, criteria, etc.)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    TemplatePage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateSummary"
+        pagination:
+          type: object
+          properties:
+            page:
+              type: integer
+            page_size:
+              type: integer
+            total_items:
+              type: integer
+            total_pages:
+              type: integer
+    TemplateSummary:
+      type: object
+      required:
+        - id
+        - name
+        - intended_evaluator
+        - status
+        - likert_scale
+        - version
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        name:
+          type: string
+        intended_evaluator:
+          type: string
+          enum: [student, department_head, shared]
+        status:
+          type: string
+          enum: [draft, active, assigned, archived]
+        likert_scale:
+          type: string
+          enum: [4_point,5_point,7_point]
+        version:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        assigned_counts:
+          type: object
+          properties:
+            active:
+              type: integer
+            scheduled:
+              type: integer
+    Template:
+      allOf:
+        - $ref: "#/components/schemas/TemplateSummary"
+        - type: object
+          properties:
+            criteria:
+              type: array
+              minItems: 3
+              maxItems: 3
+              items:
+                $ref: "#/components/schemas/TemplateCriterion"
+            questions:
+              type: array
+              items:
+                $ref: "#/components/schemas/TemplateQuestion"
+    TemplateCriterion:
+      type: object
+      required: [id, order_index, title, weight_pct]
+      properties:
+        id:
+          type: integer
+        order_index:
+          type: integer
+          minimum: 0
+          maximum: 2
+        title:
+          type: string
+        description:
+          type: string
+        weight_pct:
+          type: number
+          minimum: 0
+          maximum: 100
+    TemplateQuestion:
+      type: object
+      required: [id, type, prompt, order_index]
+      properties:
+        id:
+          type: integer
+        criterion_id:
+          type: integer
+          nullable: true
+        type:
+          type: string
+          enum: [likert, open_ended]
+        prompt:
+          type: string
+        placeholder:
+          type: string
+        is_required:
+          type: boolean
+        order_index:
+          type: integer
+    TemplateDraftInput:
+      type: object
+      required:
+        - name
+        - intended_evaluator
+        - likert_scale
+        - criteria
+        - questions
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        intended_evaluator:
+          type: string
+          enum: [student, department_head, shared]
+        likert_scale:
+          type: string
+          enum: [4_point,5_point,7_point]
+        criteria:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            type: object
+            required: [title, weight_pct]
+            properties:
+              id:
+                type: integer
+                nullable: true
+              title:
+                type: string
+              description:
+                type: string
+              weight_pct:
+                type: number
+        questions:
+          type: array
+          items:
+            type: object
+            required: [type, prompt, order_index]
+            properties:
+              id:
+                type: integer
+                nullable: true
+              criterion_id:
+                type: integer
+                nullable: true
+              type:
+                type: string
+                enum: [likert, open_ended]
+              prompt:
+                type: string
+              placeholder:
+                type: string
+              is_required:
+                type: boolean
+                default: true
+              order_index:
+                type: integer
+    ErrorResponse:
+      type: object
+      required: [error, requestId]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+        requestId:
+          type: string

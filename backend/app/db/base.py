@@ -11,9 +11,11 @@ metadata = Base.metadata
 def import_all_models() -> None:
     """Import all model modules so metadata is populated for Alembic."""
     # Inline imports to avoid circular dependencies when the models import Base.
+    import app.models.academic  # noqa: F401
     import app.models.audit_log  # noqa: F401
     import app.models.contact_inquiry  # noqa: F401
     import app.models.document  # noqa: F401
+    import app.models.evaluations  # noqa: F401
     import app.models.notification  # noqa: F401
     import app.models.role  # noqa: F401
     import app.models.university  # noqa: F401

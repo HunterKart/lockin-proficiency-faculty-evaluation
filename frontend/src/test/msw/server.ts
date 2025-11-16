@@ -2,6 +2,11 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 
 import { getTestApiBase } from '@/test/api'
+import {
+  getAcademicReferenceHandlers,
+  getEvaluationHandlers,
+  resetEvaluationTestState,
+} from '@/test/api/evaluations'
 
 const API_BASE_URL = getTestApiBase()
 
@@ -134,8 +139,11 @@ export const server = setupServer(
       )
     }
   }),
+  ...getAcademicReferenceHandlers(),
+  ...getEvaluationHandlers(),
 )
 
 export function resetServerState(): void {
   currentPrefs = { ...defaultPrefs }
+  resetEvaluationTestState()
 }
