@@ -51,9 +51,7 @@ export async function submitUniversityRegistration(
   return response.data
 }
 
-async function normalizeFormDataPayload(
-  formData: FormData,
-): Promise<FormData | NodeFormDataLike> {
+async function normalizeFormDataPayload(formData: FormData): Promise<FormData | NodeFormDataLike> {
   const isTestEnvironment = typeof process !== 'undefined' && process.env?.VITEST === 'true'
   if (typeof window !== 'undefined' && !isTestEnvironment) {
     return formData
