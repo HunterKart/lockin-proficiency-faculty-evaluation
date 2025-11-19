@@ -4,6 +4,11 @@ This file provides concise, project-specific guidance for AI Agentic Coding Tool
 
 Key references in this repo:
 
+-   Governance & high-level docs:
+    -   `.specify/memory/constitution.md` — project constitution (authoritative principles, stack, and workflow).
+    -   `README.md` — main architecture, domain overview, and feature behavior.
+    -   `DEVELOPER-SETUP.md` — end-to-end environment setup guide (Windows, macOS, WSL2).
+    -   `GEMINI.md` — context file for the Gemini CLI that summarizes this AGENTS.md, the constitution, README, and helpful-standards; treat the constitution + AGENTS.md as the primary sources of truth.
 -   Helpful standards (authoritative):
     -   `helpful-standards/general-coding-rules.md`
     -   `helpful-standards/development-guidelines.md`
