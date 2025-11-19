@@ -162,4 +162,4 @@ Don’t
 ## Active Technologies
 
 -   Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 22.20 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod (006-faculty-evaluation-flow)
--   MySQL 8 for relational data (templates, criteria, assignments, submissions, flags); Redis for rate limits and RQ jobs; existing object storage for optional attachments (006-faculty-evaluation-flow)
+-   MySQL 8 for relational data (templates, criteria, assignments, submissions, flags); Redis for rate limits and RQ jobs. Registration uploads and similar attachments currently persist under backend static uploads (configurable via the `REGISTRATION_UPLOAD_DIR` environment variable); production deployments may front this with external object storage managed at the infrastructure level.
