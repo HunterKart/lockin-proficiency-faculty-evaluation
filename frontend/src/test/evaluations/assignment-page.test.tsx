@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import AssignmentPage from '@/features/evaluations/admin/AssignmentPage'
 import { getTestApiBase } from '@/test/api'
@@ -9,6 +9,17 @@ import { server } from '../msw/server'
 import { renderWithQueryClient } from '@/test/utils'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
+const MS_IN_DAY = 24 * 60 * 60 * 1000
+
+function getFutureDate(offsetDays: number) {
+  return new Date(Date.now() + offsetDays * MS_IN_DAY)
+}
+
+function formatForInput(date: Date) {
+  const tzOffsetMs = date.getTimezoneOffset() * 60 * 1000
+  const local = new Date(date.getTime() - tzOffsetMs)
+  return local.toISOString().slice(0, 16)
+}
 
 async function fillBaseForm(user: ReturnType<typeof userEvent.setup>) {
   const yearSelect = await screen.findByLabelText(/school year/i)
@@ -18,12 +29,19 @@ async function fillBaseForm(user: ReturnType<typeof userEvent.setup>) {
   const modalitySelect = screen.getByLabelText(/modality/i)
   await user.selectOptions(modalitySelect, '2')
   const startInput = screen.getByLabelText(/start date/i)
-  await user.type(startInput, '2025-11-19T08:00')
+  const startDate = getFutureDate(7)
+  await user.type(startInput, formatForInput(startDate))
   const endInput = screen.getByLabelText(/end date/i)
-  await user.type(endInput, '2025-11-26T08:00')
+  const endDate = getFutureDate(14)
+  await user.type(endInput, formatForInput(endDate))
+  return { startDate, endDate }
 }
 
 describe('AssignmentPage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('only exposes midterms and finals for assessment period', async () => {
     renderWithQueryClient(<AssignmentPage />)
     const select = await screen.findByLabelText(/assessment period/i)
@@ -37,10 +55,11 @@ describe('AssignmentPage', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
 
-    await fillBaseForm(user)
+    const { startDate } = await fillBaseForm(user)
     const endInput = screen.getByLabelText(/end date/i)
     await user.clear(endInput)
-    await user.type(endInput, '2025-11-20T08:00')
+    const invalidEnd = new Date(startDate.getTime() + MS_IN_DAY)
+    await user.type(endInput, formatForInput(invalidEnd))
     await user.click(screen.getByRole('button', { name: /review & schedule/i }))
 
     await waitFor(() =>

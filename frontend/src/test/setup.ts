@@ -1,8 +1,14 @@
 import '@testing-library/jest-dom/vitest'
 
+import httpAdapter from 'axios/lib/adapters/http.js'
 import { afterAll, afterEach, beforeAll } from 'vitest'
 
+import { apiClient } from '@/api/client'
 import { resetServerState, server } from './msw/server'
+
+if (process.env.VITEST === 'true') {
+  apiClient.defaults.adapter = httpAdapter
+}
 
 if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {}
