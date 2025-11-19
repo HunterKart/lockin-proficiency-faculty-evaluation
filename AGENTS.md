@@ -87,9 +87,9 @@ Don’t
 
 ## Testing Expectations (Concise)
 
--   Backend: pytest + pytest‑asyncio; exercise routes with `httpx.ASGITransport`; mock external HTTP with `respx`; prefer isolated test DB and mock Redis/RQ when unit testing.
--   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components.
--   Keep tests deterministic and fast. Add regression tests for bugs. Run `make ci` before pushing.
+-   Backend: pytest + pytest‑asyncio; exercise routes with `httpx.ASGITransport`; mock external HTTP with `respx`; prefer isolated test DB and mock Redis/RQ when unit testing. CI runs Alembic migrations against MySQL before tests, so schemas must stay in sync with migrations.
+-   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components. Shared polyfills and theme cleanup live in `frontend/src/test/setup.ts`; avoid reimplementing them in individual tests. MSW is configured with `onUnhandledRequest: 'error'` so tests must register handlers for every network call they trigger.
+-   Keep tests deterministic and fast. Add regression tests for bugs. Run `make ci` before pushing; this is the required gate (formatting, linting, type-checking, backend pytest, frontend Vitest, Alembic head check). Browser/E2E tests (e.g., Playwright) are optional.
 
 ## UX Expectations (Concise)
 
