@@ -53,6 +53,10 @@ Notes:
 -   Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic (PyMySQL for migrations), Redis, RQ, slowapi, fastapi-users, fastapi-mail, Pydantic v2, pydantic-settings; AI/ML (transformers, sentence-transformers, onnxruntime, keybert, torch). See `backend/requirements-dev.txt` and `backend/requirements-prod.in`.
 -   Frontend: React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, Axios, Zod, TanStack Router/Query, ECharts & echarts-wordcloud. See `frontend/package.json`.
 -   Infra: Docker Compose, Nginx (frontend runtime), Caddy (reverse proxy), custom MySQL image with timezone tables.
+-   Notes: treat this section as a quick snapshot. The authoritative versions live in:
+    -   Backend: `backend/requirements-prod.in`, `backend/requirements.txt`, and `backend/requirements-dev.txt`.
+    -   Frontend: `frontend/package.json` and `frontend/package-lock.json`.
+    -   CI runtimes: `.github/workflows/ci.yml` (Python, Node, MySQL versions).
 
 ## Do / Don’t (High‑Value Rules)
 
