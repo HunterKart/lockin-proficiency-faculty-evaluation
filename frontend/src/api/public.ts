@@ -33,14 +33,48 @@ export type UniversityRegistrationStatusResponse = {
   status: string | null
 }
 
+type NodeFormDataLike = {
+  append(name: string, value: string | Blob, fileName?: string): void
+  getHeaders(): Record<string, string>
+}
+
 export async function submitUniversityRegistration(
   formData: FormData,
 ): Promise<UniversityRegistrationSubmissionResponse> {
+  const payload = await normalizeFormDataPayload(formData)
+  const headers = hasNodeHeaders(payload) ? payload.getHeaders() : undefined
   const response = await apiClient.post<UniversityRegistrationSubmissionResponse>(
     '/api/v1/public/university-registration',
-    formData,
+    payload,
+    { headers },
   )
   return response.data
+}
+
+async function normalizeFormDataPayload(
+  formData: FormData,
+): Promise<FormData | NodeFormDataLike> {
+  const isTestEnvironment = typeof process !== 'undefined' && process.env?.VITEST === 'true'
+  if (typeof window !== 'undefined' && !isTestEnvironment) {
+    return formData
+  }
+  const { default: NodeFormData } = (await import('form-data')) as {
+    default: new () => NodeFormDataLike
+  }
+  const nodeForm = new NodeFormData()
+  formData.forEach((value, key) => {
+    if (typeof value === 'string') {
+      nodeForm.append(key, value)
+    } else {
+      const blob = value as Blob
+      nodeForm.append(key, blob, blob instanceof File ? blob.name : undefined)
+    }
+  })
+  return nodeForm
+}
+
+function hasNodeHeaders(payload: FormData | NodeFormDataLike): payload is NodeFormDataLike {
+  return typeof (payload as NodeFormDataLike).getHeaders === 'function'
 }
 
 export async function getUniversityRegistrationStatus(): Promise<UniversityRegistrationStatusResponse> {
