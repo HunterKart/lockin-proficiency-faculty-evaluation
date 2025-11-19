@@ -50,7 +50,7 @@ Notes:
 
 ## Tech Stack Snapshot (align work to these)
 
--   Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic (PyMySQL for migrations), Redis, RQ, slowapi, fastapi-users, fastapi-mail, Pydantic v2, pydantic-settings; AI/ML (transformers, sentence-transformers, onnxruntime, keybert, torch). See `backend/requirements-dev.txt` and `backend/requirements-prod.in`.
+-   Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic (PyMySQL for migrations), Redis, RQ (for long-running jobs), slowapi, fastapi-users, fastapi-mail, Pydantic v2, pydantic-settings; AI/ML (transformers, sentence-transformers, onnxruntime, keybert, torch). See `backend/requirements-dev.txt` and `backend/requirements-prod.in`.
 -   Frontend: React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, Axios, Zod, TanStack Router/Query, ECharts & echarts-wordcloud. See `frontend/package.json`.
 -   Infra: Docker Compose, Nginx (frontend runtime), Caddy (reverse proxy), custom MySQL image with timezone tables.
 -   Notes: treat this section as a quick snapshot. The authoritative versions live in:
@@ -76,6 +76,7 @@ Do
 -   SQLAlchemy engines automatically issue `SET time_zone = '+08:00'` for MySQL connections via `backend/app/db/session.py`—do not remove or bypass this hook, and prefer `DateTime(timezone=True)` over `TIMESTAMP` unless a feature demands automatic UTC conversion.
 -   When introducing animations or transitions, follow `helpful-standards/ui-ux-principles.md`: limit them to the required elements/properties, respect `prefers-reduced-motion`, and avoid patterns that trigger layout thrash or jank.
 -   When touching authentication flows, use the existing helpers: `clearAuthSessionCache` and `resetAuthEnvironment` from `frontend/src/lib/auth-cache.ts` and `sessionQueryOptions`/`ensureSession` from `frontend/src/api/auth.ts`. Always clear the `["auth","session"]` query via `clearAuthSessionCache` (login/PIN) or `resetAuthEnvironment` (logout/destructive changes) and then refetch `sessionQueryOptions()` before navigating so role redirects reflect the latest `/api/v1/auth/session` state; do not bypass these helpers or hand-roll auth cache invalidation.
+-   For new long-running or heavy jobs (e.g., large AI/ML analysis, bulk imports), prefer enqueuing work to RQ (served by the `worker` service in infra compose files) over in-process FastAPI background tasks; keep job payloads small and serializable.
 
 Don’t
 
