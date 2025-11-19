@@ -47,6 +47,7 @@ Notes:
 -   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
 -   Graph check: `make alembic-check`
 -   DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
+-   Geo helpers: `make geo-import` (print import commands for geo reference SQL dumps), `make geo-verify` (sanity-check geo reference tables via the configured database URL)
 
 ## Tech Stack Snapshot (align work to these)
 
@@ -108,6 +109,11 @@ Don’t
 -   Use parameterized DB access via SQLAlchemy; avoid raw SQL strings.
 -   Keep logging simple: log errors with a `requestId`; do not log secrets or PII. No complex tracing required.
 
+## CI & Infra Overview
+
+-   The main CI pipeline is defined in `.github/workflows/ci.yml` and mirrors `make ci` plus Alembic migrations against a temporary MySQL instance. Align local checks with CI when changing tooling or versions.
+-   Deployment, VPS hardening, and staging/production stack details are documented alongside the infra configuration under `infra/` and related deployment docs; consult those when working on deployments. AGENTS focuses on development-time behavior and workflow.
+
 ## Repository Awareness
 
 -   This AGENTS.md is a starting point, not a constraint. Agents should:
@@ -126,10 +132,11 @@ Don’t
 -   **User profile reads**: `/api/v1/auth/me` and `/api/v1/users/me` may return `email: null` for accounts enrolled via username-only flows. Keep read models and frontend consumers resilient to missing email addresses; only creation/update flows should enforce a required email when business rules demand it.
 -   **Email verification**: `/api/v1/users/me/email/change-confirm` promotes `status` from `unverified`→`active` once the new email is confirmed. Locked/inactive users remain in their existing state.
 -   **Alembic migrations**: Treat migrations as append-only history. Do not edit or rename existing revisions, and ensure every `down_revision` matches an actual revision id on disk. When seeding data inside a migration, embed deterministic payloads (no imports from app modules) and guard for idempotency. Run `make alembic-check` (single-head guard) before pushing new revisions.
+    -   `make fmt` uses Ruff format on the backend and Prettier on the frontend to apply formatting in write mode; `make fmt-check` performs the equivalent checks without modifying files.
 
 ### Frontend Tests & Logging
 
--   Use the headless logger in `frontend/src/lib/logger.ts` for all runtime logging; it automatically no-ops when `import.meta.env.TEST` is true so Vitest output stays clean. Avoid calling `console.*` directly in components, hooks, or API utilities.
+-   Use the headless logger in `frontend/src/lib/logger.ts` for all runtime logging; it automatically no-ops when `import.meta.env.TEST` is true so Vitest output stays clean. Do not call `console.*` directly in components, hooks, or API utilities.
 -   In tests, derive HTTP handler URLs from `getTestApiBase()` in `frontend/src/test/api.ts` instead of hardcoding `http://localhost:8000`. This keeps MSW handlers aligned with `apiClient` baseURL and environment overrides.
 -   MSW is configured with `onUnhandledRequest: 'error'`; add explicit handlers (or mocks) for every network call a test triggers so regressions surface immediately.
 -   Theme transition helpers add temporary DOM attributes—tests don’t need custom cleanup beyond what `frontend/src/test/setup.ts` already handles. If you manipulate theme state manually, clear `document.documentElement.dataset.themeSwitching` and remove overlay styling before assertions.
