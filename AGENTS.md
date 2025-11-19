@@ -75,7 +75,7 @@ Do
 -   Generate and normalize timestamps through `app.core.timezone` so all persisted values follow Philippine Standard Time (Asia/Manila, UTC+08:00); avoid naive datetimes or ad-hoc `datetime.now()` calls.
 -   SQLAlchemy engines automatically issue `SET time_zone = '+08:00'` for MySQL connections—do not remove this hook, and prefer `DATETIME(timezone=True)` over `TIMESTAMP` unless a feature demands automatic UTC conversion.
 -   When introducing animations or transitions, follow `helpful-standards/ui-ux-principles.md`: limit them to the required elements/properties, respect `prefers-reduced-motion`, and avoid patterns that trigger layout thrash or jank.
--   When touching authentication flows, always clear the `["auth","session"]` query via `clearAuthSessionCache` (login/PIN) or `resetAuthEnvironment` (logout) and refetch `sessionQueryOptions()` before navigating so role redirects reflect the latest session.
+-   When touching authentication flows, use the existing helpers: `clearAuthSessionCache` and `resetAuthEnvironment` from `frontend/src/lib/auth-cache.ts` and `sessionQueryOptions`/`ensureSession` from `frontend/src/api/auth.ts`. Always clear the `["auth","session"]` query via `clearAuthSessionCache` (login/PIN) or `resetAuthEnvironment` (logout/destructive changes) and then refetch `sessionQueryOptions()` before navigating so role redirects reflect the latest `/api/v1/auth/session` state; do not bypass these helpers or hand-roll auth cache invalidation.
 
 Don’t
 
