@@ -113,9 +113,8 @@ describe('Notifications overlay triggers', () => {
       expect(node).toBeTruthy()
     })
 
-    // Close via outside click (click Overview heading)
-    const overview = await screen.findByRole('heading', { name: /Overview/i })
-    await user.click(overview)
+    // Close again via ESC (sheet mode covers the full viewport in tests)
+    await user.keyboard('{Escape}')
     await waitFor(() => {
       expect(screen.queryByText(/Notifications will appear here soon/i)).not.toBeInTheDocument()
     })

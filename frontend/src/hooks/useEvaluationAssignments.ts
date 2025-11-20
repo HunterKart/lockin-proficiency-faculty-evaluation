@@ -9,6 +9,7 @@ import type {
 import {
   cancelEvaluationPeriod,
   createEvaluationPeriod,
+  fetchEvaluationPeriodMeta,
   fetchTemplateUsage,
   listEvaluationPeriods,
   updateEvaluationPeriod,
@@ -31,9 +32,15 @@ export const templateUsageQueryOptions = (templateId: number) =>
     queryFn: () => fetchTemplateUsage(templateId),
   })
 
+export const periodMetaQueryOptions = queryOptions({
+  queryKey: [...PERIODS_QUERY_KEY, 'meta'] as const,
+  queryFn: () => fetchEvaluationPeriodMeta(),
+})
+
 export function useEvaluationAssignments(params?: { state?: PeriodState | 'all' }) {
   const queryClient = useQueryClient()
   const periodsQuery = useQuery(evaluationPeriodsQueryOptions(params))
+  const periodMetaQuery = useQuery(periodMetaQueryOptions)
 
   const createPeriod = useMutation({
     mutationFn: (payload: PeriodCreatePayload) => createEvaluationPeriod(payload),
@@ -59,12 +66,17 @@ export function useEvaluationAssignments(params?: { state?: PeriodState | 'all' 
 
   return {
     periodsQuery,
+    periodMetaQuery,
     createPeriod: createPeriod.mutateAsync,
     updatePeriod: updatePeriod.mutateAsync,
     cancelPeriod: cancelPeriod.mutateAsync,
     isSaving: createPeriod.isPending || updatePeriod.isPending,
     isCancelling: cancelPeriod.isPending,
   }
+}
+
+export function useEvaluationPeriodMeta() {
+  return useQuery(periodMetaQueryOptions)
 }
 
 export function useTemplateUsage(templateId: number | null) {

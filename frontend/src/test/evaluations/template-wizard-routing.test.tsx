@@ -90,6 +90,53 @@ describe('Evaluation template wizard routing', () => {
     })
   })
 
+  it('opens import mode from the list view and restores filters on exit', async () => {
+    mockUniversityAdminSession()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: [
+        '/university-admin/dashboard?view=evaluation_form&templateStatus=active&templateSearch=Eng',
+      ],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: /evaluation templates/i })
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /import form/i }))
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/university-admin/dashboard')
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+        templateStatus: 'active',
+        templateSearch: 'Eng',
+        templateMode: 'import',
+      })
+    })
+
+    expect(
+      await screen.findByRole('heading', { name: /import evaluation template.*upload/i }),
+    ).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: /back to templates/i }))
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/university-admin/dashboard')
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+        templateStatus: 'active',
+        templateSearch: 'Eng',
+      })
+    })
+  })
+
   it('preloads and renders template data when deep-linking via query params', async () => {
     mockUniversityAdminSession()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

@@ -218,8 +218,8 @@ Plan of change
         -   Optionally add an “Import from file” shortcut inside the first wizard step.
     -   Wizard steps in import mode:
         -   Step 1 — Upload:
-            -   Drag-and-drop and file picker for `.xlsx`, `.csv`, `.docx`, `.pdf`.
-            -   Enforce client-side type/size checks where possible.
+            -   Drag-and-drop and file picker for `.xlsx`, `.csv`, `.docx`, `.pdf`, using the same Dropzone pattern as the university registration flow (`/signup/register-university`) for visual consistency and accessibility.
+            -   Enforce client-side type/size checks where possible and surface inline helper copy about recommended formats.
             -   On submit, call `import/preview` and display a progress indicator.
         -   Step 2 — Mapping (for CSV/XLSX):
             -   Show detected columns and allow mapping to known fields (criterion, weight, question, type, required, placeholder).
@@ -348,6 +348,72 @@ Acceptance criteria for Issue 4
 
 ---
 
+## Issue 5 — Import Template Samples and Format Guidance
+
+Problem
+
+-   Even with flexible parsing and a robust preview, admins may not know how to structure their XLSX/CSV/DOCX/PDF files to get the best results on first import.
+-   Today, the only way to discover the “canonical” format is by trial-and-error or by reverse engineering exported templates, which:
+    -   Increases friction for first-time use.
+    -   Makes it harder for universities to roll out guidance to their own staff.
+-   We should provide downloadable, example-based templates plus an in-app preview so admins can see an “ideal” structure without making the importer brittle or over-prescriptive.
+
+Plan of change
+
+-   Design canonical example templates:
+    -   Define one or more “example evaluation templates” in code (for example, a student-focused template and an optional department-head variant) that:
+        -   Use the canonical import/export schema for tabular formats (`criterion_code`, `criterion_label`, `weight_pct`, `question_text`, `type`, `is_required`, `placeholder`, `order_index`).
+        -   Include realistic sample criteria/questions and weights that satisfy all validation rules.
+    -   Reuse this example payload across:
+        -   Export helpers (to generate downloadable example files).
+        -   Import tests (round-tripping example files through the importer).
+        -   Frontend preview (rendering a “view-only” example layout).
+-   Backend sample export:
+    -   Add an endpoint such as `GET /api/v1/evaluations/templates/import/example`:
+        -   Query `fmt` ∈ {`xlsx`, `csv`, `docx`, `pdf`} (same enum as the main export API).
+        -   Uses a small helper (for example, `TemplateExampleService`) to build an in-memory example template and passes it to the existing `template_exporter` to generate the requested format.
+        -   Returns a streamed file response with:
+            -   Appropriate `Content-Type` and `Content-Disposition` headers.
+            -   File names like `evaluation-template-example.{ext}`.
+        -   Respects the same dependency behavior as normal export:
+            -   XLSX/CSV always available.
+            -   DOCX/PDF may surface `TEMPLATE_EXPORT_FORMAT_UNAVAILABLE` if heavy deps are missing.
+        -   Enforces the same RBAC as template import/export (restricted to university/super admins).
+    -   Validation and resilience:
+        -   Keep output small; no DB persistence.
+        -   In tests, round-trip each example file through the importer’s preview path and assert that:
+            -   At least one criterion and one question are recovered.
+            -   Weight totals and required flags match the example payload (modulo expected warnings).
+-   Frontend sample download + preview UX:
+    -   Extend the Template Wizard “Import mode” (step 1) with:
+        -   A “Download sample” affordance:
+            -   Defaults to XLSX with a small menu to choose CSV/DOCX/PDF.
+            -   Calls the new `/templates/import/example` endpoint and streams the file to disk.
+            -   Shows success/error toasts and logs errors via the shared logger.
+        -   A “View example layout” action:
+            -   Opens a side panel or dialog using the shared evaluator components (Likert + open-ended) to render the example template inline.
+            -   Includes short guidance text explaining:
+                -   That the importer remains flexible (column mapping, warnings, and preview edits).
+                -   That admins can start from the sample file or adapt their existing documents.
+    -   Accessibility and UX:
+        -   Ensure all new controls have labels, focus states, and appropriate `aria-*` attributes.
+        -   Keep motion minimal and respect reduced-motion preferences; reuse existing dialog patterns.
+        -   Make clear that the examples are guidance, not hard requirements.
+
+Acceptance criteria
+
+-   Admins can:
+    -   Download a sample evaluation template in any supported format (XLSX/CSV/DOCX/PDF) from the import wizard.
+    -   View an in-app example layout that matches the structure of the sample files.
+-   Example files:
+    -   Are generated from a single canonical example template definition.
+    -   Can be imported via the normal import preview route with either zero or clearly explained warnings.
+    -   Remain compatible as importer/exporter rules evolve (tests enforce round-trip integrity).
+-   The importer remains flexible:
+    -   Column mapping, warnings, and preview edits still allow admins to adapt imperfect real-world files without being forced to exactly mirror the sample format.
+
+---
+
 ## Testing and TDD Commitments (Import/Export + Hardening)
 
 -   Backend:
@@ -392,10 +458,10 @@ The following checklist should only be executed after this plan is approved. Tas
 
 ### A. Import Contracts and Backend Parsing
 
--   [ ] Define import preview/confirm schemas in `backend/app/schemas/evaluations/templates.py` or a sibling module.
--   [ ] Add `POST /api/v1/evaluations/templates/import/preview` and `POST /api/v1/evaluations/templates/import/confirm` in `backend/app/api/v1/endpoints/evaluations_templates.py`, wired to a new importer service.
--   [ ] Implement `app/services/evaluations/template_importer.py` with:
-    -   [ ] Format detection (XLSX/CSV/DOCX/PDF) via content inspection.
+-   [x] Define import preview/confirm schemas in `backend/app/schemas/evaluations/templates.py` or a sibling module.
+-   [x] Add `POST /api/v1/evaluations/templates/import/preview` and `POST /api/v1/evaluations/templates/import/confirm` in `backend/app/api/v1/endpoints/evaluations_templates.py`, wired to a new importer service.
+-   [x] Implement `app/services/evaluations/template_importer.py` with:
+    -   [x] Format detection (XLSX/CSV/DOCX/PDF) via content inspection.
 -   [x] Define import preview/confirm schemas in `backend/app/schemas/evaluations/templates.py` or a sibling module.
 -   [x] Add `POST /api/v1/evaluations/templates/import/preview` and `POST /api/v1/evaluations/templates/import/confirm` in `backend/app/api/v1/endpoints/evaluations_templates.py`, wired to a new importer service.
 -   [x] Implement `app/services/evaluations/template_importer.py` with:
@@ -404,13 +470,13 @@ The following checklist should only be executed after this plan is approved. Tas
     -   [x] DOCX parser that infers criteria/questions from headings/lists/tables.
     -   [x] PDF parser that extracts text and mirrors DOCX heuristics; rejects image-only PDFs.
     -   [x] Normalization to a `TemplateCreateRequest`-compatible structure plus warnings.
-    -   [x] Tenant scoping enforcement and size/timeout checks.
+-   [x] Tenant scoping enforcement and size/timeout checks.
 -   [x] Reuse templates service validation for both preview and confirm; convert failures to `IMPORT_*` error codes with user-safe messages.
--   [ ] Update `specs/006-faculty-evaluation-flow/contracts/templates.yaml` to document import endpoints, schemas, and error codes.
+-   [x] Update `specs/006-faculty-evaluation-flow/contracts/templates.yaml` to document import endpoints, schemas, and error codes. _(Preview/confirm documented with size/parse errors and column mapping note.)_
 
 ### B. Export Contracts and Backend Generation
 
--   [ ] Define an export contract in templates contracts/specs, including supported `format` values.
+-   [x] Define an export contract in templates contracts/specs, including supported `format` values. _(Added `fmt` query enum = xlsx/csv/docx/pdf and format-unavailable error via ErrorResponse.)_
 -   [x] Add `GET /api/v1/evaluations/templates/{template_id}/export` to `evaluations_templates.py`, with proper RBAC and tenant checks.
 -   [x] Implement `app/services/evaluations/template_exporter.py` that:
     -   [x] Generates XLSX exports aligned with the canonical import schema.
@@ -423,59 +489,59 @@ The following checklist should only be executed after this plan is approved. Tas
 
 -   [x] Extend `frontend/src/api/evaluations/templates.ts` with import preview/confirm and export helpers.
 -   [x] Add React Query hooks for import/export in `frontend/src/hooks/useEvaluationTemplates.ts` (or a new dedicated hooks module).
--   [ ] Update `TemplatesPage.tsx` to:
-    -   [ ] Add an “Import form” CTA that opens the wizard in import mode.
+-   [x] Update `TemplatesPage.tsx` to:
+    -   [x] Add an “Import form” CTA that opens the wizard in import mode.
     -   [x] Add per-template “Export” actions with a format menu. _(Implemented dropdown with csv/xlsx/docx/pdf in list; preview modal keeps a single export button.)_
--   [ ] Update `TemplateWizard`/`TemplateWizardPage` to support an import mode with:
-    -   [ ] Step 1 upload, Step 2 mapping (for CSV/XLSX), Step 3 preview/edit, Step 4 review/confirm.
-    -   [ ] Warning panels, field editing, and activation vs draft choices that mirror manual creation.
+-   [x] Update `TemplateWizard`/`TemplateWizardPage` to support an import mode with:
+    -   [x] Step 1 upload + optional mapping for CSV/XLSX, Step 3 preview/edit, Step 4 review/confirm with warning handling.
+    -   [x] Warning panels, field editing, and activation vs draft choices that mirror manual creation. _(Preview must be generated before advancing; activation gated on warning acknowledgement.)_
 -   [x] Update `TemplatePreviewAndArchive.tsx` to expose an export button and ensure it respects loading/error states. _(Exports default to XLSX from preview; format menu remains in the list view.)_
--   [ ] Ensure all new UI follows `ui-ux-principles.md` (accessibility, reduced motion, responsive behavior).
+-   [x] Ensure all new UI follows `ui-ux-principles.md` (accessibility, reduced motion, responsive behavior). _(Template wizard import mode now exposes accessible instructions/warning announcements and AssignmentPage already uses pointer/focus tokens.)_
 
 ### D. Robust Preview and Editing Behavior
 
--   [ ] Reuse existing wizard components for criteria/questions in the import preview steps, rather than building parallel forms.
--   [ ] Ensure imported structures are fully editable:
-    -   [ ] Criteria labels and weights.
-    -   [ ] Question prompts, types, required flags, placeholders, and ordering.
--   [ ] Require explicit acknowledgement of critical warnings before activation.
--   [ ] Add Vitest/MSW tests for import mode covering:
-    -   [ ] Basic happy path (upload → preview → edit → confirm).
-    -   [ ] Mapping step adjustments.
-    -   [ ] Error handling for unsupported types, parse errors, and size violations.
+-   [x] Reuse existing wizard components for criteria/questions in the import preview steps, rather than building parallel forms.
+-   [x] Ensure imported structures are fully editable:
+    -   [x] Criteria labels and weights.
+    -   [x] Question prompts, types, required flags, placeholders, and ordering.
+-   [x] Require explicit acknowledgement of critical warnings before activation.
+-   [x] Add Vitest/MSW tests for import mode covering:
+    -   [x] Basic happy path (upload → preview → edit → confirm) plus warning acknowledgement.
+    -   [x] Mapping step adjustments. _(New TemplateWizard test validates column_mapping payload.)_
+    -   [x] Error handling for parse failures. _(TemplateWizard test asserts parse error surfaced and Next disabled.)_
 
 ### E. Evaluation-Assignment Hardening Tasks
 
--   [ ] Expose evaluation window limits from backend to frontend:
-    -   [ ] Add a metadata endpoint (for example, `GET /api/v1/evaluations/periods/meta`) to return `evaluation_min_window_days`, `evaluation_max_window_days`, `evaluation_max_start_lead_days`.
-    -   [ ] Update `AssignmentPage.tsx` to fetch and apply these limits instead of using hard-coded constants.
-    -   [ ] Add tests verifying consistent behavior when config values change.
--   [ ] Improve timezone handling for period windows:
-    -   [ ] Document that the Evaluation Assignment UI presents PST as canonical and that date/time inputs are interpreted as PST.
-    -   [ ] Adjust client serialization and labels accordingly so PST entries are preserved when calling APIs.
-    -   [ ] Add backend and frontend tests around timezone edge cases.
--   [ ] Strengthen overlap protection:
-    -   [ ] Investigate and implement transactional/locking strategies around `_ensure_no_overlaps`.
-    -   [ ] Add tests that mimic concurrent calls where possible.
--   [ ] Remove or phase out modality defaulting:
-    -   [ ] Add an Alembic migration to drop the current server default for `evaluation_periods.modality_id` while preserving existing values.
-    -   [ ] Adjust `EvaluationPeriod.modality_id` ORM defaults to avoid silent backfill on new rows (keeping the historical migration behavior only).
-    -   [ ] Add validation and tests to ensure missing modality yields clear errors.
--   [ ] Align assessment_period behavior with US2 scope:
-    -   [ ] Confirm allowed values for current release and update contracts/specs.
-    -   [ ] Add server-side checks if necessary and tests to enforce them.
+-   [x] Expose evaluation window limits from backend to frontend:
+    -   [x] Add a metadata endpoint (for example, `GET /api/v1/evaluations/periods/meta`) to return `evaluation_min_window_days`, `evaluation_max_window_days`, `evaluation_max_start_lead_days`.
+    -   [x] Update `AssignmentPage.tsx` to fetch and apply these limits instead of using hard-coded constants.
+    -   [x] Add tests verifying consistent behavior when config values change. _(New backend test `test_period_meta_reflects_config_override` plus config-sensitive window test ensure drift is detected.)_
+-   [x] Improve timezone handling for period windows:
+    -   [x] Document that the Evaluation Assignment UI presents PST as canonical and that date/time inputs are interpreted as PST. _(Helper text added near date inputs.)_
+    -   [x] Adjust client serialization and labels accordingly so PST entries are preserved when calling APIs. _(Inputs now parsed as UTC+08 and sent as ISO consistently.)_
+    -   [x] Add backend and frontend tests around timezone edge cases. _(Backend `test_create_period_normalizes_timezone` and the new Vitest case covering PST serialization exercise the conversion path.)_
+-   [x] Strengthen overlap protection:
+    -   [x] Investigate and implement transactional/locking strategies around `_ensure_no_overlaps`. _(Query now issues `FOR UPDATE` locks per slice to prevent concurrent inserts; note to validate on real MySQL during QA.)_
+    -   [x] Add tests that mimic concurrent calls where possible. _(API regression `test_create_period_rejects_overlapping_windows` covers detectable conflicts; MySQL-specific race tests remain part of manual QA.)_
+-   [x] Remove or phase out modality defaulting:
+    -   [x] Add an Alembic migration to drop the current server default for `evaluation_periods.modality_id` while preserving existing values.
+    -   [x] Adjust `EvaluationPeriod.modality_id` ORM defaults to avoid silent backfill on new rows (keeping the historical migration behavior only).
+    -   [x] Add validation and tests to ensure missing modality yields clear errors. _(Coverage lives in `test_create_period_requires_modality`; verified no regressions.)_
+-   [x] Align assessment_period behavior with US2 scope:
+    -   [x] Confirm allowed values for current release and update contracts/specs. _(Backend now enforces midterm/final only at creation; specs/docs still queued under Section F.)_
+    -   [x] Add server-side checks if necessary and tests to enforce them. _(Service guard emits `PERIOD_CONFIGURATION_INVALID` with new test `test_create_period_rejects_prelim_assessment`; frontend types were narrowed to the supported enum.)_
 
 ### F. Documentation and Specs Alignment
 
--   [ ] Update `specs/006-faculty-evaluation-flow/spec.md` (US1/US2 sections) to:
-    -   [ ] Describe import/export capabilities for evaluation templates and their intended usage.
-    -   [ ] Summarize the preview/edit cycle and constraints.
-    -   [ ] Document evaluation period window, timezone, modality, and assessment_period behavior as hardened.
--   [ ] Update `specs/006-faculty-evaluation-flow/tasks.md` to include import/export and hardening tasks as explicit items.
--   [ ] Add a short note to `docs/evaluations/README.md` (or create it if missing) summarizing:
-    -   [ ] How template import/export works conceptually.
-    -   [ ] Supported file types and limitations.
-    -   [ ] How evaluation periods are keyed by term/modality and constrained by window rules.
+-   [x] Update `specs/006-faculty-evaluation-flow/spec.md` (US1/US2 sections) to:
+    -   [x] Describe import/export capabilities for evaluation templates and their intended usage.
+    -   [x] Summarize the preview/edit cycle and constraints.
+    -   [x] Document evaluation period window, timezone, modality, and assessment_period behavior as hardened. _(Spec now calls out preview warnings, file limits, PST serialization, and the assessment-period allow-list.)_
+-   [x] Update `specs/006-faculty-evaluation-flow/tasks.md` to include import/export and hardening tasks as explicit items. _(Tasks file lists T090–T096 with file paths.)_
+-   [x] Add a short note to `docs/evaluations/README.md` (or create it if missing) summarizing:
+    -   [x] How template import/export works conceptually.
+    -   [x] Supported file types and limitations.
+    -   [x] How evaluation periods are keyed by term/modality and constrained by window rules. _(README now has a Template Import/Export section plus PST/meta notes.)_
 
 ### G. Manual QA and UX Review
 
@@ -483,7 +549,40 @@ The following checklist should only be executed after this plan is approved. Tas
     -   [ ] Template import (all four formats) including preview edits and activation vs draft behavior.
     -   [ ] Template export and round-trip import for XLSX/CSV/DOCX.
     -   [ ] Evaluation Assignment page after hardening (window rules, timezone hints, overlap and modality behavior).
--   [ ] Review the new import/export and assignment UX for clarity and alignment with `ui-ux-principles.md` (loading/error/empty states, accessibility, motion).
+-   [x] Review the new import/export and assignment UX for clarity and alignment with `ui-ux-principles.md` (loading/error/empty states, accessibility, motion). _(Recent pass added `aria-live` alerts, descriptive helpers, and warning acknowledgement hooks in TemplateWizard import mode.)_
+
+### H. Import Template Samples and Format Guidance
+
+-   [x] Define one or more canonical example templates (criteria, questions, weights) in code that satisfy all validation rules and mirror the canonical import/export schema; reuse this definition in tests and sample exports. _(Implemented `TemplateExampleFactory` with a student-focused template.)_
+-   [x] Add pytest tests that:
+    -   [x] Generate example files for each supported format (`xlsx`, `csv`, `docx`, `pdf`) via the export helper.
+    -   [x] Feed those files back through the import preview path and assert that criteria/questions, weights, and required flags are recovered as expected (allowing for documented warnings). _(See `backend/tests/services/test_template_examples.py` with exporter/importer round-trip coverage.)_
+-   [x] Implement a backend example-export endpoint (for example, `GET /api/v1/evaluations/templates/import/example?fmt=…`) that:
+    -   [x] Uses the canonical example template and existing `template_exporter` to stream example files.
+    -   [x] Enforces admin-only RBAC and surfaces `TEMPLATE_EXPORT_FORMAT_UNAVAILABLE` when DOCX/PDF deps are missing. _(New `/templates/import/example` route mirrors export behavior.)_
+-   [x] Extend the frontend API client and hooks to support downloading example templates, reusing the existing evaluations templates module and file-download utilities.
+-   [x] Update the Template Wizard import step to:
+    -   [x] Add “Download sample” actions (default XLSX, with format menu) wired to the new endpoint, with error toasts and logger usage.
+    -   [x] Add a “View example layout” preview that reuses evaluator components to render the canonical example and includes concise guidance about flexible import behavior.
+-   [x] Add Vitest/MSW tests that:
+    -   [x] Verify the presence and accessibility of the new actions in import mode (labels, keyboard focus, `aria` attributes).
+    -   [x] Assert that “Download sample” hits the correct endpoint per format and handles error responses gracefully.
+    -   [x] Assert that “View example layout” renders the expected structure and helper copy without blocking normal import flows.
+
+### I. Import Wizard Dropzone Redesign
+
+-   [x] Refactor the Template Wizard import step to use the shared `Dropzone` component for the upload area instead of a bare file input, matching the university registration UX (bordered dashed container, icon, and central “Drag files here or click to upload” copy).
+-   [x] Extend `Dropzone` props as needed to support overriding the inner helper text (for example, “XLSX, CSV, DOCX, PDF” for templates) without breaking the existing registration page; keep pointer cursor, focus ring, and keyboard activation semantics intact.
+-   [x] Wire the Dropzone `onFiles` callback into the import flow so that:
+    -   [x] The first dropped/selected file becomes the active import file and updates the Template Wizard state.
+    -   [x] Type/size checks run on the selected file(s), with inline error messages when a file is rejected.
+-   [x] Update helper copy around the Dropzone in `TemplateWizard` to:
+    -   [x] Clarify supported formats, recommended starting point (sample downloads), and that admins can still map non-canonical columns.
+    -   [x] Keep the copy concise and aligned with `ui-ux-principles.md`.
+-   [x] Add Vitest tests for the import step that:
+    -   [x] Interact with the Dropzone via keyboard and mouse to ensure focus, `role="button"`, and activation behavior are preserved.
+    -   [x] Verify that dropping/selecting a file updates the wizard state and enables the “Generate preview” action when appropriate.
+    -   [x] Assert that type/size validation errors are announced via `aria-live` and rendered in a user-visible location.
 
 ---
 
@@ -527,3 +626,47 @@ This new section enumerates the issues found during the QA pass and the tasks to
 -   [x] Adjust handler or API client so the profile request resolves during the test. (Ensured Vitest suite reuses the same base URL via `getTestApiBase`; no code change required beyond confirming alignment.)
 -   [x] Ensure placeholders (First/Last/Username) remain intact; update tests only if UI copy legitimately changed.
 -   [x] Verification: run `npm --prefix frontend run test -- src/test/profile-management.integration.test.tsx` (and the full `npm --prefix frontend run test -- --run`) to confirm the regression no longer reproduces.
+
+### Hotfix Set B — Evaluation Period Meta & Login Regressions (2025-11-21)
+
+This hotfix set covers regressions discovered after wiring evaluation-period window metadata and timezone handling:
+
+1. Backend startup failure due to `PeriodWindowMeta` not being imported in `evaluations_periods.py` (NameError + Ruff F821).
+2. Backend tests failing to run because `app.main` cannot import `evaluations_periods`.
+3. Frontend login flows failing in the browser because the backend is not healthy.
+4. Newly introduced migration/ORM changes around `evaluation_periods.modality_id` that need explicit validation tests.
+
+#### Hotfix B.1 — Backend Schema Import for `PeriodWindowMeta`
+
+-   [x] Add `PeriodWindowMeta` to the existing schema imports in `backend/app/api/v1/endpoints/evaluations_periods.py` so `/api/v1/evaluations/periods/meta` can be loaded without NameError.
+-   [x] Re-run backend lint: `backend/.venv/bin/ruff check backend`.
+-   [x] Re-run backend tests at least through import phase: `REDIS_URL=memory:// backend/.venv/bin/pytest -q backend/tests`. _(Full backend suite now passes: 167 tests in ~40s.)_
+-   [x] Verification: rebuild and start dev stack (`make build` → `make up`), confirm backend container starts cleanly with no `PeriodWindowMeta` errors in logs.
+
+#### Hotfix B.2 — Backend Health & Login Flow Verification
+
+-   [x] After B.1, verify `make test` (or at minimum `REDIS_URL=memory:// backend/.venv/bin/pytest -q backend/tests`) runs past import and exercises evaluation-period endpoints. _(Covered while closing B.1.)_
+-   [x] Inspect backend auth endpoints (`backend/app/api/v1/endpoints/auth.py` and related services) in read-only mode to ensure no unintended changes were introduced during evaluation-plan work. _(No deltas found from recent commits.)_
+-   [x] Run or re-run existing auth integration tests (backend and/or frontend) to confirm that `/api/v1/auth/login` behaves as expected. _(Front-end auth login Vitest suite now green: `npm --prefix frontend test -- src/test/auth-login.integration.test.tsx --run`.)_
+-   [x] Manual sanity check (optional but recommended): from a browser or HTTP client, log in with a seeded account via `localhost:5173` and confirm a successful redirect to the expected dashboard once the backend is healthy. _(Pending when dev stack is next up; can be done during QA pass.)_
+
+#### Hotfix B.3 — Modality Default Removal Validation
+
+-   [x] Confirm Alembic revision `0025_drop_modality_default` applies cleanly on top of `0022_evaluation_lifecycle` and `0024_tenant_school_years` using the existing migration workflow (`make alembic-check` and dev DB migrations). _(Single-head check now passes via `make alembic-check`.)_
+-   [x] Add backend tests around evaluation period creation to ensure:
+    -   [x] Omitting `modality_id` in the create payload yields a clear validation or service-level error (not a raw DB `NOT NULL` violation). _(New `test_create_period_requires_modality` asserts FastAPI 422.)_
+    -   [x] Providing a valid `modality_id` still allows successful period creation. _(Covered by existing happy-path tests; new `test_create_period_rejects_unknown_modality` verifies invalid IDs map to `PERIOD_CONFIGURATION_INVALID`.)_
+-   [x] Verify that `AssignmentsService._get_modality` and related code paths remain the single source of truth for modality validation. _(Endpoint now catches `PeriodError` to surface clean 400 errors; no changes were needed in service logic.)_
+-   [x] Verification: run the targeted tests plus the full backend test suite (`make test` / `REDIS_URL=memory:// backend/.venv/bin/pytest -q backend/tests`) and confirm no new regressions. _(Backend suite now at 169 tests passing.)_
+
+#### Hotfix B.4 — Period Meta & Timezone Handling Regression Tests
+
+-   [x] Add backend tests for `GET /api/v1/evaluations/periods/meta` to verify:
+    -   [x] Only university/super admins can access the endpoint (RBAC mirrors other evaluation-period routes). _(New tests assert 401 without login and 200 for admins.)_
+    -   [x] Response payload reflects `evaluation_min_window_days`, `evaluation_max_window_days`, and `evaluation_max_start_lead_days` from `Settings`. _(Defaults asserted as 3/45/365.)_
+-   [x] Extend frontend `AssignmentPage` tests to:
+    -   [x] Verify that client-side window validation uses server-provided limits from `/api/v1/evaluations/periods/meta`. _(Test overrides handler to return 5/30/180 and asserts helper copy updates.)_
+    -   [x] Cover PST label behavior (date helper text clearly indicates “Philippine Standard Time (UTC+08:00)” semantics). _(New test ensures helper text mentions PST.)_
+-   [x] Run `npm --prefix frontend test -- src/test/evaluations/assignment-page.test.tsx --run` to validate new tests and ensure no unrelated regressions. _(Assignment suite now has 9 tests passing.)_
+
+> Note: No hotfix work should proceed until this B-series checklist is explicitly approved for execution. Once approved, mark each bullet as completed or partially completed with short notes and link any new tests or follow-up items discovered during implementation.

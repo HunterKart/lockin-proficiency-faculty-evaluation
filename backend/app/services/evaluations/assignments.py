@@ -168,6 +168,7 @@ class AssignmentsService(BaseEvaluationService):
         user_id: int,
         payload: PeriodCreateRequest,
     ) -> EvaluationPeriod:
+        self._ensure_supported_assessment_period(payload.assessment_period)
         term = await self._get_term(term_id=payload.term_id, university_id=university_id)
         modality = await self._get_modality(payload.modality_id)
         start_at = ensure_timezone(payload.start_at)
@@ -225,6 +226,13 @@ class AssignmentsService(BaseEvaluationService):
         await self.session.commit()
         await self.session.refresh(period)
         return await self.get_period(university_id=university_id, period_id=period.id)
+
+    def _ensure_supported_assessment_period(self, assessment_period: str) -> None:
+        allowed = set(self.settings.evaluation_allowed_assessment_periods)
+        if allowed and assessment_period not in allowed:
+            raise PeriodError(
+                'Only midterm and final assessment periods are supported in this release.'
+            )
 
     async def update_period(
         self,
@@ -437,6 +445,8 @@ class AssignmentsService(BaseEvaluationService):
             )
             .limit(1)
         )
+        # Lock the overlapping slice to prevent concurrent inserts from slipping past the check.
+        stmt = stmt.with_for_update(nowait=False, of=EvaluationPeriod)
         if exclude_period_id is not None:
             stmt = stmt.where(EvaluationPeriod.id != exclude_period_id)
         conflict_result = await self.session.execute(stmt)

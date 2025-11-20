@@ -4,17 +4,24 @@ import type { TemplateDetail, TemplateUpsertPayload } from '@/api/evaluations/te
 import {
   TemplateWizard,
   type TemplateWizardHandle,
+  type TemplateWizardProps,
 } from '@/features/evaluations/admin/TemplateWizard'
 import { useTemplateDetail } from '@/hooks/useEvaluationTemplates'
 import { Button } from '@/components/ui/button'
 
 type TemplateWizardPageProps = {
-  mode: 'create' | 'edit'
+  mode: 'create' | 'edit' | 'import'
   templateId?: number | null
   isSubmitting?: boolean
+  isImporting?: boolean
   onSubmit: (
     payload: TemplateUpsertPayload,
   ) => Promise<TemplateDetail | void> | TemplateDetail | void
+  onImportPreview?: TemplateWizardProps['onImportPreview']
+  onDownloadExample?: TemplateWizardProps['onDownloadExample']
+  onFetchExamplePreview?: TemplateWizardProps['onFetchExamplePreview']
+  isDownloadingExample?: boolean
+  isFetchingExamplePreview?: boolean
   onCancel: () => void
   lastSubmittedTemplate?: TemplateDetail | null
 }
@@ -23,7 +30,13 @@ function TemplateWizardPage({
   mode,
   templateId = null,
   isSubmitting = false,
+  isImporting = false,
   onSubmit,
+  onImportPreview,
+  onDownloadExample,
+  onFetchExamplePreview,
+  isDownloadingExample = false,
+  isFetchingExamplePreview = false,
   onCancel,
   lastSubmittedTemplate,
 }: TemplateWizardPageProps) {
@@ -53,7 +66,11 @@ function TemplateWizardPage({
         <div>
           <p className="text-sm uppercase tracking-wide text-muted-foreground">Evaluations</p>
           <h2 className="text-2xl font-semibold">
-            {mode === 'create' ? 'New evaluation template' : 'Edit evaluation template'}
+            {mode === 'create'
+              ? 'New evaluation template'
+              : mode === 'import'
+                ? 'Import evaluation template'
+                : 'Edit evaluation template'}
           </h2>
           <p className="text-sm text-muted-foreground">
             Use the multi-step builder to configure criteria, questions, and preview before saving.
@@ -82,13 +99,19 @@ function TemplateWizardPage({
         </div>
       ) : null}
 
-      {mode === 'create' || (templateId && templateDetailQuery.data) ? (
+      {mode === 'create' || mode === 'import' || (templateId && templateDetailQuery.data) ? (
         <TemplateWizard
           ref={wizardRef}
           mode={mode}
           initialTemplate={hydratedTemplate ?? undefined}
           isSubmitting={isSubmitting}
+          isImporting={isImporting}
           onSubmit={handleSubmit}
+          onImportPreview={onImportPreview}
+          onDownloadExample={onDownloadExample}
+          onFetchExamplePreview={onFetchExamplePreview}
+          isDownloadingExample={isDownloadingExample}
+          isFetchingExamplePreview={isFetchingExamplePreview}
           onCancel={onCancel}
         />
       ) : null}

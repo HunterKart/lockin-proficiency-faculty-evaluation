@@ -101,6 +101,10 @@ export type TemplateImportConfirmPayload = TemplateUpsertPayload & {
 }
 
 export type TemplateExportFormat = 'csv' | 'xlsx' | 'docx' | 'pdf'
+export type TemplateExampleDownloadResult = {
+  blob: Blob
+  filename: string
+}
 
 export type TemplateStatusFilter = 'all' | TemplateStatus
 
@@ -197,6 +201,31 @@ export async function importTemplateConfirm(
     },
   )
   return response.data
+}
+
+function resolveFilename(disposition: string | undefined, fallback: string): string {
+  if (!disposition) return fallback
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  return match?.[1] ?? fallback
+}
+
+export async function downloadTemplateExample(
+  fmt: TemplateExportFormat = 'xlsx',
+): Promise<TemplateExampleDownloadResult> {
+  const response = await apiClient.get(`/api/v1/evaluations/templates/import/example`, {
+    params: { fmt },
+    responseType: 'blob',
+  })
+  const fallback = `evaluation-template-example.${fmt}`
+  const filename = resolveFilename(response.headers['content-disposition'], fallback)
+  return { blob: response.data, filename }
+}
+
+export async function fetchTemplateExamplePreview(): Promise<TemplateImportPreview> {
+  const response = await apiClient.get<TemplateImportPreviewResponse>(
+    '/api/v1/evaluations/templates/import/example/preview',
+  )
+  return response.data.data
 }
 
 export async function exportTemplate(
