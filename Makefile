@@ -10,6 +10,7 @@ MYSQL_ROOT_PASSWORD ?= root
 GEO_SQL_SOURCE ?= backend/geo_sql
 GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
+USE_LOCAL_ALEMBIC ?= 0
 
 .PHONY: help setup compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
@@ -62,8 +63,17 @@ alembic-check: ## Ensure the Alembic graph has a single head revision
 	fi
 
 alembic-status: ## Show current Alembic revision and head(s)
+ifneq ($(USE_LOCAL_ALEMBIC),1)
+	@if [ -z "$$(docker compose -f $(COMPOSE_DEV) ps -q backend)" ]; then \
+		echo "Backend container is not running. Run 'make up' first or set USE_LOCAL_ALEMBIC=1 to use the local venv."; \
+		exit 1; \
+	fi
+	docker compose -f $(COMPOSE_DEV) exec backend /opt/venv/bin/alembic -c alembic.ini current
+	docker compose -f $(COMPOSE_DEV) exec backend /opt/venv/bin/alembic -c alembic.ini heads
+else
 	cd backend && source .venv/bin/activate && alembic -c alembic.ini current
 	cd backend && source .venv/bin/activate && alembic -c alembic.ini heads
+endif
 
 alembic-upgrade-debug: ## Run Alembic upgrade head with error raising enabled
 	cd backend && source .venv/bin/activate && alembic -c alembic.ini -x raiseerr=true upgrade head

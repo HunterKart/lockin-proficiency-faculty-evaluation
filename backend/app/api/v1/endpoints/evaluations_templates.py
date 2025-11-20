@@ -1,13 +1,25 @@
 from __future__ import annotations
 
-from typing import Annotated
+import io
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
 from app.db.session import get_session
-from app.models.evaluations import IntendedEvaluator, TemplateStatus
+from app.models.evaluations import IntendedEvaluator, LikertScale, TemplateStatus
 from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.evaluations.templates import (
@@ -15,6 +27,8 @@ from app.schemas.evaluations.templates import (
     TemplateArchiveRequest,
     TemplateAssignedCounts,
     TemplateCreateRequest,
+    TemplateImportConfirmRequest,
+    TemplateImportPreviewResponse,
     TemplatePage,
     TemplateRead,
     TemplateSummary,
@@ -23,6 +37,15 @@ from app.schemas.evaluations.templates import (
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
 from app.services.evaluations import TemplatesService, build_evaluation_services
+from app.services.evaluations.exceptions import TemplateExportError
+from app.services.evaluations.template_exporter import TemplateExporter
+from app.services.evaluations.template_importer import (
+    TemplateImporter,
+    TemplateImportParseError,
+    TemplateImportSizeError,
+    TemplateImportUnsupportedType,
+    parse_column_mapping,
+)
 from app.services.evaluations.templates import (
     TemplateArchiveConfirmationError,
     TemplateListResult,
@@ -41,6 +64,16 @@ SessionUser = Annotated[User, Depends(require_session_user)]
 def get_templates_service(session: AsyncSession = Depends(get_session)) -> TemplatesService:  # noqa: B008
     services = build_evaluation_services(session=session)
     return services.templates
+
+
+def get_template_importer(
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+) -> TemplateImporter:
+    return TemplateImporter(settings=service.settings)
+
+
+def get_template_exporter() -> TemplateExporter:
+    return TemplateExporter()
 
 
 def _to_summary(row: TemplateSummaryRow) -> TemplateSummary:
@@ -160,6 +193,91 @@ async def create_template(
     return TemplateRead.model_validate(template)
 
 
+@router.post('/import/preview', response_model=TemplateImportPreviewResponse)
+async def import_template_preview(
+    request: Request,
+    user: SessionUser,
+    intended_evaluator: Annotated[IntendedEvaluator, Form()],
+    likert_scale: Annotated[LikertScale, Form()],
+    file: Annotated[UploadFile, File(...)],
+    column_mapping: Annotated[str | None, Form()] = None,
+    template_name: Annotated[str | None, Form()] = None,
+    importer: TemplateImporter = Depends(get_template_importer),  # noqa: B008
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+) -> TemplateImportPreviewResponse | Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        mapping = parse_column_mapping(column_mapping)
+    except ValueError as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='IMPORT_MAPPING_INVALID',
+            message=str(exc),
+            request_id=request_id,
+        )
+    try:
+        preview = await importer.build_preview(
+            file=file,
+            intended_evaluator=intended_evaluator,
+            likert_scale=likert_scale,
+            column_mapping=mapping or {},
+            suggested_name=template_name,
+        )
+    except TemplateImportUnsupportedType as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='IMPORT_UNSUPPORTED_TYPE',
+            message=str(exc),
+            request_id=request_id,
+        )
+    except TemplateImportSizeError as exc:
+        return error_response(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            code='IMPORT_SIZE_EXCEEDED',
+            message=str(exc),
+            request_id=request_id,
+        )
+    except TemplateImportParseError as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='IMPORT_PARSE_ERROR',
+            message=str(exc),
+            request_id=request_id,
+        )
+    return TemplateImportPreviewResponse(data=preview)
+
+
+@router.post('/import/confirm', response_model=TemplateRead, status_code=status.HTTP_201_CREATED)
+async def import_template_confirm(
+    request: Request,
+    user: SessionUser,
+    payload: TemplateImportConfirmRequest,
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+) -> TemplateRead | Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    create_payload = TemplateCreateRequest.model_validate(payload.model_dump(exclude={'source'}))
+    try:
+        template = await service.create_template(
+            university_id=user.university_id,
+            user_id=user.id,
+            payload=create_payload,
+        )
+    except TemplateValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code='TEMPLATE_VALIDATION_ERROR',
+            message=str(exc),
+            request_id=request_id,
+        )
+    return TemplateRead.model_validate(template)
+
+
 @router.get('/{template_id}', response_model=TemplateRead)
 async def get_template(
     request: Request,
@@ -183,6 +301,55 @@ async def get_template(
             request_id=request_id,
         )
     return TemplateRead.model_validate(template)
+
+
+@router.get('/{template_id}/export')
+async def export_template(
+    request: Request,
+    user: SessionUser,
+    template_id: int,
+    fmt: Literal['csv', 'xlsx', 'docx', 'pdf'] = Query('xlsx'),
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+    exporter: TemplateExporter = Depends(get_template_exporter),  # noqa: B008
+) -> Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        template = await service.get_template(
+            university_id=user.university_id, template_id=template_id
+        )
+    except TemplateNotFoundError:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='TEMPLATE_NOT_FOUND',
+            message='Template not found.',
+            request_id=request_id,
+        )
+    try:
+        export_result = exporter.export_template(template, fmt=fmt)
+    except ValueError:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='TEMPLATE_EXPORT_FORMAT_INVALID',
+            message='Unsupported export format. Use csv, xlsx, docx, or pdf.',
+            request_id=request_id,
+        )
+    except TemplateExportError as exc:
+        return error_response(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code='TEMPLATE_EXPORT_FORMAT_UNAVAILABLE',
+            message=str(exc),
+            request_id=request_id,
+        )
+
+    response = StreamingResponse(
+        io.BytesIO(export_result.payload),
+        media_type=export_result.content_type,
+    )
+    response.headers['Content-Disposition'] = f'attachment; filename="{export_result.filename}"'
+    return response
 
 
 @router.put('/{template_id}', response_model=TemplateRead)

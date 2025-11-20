@@ -8,6 +8,31 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models.evaluations import IntendedEvaluator, LikertScale, QuestionType, TemplateStatus
 
 
+class TemplateImportPreviewData(BaseModel):
+    criteria: list[TemplateCriterionInput] = Field(default_factory=list)
+    questions: list[TemplateQuestionInput] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    suggested_name: str | None = None
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+
+class TemplateImportPreviewResponse(BaseModel):
+    data: TemplateImportPreviewData
+
+
+class TemplateImportConfirmRequest(BaseModel):
+    """Payload used to confirm an imported template."""
+
+    name: str
+    intended_evaluator: IntendedEvaluator
+    likert_scale: LikertScale
+    criteria: list[TemplateCriterionInput]
+    questions: list[TemplateQuestionInput]
+    intent: Literal['activate', 'save_draft'] = 'activate'
+    source: Literal['import'] = 'import'
+
+
 class TemplateCriterionInput(BaseModel):
     id: int | None = None
     title: str

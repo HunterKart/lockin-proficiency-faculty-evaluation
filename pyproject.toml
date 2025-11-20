@@ -2,7 +2,7 @@
 line-length = 100
 target-version = "py312"
 src = ["backend/app", "backend/tests"]
-extend-exclude = ["backend/alembic"]
+extend-exclude = ["backend/alembic", "backend/vendor"]
 
 [tool.ruff.lint]
 select = [

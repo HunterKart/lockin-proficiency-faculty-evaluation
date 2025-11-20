@@ -29,6 +29,8 @@ type TemplatePreviewAndArchiveProps = {
   onCloseUnarchive: () => void
   onConfirmArchive: (templateId: number, confirmationPhrase: string) => Promise<void>
   onConfirmUnarchive: (templateId: number) => Promise<void>
+  onExportTemplate?: (template: TemplateDetail) => Promise<void> | void
+  isExporting?: boolean
 }
 
 export function TemplatePreviewAndArchive({
@@ -40,6 +42,8 @@ export function TemplatePreviewAndArchive({
   unarchiveOpen,
   isArchiving = false,
   isUnarchiving = false,
+  isExporting = false,
+  onExportTemplate,
   onClosePreview,
   onCloseArchive,
   onCloseUnarchive,
@@ -79,6 +83,18 @@ export function TemplatePreviewAndArchive({
               <DialogDescription>
                 Preview how evaluators will experience this template before you archive or reuse it.
               </DialogDescription>
+            ) : null}
+            {previewTemplate ? (
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onExportTemplate?.(previewTemplate)}
+                  disabled={isExporting}
+                >
+                  {isExporting ? 'Exporting…' : 'Export'}
+                </Button>
+              </div>
             ) : null}
           </DialogHeader>
           {previewTemplate ? (
