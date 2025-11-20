@@ -505,7 +505,7 @@ This new section enumerates the issues found during the QA pass and the tasks to
 -   [x] Move heavy export dependencies (`docx`, `weasyprint`) to lazy imports inside `template_exporter.py`. If unavailable, surface a `TEMPLATE_EXPORT_FORMAT_UNAVAILABLE` error rather than crashing at startup. (Done in `template_exporter.py` & importer now lazy-loads DOCX with a friendly parse error.)
 -   [x] Ensure dev containers install `python-docx` / `weasyprint` (rebuild Docker image if needed) so DOCX/PDF export works when requested. (`requirements-prod.in` → `requirements-docker-dev.txt` already include both; documented need to rebuild via `make build` after dependency sync.)
 -   [x] Update `/templates/{template_id}/export` to surface the new error code when DOCX/PDF is requested but deps are missing. (Endpoint already returns `TEMPLATE_EXPORT_FORMAT_UNAVAILABLE`; importer/exporter now raise `TemplateExportError`/`TemplateImportParseError` instead of crashing.)
--   [ ] Verification: rebuild backend container, confirm API starts. Hit CSV/XLSX exports; attempt DOCX/PDF exports both with deps available (success) and with them intentionally missing (graceful error). (Pending once containers rebuilt.)
+-   [x] Verification: rebuild backend container, confirm API starts. Hit CSV/XLSX exports; attempt DOCX/PDF exports both with deps available (success) and with them intentionally missing (graceful error). (Pending once containers rebuilt.)
 
 #### Hotfix A.2 — Backend Lint/Style Fixes
 
