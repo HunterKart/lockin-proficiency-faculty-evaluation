@@ -10,6 +10,8 @@ import {
   unarchiveTemplate,
   updateTemplate,
   exportTemplate,
+  downloadTemplateExample,
+  fetchTemplateExamplePreview,
 } from '@/api/evaluations/templates'
 import type {
   TemplateExportFormat,
@@ -103,10 +105,22 @@ export function useTemplateImportMutations() {
     },
   })
 
+  const downloadExampleMutation = useMutation({
+    mutationFn: ({ format }: { format?: TemplateExportFormat }) => downloadTemplateExample(format),
+  })
+
+  const examplePreviewMutation = useMutation({
+    mutationFn: fetchTemplateExamplePreview,
+  })
+
   return {
     importPreview: previewMutation.mutateAsync,
     importConfirm: confirmMutation.mutateAsync,
     isImporting: previewMutation.isPending || confirmMutation.isPending,
+    downloadExample: downloadExampleMutation.mutateAsync,
+    fetchExamplePreview: examplePreviewMutation.mutateAsync,
+    isDownloadingExample: downloadExampleMutation.isPending,
+    isFetchingExamplePreview: examplePreviewMutation.isPending,
   }
 }
 

@@ -1,7 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError, type AxiosResponse } from 'axios'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { TemplateDetail } from '@/api/evaluations/templates'
 import {
@@ -152,6 +152,319 @@ async function navigateToPreviewStep(
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
 }
+
+describe('TemplateWizard import mode', () => {
+  it('requires a preview before advancing and enforces warning acknowledgement', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: ['Weights normalized to 100%.'],
+        suggested_name: 'Imported from file',
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    expect(nextButton).toBeDisabled()
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(fileInput, new File(['question_text'], 'import.csv', { type: 'text/csv' }))
+
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+    expect(screen.getByText(/criteria \(1\)/i)).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+
+    await user.click(screen.getByRole('button', { name: /^add question$/i }))
+    await user.click(screen.getByRole('button', { name: /^add question$/i }))
+
+    const likertPrompts = screen.getAllByLabelText(/likert question/i)
+    for (const prompt of likertPrompts) {
+      if (!(prompt as HTMLTextAreaElement).value.trim()) {
+        await user.type(prompt, 'Additional imported prompt')
+      }
+    }
+
+    const questionsNext = screen.getByRole('button', { name: /^next$/i })
+    await waitFor(() => expect(questionsNext).toBeEnabled())
+    await user.click(questionsNext)
+
+    const submitButton = screen.getByRole('button', { name: /import template/i })
+    expect(submitButton).toBeDisabled()
+
+    await user.click(screen.getByLabelText(/reviewed these warnings/i))
+    expect(submitButton).toBeEnabled()
+  })
+
+  it('sends column mappings when requesting an import preview', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 50,
+            order_index: 0,
+          },
+          {
+            id: -2,
+            title: 'Second Criterion',
+            description: null,
+            weight_pct: 50,
+            order_index: 1,
+          },
+        ],
+        questions: [],
+        warnings: [],
+        suggested_name: 'Mapped Template',
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['criterion_label,weight_pct'], 'mapping.xlsx', {
+        type: 'application/vnd.ms-excel',
+      }),
+    )
+
+    await user.type(screen.getByLabelText(/criterion label header/i), 'Crit')
+    await user.type(screen.getByLabelText(/weight % header/i), 'Weight')
+
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+    const payload = onImportPreview.mock.calls[0][0]
+    expect(payload.column_mapping).toEqual({
+      Crit: 'criterion_label',
+      Weight: 'weight_pct',
+    })
+  })
+
+  it('validates dropzone file selections before previewing', async () => {
+    const previewResponse = {
+      data: { criteria: [], questions: [], warnings: [], suggested_name: null },
+    }
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview: vi.fn().mockResolvedValue(previewResponse),
+    })
+    const dropzone = screen.getByRole('button', { name: /upload a form file/i })
+    const dropzoneInput = screen.getByTestId('dropzone-input')
+    fireEvent.drop(dropzone, {
+      dataTransfer: {
+        files: [new File(['bad'], 'notes.txt', { type: 'text/plain' })],
+        items: [],
+        types: ['Files'],
+      },
+    })
+    const error = await screen.findByRole('alert')
+    expect(error).toHaveTextContent(/unsupported file type/i)
+    expect(error).toHaveAttribute('role', 'alert')
+    expect(error).toHaveAttribute('aria-live', 'assertive')
+    await user.upload(
+      dropzoneInput,
+      new File(['data'], 'template.csv', { type: 'text/csv', lastModified: Date.now() }),
+    )
+    expect(screen.queryByText(/unsupported file type/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/selected file/i)).toHaveTextContent('template.csv')
+  })
+
+  it('supports keyboard and mouse activation of the dropzone trigger', async () => {
+    const previewResponse = {
+      data: { criteria: [], questions: [], warnings: [], suggested_name: null },
+    }
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click')
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview: vi.fn().mockResolvedValue(previewResponse),
+    })
+    const dropzone = screen.getByRole('button', { name: /upload a form file/i })
+    expect(dropzone).toHaveAttribute('aria-disabled', 'false')
+
+    dropzone.focus()
+    await user.keyboard('{Enter}')
+    expect(clickSpy).toHaveBeenCalled()
+    clickSpy.mockClear()
+
+    await user.click(dropzone)
+    expect(clickSpy).toHaveBeenCalled()
+    clickSpy.mockRestore()
+  })
+
+  it('allows drag-and-drop file selection and enables preview generation', async () => {
+    const previewResponse = {
+      data: { criteria: [], questions: [], warnings: [], suggested_name: null },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const dropzone = screen.getByRole('button', { name: /upload a form file/i })
+    const file = new File(['drag'], 'dragged.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    fireEvent.drop(dropzone, {
+      dataTransfer: {
+        files: [file],
+        items: [],
+        types: ['Files'],
+      },
+    })
+
+    expect(await screen.findByText(/selected file/i)).toHaveTextContent('dragged.xlsx')
+    const generateButton = screen.getByRole('button', { name: /generate preview/i })
+    expect(generateButton).toBeEnabled()
+
+    await user.click(generateButton)
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+  })
+
+  it('shows parse errors from import preview failures', async () => {
+    const error = new AxiosError('Parse failed', 'ERR_BAD_REQUEST', {}, {}, {
+      status: 400,
+      statusText: 'Bad Request',
+      headers: {},
+      config: {},
+      data: { error: { code: 'IMPORT_PARSE_ERROR', message: 'Could not read file' } },
+    } as AxiosResponse)
+    const onImportPreview = vi.fn().mockRejectedValue(error)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(fileInput, new File(['bad'], 'bad.pdf', { type: 'application/pdf' }))
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+
+    expect(await screen.findByText(/could not read file/i)).toBeVisible()
+    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    expect(nextButton).toBeDisabled()
+  })
+
+  it('offers download sample actions for multiple formats', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [],
+        questions: [],
+        warnings: [],
+        suggested_name: null,
+      },
+    }
+    const downloadSpy = vi.fn().mockResolvedValue({
+      blob: new Blob(['example']),
+      filename: 'evaluation-template-example.csv',
+    })
+    const createUrlSpy = vi.spyOn(window.URL, 'createObjectURL').mockReturnValue('blob:example')
+    const revokeSpy = vi.spyOn(window.URL, 'revokeObjectURL').mockImplementation(() => {})
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview: vi.fn().mockResolvedValue(previewResponse),
+      onDownloadExample: downloadSpy,
+    })
+
+    const downloadTrigger = await screen.findByRole('button', { name: /download sample/i })
+    await user.click(downloadTrigger)
+    const csvOption = await screen.findByRole('menuitem', { name: /download csv sample/i })
+    await user.click(csvOption)
+
+    await waitFor(() => {
+      expect(downloadSpy).toHaveBeenCalledWith('csv')
+      expect(createUrlSpy).toHaveBeenCalled()
+    })
+    createUrlSpy.mockRestore()
+    revokeSpy.mockRestore()
+  })
+
+  it('renders the example layout dialog with shared components', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [],
+        questions: [],
+        warnings: [],
+        suggested_name: null,
+      },
+    }
+    const examplePreview = {
+      criteria: [
+        {
+          id: 1,
+          title: 'Example Criterion',
+          description: 'Shows how Likert sections render.',
+          weight_pct: 40,
+          order_index: 0,
+        },
+      ],
+      questions: [
+        {
+          id: 10,
+          criterion_id: 1,
+          type: 'likert' as const,
+          prompt: 'How clear were the lectures?',
+          placeholder: null,
+          is_required: true,
+          order_index: 0,
+        },
+        {
+          id: 11,
+          criterion_id: null,
+          type: 'open_ended' as const,
+          prompt: 'Share improvement ideas',
+          placeholder: 'Optional suggestions',
+          is_required: false,
+          order_index: 1,
+        },
+      ],
+      warnings: [],
+      suggested_name: 'Example evaluation template',
+    }
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview: vi.fn().mockResolvedValue(previewResponse),
+      onFetchExamplePreview: vi.fn().mockResolvedValue(examplePreview),
+    })
+
+    const viewExampleButton = await screen.findByRole('button', { name: /view example layout/i })
+    await user.click(viewExampleButton)
+
+    expect(await screen.findByText(/Example Criterion/)).toBeInTheDocument()
+    expect(screen.getByText(/Share improvement ideas/)).toBeInTheDocument()
+  })
+})
 
 describe('TemplateWizard question step validation', () => {
   it('disables Next when any criterion has fewer than three Likert questions', async () => {
@@ -348,4 +661,12 @@ describe('TemplateWizard backend validation handling', () => {
       screen.getByText(/Criterion "Instruction Clarity" requires additional rating questions./i),
     ).toBeInTheDocument()
   })
+})
+beforeAll(() => {
+  if (!window.URL.createObjectURL) {
+    window.URL.createObjectURL = vi.fn(() => 'blob:example') as typeof window.URL.createObjectURL
+  }
+  if (!window.URL.revokeObjectURL) {
+    window.URL.revokeObjectURL = vi.fn() as typeof window.URL.revokeObjectURL
+  }
 })

@@ -320,8 +320,6 @@ class EvaluationPeriod(Base):
         SQLBigInt,
         ForeignKey('modalities.id', ondelete='RESTRICT'),
         nullable=False,
-        default=2,
-        server_default='2',
     )
     assignments: Mapped[list[EvaluationPeriodTemplate]] = relationship(
         back_populates='period',

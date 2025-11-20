@@ -15,6 +15,7 @@ import {
   useEvaluationTemplates,
   useTemplateDetail,
   useTemplateExportMutation,
+  useTemplateImportMutations,
 } from '@/hooks/useEvaluationTemplates'
 import { cn } from '@/lib/utils'
 import {
@@ -37,7 +38,7 @@ type TemplateFiltersSearch = {
   view?: string
   templateStatus?: TemplateStatusFilter
   templateSearch?: string
-  templateMode?: 'create' | 'edit'
+  templateMode?: 'create' | 'edit' | 'import'
   templateId?: string
 }
 
@@ -65,7 +66,9 @@ export default function TemplatesPage() {
     typeof searchState.templateSearch === 'string' ? searchState.templateSearch : ''
   const sourceView = typeof searchState.view === 'string' ? searchState.view : 'evaluation_form'
   const templateMode =
-    searchState.templateMode === 'create' || searchState.templateMode === 'edit'
+    searchState.templateMode === 'create' ||
+    searchState.templateMode === 'edit' ||
+    searchState.templateMode === 'import'
       ? searchState.templateMode
       : undefined
   const templateIdParam =
@@ -97,6 +100,7 @@ export default function TemplatesPage() {
     isArchiving,
     isUnarchiving,
   } = useEvaluationTemplates(queryParams)
+  const importMutations = useTemplateImportMutations()
   const exportMutation = useTemplateExportMutation()
   const previewDetail = useTemplateDetail(isWizard ? null : previewTemplateId)
   const archiveDetail = useTemplateDetail(isWizard ? null : archiveTemplateId)
@@ -173,6 +177,16 @@ export default function TemplatesPage() {
     }))
   }
 
+  function openImportWizard() {
+    setSearch((prev) => ({
+      ...prev,
+      templateMode: 'import',
+      templateId: undefined,
+      templateStatus: statusFilter,
+      templateSearch: searchTerm || undefined,
+    }))
+  }
+
   function openEditWizard(templateId: number) {
     setSearch((prev) => ({
       ...prev,
@@ -201,6 +215,8 @@ export default function TemplatesPage() {
         throw new Error('Template ID missing for edit mode')
       }
       detail = await updateTemplate({ templateId: editingTemplateId, payload })
+    } else if (templateMode === 'import') {
+      detail = await importMutations.importConfirm(payload)
     } else {
       detail = await createTemplate(payload)
     }
@@ -254,8 +270,24 @@ export default function TemplatesPage() {
       <TemplateWizardPage
         mode={templateMode}
         templateId={templateMode === 'edit' ? editingTemplateId : null}
-        isSubmitting={isSaving}
+        isSubmitting={templateMode === 'import' ? importMutations.isImporting : isSaving}
+        isImporting={templateMode === 'import' ? importMutations.isImporting : false}
         onSubmit={handleWizardSubmit}
+        onImportPreview={templateMode === 'import' ? importMutations.importPreview : undefined}
+        onDownloadExample={
+          templateMode === 'import'
+            ? (format) => importMutations.downloadExample({ format })
+            : undefined
+        }
+        onFetchExamplePreview={
+          templateMode === 'import' ? importMutations.fetchExamplePreview : undefined
+        }
+        isDownloadingExample={
+          templateMode === 'import' ? importMutations.isDownloadingExample : false
+        }
+        isFetchingExamplePreview={
+          templateMode === 'import' ? importMutations.isFetchingExamplePreview : false
+        }
         onCancel={handleWizardCancel}
         lastSubmittedTemplate={lastSubmittedTemplate}
       />
@@ -279,6 +311,9 @@ export default function TemplatesPage() {
             placeholder="Search by name or code"
             className="w-64"
           />
+          <Button variant="outline" onClick={openImportWizard}>
+            Import form
+          </Button>
           <Button onClick={openCreateWizard}>Create template</Button>
         </div>
       </div>

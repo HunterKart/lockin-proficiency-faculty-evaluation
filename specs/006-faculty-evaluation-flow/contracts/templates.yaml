@@ -134,6 +134,121 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/evaluations/templates/import/preview:
+    post:
+      summary: Upload a template file and return a normalized preview
+      tags: [Evaluation Templates]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, intended_evaluator, likert_scale]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: One of XLSX, CSV, DOCX, PDF.
+                intended_evaluator:
+                  type: string
+                  enum: [student, department_head, shared]
+                likert_scale:
+                  type: string
+                  enum: [4_point,5_point,7_point]
+                column_mapping:
+                  type: string
+                  description: JSON object mapping headers to canonical fields; used for CSV/XLSX.
+                template_name:
+                  type: string
+                  nullable: true
+                  maxLength: 255
+      responses:
+        "200":
+          description: Parsed preview with normalized criteria/questions and warnings.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TemplateImportPreview"
+        "400":
+          description: Unsupported type or parse error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: File exceeds allowed size or row limits.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/evaluations/templates/import/confirm:
+    post:
+      summary: Confirm an imported template preview and persist as draft or active
+      tags: [Evaluation Templates]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/TemplateDraftInput"
+                - type: object
+                  properties:
+                    source:
+                      type: string
+                      enum: [import]
+                      default: import
+                    intent:
+                      type: string
+                      enum: [activate, save_draft]
+                      default: activate
+      responses:
+        "201":
+          description: Imported template saved (draft or active depending on validation).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "400":
+          description: Preview payload is invalid or contained blocking parse errors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/evaluations/templates/{templateId}/export:
+    get:
+      summary: Export a template to XLSX/CSV/DOCX/PDF
+      tags: [Evaluation Templates]
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+        - in: query
+          name: fmt
+          schema:
+            type: string
+            enum: [xlsx, csv, docx, pdf]
+          description: Export format; defaults to xlsx.
+      responses:
+        "200":
+          description: Streamed file response.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Unsupported format or missing export dependency.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   parameters:
     TemplateId:
@@ -333,6 +448,59 @@ components:
                 default: true
               order_index:
                 type: integer
+    TemplateImportPreview:
+      type: object
+      required: [criteria, questions, warnings]
+      properties:
+        criteria:
+          type: array
+          items:
+            type: object
+            required: [title, weight_pct, order_index]
+            properties:
+              id:
+                type: integer
+                nullable: true
+              title:
+                type: string
+              description:
+                type: string
+                nullable: true
+              weight_pct:
+                type: number
+              order_index:
+                type: integer
+        questions:
+          type: array
+          items:
+            type: object
+            required: [type, prompt, order_index]
+            properties:
+              id:
+                type: integer
+                nullable: true
+              criterion_id:
+                type: integer
+                nullable: true
+              type:
+                type: string
+                enum: [likert, open_ended]
+              prompt:
+                type: string
+              placeholder:
+                type: string
+                nullable: true
+              is_required:
+                type: boolean
+              order_index:
+                type: integer
+        warnings:
+          type: array
+          items:
+            type: string
+        suggested_name:
+          type: string
+          nullable: true
     ErrorResponse:
       type: object
       required: [error, requestId]

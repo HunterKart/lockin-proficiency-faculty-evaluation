@@ -3,15 +3,34 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from 'react'
 
-import type { TemplateDetail, TemplateUpsertPayload } from '@/api/evaluations/templates'
+import type {
+  IntendedEvaluator,
+  LikertScale,
+  TemplateCriterionInput,
+  TemplateDetail,
+  TemplateExampleDownloadResult,
+  TemplateExportFormat,
+  TemplateImportPreview,
+  TemplateImportPreviewResponse,
+  TemplateQuestionInput,
+  TemplateUpsertPayload,
+} from '@/api/evaluations/templates'
+import { Dropzone } from '@/components/form/Dropzone'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -25,6 +44,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { EvaluationLikertQuestion, EvaluationOpenQuestion } from '@/features/evaluations/components'
+import { logger } from '@/lib/logger'
+import { toast } from 'sonner'
 
 const MIN_CRITERIA = 1
 const MAX_CRITERIA = 10
@@ -32,6 +53,14 @@ const WEIGHT_TOLERANCE = 0.01
 const MIN_LIKERT_QUESTIONS = 3
 const MAX_LIKERT_QUESTIONS = 20
 const MAX_OPEN_ENDED = 3
+const EXAMPLE_LIKERT_SCALE: LikertScale = '5_point'
+const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
+const EXAMPLE_FORMATS: Array<{ value: TemplateExportFormat; label: string }> = [
+  { value: 'xlsx', label: 'Download XLSX sample' },
+  { value: 'csv', label: 'Download CSV sample' },
+  { value: 'docx', label: 'Download DOCX sample' },
+  { value: 'pdf', label: 'Download PDF sample' },
+]
 
 type DraftCriterion = {
   key: string
@@ -65,7 +94,23 @@ type WizardSnapshotInput = {
   questions: DraftQuestion[]
 }
 
-const STEPS = ['Details', 'Criteria', 'Questions', 'Review'] as const
+type TemplateImportPreviewParams = {
+  file: File
+  intended_evaluator: IntendedEvaluator
+  likert_scale: LikertScale
+  column_mapping?: Record<string, string>
+  template_name?: string | null
+}
+
+const CANONICAL_MAPPING_FIELDS: { key: string; label: string }[] = [
+  { key: 'criterion_label', label: 'Criterion label' },
+  { key: 'weight_pct', label: 'Weight %' },
+  { key: 'question_text', label: 'Question prompt' },
+  { key: 'type', label: 'Question type' },
+  { key: 'is_required', label: 'Required flag' },
+  { key: 'placeholder', label: 'Placeholder' },
+]
+
 type WizardIntent = 'activate' | 'save_draft'
 
 type ApiErrorResponse = {
@@ -174,12 +219,20 @@ function mapDetailToDraftQuestions(detail: TemplateDetail): DraftQuestion[] {
 }
 
 export type TemplateWizardProps = {
-  mode?: 'create' | 'edit'
+  mode?: 'create' | 'edit' | 'import'
   initialTemplate?: TemplateDetail | null
   isSubmitting?: boolean
+  isImporting?: boolean
   onSubmit: (
     payload: TemplateUpsertPayload,
   ) => Promise<TemplateDetail | void> | TemplateDetail | void
+  onImportPreview?: (params: TemplateImportPreviewParams) => Promise<TemplateImportPreviewResponse>
+  onDownloadExample?: (
+    format?: TemplateExportFormat,
+  ) => Promise<TemplateExampleDownloadResult | void | undefined>
+  onFetchExamplePreview?: () => Promise<TemplateImportPreview | void | undefined>
+  isDownloadingExample?: boolean
+  isFetchingExamplePreview?: boolean
   onCancel: () => void
 }
 
@@ -215,9 +268,29 @@ function serializeWizardState(input: WizardSnapshotInput): string {
 
 export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardProps>(
   function TemplateWizard(
-    { mode = 'create', initialTemplate, isSubmitting = false, onSubmit, onCancel },
+    {
+      mode = 'create',
+      initialTemplate,
+      isSubmitting = false,
+      isImporting = false,
+      onSubmit,
+      onImportPreview,
+      onDownloadExample,
+      onFetchExamplePreview,
+      isDownloadingExample = false,
+      isFetchingExamplePreview = false,
+      onCancel,
+    },
     forwardedRef,
   ) {
+    const isImportMode = mode === 'import'
+    const steps = useMemo(
+      () =>
+        isImportMode
+          ? ['Upload', 'Criteria', 'Questions', 'Review']
+          : ['Details', 'Criteria', 'Questions', 'Review'],
+      [isImportMode],
+    )
     const [stepIndex, setStepIndex] = useState(0)
     const [name, setName] = useState('')
     const [intendedEvaluator, setIntendedEvaluator] = useState<
@@ -228,6 +301,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [questions, setQuestions] = useState<DraftQuestion[]>(() =>
       createDefaultQuestions(createDefaultCriteria()),
     )
+    const [importFile, setImportFile] = useState<File | null>(null)
+    const [columnMapping, setColumnMapping] = useState<Record<string, string>>({})
+    const [importWarnings, setImportWarnings] = useState<string[]>([])
+    const [hasGeneratedPreview, setHasGeneratedPreview] = useState(false)
+    const [acknowledgeWarnings, setAcknowledgeWarnings] = useState(false)
+    const [importError, setImportError] = useState<string | null>(null)
+    const [isPreviewing, setIsPreviewing] = useState(false)
     const [formError, setFormError] = useState<string | null>(null)
     const [criterionRemovalTarget, setCriterionRemovalTarget] =
       useState<CriterionRemovalTarget | null>(null)
@@ -238,6 +318,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [unsavedPromptOpen, setUnsavedPromptOpen] = useState(false)
     const [isSavingDraftToExit, setIsSavingDraftToExit] = useState(false)
     const baselineSnapshotRef = useRef<string>('')
+    const [examplePreview, setExamplePreview] = useState<TemplateImportPreview | null>(null)
+    const [exampleDialogOpen, setExampleDialogOpen] = useState(false)
+    const [examplePreviewError, setExamplePreviewError] = useState<string | null>(null)
+    const importErrorId = useId()
+    const importWarningListId = useId()
+    const reviewWarningListId = useId()
 
     useEffect(() => {
       if (initialTemplate) {
@@ -256,6 +342,31 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           likertScale: initialTemplate.likert_scale,
           criteria: detailCriteria,
           questions: detailQuestions,
+        })
+        setHasUnsavedChanges(false)
+        return
+      }
+
+      if (mode === 'import') {
+        setName('')
+        setIntendedEvaluator('student')
+        setLikertScale('5_point')
+        setCriteria([])
+        setQuestions([])
+        setStepIndex(0)
+        setFormError(null)
+        setImportWarnings([])
+        setImportFile(null)
+        setColumnMapping({})
+        setHasGeneratedPreview(false)
+        setAcknowledgeWarnings(false)
+        setImportError(null)
+        baselineSnapshotRef.current = serializeWizardState({
+          name: '',
+          intendedEvaluator: 'student',
+          likertScale: '5_point',
+          criteria: [],
+          questions: [],
         })
         setHasUnsavedChanges(false)
         return
@@ -309,6 +420,118 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       })
       return map
     }, [criteria, questions])
+
+    const exampleLikertGroups = useMemo(() => {
+      if (!examplePreview) return []
+      const generalCriterion: TemplateCriterionInput = {
+        id: -9999,
+        title: 'General',
+        description: null,
+        weight_pct: 0,
+        order_index: 9999,
+      }
+      const map = new Map<
+        number | null,
+        { criterion: TemplateCriterionInput; questions: TemplateQuestionInput[] }
+      >()
+      for (const criterion of [...examplePreview.criteria].sort(
+        (a, b) => a.order_index - b.order_index,
+      )) {
+        const key = typeof criterion.id === 'number' ? criterion.id : criterion.order_index
+        map.set(key, { criterion, questions: [] })
+      }
+      map.set(null, { criterion: generalCriterion, questions: [] })
+      examplePreview.questions
+        .filter((question) => question.type === 'likert')
+        .forEach((question) => {
+          const key = typeof question.criterion_id === 'number' ? question.criterion_id : null
+          const group = map.get(key)
+          if (group) {
+            group.questions.push(question)
+          } else {
+            map.get(null)?.questions.push(question)
+          }
+        })
+      return Array.from(map.values()).filter((group) => group.questions.length > 0)
+    }, [examplePreview])
+
+    const exampleOpenQuestions = useMemo(
+      () => (examplePreview?.questions ?? []).filter((question) => question.type === 'open_ended'),
+      [examplePreview],
+    )
+
+    const handleDownloadExampleFile = useCallback(
+      async (format: TemplateExportFormat) => {
+        if (!onDownloadExample) {
+          toast.error('Sample download is unavailable right now. Please try again later.')
+          return
+        }
+        try {
+          const result = await onDownloadExample(format)
+          if (!result) {
+            throw new Error('No file returned from example download.')
+          }
+          triggerBlobDownload(result.blob, result.filename)
+          toast.success(`Downloaded ${format.toUpperCase()} example.`)
+        } catch (error) {
+          toast.error('Unable to download the example file. Please try again.')
+          logger.error({ error, context: 'TemplateWizard:downloadExample' })
+        }
+      },
+      [onDownloadExample],
+    )
+
+    const handleOpenExampleDialog = useCallback(async () => {
+      setExampleDialogOpen(true)
+      if (examplePreview) {
+        setExamplePreviewError(null)
+        return
+      }
+      if (!onFetchExamplePreview) {
+        setExamplePreviewError('Example preview is unavailable. Download the sample file instead.')
+        return
+      }
+      setExamplePreviewError(null)
+      try {
+        const preview = await onFetchExamplePreview()
+        if (preview) {
+          setExamplePreview(preview)
+        }
+      } catch (error) {
+        setExamplePreviewError(
+          'Unable to load the example layout. Download the sample file instead.',
+        )
+        logger.error({ error, context: 'TemplateWizard:viewExample' })
+      }
+    }, [examplePreview, onFetchExamplePreview])
+
+    const markPreviewStale = useCallback(() => {
+      setHasGeneratedPreview(false)
+      setImportWarnings([])
+      setAcknowledgeWarnings(false)
+    }, [])
+
+    const handleImportFileSelection = useCallback(
+      (files: File[]) => {
+        if (!files.length) return
+        const [file] = files
+        const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
+        if (!['csv', 'xlsx', 'docx', 'pdf'].includes(extension)) {
+          setImportFile(null)
+          setImportError('Unsupported file type. Upload XLSX, CSV, DOCX, or PDF files.')
+          return
+        }
+        if (file.size > MAX_IMPORT_FILE_BYTES) {
+          setImportFile(null)
+          setImportError('File too large. Maximum allowed size is 5 MB.')
+          return
+        }
+        setImportFile(file)
+        setImportError(null)
+        markPreviewStale()
+      },
+      [markPreviewStale],
+    )
 
     const openEndedQuestions = useMemo(
       () => questions.filter((question) => question.type === 'open_ended'),
@@ -450,8 +673,113 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setQuestions((prev) => prev.filter((question) => question.key !== questionKey))
     }
 
+    const fileExtension = useMemo(() => {
+      if (!importFile?.name) return ''
+      const parts = importFile.name.split('.')
+      return parts[parts.length - 1]?.toLowerCase() ?? ''
+    }, [importFile])
+
+    const showColumnMapping = isImportMode && ['csv', 'xlsx', 'xls'].includes(fileExtension)
+
+    function buildColumnMappingPayload() {
+      const entries = Object.entries(columnMapping)
+        .map(([canonical, header]) => [header.trim(), canonical] as const)
+        .filter(([header]) => Boolean(header))
+      return Object.fromEntries(entries)
+    }
+
+    function mapPreviewToDrafts(preview: TemplateImportPreviewResponse['data']) {
+      const mappedCriteria = preview.criteria.map((criterion, index) => {
+        const keySuffix =
+          typeof criterion.id === 'number' ? criterion.id : `${criterion.order_index}-${index}`
+        return {
+          key: `import-criterion-${keySuffix}`,
+          id: criterion.id ?? undefined,
+          title: criterion.title,
+          description: criterion.description ?? '',
+          weight: criterion.weight_pct,
+        }
+      })
+      const criterionKeyById = new Map<number, string>()
+      mappedCriteria.forEach((criterion) => {
+        if (typeof criterion.id === 'number') {
+          criterionKeyById.set(criterion.id, criterion.key)
+        }
+      })
+      const mappedQuestions = preview.questions.map((question, index) => ({
+        key: `import-question-${question.id ?? index}`,
+        id: question.id ?? undefined,
+        criterionKey:
+          question.criterion_id != null
+            ? (criterionKeyById.get(question.criterion_id) ?? null)
+            : null,
+        type: question.type,
+        prompt: question.prompt,
+        placeholder: question.placeholder ?? '',
+        isRequired: question.is_required,
+      }))
+      return { mappedCriteria, mappedQuestions }
+    }
+
+    async function handleGeneratePreview() {
+      if (!onImportPreview) {
+        setImportError('Import preview is unavailable right now.')
+        return
+      }
+      if (!importFile) {
+        setImportError('Choose a file to import before generating a preview.')
+        return
+      }
+      setImportError(null)
+      setFormError(null)
+      setServerCriteriaErrors([])
+      setServerQuestionErrors([])
+      setActivationBlockers([])
+      setIsPreviewing(true)
+      try {
+        const mappingPayload = showColumnMapping ? buildColumnMappingPayload() : {}
+        const nextName = name.trim() || null
+        const response = await onImportPreview({
+          file: importFile,
+          intended_evaluator: intendedEvaluator,
+          likert_scale: likertScale,
+          column_mapping: mappingPayload,
+          template_name: nextName,
+        })
+        const preview = response.data
+        const { mappedCriteria, mappedQuestions } = mapPreviewToDrafts(preview)
+        const resolvedName = name.trim() || preview.suggested_name || ''
+        setName(resolvedName)
+        setCriteria(mappedCriteria)
+        setQuestions(mappedQuestions)
+        setImportWarnings(preview.warnings ?? [])
+        setHasGeneratedPreview(true)
+        setAcknowledgeWarnings(false)
+        setStepIndex(1)
+        baselineSnapshotRef.current = serializeWizardState({
+          name: resolvedName,
+          intendedEvaluator,
+          likertScale,
+          criteria: mappedCriteria,
+          questions: mappedQuestions,
+        })
+        setHasUnsavedChanges(false)
+      } catch (error) {
+        if (isAxiosError<ApiErrorResponse>(error)) {
+          const apiError = error.response?.data?.error
+          if (apiError?.message) {
+            setImportError(apiError.message)
+            return
+          }
+        }
+        setImportError('Failed to generate a preview. Please check the file and try again.')
+      } finally {
+        setIsPreviewing(false)
+      }
+    }
+
     function goToNextStep() {
-      setStepIndex((prev) => Math.min(prev + 1, STEPS.length - 1))
+      setStepIndex((prev) => Math.min(prev + 1, steps.length - 1))
     }
 
     function goToPreviousStep() {
@@ -485,6 +813,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const combinedCriteriaErrors = [...serverCriteriaErrors, ...criteriaStepErrors]
 
     const canProceedFromDetails = Boolean(name.trim())
+    const canProceedFromFirstStep = isImportMode ? hasGeneratedPreview : canProceedFromDetails
     const canProceedFromCriteria = criteriaStepErrors.length === 0
     const hasDanglingLikertRefs = questions.some(
       (question) =>
@@ -559,6 +888,16 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         if (intent !== 'activate') {
           setActivationBlockers([])
         }
+        if (
+          isImportMode &&
+          intent === 'activate' &&
+          importWarnings.length > 0 &&
+          !acknowledgeWarnings
+        ) {
+          setFormError('Review and acknowledge the import warnings before activating.')
+          setStepIndex(3)
+          return false
+        }
         const payload = buildPayload(intent)
         const snapshotAtSubmit = currentSnapshot
         const result = await onSubmit(payload)
@@ -631,7 +970,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       [handleAttemptExit],
     )
 
-    const currentStep = STEPS[stepIndex]
+    const currentStep = steps[stepIndex]
     const showPromptErrors = stepIndex === 2
     const showCriteriaDraftAction = stepIndex === 1
     const showQuestionsDraftAction = stepIndex === 2
@@ -651,19 +990,30 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-sm uppercase tracking-wide text-muted-foreground">
-                Step {stepIndex + 1} of {STEPS.length}
+                Step {stepIndex + 1} of {steps.length}
               </p>
               <h2 className="text-2xl font-semibold">
-                {mode === 'create' ? 'Create evaluation template' : 'Edit template'} — {currentStep}
+                {mode === 'create'
+                  ? 'Create evaluation template'
+                  : mode === 'import'
+                    ? 'Import evaluation template'
+                    : 'Edit template'}{' '}
+                — {currentStep}
               </h2>
               <p className="text-sm text-muted-foreground">
-                Complete each section and use Preview to confirm before saving.
+                {isImportMode
+                  ? 'Upload a file to generate a preview, then adjust criteria and questions before saving.'
+                  : 'Complete each section and use Preview to confirm before saving.'}
               </p>
             </div>
           </div>
 
           {formError ? (
-            <div className="mt-4 rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="mt-4 rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive"
+            >
               {formError}
             </div>
           ) : null}
@@ -671,46 +1021,255 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           <div className="mt-6 space-y-6">
             {stepIndex === 0 && (
               <section className="space-y-4">
-                <div>
-                  <Label htmlFor="template-name">Template name</Label>
-                  <Input
-                    id="template-name"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder="e.g., Student Faculty Evaluation"
-                    className="mt-2"
-                  />
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <Label htmlFor="intended-evaluator">Intended evaluator</Label>
-                    <select
-                      id="intended-evaluator"
-                      className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                      value={intendedEvaluator}
-                      onChange={(event) =>
-                        setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
-                      }
-                    >
-                      <option value="student">Students</option>
-                      <option value="department_head">Department Heads</option>
-                      <option value="shared">Shared</option>
-                    </select>
-                  </div>
-                  <div>
-                    <Label htmlFor="likert-scale">Likert scale</Label>
-                    <select
-                      id="likert-scale"
-                      className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                      value={likertScale}
-                      onChange={(event) => setLikertScale(event.target.value as typeof likertScale)}
-                    >
-                      <option value="4_point">4-point</option>
-                      <option value="5_point">5-point</option>
-                      <option value="7_point">7-point</option>
-                    </select>
-                  </div>
-                </div>
+                {isImportMode ? (
+                  <>
+                    <div className="space-y-2">
+                      <Dropzone
+                        id="template-upload"
+                        accept=".xlsx,.csv,.docx,.pdf"
+                        multiple={false}
+                        disabled={isImporting || isPreviewing}
+                        onFiles={handleImportFileSelection}
+                        label="Upload a form file"
+                        description="XLSX/CSV/DOCX/PDF up to 5 MB; map columns when needed."
+                        headline="Drag your template file here or click to browse"
+                        formatsHint="XLSX, CSV, DOCX, PDF"
+                      />
+                      {importFile ? (
+                        <p className="text-xs text-muted-foreground">
+                          Selected file:{' '}
+                          <span className="font-medium text-foreground">{importFile.name}</span>
+                        </p>
+                      ) : null}
+                      {importError ? (
+                        <p
+                          id={importErrorId}
+                          role="alert"
+                          className="text-xs text-destructive"
+                          aria-live="assertive"
+                        >
+                          {importError}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="template-name">Template name</Label>
+                        <Input
+                          id="template-name"
+                          value={name}
+                          onChange={(event) => setName(event.target.value)}
+                          placeholder="e.g., Student Faculty Evaluation"
+                          className="mt-2"
+                        />
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <Label htmlFor="intended-evaluator">Intended evaluator</Label>
+                          <select
+                            id="intended-evaluator"
+                            className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                            value={intendedEvaluator}
+                            onChange={(event) =>
+                              setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
+                            }
+                          >
+                            <option value="student">Students</option>
+                            <option value="department_head">Department Heads</option>
+                            <option value="shared">Shared</option>
+                          </select>
+                        </div>
+                        <div>
+                          <Label htmlFor="likert-scale">Likert scale</Label>
+                          <select
+                            id="likert-scale"
+                            className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                            value={likertScale}
+                            onChange={(event) =>
+                              setLikertScale(event.target.value as typeof likertScale)
+                            }
+                          >
+                            <option value="4_point">4-point</option>
+                            <option value="5_point">5-point</option>
+                            <option value="7_point">7-point</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                    {showColumnMapping ? (
+                      <div className="rounded-lg border p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-semibold">Column mapping (optional)</h3>
+                            <p className="text-xs text-muted-foreground">
+                              Map headers from your CSV/XLSX to the expected fields so parsing
+                              succeeds.
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              markPreviewStale()
+                              setColumnMapping({})
+                            }}
+                          >
+                            Reset
+                          </Button>
+                        </div>
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                          {CANONICAL_MAPPING_FIELDS.map((field) => (
+                            <div key={field.key} className="space-y-1">
+                              <Label htmlFor={`mapping-${field.key}`} className="text-xs">
+                                {field.label} header
+                              </Label>
+                              <Input
+                                id={`mapping-${field.key}`}
+                                value={columnMapping[field.key] ?? ''}
+                                onChange={(event) => {
+                                  markPreviewStale()
+                                  setColumnMapping((prev) => ({
+                                    ...prev,
+                                    [field.key]: event.target.value,
+                                  }))
+                                }}
+                                placeholder="Exact header in your file"
+                                className="mt-1"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button
+                        type="button"
+                        onClick={handleGeneratePreview}
+                        disabled={isPreviewing || isImporting || !importFile}
+                      >
+                        {isPreviewing || isImporting ? 'Generating preview…' : 'Generate preview'}
+                      </Button>
+                      <p className="text-sm text-muted-foreground">
+                        {hasGeneratedPreview
+                          ? 'Preview ready — continue to adjust criteria and questions.'
+                          : 'Generate a preview to review and edit the parsed template.'}
+                      </p>
+                    </div>
+                    {importWarnings.length > 0 ? (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        id={importWarningListId}
+                        className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                      >
+                        <p className="font-medium">Warnings detected in the preview</p>
+                        <ul className="mt-2 list-disc space-y-1 pl-5">
+                          {importWarnings.map((warning) => (
+                            <li key={warning}>{warning}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    <div className="rounded-lg border border-dashed border-border/70 p-4">
+                      <div className="space-y-2">
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">
+                            Need a starting point?
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Download a sample file or view the example layout before uploading.
+                            Imports remain flexible—use column mapping and the preview editor to
+                            adapt your own documents.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={!onDownloadExample || isDownloadingExample}
+                              >
+                                {isDownloadingExample ? 'Downloading…' : 'Download sample'}
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start">
+                              {EXAMPLE_FORMATS.map((format) => (
+                                <DropdownMenuItem
+                                  key={format.value}
+                                  onSelect={(event) => {
+                                    event.preventDefault()
+                                    void handleDownloadExampleFile(format.value)
+                                  }}
+                                >
+                                  {format.label}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleOpenExampleDialog()}
+                            disabled={isFetchingExamplePreview && !examplePreview}
+                          >
+                            {isFetchingExamplePreview && !examplePreview
+                              ? 'Loading example…'
+                              : 'View example layout'}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <Label htmlFor="template-name">Template name</Label>
+                      <Input
+                        id="template-name"
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        placeholder="e.g., Student Faculty Evaluation"
+                        className="mt-2"
+                      />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="intended-evaluator">Intended evaluator</Label>
+                        <select
+                          id="intended-evaluator"
+                          className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          value={intendedEvaluator}
+                          onChange={(event) =>
+                            setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
+                          }
+                        >
+                          <option value="student">Students</option>
+                          <option value="department_head">Department Heads</option>
+                          <option value="shared">Shared</option>
+                        </select>
+                      </div>
+                      <div>
+                        <Label htmlFor="likert-scale">Likert scale</Label>
+                        <select
+                          id="likert-scale"
+                          className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          value={likertScale}
+                          onChange={(event) =>
+                            setLikertScale(event.target.value as typeof likertScale)
+                          }
+                        >
+                          <option value="4_point">4-point</option>
+                          <option value="5_point">5-point</option>
+                          <option value="7_point">7-point</option>
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                )}
               </section>
             )}
 
@@ -1005,7 +1564,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             {stepIndex === 3 && (
               <section className="space-y-6 text-sm">
                 {activationBlockers.length > 0 ? (
-                  <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-900">
+                  <div
+                    role="status"
+                    aria-live="assertive"
+                    className="rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-900"
+                  >
                     <p className="font-medium">
                       Template saved as Draft. Resolve these items to activate:
                     </p>
@@ -1014,6 +1577,43 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <li key={blocker}>{blocker}</li>
                       ))}
                     </ul>
+                  </div>
+                ) : null}
+                {isImportMode && importWarnings.length > 0 ? (
+                  <div
+                    role="group"
+                    aria-labelledby="import-warnings-heading"
+                    aria-describedby={reviewWarningListId}
+                    className="space-y-3 rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-900"
+                  >
+                    <div>
+                      <p id="import-warnings-heading" className="font-medium">
+                        Import warnings
+                      </p>
+                      <ul
+                        id={reviewWarningListId}
+                        className="mt-2 list-disc space-y-1 pl-5"
+                        aria-live="polite"
+                      >
+                        {importWarnings.map((warning) => (
+                          <li key={warning}>{warning}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id="acknowledge-warnings"
+                        checked={acknowledgeWarnings}
+                        onChange={(event) => setAcknowledgeWarnings(event.target.checked)}
+                        aria-describedby={reviewWarningListId}
+                      />
+                      <Label
+                        htmlFor="acknowledge-warnings"
+                        className="text-xs font-medium text-amber-900"
+                      >
+                        I have reviewed these warnings and accept the imported structure.
+                      </Label>
+                    </div>
                   </div>
                 ) : null}
                 <div className="rounded-lg border p-4">
@@ -1119,19 +1719,19 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={!canSaveDraft || isSubmitting || isSavingDraftToExit}
+                  disabled={!canSaveDraft || isSubmitting || isImporting || isSavingDraftToExit}
                   onClick={() => handleSubmit('save_draft')}
                 >
                   Save as draft
                 </Button>
               ) : null}
-              {stepIndex < STEPS.length - 1 ? (
+              {stepIndex < steps.length - 1 ? (
                 <Button
                   onClick={goToNextStep}
                   type="button"
                   disabled={
                     stepIndex === 0
-                      ? !canProceedFromDetails
+                      ? !canProceedFromFirstStep || isPreviewing || isImporting
                       : stepIndex === 1
                         ? !canProceedFromCriteria
                         : stepIndex === 2
@@ -1145,13 +1745,20 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 <Button
                   type="button"
                   onClick={() => handleSubmit('activate')}
-                  disabled={isSubmitting || isSavingDraftToExit}
+                  disabled={
+                    isSubmitting ||
+                    isImporting ||
+                    isSavingDraftToExit ||
+                    (isImportMode && importWarnings.length > 0 && !acknowledgeWarnings)
+                  }
                 >
                   {isSubmitting
                     ? 'Saving…'
                     : mode === 'create'
                       ? 'Save template'
-                      : 'Update template'}
+                      : mode === 'import'
+                        ? 'Import template'
+                        : 'Update template'}
                 </Button>
               )}
             </div>
@@ -1197,6 +1804,70 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 Delete criterion
               </Button>
             </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <Dialog open={exampleDialogOpen} onOpenChange={setExampleDialogOpen}>
+          <DialogContent className="max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>Example template layout</DialogTitle>
+              <DialogDescription>
+                This preview shows how the downloadable sample renders in the evaluator experience.
+              </DialogDescription>
+            </DialogHeader>
+            {isFetchingExamplePreview && !examplePreview ? (
+              <p className="text-sm text-muted-foreground">Loading example layout…</p>
+            ) : examplePreviewError ? (
+              <p className="text-sm text-destructive">{examplePreviewError}</p>
+            ) : examplePreview ? (
+              <div className="max-h-[60vh] space-y-6 overflow-y-auto pr-2">
+                {exampleLikertGroups.map((group) => (
+                  <div
+                    key={group.criterion.id ?? group.criterion.order_index}
+                    className="space-y-3"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold text-foreground">
+                        {group.criterion.title}
+                      </p>
+                      {group.criterion.description ? (
+                        <p className="text-xs text-muted-foreground">
+                          {group.criterion.description}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="space-y-4">
+                      {group.questions.map((question) => (
+                        <EvaluationLikertQuestion
+                          key={question.id}
+                          prompt={question.prompt}
+                          likertScale={EXAMPLE_LIKERT_SCALE}
+                          required={question.is_required}
+                          readOnly
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                {exampleOpenQuestions.length > 0 ? (
+                  <div className="space-y-4">
+                    <p className="text-sm font-semibold text-foreground">Open-ended questions</p>
+                    {exampleOpenQuestions.map((question) => (
+                      <EvaluationOpenQuestion
+                        key={question.id}
+                        prompt={question.prompt}
+                        placeholder={question.placeholder}
+                        required={question.is_required}
+                        readOnly
+                      />
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Download the sample file to review the recommended format.
+              </p>
+            )}
           </DialogContent>
         </Dialog>
         <Dialog open={unsavedPromptOpen} onOpenChange={setUnsavedPromptOpen}>
@@ -1248,3 +1919,15 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 )
 
 TemplateWizard.displayName = 'TemplateWizard'
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = window.URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.addEventListener('click', (event) => event.preventDefault())
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  window.URL.revokeObjectURL(url)
+}

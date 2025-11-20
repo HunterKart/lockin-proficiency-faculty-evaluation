@@ -3,7 +3,7 @@ import { apiClient } from '@/api/client'
 export type EvaluatorRole = 'student' | 'department_head'
 export type PeriodState = 'scheduled' | 'active' | 'ended' | 'archived'
 export type AssignmentState = 'scheduled' | 'active' | 'released'
-export type AssessmentPeriod = 'prelim' | 'midterm' | 'final' | 'custom'
+export type AssessmentPeriod = 'midterm' | 'final'
 
 export type PeriodTemplateAssignment = {
   role: EvaluatorRole
@@ -100,6 +100,12 @@ export type TemplateUsage = {
   }>
 }
 
+export type PeriodWindowMeta = {
+  min_window_days: number
+  max_window_days: number
+  max_start_lead_days: number
+}
+
 export async function listEvaluationPeriods(params?: {
   state?: PeriodState | 'all'
 }): Promise<PeriodListResponse> {
@@ -133,5 +139,10 @@ export async function fetchTemplateUsage(templateId: number): Promise<TemplateUs
   const response = await apiClient.get<TemplateUsage>(
     `/api/v1/evaluations/templates/${templateId}/usage`,
   )
+  return response.data
+}
+
+export async function fetchEvaluationPeriodMeta(): Promise<PeriodWindowMeta> {
+  const response = await apiClient.get<PeriodWindowMeta>('/api/v1/evaluations/periods/meta')
   return response.data
 }

@@ -194,6 +194,38 @@ async def test_create_template_enforces_likert_question_ceiling(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('fmt', ['csv', 'xlsx'])
+async def test_download_import_example_returns_file(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    fmt: str,
+) -> None:
+    await login_admin(api_client, admin_context)
+    response = await api_client.get(
+        '/api/v1/evaluations/templates/import/example',
+        params={'fmt': fmt},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.headers['content-disposition'].endswith(f'.{fmt}"')
+    assert len(response.content) > 0
+
+
+@pytest.mark.asyncio
+async def test_import_example_preview_returns_structure(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    response = await api_client.get('/api/v1/evaluations/templates/import/example/preview')
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    data = payload['data']
+    assert data['suggested_name']
+    assert len(data['criteria']) >= 1
+    assert len(data['questions']) >= 1
+
+
+@pytest.mark.asyncio
 async def test_create_template_invalid_weights_returns_error(
     api_client: AsyncClient,
     admin_context: AdminContext,

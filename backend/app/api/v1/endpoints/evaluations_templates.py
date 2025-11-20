@@ -38,6 +38,7 @@ from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
 from app.services.evaluations import TemplatesService, build_evaluation_services
 from app.services.evaluations.exceptions import TemplateExportError
+from app.services.evaluations.template_examples import TemplateExampleFactory
 from app.services.evaluations.template_exporter import TemplateExporter
 from app.services.evaluations.template_importer import (
     TemplateImporter,
@@ -74,6 +75,10 @@ def get_template_importer(
 
 def get_template_exporter() -> TemplateExporter:
     return TemplateExporter()
+
+
+def get_template_example_factory() -> TemplateExampleFactory:
+    return TemplateExampleFactory()
 
 
 def _to_summary(row: TemplateSummaryRow) -> TemplateSummary:
@@ -247,6 +252,59 @@ async def import_template_preview(
             message=str(exc),
             request_id=request_id,
         )
+    return TemplateImportPreviewResponse(data=preview)
+
+
+@router.get('/import/example')
+async def download_import_example(
+    request: Request,
+    user: SessionUser,
+    fmt: Literal['csv', 'xlsx', 'docx', 'pdf'] = Query('xlsx'),
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+    exporter: TemplateExporter = Depends(get_template_exporter),  # noqa: B008
+    examples: TemplateExampleFactory = Depends(get_template_example_factory),  # noqa: B008
+) -> Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    example_template = examples.build_student_example()
+    try:
+        export_result = exporter.export_template(example_template, fmt=fmt)
+    except ValueError:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='TEMPLATE_EXPORT_FORMAT_INVALID',
+            message='Unsupported export format. Use csv, xlsx, docx, or pdf.',
+            request_id=request_id,
+        )
+    except TemplateExportError as exc:
+        return error_response(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code='TEMPLATE_EXPORT_FORMAT_UNAVAILABLE',
+            message=str(exc),
+            request_id=request_id,
+        )
+
+    response = StreamingResponse(
+        io.BytesIO(export_result.payload),
+        media_type=export_result.content_type,
+    )
+    response.headers['Content-Disposition'] = f'attachment; filename="{export_result.filename}"'
+    return response
+
+
+@router.get('/import/example/preview', response_model=TemplateImportPreviewResponse)
+async def get_import_example_preview(
+    request: Request,
+    user: SessionUser,
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+    examples: TemplateExampleFactory = Depends(get_template_example_factory),  # noqa: B008
+) -> TemplateImportPreviewResponse | Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    preview = examples.build_preview_data()
     return TemplateImportPreviewResponse(data=preview)
 
 

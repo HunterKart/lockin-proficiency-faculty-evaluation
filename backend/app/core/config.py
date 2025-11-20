@@ -130,6 +130,7 @@ class Settings(BaseSettings):
     evaluation_min_window_days: int = 3
     evaluation_max_window_days: int = 45
     evaluation_max_start_lead_days: int = 365
+    evaluation_allowed_assessment_periods: tuple[str, ...] = ('midterm', 'final')
     template_import_max_file_mb: int = 5
     template_import_max_rows: int = 1000
 
