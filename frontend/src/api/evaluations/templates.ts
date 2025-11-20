@@ -85,6 +85,23 @@ export type TemplateUpsertPayload = {
   intent?: 'activate' | 'save_draft'
 }
 
+export type TemplateImportPreview = {
+  criteria: TemplateCriterionInput[]
+  questions: TemplateQuestionInput[]
+  warnings: string[]
+  suggested_name?: string | null
+}
+
+export type TemplateImportPreviewResponse = {
+  data: TemplateImportPreview
+}
+
+export type TemplateImportConfirmPayload = TemplateUpsertPayload & {
+  source?: 'import'
+}
+
+export type TemplateExportFormat = 'csv' | 'xlsx' | 'docx' | 'pdf'
+
 export type TemplateStatusFilter = 'all' | TemplateStatus
 
 export type TemplateListParams = {
@@ -140,4 +157,55 @@ export async function archiveTemplate(
 
 export async function unarchiveTemplate(templateId: number): Promise<void> {
   await apiClient.post(`/api/v1/evaluations/templates/${templateId}/unarchive`)
+}
+
+export async function importTemplatePreview(params: {
+  file: File
+  intended_evaluator: IntendedEvaluator
+  likert_scale: LikertScale
+  column_mapping?: Record<string, string>
+  template_name?: string | null
+}): Promise<TemplateImportPreviewResponse> {
+  const formData = new FormData()
+  formData.append('file', params.file)
+  formData.append('intended_evaluator', params.intended_evaluator)
+  formData.append('likert_scale', params.likert_scale)
+  if (params.column_mapping) {
+    formData.append('column_mapping', JSON.stringify(params.column_mapping))
+  }
+  if (params.template_name) {
+    formData.append('template_name', params.template_name)
+  }
+  const response = await apiClient.post<TemplateImportPreviewResponse>(
+    '/api/v1/evaluations/templates/import/preview',
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    },
+  )
+  return response.data
+}
+
+export async function importTemplateConfirm(
+  payload: TemplateImportConfirmPayload,
+): Promise<TemplateDetail> {
+  const response = await apiClient.post<TemplateDetail>(
+    '/api/v1/evaluations/templates/import/confirm',
+    {
+      ...payload,
+      source: 'import',
+    },
+  )
+  return response.data
+}
+
+export async function exportTemplate(
+  templateId: number,
+  fmt: TemplateExportFormat = 'xlsx',
+): Promise<Blob> {
+  const response = await apiClient.get(`/api/v1/evaluations/templates/${templateId}/export`, {
+    params: { fmt },
+    responseType: 'blob',
+  })
+  return response.data
 }

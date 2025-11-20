@@ -38,6 +38,7 @@ pypdf
 weasyprint
 jinja2
 openpyxl
+python-docx
 pandas
 python-multipart
 

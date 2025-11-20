@@ -11,8 +11,19 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { TemplatePreviewAndArchive } from '@/features/evaluations/admin/TemplatePreviewAndArchive'
 import TemplateWizardPage from '@/features/evaluations/admin/TemplateWizardPage'
-import { useEvaluationTemplates, useTemplateDetail } from '@/hooks/useEvaluationTemplates'
+import {
+  useEvaluationTemplates,
+  useTemplateDetail,
+  useTemplateExportMutation,
+} from '@/hooks/useEvaluationTemplates'
 import { cn } from '@/lib/utils'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import type { TemplateExportFormat } from '@/api/evaluations/templates'
 
 const STATUS_TABS: { label: string; value: TemplateStatusFilter }[] = [
   { label: 'All', value: 'all' },
@@ -68,6 +79,7 @@ export default function TemplatesPage() {
   const [previewTemplateId, setPreviewTemplateId] = useState<number | null>(null)
   const [archiveTemplateId, setArchiveTemplateId] = useState<number | null>(null)
   const [unarchiveTemplateId, setUnarchiveTemplateId] = useState<number | null>(null)
+  const [exportingTemplateId, setExportingTemplateId] = useState<number | null>(null)
   const [lastSubmittedTemplate, setLastSubmittedTemplate] = useState<TemplateDetail | null>(null)
 
   const queryParams = useMemo(
@@ -85,6 +97,7 @@ export default function TemplatesPage() {
     isArchiving,
     isUnarchiving,
   } = useEvaluationTemplates(queryParams)
+  const exportMutation = useTemplateExportMutation()
   const previewDetail = useTemplateDetail(isWizard ? null : previewTemplateId)
   const archiveDetail = useTemplateDetail(isWizard ? null : archiveTemplateId)
   const unarchiveDetail = useTemplateDetail(isWizard ? null : unarchiveTemplateId)
@@ -198,6 +211,27 @@ export default function TemplatesPage() {
     setLastSubmittedTemplate(null)
     closeWizard(true)
     return detail
+  }
+
+  async function handleExport(
+    template: TemplateSummary | TemplateDetail,
+    format?: TemplateExportFormat,
+  ) {
+    setExportingTemplateId(template.id)
+    try {
+      const blob = await exportMutation.mutateAsync({ templateId: template.id, format })
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      const extension = format ?? 'xlsx'
+      link.download = `${template.code || 'template'}.${extension}`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } finally {
+      setExportingTemplateId(null)
+    }
   }
 
   function handleWizardCancel() {
@@ -401,13 +435,43 @@ export default function TemplatesPage() {
                           </Button>
                         ) : (
                           <>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => openEditWizard(template.id)}
-                            >
-                              Edit
-                            </Button>
+                            <div className="flex items-center gap-2">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => openEditWizard(template.id)}
+                              >
+                                Edit
+                              </Button>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={
+                                      exportingTemplateId === template.id ||
+                                      exportMutation.isPending
+                                    }
+                                  >
+                                    {exportingTemplateId === template.id ? 'Exporting…' : 'Export'}
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  {(['xlsx', 'csv', 'docx', 'pdf'] as const).map((fmt) => (
+                                    <DropdownMenuItem
+                                      key={fmt}
+                                      onClick={() => handleExport(template, fmt)}
+                                      disabled={
+                                        exportingTemplateId === template.id ||
+                                        exportMutation.isPending
+                                      }
+                                    >
+                                      Export as {fmt.toUpperCase()}
+                                    </DropdownMenuItem>
+                                  ))}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
                             <Button
                               variant="ghost"
                               size="sm"
@@ -441,6 +505,8 @@ export default function TemplatesPage() {
         onCloseUnarchive={() => setUnarchiveTemplateId(null)}
         onConfirmArchive={handleArchiveConfirm}
         onConfirmUnarchive={handleUnarchiveConfirm}
+        onExportTemplate={(template) => handleExport(template)}
+        isExporting={exportMutation.isPending || exportingTemplateId === previewTemplateId}
       />
     </section>
   )

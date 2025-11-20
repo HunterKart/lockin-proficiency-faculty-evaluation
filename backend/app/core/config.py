@@ -130,6 +130,8 @@ class Settings(BaseSettings):
     evaluation_min_window_days: int = 3
     evaluation_max_window_days: int = 45
     evaluation_max_start_lead_days: int = 365
+    template_import_max_file_mb: int = 5
+    template_import_max_rows: int = 1000
 
     registration_public_status_url: str = 'http://localhost:5173/signup/register-university'
     registration_activation_url_template: str = (

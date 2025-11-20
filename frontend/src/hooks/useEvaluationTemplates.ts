@@ -4,11 +4,15 @@ import {
   archiveTemplate,
   createTemplate,
   fetchTemplateDetail,
+  importTemplateConfirm,
+  importTemplatePreview,
   listTemplates,
   unarchiveTemplate,
   updateTemplate,
+  exportTemplate,
 } from '@/api/evaluations/templates'
 import type {
+  TemplateExportFormat,
   TemplateListParams,
   TemplateStatusFilter,
   TemplateUpsertPayload,
@@ -82,6 +86,35 @@ export function useTemplateMutations() {
     isArchiving: archiveMutation.isPending,
     isUnarchiving: unarchiveMutation.isPending,
   }
+}
+
+export function useTemplateImportMutations() {
+  const queryClient = useQueryClient()
+
+  const previewMutation = useMutation({
+    mutationFn: importTemplatePreview,
+  })
+
+  const confirmMutation = useMutation({
+    mutationFn: importTemplateConfirm,
+    onSuccess: (detail) => {
+      queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.setQueryData([...TEMPLATE_QUERY_KEY, 'detail', detail.id], detail)
+    },
+  })
+
+  return {
+    importPreview: previewMutation.mutateAsync,
+    importConfirm: confirmMutation.mutateAsync,
+    isImporting: previewMutation.isPending || confirmMutation.isPending,
+  }
+}
+
+export function useTemplateExportMutation() {
+  return useMutation({
+    mutationFn: ({ templateId, format }: { templateId: number; format?: TemplateExportFormat }) =>
+      exportTemplate(templateId, format),
+  })
 }
 
 export function useEvaluationTemplates(params: TemplateListParams) {
