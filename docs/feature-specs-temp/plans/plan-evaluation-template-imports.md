@@ -951,6 +951,10 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
             -   Long text columns such as `question` and `placeholder` remain left-aligned with wrapping enabled for readability.
         -   Keep fonts at Segoe UI 12pt for headers and body.
         -   Extend tests (or add new ones) to assert that at least one representative numeric column is centered and at least one long-text column is left-aligned.
+    -   Tasks (granular):
+        -   [ ] Update `TemplateExporter._apply_example_xlsx_styles` to apply the revised alignment rules for headers, numeric/boolean fields, and long-text columns.
+        -   [ ] Verify programmatically (in a focused unit test) that a numeric column (e.g., `weight`) is centered and a long-text column (e.g., `question`) is left-aligned in the generated workbook.
+        -   [ ] Re-generate an example XLSX manually via the wizard and visually confirm the alignment behavior in Excel/LibreOffice.
 -   **C.1-FIX-02 — Use a true “auto-fit column width” heuristic.**
     -   Problem: the current heuristic behaves more like auto-fit row height (wrapping early) than Excel’s “Autofit Column Width”; some columns still feel cramped while others are overly wide.
     -   Plan:
@@ -959,6 +963,10 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
             -   Keep conservative min/max caps per column type (e.g., narrower for booleans/weights, wider for long questions), preferring modest widths plus wrapping over very wide sheets that require horizontal scrolling.
         -   Acceptance: no truncation of example header or sample values on first open; some wrapping for long text is acceptable.
         -   Add or update tests that inspect column dimension values for a known example file so regression is detectable.
+    -   Tasks (granular):
+        -   [ ] Refine the column width computation in `_apply_example_xlsx_styles` to use max string length with type-specific min/max caps.
+        -   [ ] Add or extend a unit test that inspects `sheet.column_dimensions[col].width` for representative columns and asserts they fall within expected ranges.
+        -   [ ] Manually open the exported XLSX in Excel/LibreOffice to confirm that headers and sample values are fully visible without horizontal scrolling.
 -   **C.1-FIX-03 — Avoid spurious “General” criterion when input already specifies all criteria.**
     -   Problem: when the example XLSX is re-imported, an extra “General” criterion with 0% weight appears even though the file defines all criteria explicitly.
     -   Plan:
@@ -969,6 +977,10 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
         -   Add a regression test that exports the example XLSX with `example_layout=True`, re-imports it without column mappings, and asserts:
             -   The number of criteria matches the source.
             -   No extra “General” criterion is created for that specific file.
+    -   Tasks (granular):
+        -   [ ] Update `_rows_from_dicts` and/or `_to_payload_inputs` in `TemplateImporter` to respect the new rules for when `General` is introduced.
+        -   [ ] Add a regression test that exports the canonical XLSX example with `example_layout=True`, re-imports it, and asserts that the resulting criteria set matches the original without a `General` criterion.
+        -   [ ] Add a separate test case with intentionally ungrouped questions (blank criterion cells) to confirm that a `General` criterion is created and that a warning is included in the preview.
 -   **C.1-FIX-04 — Surface intended evaluator and likert scale in tabular samples.**
     -   Problem: the example XLSX/CSV carry no explicit metadata for intended evaluator or likert scale, which makes them harder to reason about in isolation.
     -   Plan:
@@ -978,6 +990,10 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
             -   The example samples include these metadata fields in a way that **does not** break existing imports (importer initially treats them as informational only).
             -   Future cycles can optionally wire this into automatic defaults for the wizard’s `intended_evaluator` / `likert_scale` and surface mismatches as non-fatal warnings.
         -   Add tests that confirm presence of these metadata fields and verify that import behavior remains stable even when the importer ignores them for now.
+    -   Tasks (granular):
+        -   [ ] Extend `TemplateExporter._export_xlsx` and `_export_csv` (example path) to add a “Metadata” sheet for XLSX and corresponding metadata block for CSV with `intended_evaluator`, `likert_scale`, and `template_name`.
+        -   [ ] Ensure `TemplateImporter` either ignores these metadata fields or treats them as informational only, without affecting current import validation.
+        -   [ ] Add tests that check for the presence of the metadata entries in the exported samples and confirm that importing these files still produces the expected preview.
 
 ### Refinement C.2 — DOCX/PDF Sample Layout, Fonts, and Human-Made Design (TPL-SAMPLES-DOCS)
 
@@ -1036,6 +1052,10 @@ Manual comparison of the current example DOCX vs. PDF exports shows that the PDF
             -   Increase page margins to closely mirror the DOCX document (top/bottom/left/right) rather than a single `24px` value.
             -   Ensure `line-height: 1.5` and paragraph/list spacing match the DOCX base (`space_before`/`space_after` ≈ 0 in most sections, with explicit spacing between headings and the following list).
         -   Add a focused test (or snapshot-text check) to ensure the CSS block includes the agreed margin/spacing rules.
+    -   Tasks (granular):
+        -   [ ] Update the `_export_pdf` CSS block to use DOCX-like margins and spacing (top/bottom/left/right, line-height, and spacing around headings/lists).
+        -   [ ] Add a unit test that inspects the generated HTML/CSS string (before WeasyPrint) to verify that the expected margin and spacing rules are present.
+        -   [ ] Manually export a sample PDF and compare margins/spacing against the DOCX example to confirm “one conversion away” behavior.
 -   **C.2-FIX-02 — Mirror DOCX section structure in the PDF.**
     -   Problem: the PDF groups headings and question lists differently from the DOCX version, producing a noticeably different visual hierarchy.
     -   Plan:
@@ -1043,12 +1063,20 @@ Manual comparison of the current example DOCX vs. PDF exports shows that the PDF
             -   The metadata block (“Intended evaluator”, “Likert Scale Range/Scale Used”) appears in the same relative position.
             -   Criterion sections and the “Open-ended questions” section are rendered with the same heading levels and ordering as the DOCX.
         -   Extend tests to assert that the PDF contains the same sequence of section titles and section labels as the DOCX example, regardless of page breaks.
+    -   Tasks (granular):
+        -   [ ] Review `_export_docx` to document the exact section ordering and heading labels used for metadata, criteria, and open-ended questions.
+        -   [ ] Refactor `_export_pdf`’s HTML builder to emit headings and sections in the same order and with the same labels.
+        -   [ ] Add a regression test that extracts text from the generated PDF (or from the HTML source) and asserts the sequence of headings/section labels matches the DOCX example.
 -   **C.2-FIX-03 — Validate visual parity via manual QA loop.**
     -   Plan:
         -   After CSS and structure adjustments, run a manual check:
             -   Download the DOCX and PDF example from the wizard.
             -   Open DOCX in Word/LibreOffice and the PDF in a standard viewer, and visually confirm that margins, heading sizes, spacing, and section ordering now feel “one conversion away” (i.e., the PDF looks like a direct export of the DOCX), accepting that line wraps and page breaks may differ.
         -   Capture at least one updated screenshot pair and link them in this doc (or a sibling QA note) for future regressions. Font family differences are acceptable as long as a serif face is used and overall hierarchy remains intact.
+    -   Tasks (granular):
+        -   [ ] Perform the side-by-side DOCX vs. PDF visual comparison at least once after code changes, noting any residual differences.
+        -   [ ] Capture updated screenshots for both DOCX and PDF and attach them under `temp/` (or a sibling QA doc) as parity references.
+        -   [ ] Update this plan or an accompanying QA note with a brief summary of the parity check outcome.
 
 ### Refinement C.3 — Human-Readable Labels and Flexible Import Mapping (TPL-IMPORT-HUMAN)
 
@@ -1128,6 +1156,11 @@ Manual imports using both the official DOCX/PDF templates and self-made evaluati
         -   Add regression tests that:
             -   Import the official DOCX/PDF examples and assert that metadata lines do **not** produce questions.
             -   Verify that criterion headings become criteria with the expected weights and that open-ended questions are typed as `OPEN_ENDED` for those official patterns.
+    -   Tasks (granular):
+        -   [ ] Inspect the official DOCX sample to document which heading levels/styles are used for criteria and open-ended sections.
+        -   [ ] Update `_parse_docx` to treat those heading styles as criteria markers and group subsequent paragraphs/list items as questions under the appropriate criterion or open-ended section.
+        -   [ ] Update `_parse_pdf` to use labeled sections (e.g., “Open-ended questions”) and nearby lines as hints for grouping, while preserving the existing behavior when such labels are absent.
+        -   [ ] Add regression tests for DOCX and PDF imports that assert metadata lines are skipped, criteria are inferred from headings, and open-ended questions are correctly typed.
 -   **C.3-FIX-02 — Avoid redundant “General” criteria for DOCX/PDF.**
     -   Problem: imports from DOCX/PDF and even some XLSX/CSV flows still introduce an extra “General” criterion with 0% weight, which is confusing when the source template already defines all criteria.
     -   Plan:
@@ -1136,6 +1169,10 @@ Manual imports using both the official DOCX/PDF templates and self-made evaluati
             -   When headings supply explicit criterion titles (as in the official samples), we do **not** add a separate fallback “General” entry for those questions.
         -   When `General` is used to group truly unassigned questions, surface a clear warning in the preview so admins can review whether that grouping is intentional.
         -   Add tests that import both DOCX and PDF examples and assert that the resulting criteria set matches the named sections in the source, without an extra “General” unless the file genuinely contains ungrouped questions.
+    -   Tasks (granular):
+        -   [ ] Adjust `_ParsedRow` population and `_to_payload_inputs` so that DOCX/PDF rows inherit criterion labels from headings where available and only fall back to `General` when no criterion can be inferred.
+        -   [ ] Add a test for an official DOCX/PDF sample asserting that the criteria set matches the named sections and does not include `General`.
+        -   [ ] Add a test for a DOCX/PDF sample with deliberately ungrouped questions to verify that `General` is created and that a warning is present in the preview.
 -   **C.3-FIX-03 — Future enrichment: reconcile intended evaluator and likert scale metadata.**
     -   Note: this remains an optional next-step, but QA confirmed that admins expect the DOCX/PDF metadata to remain consistent with wizard selections.
     -   Plan:
@@ -1296,6 +1333,10 @@ QA and design review surfaced two additional safety/polish expectations for bulk
         -   Adjust frontend copy in the bulk archive dialog to:
             -   Render the phrase exactly as delivered by the backend (treating it as opaque text).
             -   Maintain clear instructions about what the admin must type.
+    -   Tasks (granular):
+        -   [ ] Update `TemplatesService._build_batch_phrase` (or equivalent) to emit the new `Archive-Confirm-{N_in_words}-Templates` phrase and add tests for several representative counts (1–5, max limit).
+        -   [ ] Adjust backend validation to use the new phrase format, ensuring that only exact matches (including case/hyphenation) are accepted.
+        -   [ ] Update the bulk archive dialog UI to display the server-provided phrase and ensure the input field validation treats it as opaque text.
 -   **C.5-FIX-02 — Add a secondary confirmation step listing affected templates.**
     -   Problem: the current flow only shows the count and a generic phrase; admins cannot easily verify **which** templates they are archiving before committing.
     -   Plan:
@@ -1306,3 +1347,7 @@ QA and design review surfaced two additional safety/polish expectations for bulk
         -   Add frontend tests that:
             -   Assert the list of template names appears for a multi-selection, and that the extra confirmation is **not** shown for single-template archives.
             -   Ensure the Archive action remains disabled until the user both acknowledges the list and types the phrase correctly.
+    -   Tasks (granular):
+        -   [ ] Extend the bulk archive UI to render a confirmation step listing selected template names/codes and require an explicit “Yes, archive these templates” action for multi-template operations.
+        -   [ ] Ensure the extra confirmation step is skipped for single-template archives, preserving the existing flow there.
+        -   [ ] Add frontend tests that simulate multi-selection, verify the presence of the list and acknowledgement step, and assert that the Archive button is disabled until both the acknowledgement and phrase input are satisfied.
