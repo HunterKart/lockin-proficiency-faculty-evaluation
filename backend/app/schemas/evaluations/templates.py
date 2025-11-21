@@ -12,6 +12,7 @@ class TemplateImportPreviewData(BaseModel):
     criteria: list[TemplateCriterionInput] = Field(default_factory=list)
     questions: list[TemplateQuestionInput] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    structural_warnings: list[str] = Field(default_factory=list)
     suggested_name: str | None = None
     detected_intended_evaluator: IntendedEvaluator | None = None
     detected_likert_scale: LikertScale | None = None
@@ -90,14 +91,23 @@ class TemplatesBatchArchiveRequest(BaseModel):
     confirmation_phrase: str = Field(..., max_length=255)
 
 
-class TemplatesBatchArchiveFailure(BaseModel):
+class TemplatesBatchActionFailure(BaseModel):
     id: int
     reason: str
 
 
 class TemplatesBatchArchiveResponse(BaseModel):
     archived: list[int] = Field(default_factory=list)
-    failed: list[TemplatesBatchArchiveFailure] = Field(default_factory=list)
+    failed: list[TemplatesBatchActionFailure] = Field(default_factory=list)
+
+
+class TemplatesBatchUnarchiveRequest(BaseModel):
+    template_ids: list[int] = Field(min_length=1)
+
+
+class TemplatesBatchUnarchiveResponse(BaseModel):
+    unarchived: list[int] = Field(default_factory=list)
+    failed: list[TemplatesBatchActionFailure] = Field(default_factory=list)
 
 
 class TemplatesBatchExportRequest(BaseModel):

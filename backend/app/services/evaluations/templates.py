@@ -26,9 +26,12 @@ from app.models.evaluations import (
 from app.schemas.evaluations.templates import (
     TemplateArchiveRequest,
     TemplateCreateRequest,
+    TemplatesBatchActionFailure,
     TemplatesBatchArchiveRequest,
     TemplatesBatchArchiveResponse,
     TemplatesBatchExportRequest,
+    TemplatesBatchUnarchiveRequest,
+    TemplatesBatchUnarchiveResponse,
     TemplateUpdateRequest,
 )
 from app.services.evaluations.base import BaseEvaluationService
@@ -442,6 +445,66 @@ class TemplatesService(BaseEvaluationService):
         self.session.add_all(templates)
         await self.session.commit()
         return TemplatesBatchArchiveResponse(archived=archived, failed=failed)
+
+    async def unarchive_templates_batch(
+        self,
+        *,
+        university_id: int,
+        user_id: int,
+        payload: TemplatesBatchUnarchiveRequest,
+    ) -> TemplatesBatchUnarchiveResponse:
+        self._validate_batch_ids(payload.template_ids)
+        if len(payload.template_ids) > BATCH_LIMIT:
+            raise TemplateValidationError(
+                f'Cannot unarchive more than {BATCH_LIMIT} templates at once.'
+            )
+        stmt = (
+            select(EvaluationTemplate)
+            .where(
+                EvaluationTemplate.university_id == university_id,
+                EvaluationTemplate.id.in_(payload.template_ids),
+            )
+            .with_for_update()
+        )
+        rows = await self.session.execute(stmt)
+        templates = rows.scalars().all()
+
+        unarchived: list[int] = []
+        failed: list[TemplatesBatchActionFailure] = []
+        found_ids = {template.id for template in templates}
+        missing = set(payload.template_ids) - found_ids
+        for missing_id in missing:
+            failed.append(TemplatesBatchActionFailure(id=missing_id, reason='Template not found.'))
+
+        for template in templates:
+            if template.status != TemplateStatus.ARCHIVED:
+                failed.append(
+                    TemplatesBatchActionFailure(id=template.id, reason='Template is not archived.')
+                )
+                continue
+            if template.soft_delete_expires_at is None:
+                failed.append(
+                    TemplatesBatchActionFailure(
+                        id=template.id, reason='This template can no longer be unarchived.'
+                    )
+                )
+                continue
+            expires_at = ensure_timezone(template.soft_delete_expires_at)
+            if expires_at < now():
+                failed.append(
+                    TemplatesBatchActionFailure(
+                        id=template.id, reason='This template can no longer be unarchived.'
+                    )
+                )
+                continue
+            template.status = TemplateStatus.DRAFT
+            template.soft_delete_expires_at = None
+            template.updated_by = user_id
+            unarchived.append(template.id)
+
+        self.session.add_all(templates)
+        await self.session.commit()
+        return TemplatesBatchUnarchiveResponse(unarchived=unarchived, failed=failed)
 
     async def _get_template_for_update(
         self,

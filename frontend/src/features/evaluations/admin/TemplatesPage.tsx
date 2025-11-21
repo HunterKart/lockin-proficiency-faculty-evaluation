@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { MoreVertical } from 'lucide-react'
+import { toast } from 'sonner'
 
 import {
   fetchBatchArchivePhrase,
@@ -126,6 +127,8 @@ export default function TemplatesPage() {
     archiveBatch,
     isBatchExporting,
     isBatchArchiving,
+    unarchiveBatch,
+    isBatchUnarchiving,
   } = useEvaluationTemplates(queryParams)
   const importMutations = useTemplateImportMutations()
   const exportMutation = useTemplateExportMutation()
@@ -149,6 +152,10 @@ export default function TemplatesPage() {
         .sort((a, b) => a.name.localeCompare(b.name)),
     [templates, selectedTemplateIds],
   )
+  const hasArchivedSelection = selectedTemplatesDetails.some(
+    (template) => template.status === 'archived',
+  )
+  const multipleSelectionActive = selectedTemplateIds.length > 1
   const loadBulkArchivePhrase = useCallback(async () => {
     if (!hasSelection) {
       setBulkArchivePhrase('')
@@ -401,6 +408,26 @@ export default function TemplatesPage() {
     setBulkArchiveAcknowledged(false)
   }
 
+  async function handleBulkUnarchive() {
+    const targetIds = selectedTemplatesDetails
+      .filter((template) => template.status === 'archived')
+      .map((template) => template.id)
+    if (targetIds.length === 0) return
+    try {
+      const result = await unarchiveBatch({ template_ids: targetIds })
+      if (result.unarchived.length > 0) {
+        setSelectedTemplateIds((prev) => prev.filter((id) => !result.unarchived.includes(id)))
+      }
+      if (result.failed.length > 0) {
+        toast.error('Unable to unarchive some templates.', {
+          description: result.failed.map((item) => item.reason).join(' '),
+        })
+      }
+    } catch {
+      toast.error('Bulk unarchive failed. Please try again.')
+    }
+  }
+
   async function handleUnarchiveConfirm(templateId: number) {
     await unarchiveTemplate({ templateId })
     setUnarchiveTemplateId(null)
@@ -481,10 +508,16 @@ export default function TemplatesPage() {
 
       {hasSelection ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/50 px-4 py-3">
-          <p className="text-sm font-medium">
-            Selected {selectedTemplateIds.length} template
-            {selectedTemplateIds.length === 1 ? '' : 's'}
-          </p>
+          <div>
+            <p className="text-sm font-medium">
+              Selected {selectedTemplateIds.length} template
+              {selectedTemplateIds.length === 1 ? '' : 's'}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Bulk actions apply to export, archive, and unarchive. Deselect to preview or edit a
+              single template.
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -504,6 +537,16 @@ export default function TemplatesPage() {
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
+            {hasArchivedSelection ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={isBatchUnarchiving}
+                onClick={handleBulkUnarchive}
+              >
+                {isBatchUnarchiving ? 'Unarchiving…' : 'Bulk unarchive'}
+              </Button>
+            ) : null}
             <Button
               variant="destructive"
               size="sm"
@@ -562,6 +605,7 @@ export default function TemplatesPage() {
                       variant="ghost"
                       size="sm"
                       onClick={() => setPreviewTemplateId(template.id)}
+                      disabled={multipleSelectionActive}
                     >
                       Preview
                     </Button>
@@ -570,6 +614,7 @@ export default function TemplatesPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => setUnarchiveTemplateId(template.id)}
+                        disabled={multipleSelectionActive}
                       >
                         Unarchive
                       </Button>
@@ -579,6 +624,7 @@ export default function TemplatesPage() {
                           variant="ghost"
                           size="sm"
                           onClick={() => openEditWizard(template.id)}
+                          disabled={multipleSelectionActive}
                         >
                           Edit
                         </Button>
@@ -587,6 +633,7 @@ export default function TemplatesPage() {
                           size="sm"
                           className="text-destructive"
                           onClick={() => setArchiveTemplateId(template.id)}
+                          disabled={multipleSelectionActive}
                         >
                           Archive
                         </Button>
@@ -656,6 +703,7 @@ export default function TemplatesPage() {
                           variant="ghost"
                           size="sm"
                           onClick={() => setPreviewTemplateId(template.id)}
+                          disabled={multipleSelectionActive}
                         >
                           Preview
                         </Button>
@@ -664,6 +712,7 @@ export default function TemplatesPage() {
                             variant="ghost"
                             size="sm"
                             onClick={() => setUnarchiveTemplateId(template.id)}
+                            disabled={multipleSelectionActive}
                           >
                             Unarchive
                           </Button>
@@ -673,6 +722,7 @@ export default function TemplatesPage() {
                               variant="ghost"
                               size="sm"
                               onClick={() => openEditWizard(template.id)}
+                              disabled={multipleSelectionActive}
                             >
                               Edit
                             </Button>
@@ -682,6 +732,7 @@ export default function TemplatesPage() {
                               onArchive={() => setArchiveTemplateId(template.id)}
                               exportingTemplateId={exportingTemplateId}
                               isMutatingExport={exportMutation.isPending}
+                              disabled={multipleSelectionActive}
                             />
                           </>
                         )}
@@ -810,6 +861,7 @@ type RowActionsMenuProps = {
   isMutatingExport: boolean
   onExport: (template: TemplateSummary, format: TemplateExportFormat) => void | Promise<void>
   onArchive: () => void
+  disabled: boolean
 }
 
 function RowActionsMenu({
@@ -818,9 +870,10 @@ function RowActionsMenu({
   isMutatingExport,
   onExport,
   onArchive,
+  disabled,
 }: RowActionsMenuProps) {
   const isExportingThisTemplate = exportingTemplateId === template.id
-  const disableExport = isMutatingExport || isExportingThisTemplate
+  const disableExport = isMutatingExport || isExportingThisTemplate || disabled
 
   return (
     <DropdownMenu>
@@ -830,7 +883,8 @@ function RowActionsMenu({
           size="icon"
           className="relative size-8"
           aria-label={`More actions for ${template.name}`}
-          aria-busy={disableExport}
+          aria-busy={isMutatingExport}
+          disabled={disableExport}
         >
           <MoreVertical className="size-4" aria-hidden="true" />
           {isExportingThisTemplate ? (
@@ -856,7 +910,7 @@ function RowActionsMenu({
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onClick={onArchive}>
+        <DropdownMenuItem variant="destructive" onClick={onArchive} disabled={disabled}>
           Archive
         </DropdownMenuItem>
       </DropdownMenuContent>

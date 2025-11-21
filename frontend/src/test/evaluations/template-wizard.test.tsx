@@ -248,7 +248,7 @@ describe('TemplateWizard import mode', () => {
       onImportPreview,
     })
 
-    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    const nextButton = screen.getByRole('button', { name: /^next$/i, hidden: true })
     expect(nextButton).toBeDisabled()
 
     const fileInput = screen.getByTestId('dropzone-input')
@@ -280,6 +280,65 @@ describe('TemplateWizard import mode', () => {
 
     await user.click(screen.getByLabelText(/reviewed these warnings/i))
     expect(submitButton).toBeEnabled()
+  })
+
+  it('shows import warnings dialog when structural issues are present', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: ['All questions were grouped under General.'],
+        structural_warnings: ['All questions were grouped under "General".'],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['question_text'], 'import.docx', {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
+    expect(dialog).toBeVisible()
+
+    const nextButton = screen.getByRole('button', { name: /^next$/i, hidden: true })
+    expect(nextButton).toBeDisabled()
+
+    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(nextButton).toBeEnabled()
   })
 
   it('sends column mappings when requesting an import preview', async () => {

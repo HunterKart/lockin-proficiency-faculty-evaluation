@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, beforeEach } from 'vitest'
 
@@ -126,5 +126,59 @@ describe('TemplatesPage actions layout', () => {
     await user.clear(input)
     await user.type(input, 'Archive-Confirm-Two-Templates')
     expect(archiveButton).toBeEnabled()
+  })
+
+  it('disables row-level actions when multiple templates are selected', async () => {
+    mockUniversityAdminSession()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: ['/university-admin/dashboard?view=evaluation_form'],
+    })
+    const router = createAppRouter(queryClient, { history })
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: /evaluation templates/i })
+    await user.click(await screen.findByLabelText('Select Student Faculty Evaluation'))
+    await user.click(await screen.findByLabelText('Select Department Head Evaluation'))
+
+    const table = await screen.findByRole('table')
+    const rows = within(table).getAllByRole('row')
+    const studentRow = rows.find((row) => within(row).queryByText('Student Faculty Evaluation'))
+    expect(studentRow).toBeTruthy()
+    const previewButton = within(studentRow as HTMLTableRowElement).getByRole('button', {
+      name: /^preview$/i,
+    })
+    expect(previewButton).toBeDisabled()
+  })
+
+  it('bulk unarchives archived templates and clears the selection', async () => {
+    mockUniversityAdminSession()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: ['/university-admin/dashboard?view=evaluation_form'],
+    })
+    const router = createAppRouter(queryClient, { history })
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: /evaluation templates/i })
+    await user.click(await screen.findByLabelText('Select Archived Evaluation'))
+    const bulkUnarchive = await screen.findByRole('button', { name: /bulk unarchive/i })
+    await user.click(bulkUnarchive)
+
+    await waitFor(() =>
+      expect(screen.queryByText(/Selected \d+ templates?/i)).not.toBeInTheDocument(),
+    )
   })
 })

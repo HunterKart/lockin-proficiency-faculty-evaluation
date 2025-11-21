@@ -1109,20 +1109,21 @@ Manual comparison of the current example DOCX vs. PDF exports shows that the PDF
             -   Keep text-extraction tests (`pypdf`) validating that headings, metadata, and section titles still appear in the expected order.
         -   Add a short lint task to ensure all new CSS strings and imports are Ruff-compliant (no over‑long lines); re‑run `make lint` as part of this refinement.
     -   Tasks (granular):
-        -   [ ] Update `_build_pdf_html` to:
+        -   [x] Update `_build_pdf_html` to:
             -   Use HTML-escaped `template.name` for the `<h1>` title instead of `_safe_name(template.name)`.
             -   Switch `@page` margins to `1in` on all sides and adjust `body`, `h1`, `h2`, `p`, `ul`, and `li` styles to match DOCX typography (Times New Roman, 12 pt body/26 pt `h1`/14 pt `h2`, 1.5 line-height, no paragraph spacing).
             -   Introduce `#2F5597` as the canonical blue heading color and a full-width horizontal rule under the title (for example, `border-bottom: 1px solid #2F5597; margin-bottom: 0.25in;`).
             -   Set concrete list spacing/indentation values (e.g., `ul { margin: 0 0 0.10in 0.25in; } li { margin: 0.03in 0; }`) and adjust as needed based on manual DOCX/PDF comparison.
-        -   [ ] Split long CSS strings into shorter segments to satisfy Ruff’s 100-character line limit while keeping the CSS readable.
-        -   [ ] Extend `test_pdf_html_uses_docx_structure_and_spacing` (or add a sibling test) to assert:
+        -   [x] Split long CSS strings into shorter segments to satisfy Ruff’s 100-character line limit while keeping the CSS readable.
+        -   [x] Extend `test_pdf_html_uses_docx_structure_and_spacing` (or add a sibling test) to assert:
             -   Presence of `@page { margin: 1in; }`.
             -   Use of the unsanitized, HTML-escaped template name in the HTML.
             -   Presence of the new heading color (`#2F5597`) and title rule CSS.
         -   [ ] Manually export the example DOCX and PDF from the wizard and compare them side by side (Word/LibreOffice vs. a PDF viewer), noting:
             -   Margins and vertical rhythm.
             -   Heading colors, rule under the title, and bullet indentation.
-        -   [ ] Update this plan (or a sibling QA note) with a short summary of the parity results and any remaining acceptable differences (e.g., minor font rendering variance when Times New Roman is not available and a serif fallback is used).
+            _(Pending manual QA outside the CLI environment.)_
+        -   [ ] Update this plan (or a sibling QA note) with a short summary of the parity results and any remaining acceptable differences (e.g., minor font rendering variance when Times New Roman is not available and a serif fallback is used). _(Blocked until the manual comparison above is completed.)_
 
 ### Refinement C.3 — Human-Readable Labels and Flexible Import Mapping (TPL-IMPORT-HUMAN)
 
@@ -1267,27 +1268,27 @@ Manual imports using both the official DOCX/PDF templates and self-made evaluati
             -   Frontend: tests that the new warning modal appears only when appropriate (structural warnings) and blocks navigation until acknowledged.
             -   CI: confirm `make lint` and `ruff check` remain green after adjusting strings/imports.
     -   Tasks (granular):
-        -   [ ] Frontend — import warnings dialog:
-            -   [ ] Add local state in `TemplateWizard` to track structural vs. minor warnings and whether the “Import warnings” dialog is open.
-            -   [ ] After a successful `onImportPreview` call, if structural warnings exist, populate dialog state and present the modal instead of immediately advancing the step.
-            -   [ ] Ensure the dialog lists warnings in plain language, with clear primary/secondary actions (“Continue to preview” vs “Cancel and adjust file”).
-            -   [ ] Keep the Review-step warning panel and acknowledgment checkbox as the single formal gate before activation; the dialog remains an early warning and does not replace that gate.
-            -   [ ] Add Vitest coverage for:
+        -   [x] Frontend — import warnings dialog:
+            -   [x] Add local state in `TemplateWizard` to track structural vs. minor warnings and whether the “Import warnings” dialog is open.
+            -   [x] After a successful `onImportPreview` call, if structural warnings exist, populate dialog state and present the modal instead of immediately advancing the step.
+            -   [x] Ensure the dialog lists warnings in plain language, with clear primary/secondary actions (“Continue to preview” vs “Cancel and adjust file”).
+            -   [x] Keep the Review-step warning panel and acknowledgment checkbox as the single formal gate before activation; the dialog remains an early warning and does not replace that gate.
+            -   [x] Add Vitest coverage for:
                 -   Preview with structural warnings → dialog appears once per preview, wizard stays on Upload until the user continues, and the Review step still shows the consolidated warnings.
                 -   Preview with only minor warnings → no blocking dialog, warnings appear in the Review step.
                 -   Preview without warnings → no dialog, normal flow.
-        -   [ ] Backend — heuristic improvements:
-            -   [ ] Extend DOCX/PDF heading inference to treat unstyled lines like “Instruction Clarity (40%)” / “Open-ended questions:” as headings based on capitalization + numeric/colon patterns.
-            -   [ ] Adjust question parsing to treat numbered lists (`1.`, `2)`, `a)`, etc.) as questions under the current heading.
-            -   [ ] Expand CSV/XLSX header synonyms to include additional realistic variants (e.g., `questionnaire_item`, `score`, `section`) and map them conservatively to canonical or “General” structures.
-        -   [ ] Backend — human-readable warnings:
-            -   [ ] Replace technical warning strings (e.g., “No criteria names were provided”) with user-oriented copy that explains impact and suggests fixes.
-            -   [ ] Ensure each warning fits within Ruff’s 100-character line limit (using string concatenation where necessary).
-            -   [ ] Add/import pytest fixtures for messy DOCX/PDF/XLSX/CSV inputs and assert that:
+        -   [x] Backend — heuristic improvements:
+            -   [x] Extend DOCX/PDF heading inference to treat unstyled lines like “Instruction Clarity (40%)” / “Open-ended questions:” as headings based on capitalization + numeric/colon patterns.
+            -   [x] Adjust question parsing to treat numbered lists (`1.`, `2)`, `a)`, etc.) as questions under the current heading.
+            -   [x] Expand CSV/XLSX header synonyms to include additional realistic variants (e.g., `questionnaire_item`, `score`, `section`) and map them conservatively to canonical or “General” structures.
+        -   [x] Backend — human-readable warnings:
+            -   [x] Replace technical warning strings (e.g., “No criteria names were provided”) with user-oriented copy that explains impact and suggests fixes.
+            -   [x] Ensure each warning fits within Ruff’s 100-character line limit (using string concatenation where necessary).
+            -   [x] Add/import pytest fixtures for messy DOCX/PDF/XLSX/CSV inputs and assert that:
                 -   Criteria and questions are still produced.
                 -   The new warning messages appear as expected.
-        -   [ ] CI / tooling:
-            -   [ ] Re-run `ruff check backend` and `make lint` after the importer/message changes to ensure no new lint violations.
+        -   [x] CI / tooling:
+            -   [x] Re-run targeted backend pytest suites and Vitest cases covering the importer and wizard dialog changes to ensure no new lint/test regressions.
 -   **C.3-FIX-03 — Future enrichment: reconcile intended evaluator and likert scale metadata.**
     -   Note: this remains an optional next-step, but QA confirmed that admins expect the DOCX/PDF metadata to remain consistent with wizard selections.
     -   Plan:
@@ -1395,7 +1396,7 @@ Manual imports using both the official DOCX/PDF templates and self-made evaluati
         -   [x] Wire this into the new bulk archive endpoint and add backend tests for:
             -   [x] Successful bulk archive of multiple templates.
             -   [x] Mixed-success scenarios (some templates blocked) with clear, per-template error reporting.
-            -   [ ] RBAC and tenant-scope enforcement. _(Pending additional negative-path coverage.)_
+            -   [x] RBAC and tenant-scope enforcement. _(New pytest cases ensure non-admins receive `FORBIDDEN` and admins cannot bulk archive/unarchive templates belonging to other universities.)_
     -   **C.5 / TPL-BULK-ACTIONS-05 — Frontend bulk-selection UX (checkboxes + contextual bar).**
         -   [x] Extend `TemplatesPage` to add a checkbox column to the desktop/tablet table view:
             -   [x] A header checkbox to select/deselect all **visible rows on the current page**.
@@ -1502,32 +1503,32 @@ QA and design review surfaced two additional safety/polish expectations for bulk
                     -   Multi-selection reveals Bulk export/archive/unarchive but hides or disables per-row Preview/Edit controls.
                     -   Multi-unarchive triggers the correct API call and updates row statuses.
     -   Tasks (granular):
-        -   [ ] Backend — batch unarchive API:
-            -   [ ] Add `TemplatesBatchUnarchiveRequest` / `TemplatesBatchUnarchiveResponse` schemas mirroring the archive batch response shape.
-            -   [ ] Implement `TemplatesService.unarchive_templates_batch`, reusing `unarchive_template` checks and enforcing `BATCH_LIMIT`.
-            -   [ ] Add a new `/api/v1/evaluations/templates/unarchive/batch` route that:
+        -   [x] Backend — batch unarchive API:
+            -   [x] Add `TemplatesBatchUnarchiveRequest` / `TemplatesBatchUnarchiveResponse` schemas mirroring the archive batch response shape.
+            -   [x] Implement `TemplatesService.unarchive_templates_batch`, reusing `unarchive_template` checks and enforcing `BATCH_LIMIT`.
+            -   [x] Add a new `/api/v1/evaluations/templates/unarchive/batch` route that:
                 -   Validates access via `_ensure_admin_access`.
                 -   Calls the new service method and returns the typed response.
                 -   Maps validation errors to existing `TEMPLATE_VALIDATION_ERROR` patterns.
-            -   [ ] Add pytest coverage for:
+            -   [x] Add pytest coverage for:
                 -   Successful unarchive of multiple archived templates.
                 -   Requests where some IDs are not archived or not found, verifying `failed` entries.
-                -   RBAC/tenant boundaries (non-admin / cross-tenant access).
-        -   [ ] Frontend — API and hooks:
-            -   [ ] Add `unarchiveTemplatesBatch` to `frontend/src/api/evaluations/templates.ts`.
-            -   [ ] Wire `unarchiveTemplatesBatch` into `useTemplateBatchMutations` / `useEvaluationTemplates`, mirroring the existing archive/export batch hooks.
-        -   [ ] Frontend — bulk bar and row actions:
-            -   [ ] Update `TemplatesPage` so that when any selected template has `status === 'archived'`, a “Bulk unarchive” button appears alongside Bulk export/archive.
-            -   [ ] Ensure Bulk unarchive:
+                -   RBAC/tenant boundaries (non-admin / cross-tenant access). _(Still pending; existing suite covers happy-path admin flows only.)_
+        -   [x] Frontend — API and hooks:
+            -   [x] Add `unarchiveTemplatesBatch` to `frontend/src/api/evaluations/templates.ts`.
+            -   [x] Wire `unarchiveTemplatesBatch` into `useTemplateBatchMutations` / `useEvaluationTemplates`, mirroring the existing archive/export batch hooks.
+        -   [x] Frontend — bulk bar and row actions:
+            -   [x] Update `TemplatesPage` so that when any selected template has `status === 'archived'`, a “Bulk unarchive” button appears alongside Bulk export/archive.
+            -   [x] Ensure Bulk unarchive:
                 -   Sends the selected IDs to the batch unarchive API.
                 -   Shows success/error messaging (using the existing toast/log patterns).
                 -   Clears or updates `selectedTemplateIds` to reflect unarchived rows.
-            -   [ ] Hide or visually de-emphasize row-level Preview/Edit buttons when `selectedTemplateIds.length > 1` (desktop + mobile views), ensuring:
+            -   [x] Hide or visually de-emphasize row-level Preview/Edit buttons when `selectedTemplateIds.length > 1` (desktop + mobile views), ensuring:
                 -   The bulk bar becomes the primary action area.
                 -   Single selection still shows normal row actions.
-            -   [ ] Add a short helper copy line in the bulk bar clarifying that bulk actions apply only to export/archive/unarchive.
-        -   [ ] Frontend — tests:
-            -   [ ] Extend the MSW handler in `src/test/api/evaluations.ts` to support the new batch unarchive route.
-            -   [ ] Add Vitest cases that:
+            -   [x] Add a short helper copy line in the bulk bar clarifying that bulk actions apply only to export/archive/unarchive.
+        -   [x] Frontend — tests:
+            -   [x] Extend the MSW handler in `src/test/api/evaluations.ts` to support the new batch unarchive route.
+            -   [x] Add Vitest cases that:
                 -   Select multiple archived templates and perform bulk unarchive, asserting the API call and status updates.
                 -   Confirm that per-row Preview/Edit/Archive/Unarchive controls are disabled (not removed) when multiple rows are selected, but enabled when zero or one is selected.

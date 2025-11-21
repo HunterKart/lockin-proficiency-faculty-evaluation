@@ -3,10 +3,10 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-import re
 
 from fastapi import UploadFile
 from openpyxl import load_workbook
@@ -53,10 +53,21 @@ HEADER_SYNONYMS = {
     'criterion': 'criterion_label',
     'criteria': 'criterion_label',
     'criterion_name': 'criterion_label',
+    'section': 'criterion_label',
+    'section name': 'criterion_label',
+    'section_name': 'criterion_label',
+    'section title': 'criterion_label',
+    'section_title': 'criterion_label',
     'weight': 'weight_pct',
     'weights': 'weight_pct',
+    'score': 'weight_pct',
+    'scores': 'weight_pct',
     'question': 'question_text',
     'questions': 'question_text',
+    'questionnaire item': 'question_text',
+    'questionnaire_item': 'question_text',
+    'questionnaire items': 'question_text',
+    'item': 'question_text',
     'question_type': 'type',
     'required': 'is_required',
     'order': 'order_index',
@@ -84,6 +95,7 @@ class _CriterionAccumulator:
 class _ParsedContent:
     rows: list[_ParsedRow]
     warnings: list[str]
+    structural_warnings: list[str]
     metadata: dict[str, str]
 
 
@@ -124,6 +136,7 @@ class TemplateImporter:
         parsed = self._parse_by_type(raw, ext, normalized_mapping)
         rows = parsed.rows
         warnings = list(parsed.warnings)
+        structural_warnings = list(parsed.structural_warnings)
         metadata_hints, metadata_warnings = self._normalize_metadata(parsed.metadata)
         warnings.extend(metadata_warnings)
         if not rows:
@@ -135,10 +148,15 @@ class TemplateImporter:
 
         normalized = self._normalize_rows(rows)
         warnings.extend(normalized.warnings)
-        criteria_inputs, question_inputs, normalization_warnings = self._to_payload_inputs(
-            normalized.rows
-        )
+        structural_warnings.extend(normalized.structural_warnings)
+        (
+            criteria_inputs,
+            question_inputs,
+            normalization_warnings,
+            normalization_structural,
+        ) = self._to_payload_inputs(normalized.rows)
         warnings.extend(normalization_warnings)
+        structural_warnings.extend(normalization_structural)
 
         name = (
             suggested_name
@@ -146,10 +164,14 @@ class TemplateImporter:
             or (Path(file.filename or '').stem or None)
         )
 
+        unique_warnings = list(dict.fromkeys(warnings))
+        unique_structural_warnings = list(dict.fromkeys(structural_warnings))
+
         return TemplateImportPreviewData(
             criteria=criteria_inputs,
             questions=question_inputs,
-            warnings=warnings,
+            warnings=unique_warnings,
+            structural_warnings=unique_structural_warnings,
             suggested_name=name,
             detected_intended_evaluator=metadata_hints.intended_evaluator,
             detected_likert_scale=metadata_hints.likert_scale,
@@ -196,6 +218,7 @@ class TemplateImporter:
         header_row: list[str] | None = None
         data_rows: list[dict[str, str]] = []
         warnings: list[str] = []
+        structural_warnings: list[str] = []
         for row in reader:
             if not row or not any(str(cell).strip() for cell in row):
                 continue
@@ -218,16 +241,32 @@ class TemplateImporter:
                 row_dict[header] = value
             data_rows.append(row_dict)
         if header_row is None:
-            warnings.append('CSV file has no recognizable header row.')
-            return _ParsedContent(rows=[], warnings=warnings, metadata=metadata)
-        rows, row_warnings = self._rows_from_dicts(data_rows, column_mapping)
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                'No CSV header row was detected. Add column labels before the data rows.',
+                structural=True,
+            )
+            return _ParsedContent(
+                rows=[],
+                warnings=warnings,
+                structural_warnings=structural_warnings,
+                metadata=metadata,
+            )
+        rows, row_warnings, row_structural_warnings = self._rows_from_dicts(
+            data_rows, column_mapping
+        )
         warnings.extend(row_warnings)
-        return _ParsedContent(rows=rows, warnings=warnings, metadata=metadata)
+        structural_warnings.extend(row_structural_warnings)
+        return _ParsedContent(
+            rows=rows, warnings=warnings, structural_warnings=structural_warnings, metadata=metadata
+        )
 
     def _parse_xlsx(self, raw: bytes, column_mapping: dict[str, str]) -> _ParsedContent:
         workbook = load_workbook(io.BytesIO(raw), data_only=True, read_only=True)
         metadata: dict[str, str] = {}
         warnings: list[str] = []
+        structural_warnings: list[str] = []
         parsed_rows: list[_ParsedRow] = []
         data_parsed = False
         for sheet in workbook.worksheets:
@@ -254,14 +293,25 @@ class TemplateImporter:
                         continue
                     row_dict[canon_key] = '' if value is None else str(value)
                 dict_rows.append(row_dict)
-            rows, row_warnings = self._rows_from_dicts(dict_rows, {})
+            rows, row_warnings, row_structural_warnings = self._rows_from_dicts(dict_rows, {})
             if rows:
                 parsed_rows.extend(rows)
                 warnings.extend(row_warnings)
+                structural_warnings.extend(row_structural_warnings)
                 data_parsed = True
         if not parsed_rows:
-            warnings.append('No recognizable rows were found in the XLSX file.')
-        return _ParsedContent(rows=parsed_rows, warnings=warnings, metadata=metadata)
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                'No data rows were found in the spreadsheet after the header row.',
+                structural=True,
+            )
+        return _ParsedContent(
+            rows=parsed_rows,
+            warnings=warnings,
+            structural_warnings=structural_warnings,
+            metadata=metadata,
+        )
 
     def _parse_docx(self, raw: bytes) -> _ParsedContent:
         try:
@@ -273,6 +323,7 @@ class TemplateImporter:
 
         document = Document(io.BytesIO(raw))
         warnings: list[str] = []
+        structural_warnings: list[str] = []
         rows: list[_ParsedRow] = []
         metadata: dict[str, str] = {}
         current_section: str | None = None
@@ -332,16 +383,33 @@ class TemplateImporter:
             )
 
         if not rows:
-            warnings.append('No paragraphs with content were found in the DOCX file.')
-        if orphan_question_detected:
-            warnings.append(
-                'Some DOCX questions were not associated with a heading and were grouped under "General".'
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                'No headings or questions were detected in the DOCX document.',
+                structural=True,
             )
-        return _ParsedContent(rows=rows, warnings=warnings, metadata=metadata)
+        if orphan_question_detected:
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                (
+                    'Some questions were not under a section heading, so they were grouped '
+                    'under "General". Add headings to keep sections organized.'
+                ),
+                structural=True,
+            )
+        return _ParsedContent(
+            rows=rows,
+            warnings=warnings,
+            structural_warnings=structural_warnings,
+            metadata=metadata,
+        )
 
     def _parse_pdf(self, raw: bytes) -> _ParsedContent:
         reader = PdfReader(io.BytesIO(raw))
         warnings: list[str] = []
+        structural_warnings: list[str] = []
         rows: list[_ParsedRow] = []
         metadata: dict[str, str] = {}
         template_name_recorded = False
@@ -396,12 +464,28 @@ class TemplateImporter:
                 if current_section is None:
                     orphan_question_detected = True
         if not rows:
-            warnings.append('No readable text was found in the PDF file.')
-        if orphan_question_detected:
-            warnings.append(
-                'Some PDF questions were not associated with a heading and were grouped under "General".'
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                'No readable text was found in the PDF file.',
+                structural=True,
             )
-        return _ParsedContent(rows=rows, warnings=warnings, metadata=metadata)
+        if orphan_question_detected:
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                (
+                    'Some questions were not under a section heading, so they were grouped '
+                    'under "General". Add headings to keep sections organized.'
+                ),
+                structural=True,
+            )
+        return _ParsedContent(
+            rows=rows,
+            warnings=warnings,
+            structural_warnings=structural_warnings,
+            metadata=metadata,
+        )
 
     def _build_header_map(
         self, headers: Iterable[str | None], column_mapping: dict[str, str]
@@ -417,9 +501,11 @@ class TemplateImporter:
 
     def _rows_from_dicts(
         self, rows: Iterable[dict[str, str | None]], column_mapping: dict[str, str]
-    ) -> tuple[list[_ParsedRow], list[str]]:
+    ) -> tuple[list[_ParsedRow], list[str], list[str]]:
         warnings: list[str] = []
+        structural_warnings: list[str] = []
         parsed_rows: list[_ParsedRow] = []
+        skipped_row_warning_added = False
         for row in rows:
             if not row:
                 continue
@@ -443,7 +529,13 @@ class TemplateImporter:
             if not criterion_label and not question_text:
                 continue
             if not question_text:
-                warnings.append('Skipped a row without question text.')
+                if not skipped_row_warning_added:
+                    self._add_warning(
+                        warnings,
+                        structural_warnings,
+                        'Skipped one or more rows without a question prompt.',
+                    )
+                    skipped_row_warning_added = True
                 continue
             parsed_rows.append(
                 _ParsedRow(
@@ -455,29 +547,36 @@ class TemplateImporter:
                     placeholder=placeholder,
                 )
             )
-        return parsed_rows, warnings
+        return parsed_rows, warnings, structural_warnings
 
     @dataclass(slots=True)
     class _Normalized:
         rows: list[_ParsedRow]
         warnings: list[str]
+        structural_warnings: list[str]
 
     def _normalize_rows(self, rows: list[_ParsedRow]) -> _Normalized:
         warnings: list[str] = []
+        structural_warnings: list[str] = []
         normalized: list[_ParsedRow] = []
         for row in rows:
             normalized.append(row)
         if not normalized:
             raise TemplateImportParseError('No recognizable rows were found in the uploaded file.')
-        return self._Normalized(rows=normalized, warnings=warnings)
+        return self._Normalized(
+            rows=normalized,
+            warnings=warnings,
+            structural_warnings=structural_warnings,
+        )
 
     def _to_payload_inputs(
         self, rows: list[_ParsedRow]
-    ) -> tuple[list[TemplateCriterionInput], list[TemplateQuestionInput], list[str]]:
+    ) -> tuple[list[TemplateCriterionInput], list[TemplateQuestionInput], list[str], list[str]]:
         warnings: list[str] = []
+        structural_warnings: list[str] = []
         typed_rows: list[tuple[_ParsedRow, QuestionType]] = []
         for row in rows:
-            q_type = self._normalize_question_type(row.type, warnings)
+            q_type = self._normalize_question_type(row.type, warnings, structural_warnings)
             typed_rows.append((row, q_type))
 
         criteria_map: dict[str, _CriterionAccumulator] = {}
@@ -494,9 +593,13 @@ class TemplateImporter:
                         acc.weight_pct = row.weight_pct
                         acc.provided_weight = True
                     elif abs(acc.weight_pct - row.weight_pct) > 0.01:
-                        warnings.append(
-                            f'Multiple weights provided for "{label}". '
-                            f'Using the first value {acc.weight_pct:.2f}.'
+                        self._add_warning(
+                            warnings,
+                            structural_warnings,
+                            (
+                                f'Multiple weights were provided for "{label}". '
+                                f'Using {acc.weight_pct:.2f}% from the first row.'
+                            ),
                         )
                 continue
             if q_type == QuestionType.LIKERT:
@@ -509,8 +612,14 @@ class TemplateImporter:
             general_acc = _CriterionAccumulator(label='General', weight_pct=fallback_weight)
             criteria_map['General'] = general_acc
             criteria_list = [general_acc]
-            warnings.append(
-                'No criteria names were provided. Created a "General" criterion for ungrouped questions.'
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                (
+                    'No section titles were found, so all questions were grouped under "General". '
+                    'Add headings to keep sections separate.'
+                ),
+                structural=True,
             )
         elif likert_without_label:
             general_acc = criteria_map.get('General')
@@ -518,8 +627,14 @@ class TemplateImporter:
                 general_acc = _CriterionAccumulator(label='General', weight_pct=fallback_weight)
                 criteria_map['General'] = general_acc
                 criteria_list.append(general_acc)
-            warnings.append(
-                'Some questions lacked a criterion name. They were grouped under "General".'
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                (
+                    'Some questions did not have a section title, so they were grouped under '
+                    '"General". Update them if needed.'
+                ),
+                structural=True,
             )
 
         # Weight normalization
@@ -528,11 +643,19 @@ class TemplateImporter:
             default_weight = round(100 / len(criteria_list), 2)
             for crit in criteria_list:
                 crit.weight_pct = default_weight
-            warnings.append('No valid weights found. Distributed weights evenly across criteria.')
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                'Criterion weights were missing, so the importer split 100% evenly.',
+            )
         else:
             total = sum(provided_weights)
             if abs(total - 100.0) > 0.01:
-                warnings.append(f'Criterion weights normalized from total {total:.2f} to 100%.')
+                self._add_warning(
+                    warnings,
+                    structural_warnings,
+                    f'Criterion weights totaled {total:.2f}%, so they were normalized to 100%.',
+                )
                 for crit in criteria_list:
                     if crit.weight_pct is None:
                         crit.weight_pct = round(100 / len(criteria_list), 2)
@@ -572,9 +695,11 @@ class TemplateImporter:
                 )
             )
 
-        return criteria_inputs, questions, warnings
+        return criteria_inputs, questions, warnings, structural_warnings
 
-    def _normalize_question_type(self, raw: str | None, warnings: list[str]) -> QuestionType:
+    def _normalize_question_type(
+        self, raw: str | None, warnings: list[str], structural_warnings: list[str]
+    ) -> QuestionType:
         if not raw:
             return QuestionType.LIKERT
         value = raw.strip().lower()
@@ -583,6 +708,7 @@ class TemplateImporter:
             'open',
             'open_ended',
             'open-ended',
+            'open ended',
             'text',
             'text response',
             'free text',
@@ -595,7 +721,11 @@ class TemplateImporter:
             return QuestionType.LIKERT
         if value in open_aliases:
             return QuestionType.OPEN_ENDED
-        warnings.append(f'Unknown question type "{raw}". Defaulted to likert.')
+        self._add_warning(
+            warnings,
+            structural_warnings,
+            f'Unknown question type "{raw}". Defaulted to rating scale questions.',
+        )
         return QuestionType.LIKERT
 
     def _parse_float(self, value: str | None) -> float | None:
@@ -660,16 +790,25 @@ class TemplateImporter:
         if not normalized_text:
             return None
         lower_text = normalized_text.lower()
-        if 'open-ended' in lower_text:
-            return None, None, True
         style_hint = False
         if style_name:
             lowered_style = style_name.lower()
             style_hint = 'heading' in lowered_style
         weight_hint = bool(re.search(r'\(\s*-?\d+(?:\.\d+)?\s*%?\s*\)\s*$', normalized_text))
-        if style_hint or weight_hint:
-            label, weight = self._split_heading_parts(normalized_text)
-            return label or normalized_text, weight, False
+        colon_trimmed = normalized_text.rstrip(':').strip()
+        colon_hint = normalized_text.endswith(':') and self._looks_like_plain_heading(colon_trimmed)
+        plain_hint = self._looks_like_plain_heading(
+            colon_trimmed if colon_hint else normalized_text
+        )
+        open_marker = 'open-ended' in lower_text or 'open ended' in lower_text
+        open_heading = open_marker and (
+            'question' in lower_text or style_hint or colon_hint or plain_hint
+        )
+
+        if style_hint or weight_hint or colon_hint or plain_hint or open_heading:
+            label_source = colon_trimmed if colon_hint else normalized_text
+            label, weight = self._split_heading_parts(label_source)
+            return label or label_source, weight, open_heading
         return None
 
     def _split_heading_parts(self, text: str) -> tuple[str | None, float | None]:
@@ -695,6 +834,7 @@ class TemplateImporter:
         cleaned = text.strip()
         if not cleaned:
             return '', default_required
+        cleaned = self._strip_question_prefix(cleaned)
         normalized = cleaned.lower()
         required = default_required
         if '(optional' in normalized:
@@ -705,6 +845,39 @@ class TemplateImporter:
             required = True
         cleaned = ' '.join(cleaned.split())
         return cleaned, required
+
+    def _add_warning(
+        self,
+        warnings: list[str],
+        structural_warnings: list[str],
+        message: str,
+        *,
+        structural: bool = False,
+    ) -> None:
+        if message not in warnings:
+            warnings.append(message)
+        if structural and message not in structural_warnings:
+            structural_warnings.append(message)
+
+    def _looks_like_plain_heading(self, text: str) -> bool:
+        normalized = text.strip()
+        if not normalized:
+            return False
+        lower = normalized.lower()
+        if any(token in lower for token in {'?', '.', 'question ', 'likert ', 'rating '}):
+            return False
+        words = normalized.replace('-', ' ').split()
+        if len(words) == 0 or len(words) > 6:
+            return False
+        capitalized = sum(1 for word in words if word and word[0].isalpha() and word[0].isupper())
+        return capitalized >= max(1, len(words) - 1)
+
+    def _strip_question_prefix(self, text: str) -> str:
+        cleaned = text
+        cleaned = re.sub(r'^[\u2022\u2023\u25E6\u2043\-\*\u2219]+', '', cleaned).strip()
+        cleaned = re.sub(r'^(?:\d+|[A-Za-z])[.)]\s+', '', cleaned)
+        cleaned = re.sub(r'^\d+\s*[-–]\s+', '', cleaned)
+        return cleaned
 
     def _parse_metadata_line(self, text: str) -> tuple[str, str] | None:
         normalized = text.strip()
@@ -730,7 +903,8 @@ class TemplateImporter:
                 hints.intended_evaluator = evaluator
             else:
                 warnings.append(
-                    f'Unable to interpret intended evaluator "{evaluator_raw}". Please review the details step.'
+                    'Unable to interpret intended evaluator '
+                    f'"{evaluator_raw}". Please review the details step.'
                 )
         likert_raw = metadata.get('likert_scale')
         if likert_raw:
@@ -739,7 +913,8 @@ class TemplateImporter:
                 hints.likert_scale = likert
             else:
                 warnings.append(
-                    f'Unable to interpret likert scale "{likert_raw}". Please review the details step.'
+                    f'Unable to interpret likert scale "{likert_raw}". '
+                    'Please review the details step.'
                 )
         return hints, warnings
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 from dataclasses import dataclass
+from html import escape
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
@@ -357,25 +358,33 @@ class TemplateExporter:
 
     def _build_pdf_html(self, template: EvaluationTemplate) -> str:
         metadata = self._build_human_metadata(template)
-        html_parts = [
+        title_text = escape(template.name)
+        metadata_evaluator = escape(metadata.evaluator)
+        metadata_likert = escape(metadata.likert_scale)
+        styles = ''.join(
             (
-                '<style>'
-                '@page { margin: 1in 0.85in 1in 0.85in; }'
-                'body { font-family: "Times New Roman", serif; font-size: 12pt; line-height: 1.5; margin: 0; }'
-                'h1 { font-size: 26pt; margin: 0 0 18pt 0; }'
-                'h2 { font-size: 14pt; margin: 18pt 0 6pt 0; }'
-                'section { margin: 0 0 12pt 0; }'
-                'p { margin: 4pt 0; }'
-                'ul { margin: 4pt 0 4pt 22pt; padding: 0; }'
-                'li { margin: 2pt 0; }'
-                '</style>'
-            ),
-            f'<h1>{self._safe_name(template.name)}</h1>',
+                '<style>',
+                '@page { margin: 1in; }',
+                'body { font-family: "Times New Roman", serif; font-size: 12pt; '
+                'line-height: 1.5; margin: 0; color: #1f1f1f; }',
+                'h1 { font-size: 26pt; margin: 0 0 0.25in 0; color: #2F5597; '
+                'border-bottom: 1px solid #2F5597; padding-bottom: 0.05in; }',
+                'h2 { font-size: 14pt; margin: 0.2in 0 0.1in 0; color: #2F5597; }',
+                'section { margin: 0 0 0.2in 0; }',
+                'p { margin: 0 0 0.10in 0; }',
+                'ul { margin: 0 0 0.10in 0.25in; padding: 0; }',
+                'li { margin: 0.03in 0; }',
+                '</style>',
+            )
+        )
+        html_parts = [
+            styles,
+            f'<h1>{title_text}</h1>',
             (
                 '<section class="metadata">'
                 '<p>'
-                f'Intended evaluator: {metadata.evaluator}<br/>'
-                f'Likert Scale Range/Scale Used: {metadata.likert_scale}'
+                f'Intended evaluator: {metadata_evaluator}<br/>'
+                f'Likert Scale Range/Scale Used: {metadata_likert}'
                 '</p>'
                 '</section>'
             ),
@@ -385,11 +394,12 @@ class TemplateExporter:
             if not questions:
                 continue
             html_parts.append('<section class="criterion">')
-            html_parts.append(f'<h2>{criterion.title} ({criterion.weight_pct:.2f}%)</h2>')
+            title = escape(criterion.title)
+            html_parts.append(f'<h2>{title} ({criterion.weight_pct:.2f}%)</h2>')
             html_parts.append('<ul>')
             for question in questions:
                 required = ' <em>(Required)</em>' if question.is_required else ''
-                html_parts.append(f'<li>{question.prompt}{required}</li>')
+                html_parts.append(f'<li>{escape(question.prompt)}{required}</li>')
             html_parts.append('</ul></section>')
 
         open_ended = [
@@ -403,7 +413,7 @@ class TemplateExporter:
             html_parts.append('<ul>')
             for question in open_ended:
                 required = ' <em>(Required)</em>' if question.is_required else ''
-                html_parts.append(f'<li>{question.prompt}{required}</li>')
+                html_parts.append(f'<li>{escape(question.prompt)}{required}</li>')
             html_parts.append('</ul></section>')
 
         return ''.join(html_parts)
