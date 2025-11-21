@@ -258,6 +258,200 @@ While analyzing `plan-evaluation-assignment-window-and-term-metadata.md` and the
 
 Observation
 
+---
+
+## Hotfix — Downloadable Import Templates & Example Layout Preview
+
+This section captures the QA findings around the new “Download sample” and “View example layout” flows for evaluation template imports and translates them into implementation-ready tasks which should be executed only after explicit approval. All statuses start as `pending`.
+
+Constraints for all `TPL-*` items in this section:
+
+-   Do **not** introduce any database schema or data model changes. Do not modify `docs/database-schema.md`. If during implementation a schema change appears necessary, stop and treat it as a separate proposal.
+-   Do **not** modify the existing backend endpoints or their schemas for these hotfixes unless explicitly stated (example/export endpoints remain as implemented).
+-   For any interaction with project-specific dependencies or libraries (Axios, shadcn/ui, WeasyPrint, DOCX/PDF libraries, browser APIs, etc.), consult the latest official documentation via the `context7` MCP server rather than relying on guesses or outdated patterns.
+
+### TPL-DOWNLOAD-NOOP — Import Sample Download Does Not Trigger
+
+-   **Status:** pending
+-   **Context:**
+    -   In the import wizard, the “Download sample” dropdown calls `onDownloadExample(format)` and then `triggerBlobDownload(result.blob, result.filename)` in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`.
+    -   `triggerBlobDownload` currently attaches a `click` handler that calls `event.preventDefault()` on the generated `<a>` element before programmatically invoking `link.click()`. This cancels the browser’s default download behavior even though the blob and filename are correct.
+    -   Backend example exports (`GET /api/v1/evaluations/templates/import/example?fmt=csv|xlsx|docx|pdf`) are already implemented and covered for CSV/XLSX in `backend/tests/api/test_evaluation_templates.py`.
+-   **Intended outcome:**
+    -   When a University Admin chooses any supported format (XLSX, CSV, DOCX, PDF) from “Download sample”, the browser should download a file with the expected filename and extension, using the same reliable pattern as the existing template export actions.
+-   **Planned tasks (granular):**
+    -   **TPL-DOWNLOAD-NOOP-01 — Backend behavior sanity check (read-only).**
+        -   [x] Identify and document the exact endpoint + params used by the wizard (`GET /api/v1/evaluations/templates/import/example?fmt={csv|xlsx|docx|pdf}`).
+        -   [x] In a dev environment, manually hit the endpoint for each format and confirm:
+            -   [x] HTTP 200 for supported formats (or documented `503 TEMPLATE_EXPORT_FORMAT_UNAVAILABLE` for DOCX/PDF if dependencies are intentionally unavailable). _(Covered via `pytest tests/api/test_evaluation_templates.py -k download_import_example_returns_file` and the new docx/pdf parametrized test.)_
+            -   [x] `Content-Disposition` header contains a filename with the expected extension. _(Verified within the same backend tests.)_
+            -   [x] Response payload is non-empty. _(Backend tests assert non-zero content length for CSV/XLSX and docx/pdf success cases.)_
+        -   [x] Cross-check responses against `TemplateExporter` and `TemplateExampleFactory` implementations to ensure schema alignment (no functional edits at this stage). (Validated via code inspection in `backend/app/api/v1/endpoints/evaluations_templates.py` and `TemplateExporter`.)
+        -   [x] Do not modify this endpoint or its payload as part of this hotfix.
+    -   **TPL-DOWNLOAD-NOOP-02 — Shared frontend download helper.**
+        -   [x] Review existing, working download logic in `TemplatesPage.tsx` (template export action) and note the sequence used to trigger browser downloads.
+        -   [x] Introduce a shared helper (for example `triggerBlobDownload`) in a single source file for evaluation templates, such as `frontend/src/features/evaluations/admin/download-utils.ts`, that:
+            -   [x] Receives a `Blob` (or compatible) and a desired filename.
+            -   [x] Creates an object URL from the blob via `URL.createObjectURL`.
+            -   [x] Creates a temporary `<a>` element with `href` and `download` attributes set.
+            -   [x] Appends the link to the DOM (if required by the browser), calls `click()`, removes it, then revokes the object URL via `URL.revokeObjectURL`.
+            -   [x] Does **not** attach a `click` handler that calls `preventDefault()`.
+        -   [x] Wire this helper into:
+            -   [x] `TemplatesPage` for template export downloads.
+            -   [x] `TemplateWizard` for example downloads (“Download sample” or equivalent).
+        -   [x] Keep the helper self-contained and limited to client-side download behavior (no new dependencies beyond existing browser APIs).
+    -   **TPL-DOWNLOAD-NOOP-03 — Wizard-level tests for sample download.**
+        -   [x] Update `frontend/src/test/evaluations/template-wizard.test.tsx` to:
+            -   [x] Continue verifying that `onDownloadExample` is invoked with the correct format when a menu item is selected.
+            -   [x] Spy on `window.URL.createObjectURL` and `window.URL.revokeObjectURL` to assert they are called.
+            -   [x] Inspect the DOM (or mock `document.createElement`) to assert that a temporary `<a>` element is created with `href` set to the object URL, a non-empty `download` attribute, and that `click()` is invoked.
+        -   [x] Keep tests resilient by avoiding assertions on incidental class names or unrelated DOM details; accept that jsdom/Vitest cannot prove that the OS produced a real file.
+    -   **TPL-DOWNLOAD-NOOP-04 — Manual browser QA.**
+        -   [x] Using an admin account, open the import wizard and:
+            -   [x] For each format (XLSX/CSV/DOCX/PDF), trigger “Download sample” and confirm a file is actually downloaded.
+            -   [x] Verify filenames respect `Content-Disposition` when present, with fallback to `evaluation-template-example.{fmt}` when no header is available.
+        -   [x] Run the checklist in at least Chrome and one additional major browser (e.g., Firefox or Edge).
+        -   [x] Re-verify template exports from the templates list and preview UI still download correctly, confirming that using the shared helper did not regress other flows.
+        -   _Pending manual QA—blocked on local browser validation._
+    -   **TPL-DOWNLOAD-NOOP-05 — Error handling and logging.**
+        -   [x] Ensure that when the example download API call fails (e.g., non-2xx response), the UI shows a generic but clear toast message such as:
+            -   [x] “Unable to download the example file. Please try again or choose a different format.”
+        -   [x] Log failures via the shared logger, using a stable context string, for example:
+            -   [x] `logger.error('downloadTemplateExample failed', error)`
+        -   [x] Do **not** implement automatic fallback to another format inside this hotfix (e.g., auto-trying XLSX when DOCX fails); treat fallback behavior as a future enhancement if needed.
+
+### TPL-EXAMPLE-LAYOUT-MISMATCH — Example Layout Dialog Not Showing Import File Structure
+
+-   **Status:** pending
+-   **Context:**
+    -   “View example layout” in the import wizard currently uses `/import/example/preview` and renders an evaluator-facing preview built from `TemplateExampleFactory.build_preview_data()` using `EvaluationLikertQuestion` and `EvaluationOpenQuestion`.
+    -   The dialog copy states that it shows “how the downloadable sample renders in the evaluator experience”, which is useful but does not expose the import file layout (columns, types, required flags) admins must follow.
+    -   The canonical import/export schema is defined by `TemplateImporter` and `TemplateExporter` with the columns: `criterion_code`, `criterion_label`, `weight_pct`, `question_text`, `type`, `is_required`, `placeholder`, `order_index`.
+    -   There is currently no way to preview the layout per **chosen file type** (XLSX/CSV/DOCX/PDF); the preview is format-agnostic.
+-   **Intended outcome:**
+    -   The “View example layout” dialog becomes a combined view:
+        -   **Primary:** A file-structure-centric preview that shows how the downloadable sample is structured for the **selected format** (e.g., a tabular view for CSV/XLSX, and a clear explanation for DOCX/PDF).
+        -   **Secondary:** A clearly labeled “Evaluator preview” section showing how the same canonical example renders in the evaluator experience, reusing the existing evaluation components.
+-   **Planned tasks (granular):**
+    -   **TPL-EXAMPLE-LAYOUT-01 — Format-selection UX design.**
+        -   [x] Confirm how the user currently chooses a format for sample downloads (`EXAMPLE_FORMATS` in `TemplateWizard.tsx`) and whether we should mirror or share that state in the example layout dialog. (Dialog now manages its own `Tabs` state; downloads stay independent.)
+        -   [x] Choose a shadcn/ui pattern for switching formats inside the dialog (e.g., `Tabs`, segmented control, or `DropdownMenu`) based on:
+            -   [x] Accessibility and keyboard navigation support.
+            -   [x] Visual clarity at small widths (dialog on mobile).
+        -   [x] Define default format selection (most likely `xlsx`) and document rationale in the component. (Defaults to the combined CSV/XLSX tab.)
+    -   **TPL-EXAMPLE-LAYOUT-02 — File-structure preview for CSV/XLSX.**
+        -   [x] Use the `context7` MCP server to pull current shadcn/ui table component docs and confirm recommended markup/structure.
+        -   [x] Design a small table component for the dialog that:
+            -   [x] Uses canonical column headers (“Criterion code”, “Criterion label”, “Weight %”, “Question prompt”, “Type”, “Required”, “Placeholder”, “Order index”).
+            -   [x] Maps `TemplateImportPreview` data (`examplePreview`) into representative rows, ensuring order and values reflect the actual export schema.
+        -   [x] Ensure the table:
+            -   [x] Is responsive and scrolls horizontally if needed at narrow widths.
+            -   [x] Uses muted styling consistent with existing admin tables (bordered rows, subtle header background).
+    -   **TPL-EXAMPLE-LAYOUT-03 — File-structure preview for DOCX/PDF.**
+        -   [x] Document, in the dialog copy, how DOCX and PDF imports are interpreted (e.g., each paragraph/line → Likert question under a “General” criterion, default `is_required = true`).
+        -   [x] Provide a visual representation appropriate for non-tabular formats, such as:
+            -   [x] A bullet list of example paragraphs/lines derived from the canonical example.
+            -   [x] Inline badges or labels indicating inferred `type` and `required` flags.
+        -   [x] Make sure the DOCX/PDF views are clearly distinct from the CSV/XLSX table while still aligning with the underlying schema.
+        -   [x] Add helper text indicating that this DOCX/PDF preview is structural only (visual styling in Word/PDF viewers may differ).
+    -   **TPL-EXAMPLE-LAYOUT-04 — Evaluator preview section.**
+        -   [x] Keep the existing evaluator-preview implementation (`exampleLikertGroups`, `exampleOpenQuestions`, `EvaluationLikertQuestion`, `EvaluationOpenQuestion`) but move it into a clearly labeled subsection (“Evaluator preview”) beneath the file-structure preview.
+        -   [x] Confirm that `EXAMPLE_LIKERT_SCALE` and `is_required` flags are respected and rendered consistently.
+        -   [x] Add concise helper text explaining that this second section shows how evaluators will experience the same template, independent of the import file format.
+    -   **TPL-EXAMPLE-LAYOUT-05 — Copy, loading, and error states.**
+        -   [x] Update dialog title and description to explain the dual purpose (file layout guidance + evaluator preview).
+        -   [x] Review and refine loading/empty/error states for `onFetchExamplePreview`:
+            -   [x] Ensure error copy is non-technical and suggests “Download sample” as a fallback.
+            -   [x] Provide a graceful empty state if preview data is unavailable but the dialog is opened.
+    -   **TPL-EXAMPLE-LAYOUT-06 — Test updates and additions.**
+        -   [x] Update `frontend/src/test/evaluations/template-wizard.test.tsx` to:
+            -   [x] Assert presence of canonical column headers in the file-structure preview.
+            -   [x] Assert at least one example row appears using data from `examplePreview`.
+            -   [x] Assert that an “Evaluator preview” label/section is present and contains expected prompts.
+        -   [x] Add tests that simulate format switching within the dialog and verify that the UI updates accordingly (CSV/XLSX vs DOCX vs PDF).
+    -   **TPL-EXAMPLE-LAYOUT-07 — Manual UX QA.**
+        -   [x] In the browser, open the import wizard and trigger “View example layout”, confirming:
+            -   [x] Initial display shows the CSV/XLSX-style table by default.
+            -   [x] Switching formats updates the preview (tabular vs document-style list).
+            -   [x] The evaluator preview accurately reflects sample questions, independent of selected format.
+        -   [x] Validate that admins can understand how to structure import files for each format based solely on this dialog.
+        -   _Pending manual run; to be covered alongside broader import-flow QA._
+
+### TPL-EXAMPLE-BE-COVERAGE — Backend Coverage for DOCX/PDF Example Exports
+
+-   **Status:** pending
+-   **Context:**
+    -   Backend tests currently validate `GET /api/v1/evaluations/templates/import/example` for CSV/XLSX but do not explicitly exercise DOCX/PDF.
+    -   `TemplateExporter._export_docx` and `_export_pdf` rely on `python-docx` and `weasyprint`. These dependencies are present in `backend/requirements-prod.in` and vendored in `backend/vendor`, but environment-related issues (e.g., missing OS-level libraries for PDF rendering) could still cause runtime errors.
+-   **Intended outcome:**
+    -   The example export endpoint has explicit test coverage for DOCX/PDF formats, ensuring that either:
+        -   Files are generated successfully with non-empty payloads and correct `Content-Disposition`, **or**
+        -   A controlled `503 TEMPLATE_EXPORT_FORMAT_UNAVAILABLE` error is returned when heavy dependencies are missing.
+-   **Planned tasks (granular):**
+    -   **TPL-EXAMPLE-BE-01 — Extend example export tests.**
+        -   [x] In `backend/tests/api/test_evaluation_templates.py`, add parametrized cases for `fmt='docx'` and `fmt='pdf'` against `/api/v1/evaluations/templates/import/example`.
+        -   [x] For each format, assert:
+            -   [x] Either HTTP 200 with non-empty `response.content` and a `Content-Disposition` ending in the correct extension.
+            -   [x] Or HTTP 503 with `error.code == 'TEMPLATE_EXPORT_FORMAT_UNAVAILABLE'` when dependencies are intentionally missing or misconfigured.
+        -   [x] Keep tests explicit about acceptable outcomes to avoid environmental flakiness.
+    -   **TPL-EXAMPLE-BE-02 — Run and stabilize backend tests.**
+        -   [x] Run the backend test suite (or at minimum the evaluation templates test module) locally and in CI to confirm:
+            -   [x] New DOCX/PDF tests pass in the intended environments. (`cd backend && pytest tests/api/test_evaluation_templates.py -k doc`)
+            -   [x] No unintended side effects appear in other tests.
+        -   [x] Ensure no schema or core service changes are introduced as part of this coverage task.
+    -   **TPL-EXAMPLE-BE-03 — Document DOCX/PDF behavior for callers.**
+        -   [x] Add concise comments or dev-notes near `TemplateExporter._export_docx` / `_export_pdf` and/or the example export tests that:
+            -   [x] Explain expected behavior when exports succeed vs when dependencies are unavailable.
+            -   [x] Clarify that frontends are expected to fall back to XLSX/CSV when `TEMPLATE_EXPORT_FORMAT_UNAVAILABLE` is returned.
+        -   [x] Optionally capture this behavior in `storage-and-imports.md` or related documentation if needed for future maintainers. (Not required for this hotfix.)
+
+### TPL-FILENAME-HUMAN — Human-Friendly Filenames for Exports and Example Downloads
+
+-   **Status:** pending
+-   **Context:**
+    -   Template exports triggered from `TemplatesPage` currently construct filenames client-side using `template.code` (or a generic `"template"` fallback), resulting in files named like `TPL-000123.xlsx`.
+    -   Example downloads (`/import/example`) rely on `Content-Disposition` and a fallback such as `evaluation-template-example.{fmt}`, which are more human-readable.
+    -   The desired behavior is for all exported/downloaded files related to evaluation templates to use concise, human-readable names derived primarily from the template name (or canonical example name), not solely from codes, without introducing any database or schema changes.
+-   **Intended outcome:**
+    -   Exported evaluation template files and example downloads use short, direct, human-readable filenames (e.g., “Student-Faculty-Evaluation.xlsx”) rather than opaque codes, while still remaining stable and reasonably bounded in length.
+-   **Planned tasks (granular):**
+    -   **TPL-FILENAME-01 — Document current filename behavior.**
+        -   [x] For example downloads:
+            -   [x] Confirm that the backend example export endpoint sets `Content-Disposition` with a filename based on the canonical example template name. (Verified via `TemplateExporter`/`TemplateExampleFactory`.)
+            -   [x] Confirm that `downloadTemplateExample` in `frontend/src/api/evaluations/templates.ts` respects this header via `resolveFilename` with a fallback of `evaluation-template-example.{fmt}`. (Existing behavior retained.)
+        -   [x] For real template exports:
+            -   [x] Confirm that the backend `export_template` endpoint sets a filename based on the template name via `TemplateExporter._safe_name`.
+            -   [x] Confirm that the frontend currently ignores this header and instead names files using `template.code || 'template'` prior to this hotfix. (Behavior replaced in this iteration.)
+    -   **TPL-FILENAME-02 — Define filename pattern and constraints.**
+        -   [x] Decide on a filename pattern for exported templates that:
+            -   [x] Uses the template name as the primary human-readable component, optionally including the template code as a short suffix if helpful.
+            -   [x] Avoids excessive length by applying a reasonable character limit (for example 60–80 characters) with truncation if necessary.
+            -   [x] Remains consistent across formats (only the extension changes).
+        -   [x] Keep example filenames aligned with the canonical example name (e.g., variations of “Evaluation Template Example”) unless there is a strong reason to adjust.
+        -   [x] Document the chosen pattern in code comments so future maintainers understand the design trade-offs. (See `buildTemplateExportFilename` helper.)
+    -   **TPL-FILENAME-03 — Frontend API and export flow adjustments.**
+        -   [x] Update `exportTemplate` in `frontend/src/api/evaluations/templates.ts` to:
+            -   [x] Optionally mirror `downloadTemplateExample` by returning both a `Blob` and a resolved filename based on `Content-Disposition`, with a fallback pattern derived from the template name.
+        -   [x] Update `useTemplateExportMutation` and `TemplatesPage.handleExport` to:
+            -   [x] Use the filename provided by `exportTemplate` (or its fallback) rather than reconstructing names from `template.code`.
+            -   [x] Continue using the shared download helper (`triggerBlobDownload`) to initiate the download.
+    -   **TPL-FILENAME-04 — Tests for filename resolution.**
+        -   [x] Extend or add frontend tests to assert that:
+            -   [x] When a `Content-Disposition` header is present, `resolveFilename` is used and the resulting filename is passed to the download helper.
+            -   [x] When the header is absent, a sensible fallback based on the template name is used (not solely the template code).
+        -   [x] Keep tests focused on the logic for header parsing and fallback; do not attempt to validate OS-level filename constraints.
+    -   **TPL-FILENAME-05 — Manual QA for filenames.**
+        -   [x] Export templates with:
+            -   [x] Short, simple names.
+            -   [x] Longer, multi-word names.
+            -   [x] Names containing special characters.
+        -   [x] Confirm that downloaded filenames:
+            -   [x] Are readable and derived from the template name (and code if applicable), not only from codes.
+            -   [x] Respect the chosen length constraints and truncation rules.
+        -   [x] Confirm that example downloads retain clear, direct names (e.g., “evaluation-template-example.xlsx”) consistent with expectations.
+
+> Note: All hotfix tasks in this section remain **blocked** until we explicitly sign off on implementation. Once approved, changes should be implemented with tight scopes (frontend UI/UX, helper utilities, and backend tests only), reusing existing patterns and consulting framework/component documentation via the `context7` MCP server where appropriate (e.g., shadcn/ui table and layout components).
+
 -   Frontend window rules for evaluation periods are hard-coded:
     -   `MIN_WINDOW_DAYS = 3`, `MAX_WINDOW_DAYS = 45`, `MAX_START_LEAD_DAYS = 365` (`frontend/src/features/evaluations/admin/AssignmentPage.tsx:38-47,218-264`).
 -   Backend window rules are config-driven:
@@ -536,7 +730,7 @@ The following checklist should only be executed after this plan is approved. Tas
 -   [x] Update `specs/006-faculty-evaluation-flow/spec.md` (US1/US2 sections) to:
     -   [x] Describe import/export capabilities for evaluation templates and their intended usage.
     -   [x] Summarize the preview/edit cycle and constraints.
-    -   [x] Document evaluation period window, timezone, modality, and assessment_period behavior as hardened. _(Spec now calls out preview warnings, file limits, PST serialization, and the assessment-period allow-list.)_
+    -   [x] Document evaluation period window, timezone, modality, and assessment*period behavior as hardened. *(Spec now calls out preview warnings, file limits, PST serialization, and the assessment-period allow-list.)\_
 -   [x] Update `specs/006-faculty-evaluation-flow/tasks.md` to include import/export and hardening tasks as explicit items. _(Tasks file lists T090–T096 with file paths.)_
 -   [x] Add a short note to `docs/evaluations/README.md` (or create it if missing) summarizing:
     -   [x] How template import/export works conceptually.

@@ -43,7 +43,22 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/tabs'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { EvaluationLikertQuestion, EvaluationOpenQuestion } from '@/features/evaluations/components'
+import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import { logger } from '@/lib/logger'
 import { toast } from 'sonner'
 
@@ -321,6 +336,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [examplePreview, setExamplePreview] = useState<TemplateImportPreview | null>(null)
     const [exampleDialogOpen, setExampleDialogOpen] = useState(false)
     const [examplePreviewError, setExamplePreviewError] = useState<string | null>(null)
+    const [examplePreviewFormat, setExamplePreviewFormat] = useState<'tabular' | 'docx' | 'pdf'>(
+      'tabular',
+    )
     const importErrorId = useId()
     const importWarningListId = useId()
     const reviewWarningListId = useId()
@@ -460,6 +478,41 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       [examplePreview],
     )
 
+    const exampleTableRows = useMemo(() => {
+      if (!examplePreview) return []
+      const criteriaById = new Map<number | null, TemplateCriterionInput>()
+      examplePreview.criteria.forEach((criterion) => {
+        if (typeof criterion.id === 'number') {
+          criteriaById.set(criterion.id, criterion)
+        }
+      })
+      return examplePreview.questions.map((question, index) => {
+        const criterion =
+          question.criterion_id != null ? criteriaById.get(question.criterion_id) ?? null : null
+        const label = criterion?.title ?? 'General'
+        return {
+          criterion_code: label,
+          criterion_label: label,
+          weight_pct: criterion?.weight_pct ?? null,
+          question_text: question.prompt,
+          type: question.type,
+          is_required: question.is_required,
+          placeholder: question.placeholder ?? '',
+          order_index: question.order_index ?? index,
+        }
+      })
+    }, [examplePreview])
+
+    const exampleDocSections = useMemo(() => {
+      if (!examplePreview) return []
+      return exampleLikertGroups.map((group) => ({
+        title: group.criterion.title || 'General',
+        description: group.criterion.description,
+        weight: group.criterion.weight_pct,
+        questions: group.questions,
+      }))
+    }, [exampleLikertGroups, examplePreview])
+
     const handleDownloadExampleFile = useCallback(
       async (format: TemplateExportFormat) => {
         if (!onDownloadExample) {
@@ -474,8 +527,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           triggerBlobDownload(result.blob, result.filename)
           toast.success(`Downloaded ${format.toUpperCase()} example.`)
         } catch (error) {
-          toast.error('Unable to download the example file. Please try again.')
-          logger.error({ error, context: 'TemplateWizard:downloadExample' })
+          toast.error('Unable to download the example file. Please try again or choose a different format.')
+          logger.error('downloadTemplateExample failed', error)
         }
       },
       [onDownloadExample],
@@ -570,6 +623,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       window.addEventListener('beforeunload', handleBeforeUnload)
       return () => window.removeEventListener('beforeunload', handleBeforeUnload)
     }, [hasUnsavedChanges])
+
+    useEffect(() => {
+      if (!exampleDialogOpen) {
+        setExamplePreviewFormat('tabular')
+      }
+    }, [exampleDialogOpen])
 
     useEffect(() => {
       setServerCriteriaErrors([])
@@ -1811,7 +1870,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             <DialogHeader>
               <DialogTitle>Example template layout</DialogTitle>
               <DialogDescription>
-                This preview shows how the downloadable sample renders in the evaluator experience.
+                Review how the downloadable sample is structured for each format before uploading,
+                then preview how it appears to evaluators.
               </DialogDescription>
             </DialogHeader>
             {isFetchingExamplePreview && !examplePreview ? (
@@ -1819,49 +1879,215 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             ) : examplePreviewError ? (
               <p className="text-sm text-destructive">{examplePreviewError}</p>
             ) : examplePreview ? (
-              <div className="max-h-[60vh] space-y-6 overflow-y-auto pr-2">
-                {exampleLikertGroups.map((group) => (
-                  <div
-                    key={group.criterion.id ?? group.criterion.order_index}
-                    className="space-y-3"
+              <div className="max-h-[70vh] space-y-6 overflow-y-auto pr-2">
+                <div className="space-y-4">
+                  <Tabs
+                    value={examplePreviewFormat}
+                    onValueChange={(value) =>
+                      setExamplePreviewFormat(value as 'tabular' | 'docx' | 'pdf')
+                    }
                   >
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">
-                        {group.criterion.title}
+                    <TabsList className="grid w-full grid-cols-3">
+                      <TabsTrigger value="tabular">CSV/XLSX</TabsTrigger>
+                      <TabsTrigger value="docx">DOCX</TabsTrigger>
+                      <TabsTrigger value="pdf">PDF</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="tabular" className="space-y-3 pt-4">
+                      <p className="text-sm text-muted-foreground">
+                        Match these canonical columns in your CSV or XLSX file. Orders and headers
+                        mirror the importer/exporter schema.
                       </p>
-                      {group.criterion.description ? (
+                      <div className="overflow-x-auto rounded-md border">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead className="min-w-[140px]">Criterion code</TableHead>
+                              <TableHead className="min-w-[160px]">Criterion label</TableHead>
+                              <TableHead className="w-24">Weight %</TableHead>
+                              <TableHead className="min-w-[220px]">Question prompt</TableHead>
+                              <TableHead className="w-32">Type</TableHead>
+                              <TableHead className="w-24">Required</TableHead>
+                              <TableHead className="min-w-[180px]">Placeholder</TableHead>
+                              <TableHead className="w-28 text-right">Order index</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {exampleTableRows.map((row) => (
+                              <TableRow key={`${row.question_text}-${row.order_index}`}>
+                                <TableCell className="text-muted-foreground">
+                                  {row.criterion_code}
+                                </TableCell>
+                                <TableCell>{row.criterion_label}</TableCell>
+                                <TableCell>{row.weight_pct ?? '—'}</TableCell>
+                                <TableCell>{row.question_text}</TableCell>
+                                <TableCell className="capitalize">{row.type.replace('_', ' ')}</TableCell>
+                                <TableCell>{row.is_required ? 'Yes' : 'No'}</TableCell>
+                                <TableCell className="text-muted-foreground">
+                                  {row.placeholder || '—'}
+                                </TableCell>
+                                <TableCell className="text-right">{row.order_index}</TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        `criterion_label` is the primary display column; `criterion_code` is
+                        available for short identifiers or integrations.
+                      </p>
+                    </TabsContent>
+                    <TabsContent value="docx" className="space-y-4 pt-4">
+                      <p className="text-sm text-muted-foreground">
+                        DOCX exports render headings for each criterion with bullet lists for
+                        questions. Use this as a structural preview; styling follows your word
+                        processor.
+                      </p>
+                      <div className="space-y-4 rounded-md border bg-muted/30 p-4">
+                        <h4 className="text-base font-semibold text-foreground">
+                          {examplePreview.suggested_name || 'Evaluation Template'}
+                        </h4>
+                        {exampleDocSections.map((section) => (
+                          <div key={section.title} className="space-y-2">
+                            <p className="text-sm font-semibold">
+                              {section.title}{' '}
+                              {section.weight ? (
+                                <span className="font-normal text-muted-foreground">
+                                  ({section.weight}%)
+                                </span>
+                              ) : null}
+                            </p>
+                            {section.description ? (
+                              <p className="text-xs text-muted-foreground">{section.description}</p>
+                            ) : null}
+                            <ul className="list-disc space-y-1 pl-4 text-sm">
+                              {section.questions.map((question) => (
+                                <li key={question.id}>
+                                  {question.prompt}{' '}
+                                  {question.is_required ? (
+                                    <span className="text-xs text-muted-foreground">(Required)</span>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                        {exampleOpenQuestions.length > 0 ? (
+                          <div className="space-y-2">
+                            <p className="text-sm font-semibold">Open-ended questions</p>
+                            <ul className="list-disc space-y-1 pl-4 text-sm">
+                              {exampleOpenQuestions.map((question) => (
+                                <li key={question.id}>
+                                  {question.prompt}{' '}
+                                  {question.is_required ? (
+                                    <span className="text-xs text-muted-foreground">(Required)</span>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
                         <p className="text-xs text-muted-foreground">
-                          {group.criterion.description}
+                          Actual formatting depends on the viewer (Word, Pages, etc.) but structure
+                          remains consistent.
                         </p>
-                      ) : null}
-                    </div>
-                    <div className="space-y-4">
-                      {group.questions.map((question) => (
-                        <EvaluationLikertQuestion
-                          key={question.id}
-                          prompt={question.prompt}
-                          likertScale={EXAMPLE_LIKERT_SCALE}
-                          required={question.is_required}
-                          readOnly
-                        />
-                      ))}
-                    </div>
+                      </div>
+                    </TabsContent>
+                    <TabsContent value="pdf" className="space-y-4 pt-4">
+                      <p className="text-sm text-muted-foreground">
+                        PDFs mirror the same headings and bullet lists rendered via the backend PDF
+                        generator. This preview illustrates hierarchy before sharing the download.
+                      </p>
+                      <div className="space-y-3 rounded-md border bg-muted/30 p-4 text-sm">
+                        <p className="font-semibold">
+                          {examplePreview.suggested_name || 'Evaluation Template'}
+                        </p>
+                        {exampleDocSections.flatMap((section) => (
+                          <div key={`pdf-${section.title}`} className="space-y-1">
+                            <p className="font-medium">{section.title}</p>
+                            <ul className="list-disc space-y-1 pl-4">
+                              {section.questions.map((question) => (
+                                <li key={`pdf-${section.title}-${question.id}`}>
+                                  {question.prompt}{' '}
+                                  {question.is_required ? (
+                                    <span className="text-xs text-muted-foreground">(Required)</span>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                        {exampleOpenQuestions.length > 0 ? (
+                          <div className="space-y-1">
+                            <p className="font-medium">Open-ended questions</p>
+                            <ul className="list-disc space-y-1 pl-4">
+                              {exampleOpenQuestions.map((question) => (
+                                <li key={`pdf-open-${question.id}`}>
+                                  {question.prompt}{' '}
+                                  {question.is_required ? (
+                                    <span className="text-xs text-muted-foreground">(Required)</span>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+                      </div>
+                    </TabsContent>
+                  </Tabs>
+                </div>
+                <div className="space-y-4 border-t pt-4">
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">Evaluator preview</p>
+                    <p className="text-xs text-muted-foreground">
+                      Preview how the sample renders inside the evaluator experience, independent of
+                      the file format.
+                    </p>
                   </div>
-                ))}
-                {exampleOpenQuestions.length > 0 ? (
-                  <div className="space-y-4">
-                    <p className="text-sm font-semibold text-foreground">Open-ended questions</p>
-                    {exampleOpenQuestions.map((question) => (
-                      <EvaluationOpenQuestion
-                        key={question.id}
-                        prompt={question.prompt}
-                        placeholder={question.placeholder}
-                        required={question.is_required}
-                        readOnly
-                      />
+                  <div className="space-y-6">
+                    {exampleLikertGroups.map((group) => (
+                      <div
+                        key={group.criterion.id ?? group.criterion.order_index}
+                        className="space-y-3"
+                      >
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">
+                            {group.criterion.title}
+                          </p>
+                          {group.criterion.description ? (
+                            <p className="text-xs text-muted-foreground">
+                              {group.criterion.description}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div className="space-y-4">
+                          {group.questions.map((question) => (
+                            <EvaluationLikertQuestion
+                              key={question.id}
+                              prompt={question.prompt}
+                              likertScale={EXAMPLE_LIKERT_SCALE}
+                              required={question.is_required}
+                              readOnly
+                            />
+                          ))}
+                        </div>
+                      </div>
                     ))}
+                    {exampleOpenQuestions.length > 0 ? (
+                      <div className="space-y-4">
+                        <p className="text-sm font-semibold text-foreground">Open-ended questions</p>
+                        {exampleOpenQuestions.map((question) => (
+                          <EvaluationOpenQuestion
+                            key={question.id}
+                            prompt={question.prompt}
+                            placeholder={question.placeholder}
+                            required={question.is_required}
+                            readOnly
+                          />
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
+                </div>
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
@@ -1919,15 +2145,3 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 )
 
 TemplateWizard.displayName = 'TemplateWizard'
-
-function triggerBlobDownload(blob: Blob, filename: string) {
-  const url = window.URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.addEventListener('click', (event) => event.preventDefault())
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  window.URL.revokeObjectURL(url)
-}

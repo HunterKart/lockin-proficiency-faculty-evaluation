@@ -126,8 +126,23 @@ export function useTemplateImportMutations() {
 
 export function useTemplateExportMutation() {
   return useMutation({
-    mutationFn: ({ templateId, format }: { templateId: number; format?: TemplateExportFormat }) =>
-      exportTemplate(templateId, format),
+    mutationFn: ({
+      templateId,
+      format,
+      templateName,
+      templateCode,
+    }: {
+      templateId: number
+      format?: TemplateExportFormat
+      templateName?: string
+      templateCode?: string
+    }) =>
+      exportTemplate({
+        templateId,
+        fmt: format,
+        templateName,
+        templateCode,
+      }),
   })
 }
 

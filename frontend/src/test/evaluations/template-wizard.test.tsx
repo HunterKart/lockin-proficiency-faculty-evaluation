@@ -391,6 +391,20 @@ describe('TemplateWizard import mode', () => {
     })
     const createUrlSpy = vi.spyOn(window.URL, 'createObjectURL').mockReturnValue('blob:example')
     const revokeSpy = vi.spyOn(window.URL, 'revokeObjectURL').mockImplementation(() => {})
+    const appendSpy = vi.spyOn(document.body, 'appendChild')
+    const removeSpy = vi.spyOn(document.body, 'removeChild')
+    const originalCreate = document.createElement.bind(document)
+    let anchorNode: HTMLAnchorElement | null = null
+    const createElementSpy = vi
+      .spyOn(document, 'createElement')
+      .mockImplementation((tagName: Parameters<typeof document.createElement>[0]) => {
+        const element = originalCreate(tagName)
+        if (tagName === 'a') {
+          anchorNode = element as HTMLAnchorElement
+        }
+        return element
+      })
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const { user } = renderWizard({
       mode: 'import',
       onImportPreview: vi.fn().mockResolvedValue(previewResponse),
@@ -405,12 +419,22 @@ describe('TemplateWizard import mode', () => {
     await waitFor(() => {
       expect(downloadSpy).toHaveBeenCalledWith('csv')
       expect(createUrlSpy).toHaveBeenCalled()
+      expect(clickSpy).toHaveBeenCalled()
     })
+    expect(anchorNode?.href).toBe('blob:example')
+    expect(anchorNode?.download).toBe('evaluation-template-example.csv')
+    expect(appendSpy).toHaveBeenCalledWith(anchorNode)
+    expect(removeSpy).toHaveBeenCalledWith(anchorNode)
+
     createUrlSpy.mockRestore()
     revokeSpy.mockRestore()
+    appendSpy.mockRestore()
+    removeSpy.mockRestore()
+    createElementSpy.mockRestore()
+    clickSpy.mockRestore()
   })
 
-  it('renders the example layout dialog with shared components', async () => {
+  it('renders the example layout dialog with table and evaluator preview', async () => {
     const previewResponse = {
       data: {
         criteria: [],
@@ -461,8 +485,68 @@ describe('TemplateWizard import mode', () => {
     const viewExampleButton = await screen.findByRole('button', { name: /view example layout/i })
     await user.click(viewExampleButton)
 
-    expect(await screen.findByText(/Example Criterion/)).toBeInTheDocument()
-    expect(screen.getByText(/Share improvement ideas/)).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: /csv\/xlsx/i })).toHaveAttribute(
+      'data-state',
+      'active',
+    )
+    expect(screen.getByText(/criterion code/i)).toBeInTheDocument()
+    expect(screen.getByText(/question prompt/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/How clear were the lectures/i).length).toBeGreaterThan(0)
+    expect(await screen.findByText(/Evaluator preview/i)).toBeInTheDocument()
+  })
+
+  it('switches example layout formats within the dialog', async () => {
+    const previewResponse = {
+      data: { criteria: [], questions: [], warnings: [], suggested_name: null },
+    }
+    const examplePreview = {
+      criteria: [
+        {
+          id: 1,
+          title: 'Instruction Clarity',
+          description: null,
+          weight_pct: 40,
+          order_index: 0,
+        },
+      ],
+      questions: [
+        {
+          id: 1,
+          criterion_id: 1,
+          type: 'likert' as const,
+          prompt: 'Explains objectives clearly.',
+          placeholder: null,
+          is_required: true,
+          order_index: 0,
+        },
+      ],
+      warnings: [],
+      suggested_name: 'Student Evaluation Template',
+    }
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview: vi.fn().mockResolvedValue(previewResponse),
+      onFetchExamplePreview: vi.fn().mockResolvedValue(examplePreview),
+    })
+
+    await user.click(await screen.findByRole('button', { name: /view example layout/i }))
+    const docxTab = await screen.findByRole('tab', { name: /docx/i })
+    await user.click(docxTab)
+    expect(
+      await screen.findByText((content) => content.includes('DOCX exports render headings')),
+    ).toBeInTheDocument()
+
+    const pdfTab = await screen.findByRole('tab', { name: /pdf/i })
+    await user.click(pdfTab)
+    await waitFor(() => {
+      expect(pdfTab).toHaveAttribute('data-state', 'active')
+    })
+    await waitFor(() => {
+      const pdfPanel = screen
+        .getAllByRole('tabpanel')
+        .find((panel) => panel.textContent?.includes('PDFs mirror the same headings'))
+      expect(pdfPanel).toBeDefined()
+    })
   })
 })
 

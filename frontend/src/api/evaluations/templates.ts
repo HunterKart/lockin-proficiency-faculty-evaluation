@@ -228,13 +228,59 @@ export async function fetchTemplateExamplePreview(): Promise<TemplateImportPrevi
   return response.data.data
 }
 
-export async function exportTemplate(
-  templateId: number,
-  fmt: TemplateExportFormat = 'xlsx',
-): Promise<Blob> {
+function sanitizeFilenameComponent(value?: string | null): string | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const sanitized = trimmed.replace(/[^A-Za-z0-9\s-_]+/g, '')
+  const collapsed = sanitized.replace(/\s+/g, '-').replace(/-+/g, '-')
+  const normalized = collapsed.replace(/^-|-$/g, '')
+  return normalized ? normalized.slice(0, 60) : null
+}
+
+function buildTemplateExportFilename({
+  name,
+  code,
+  fmt = 'xlsx',
+}: {
+  name?: string | null
+  code?: string | null
+  fmt?: TemplateExportFormat
+}) {
+  const sanitizedName = sanitizeFilenameComponent(name) ?? 'evaluation-template'
+  const sanitizedCode = sanitizeFilenameComponent(code) ?? ''
+  const base = sanitizedCode && !sanitizedName.includes(sanitizedCode)
+    ? `${sanitizedName}-${sanitizedCode}`
+    : sanitizedName
+  // Guard against overly long filenames once the extension is added.
+  const extension = fmt || 'xlsx'
+  const maxBaseLength = Math.max(10, 80 - (extension.length + 1))
+  const truncatedBase = base.slice(0, maxBaseLength).replace(/-+$/g, '')
+  return `${truncatedBase}.${extension}`
+}
+
+export async function exportTemplate({
+  templateId,
+  fmt = 'xlsx',
+  templateName,
+  templateCode,
+}: {
+  templateId: number
+  fmt?: TemplateExportFormat
+  templateName?: string
+  templateCode?: string
+}): Promise<{ blob: Blob; filename: string }> {
   const response = await apiClient.get(`/api/v1/evaluations/templates/${templateId}/export`, {
     params: { fmt },
     responseType: 'blob',
   })
-  return response.data
+  const fallback = buildTemplateExportFilename({
+    name: templateName,
+    code: templateCode,
+    fmt,
+  })
+  const filename = resolveFilename(response.headers['content-disposition'], fallback)
+  return { blob: response.data, filename }
 }
+
+export { buildTemplateExportFilename }

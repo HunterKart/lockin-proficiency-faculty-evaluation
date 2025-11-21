@@ -1,0 +1,12 @@
+criterion,weights,question,question_type,is_required,placeholder,order_index
+Instruction Clarity,40,Explains the course objectives clearly.,likert,TRUE,,0
+Instruction Clarity,40,Provides organized lesson plans or slides.,likert,TRUE,,1
+Instruction Clarity,40,Connects lessons to real-world examples.,likert,TRUE,,2
+Engagement,35,Encourages participation and discussion.,likert,TRUE,,3
+Engagement,35,Uses activities that keep me focused during class.,likert,TRUE,,4
+Engagement,35,Provides timely updates on class announcements.,likert,TRUE,,5
+Student Support,25,Offers consultation or help outside class hours.,likert,TRUE,,6
+Student Support,25,Gives constructive feedback on my progress.,likert,TRUE,,7
+Student Support,25,Responds promptly to questions or concerns.,likert,TRUE,,8
+,,What teaching practices worked best for you?,open_ended,FALSE,Share specific examples of strengths.,9
+,,How can this instructor improve future classes?,open_ended,FALSE,Provide actionable suggestions.,10
