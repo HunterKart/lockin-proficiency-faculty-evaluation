@@ -12,6 +12,8 @@ import {
   exportTemplate,
   downloadTemplateExample,
   fetchTemplateExamplePreview,
+  exportTemplatesBatch,
+  archiveTemplatesBatch,
 } from '@/api/evaluations/templates'
 import type {
   TemplateExportFormat,
@@ -90,6 +92,28 @@ export function useTemplateMutations() {
   }
 }
 
+export function useTemplateBatchMutations() {
+  const queryClient = useQueryClient()
+
+  const exportBatchMutation = useMutation({
+    mutationFn: exportTemplatesBatch,
+  })
+
+  const archiveBatchMutation = useMutation({
+    mutationFn: archiveTemplatesBatch,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+    },
+  })
+
+  return {
+    exportBatch: exportBatchMutation.mutateAsync,
+    archiveBatch: archiveBatchMutation.mutateAsync,
+    isBatchExporting: exportBatchMutation.isPending,
+    isBatchArchiving: archiveBatchMutation.isPending,
+  }
+}
+
 export function useTemplateImportMutations() {
   const queryClient = useQueryClient()
 
@@ -149,10 +173,12 @@ export function useTemplateExportMutation() {
 export function useEvaluationTemplates(params: TemplateListParams) {
   const templatesQuery = useQuery(templateListQueryOptions(params))
   const mutations = useTemplateMutations()
+  const batchMutations = useTemplateBatchMutations()
 
   return {
     templatesQuery,
     ...mutations,
+    ...batchMutations,
   }
 }
 

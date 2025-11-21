@@ -43,12 +43,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Table,
   TableBody,
@@ -488,7 +483,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       })
       return examplePreview.questions.map((question, index) => {
         const criterion =
-          question.criterion_id != null ? criteriaById.get(question.criterion_id) ?? null : null
+          question.criterion_id != null ? (criteriaById.get(question.criterion_id) ?? null) : null
         const label = criterion?.title ?? 'General'
         return {
           criterion_code: label,
@@ -527,7 +522,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           triggerBlobDownload(result.blob, result.filename)
           toast.success(`Downloaded ${format.toUpperCase()} example.`)
         } catch (error) {
-          toast.error('Unable to download the example file. Please try again or choose a different format.')
+          toast.error(
+            'Unable to download the example file. Please try again or choose a different format.',
+          )
           logger.error('downloadTemplateExample failed', error)
         }
       },
@@ -1920,7 +1917,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 <TableCell>{row.criterion_label}</TableCell>
                                 <TableCell>{row.weight_pct ?? '—'}</TableCell>
                                 <TableCell>{row.question_text}</TableCell>
-                                <TableCell className="capitalize">{row.type.replace('_', ' ')}</TableCell>
+                                <TableCell className="capitalize">
+                                  {row.type.replace('_', ' ')}
+                                </TableCell>
                                 <TableCell>{row.is_required ? 'Yes' : 'No'}</TableCell>
                                 <TableCell className="text-muted-foreground">
                                   {row.placeholder || '—'}
@@ -1964,7 +1963,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 <li key={question.id}>
                                   {question.prompt}{' '}
                                   {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">(Required)</span>
+                                    <span className="text-xs text-muted-foreground">
+                                      (Required)
+                                    </span>
                                   ) : null}
                                 </li>
                               ))}
@@ -1979,7 +1980,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 <li key={question.id}>
                                   {question.prompt}{' '}
                                   {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">(Required)</span>
+                                    <span className="text-xs text-muted-foreground">
+                                      (Required)
+                                    </span>
                                   ) : null}
                                 </li>
                               ))}
@@ -2009,7 +2012,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 <li key={`pdf-${section.title}-${question.id}`}>
                                   {question.prompt}{' '}
                                   {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">(Required)</span>
+                                    <span className="text-xs text-muted-foreground">
+                                      (Required)
+                                    </span>
                                   ) : null}
                                 </li>
                               ))}
@@ -2024,7 +2029,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 <li key={`pdf-open-${question.id}`}>
                                   {question.prompt}{' '}
                                   {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">(Required)</span>
+                                    <span className="text-xs text-muted-foreground">
+                                      (Required)
+                                    </span>
                                   ) : null}
                                 </li>
                               ))}
@@ -2074,7 +2081,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     ))}
                     {exampleOpenQuestions.length > 0 ? (
                       <div className="space-y-4">
-                        <p className="text-sm font-semibold text-foreground">Open-ended questions</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          Open-ended questions
+                        </p>
                         {exampleOpenQuestions.map((question) => (
                           <EvaluationOpenQuestion
                             key={question.id}
