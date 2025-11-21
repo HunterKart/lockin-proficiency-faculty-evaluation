@@ -825,9 +825,9 @@ export default function TemplatesPage() {
                 <span>{bulkPhraseError}</span>
                 <Button
                   type="button"
-                  variant="link"
+                  variant="ghost"
                   size="sm"
-                  className="px-0 text-destructive"
+                  className="px-0 text-destructive hover:bg-transparent"
                   onClick={() => {
                     void loadBulkArchivePhrase()
                   }}
