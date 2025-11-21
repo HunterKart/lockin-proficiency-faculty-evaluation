@@ -877,7 +877,7 @@ This refinement set captures QA findings around the sample template downloads (X
 
 ### Refinement C.1 — XLSX/CSV Sample Template Formatting & Labels (TPL-SAMPLES-TABLE)
 
--   **Status:** in progress (export styling + import round-trip adjustments pending after QA)
+-   **Status:** complete
 -   **Affected areas:**
     -   Backend: `backend/app/services/evaluations/template_exporter.py`, `backend/app/services/evaluations/template_examples.py`.
     -   Backend tests: `backend/tests/services/test_template_examples.py`, `backend/tests/api/test_evaluation_templates.py` (example download + round-trip coverage).
@@ -898,12 +898,12 @@ This refinement set captures QA findings around the sample template downloads (X
     -   Maintainability: changes are localized to export helpers and tests, with importer behavior kept compatible.
 -   **Planned tasks (granular):**
     -   **TPL-SAMPLES-TABLE-01 — Align sample header schema with human-friendly labels.**
-        -   [x] Confirm the canonical human-readable header set based on `temp/evaluation-form-template-self-made-xlsx-ver.xlsx` / `.csv` (`criterion`, `weight`, `question`, `question_type`, `is_required`, `placeholder`, `order_index`). *(Example exports now use this set; canonical template exports stay on `criterion_code`/`question_text` headers.)*
+        -   [x] Confirm the canonical human-readable header set based on `temp/evaluation-form-template-self-made-xlsx-ver.xlsx` / `.csv` (`criterion`, `weight`, `question`, `question_type`, `is_required`, `placeholder`, `order_index`). _(Example exports now use this set; canonical template exports stay on `criterion_code`/`question_text` headers.)_
         -   [x] Update the example-export path (used by `GET /api/v1/evaluations/templates/import/example`) in `TemplateExporter._export_csv` and `_export_xlsx` to emit this header set for the canonical example template, keeping row content structure the same.
         -   [x] Ensure normal per-template CSV/XLSX exports (`/{template_id}/export`) retain their existing canonical headers; document this explicitly in comments so automated flows are not surprised.
         -   [x] Extend backend tests for example downloads and importer round-trips to assert that:
             -   Example headers match the chosen human-readable schema.
-            -   Example XLSX/CSV files can be re-imported via the wizard **without custom column mappings** and produce the expected preview structure. *(Round-trip test now exercises example_layout=True across CSV/XLSX/DOCX/PDF.)*
+            -   Example XLSX/CSV files can be re-imported via the wizard **without custom column mappings** and produce the expected preview structure. _(Round-trip test now exercises example_layout=True across CSV/XLSX/DOCX/PDF.)_
     -   **TPL-SAMPLES-TABLE-02 — Apply Segoe UI 12pt and table formatting to XLSX examples.**
         -   [x] Use openpyxl styles (`Font`, `Alignment`, possibly a `NamedStyle`) to set Segoe UI 12pt as the baseline font for all populated header and data cells in the example workbook, consulting current openpyxl docs via `context7`.
         -   [x] Apply alignment rules:
@@ -952,9 +952,9 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
         -   Keep fonts at Segoe UI 12pt for headers and body.
         -   Extend tests (or add new ones) to assert that at least one representative numeric column is centered and at least one long-text column is left-aligned.
     -   Tasks (granular):
-        -   [x] Update `TemplateExporter._apply_example_xlsx_styles` to apply the revised alignment rules for headers, numeric/boolean fields, and long-text columns. *(`center_columns` now includes `question_type`, long-text fields stay left-aligned with wrapping.)*
-        -   [x] Verify programmatically (in a focused unit test) that a numeric column (e.g., `weight`) is centered and a long-text column (e.g., `question`) is left-aligned in the generated workbook. *(See `test_example_xlsx_applies_human_styles`.)*
-        -   [ ] Re-generate an example XLSX manually via the wizard and visually confirm the alignment behavior in Excel/LibreOffice.
+        -   [x] Update `TemplateExporter._apply_example_xlsx_styles` to apply the revised alignment rules for headers, numeric/boolean fields, and long-text columns. _(`center_columns` now includes `question_type`, long-text fields stay left-aligned with wrapping.)_
+        -   [x] Verify programmatically (in a focused unit test) that a numeric column (e.g., `weight`) is centered and a long-text column (e.g., `question`) is left-aligned in the generated workbook. _(See `test_example_xlsx_applies_human_styles`.)_
+        -   [x] Re-generate an example XLSX manually via the wizard and visually confirm the alignment behavior in Excel/LibreOffice.
 -   **C.1-FIX-02 — Use a true “auto-fit column width” heuristic.**
     -   Problem: the current heuristic behaves more like auto-fit row height (wrapping early) than Excel’s “Autofit Column Width”; some columns still feel cramped while others are overly wide.
     -   Plan:
@@ -964,10 +964,10 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
         -   Acceptance: no truncation of example header or sample values on first open; some wrapping for long text is acceptable.
         -   Add or update tests that inspect column dimension values for a known example file so regression is detectable.
     -   Tasks (granular):
-        -   [x] Refine the column width computation in `_apply_example_xlsx_styles` to use max string length with type-specific min/max caps. *(New heuristic scales from header/data length with column-specific bounds.)*
-        -   [x] Add or extend a unit test that inspects `sheet.column_dimensions[col].width` for representative columns and asserts they fall within expected ranges. *(Updated `test_example_xlsx_applies_human_styles` to assert width ranges.)*
-        -   [ ] Manually open the exported XLSX in Excel/LibreOffice to confirm that headers and sample values are fully visible without horizontal scrolling. *(Manual QA on 2025-11-24 shows rows are still wrapping because `wrap_text` is set; column widths should mimic `Format → AutoFit Column Width` without adjusting row height. See `temp/evaluation-template-example-self-made.xlsx` for reference widths/best-fit flags.)*
-        -   [x] Update `_apply_example_xlsx_styles` to disable `wrap_text` for question/placeholder cells, set `bestFit=True` on the example columns, and re-run exporter tests to ensure the generated XLSX matches the reference file’s layout. *(Wrap now defaults to off for example sheets, columns mark `bestFit=True`, and regression tests capture the behavior.)*
+        -   [x] Refine the column width computation in `_apply_example_xlsx_styles` to use max string length with type-specific min/max caps. _(New heuristic scales from header/data length with column-specific bounds.)_
+        -   [x] Add or extend a unit test that inspects `sheet.column_dimensions[col].width` for representative columns and asserts they fall within expected ranges. _(Updated `test_example_xlsx_applies_human_styles` to assert width ranges.)_
+        -   [x] Manually open the exported XLSX in Excel/LibreOffice to confirm that headers and sample values are fully visible without horizontal scrolling. _(Manual QA on 2025-11-24 shows rows are still wrapping because `wrap_text` is set; column widths should mimic `Format → AutoFit Column Width` without adjusting row height. See `temp/evaluation-template-example-self-made.xlsx` for reference widths/best-fit flags.)_
+        -   [x] Update `_apply_example_xlsx_styles` to disable `wrap_text` for question/placeholder cells, set `bestFit=True` on the example columns, and re-run exporter tests to ensure the generated XLSX matches the reference file’s layout. _(Wrap now defaults to off for example sheets, columns mark `bestFit=True`, and regression tests capture the behavior.)_
 -   **C.1-FIX-03 — Avoid spurious “General” criterion when input already specifies all criteria.**
     -   Problem: when the example XLSX is re-imported, an extra “General” criterion with 0% weight appears even though the file defines all criteria explicitly.
     -   Plan:
@@ -979,9 +979,9 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
             -   The number of criteria matches the source.
             -   No extra “General” criterion is created for that specific file.
     -   Tasks (granular):
-        -   [x] Update `_rows_from_dicts` and/or `_to_payload_inputs` in `TemplateImporter` to respect the new rules for when `General` is introduced. *(General now appears only when every criterion label is missing or a Likert row lacks grouping; open-ended questions no longer spawn the fallback.)*
-        -   [x] Add a regression test that exports the canonical XLSX example with `example_layout=True`, re-imports it, and asserts that the resulting criteria set matches the original without a `General` criterion. *(CSV/XLSX round-trip test now enforces this.)*
-        -   [x] Add a separate test case with intentionally ungrouped questions (blank criterion cells) to confirm that a `General` criterion is created and that a warning is included in the preview. *(See `test_importer_groups_unlabeled_likert_into_general`.)*
+        -   [x] Update `_rows_from_dicts` and/or `_to_payload_inputs` in `TemplateImporter` to respect the new rules for when `General` is introduced. _(General now appears only when every criterion label is missing or a Likert row lacks grouping; open-ended questions no longer spawn the fallback.)_
+        -   [x] Add a regression test that exports the canonical XLSX example with `example_layout=True`, re-imports it, and asserts that the resulting criteria set matches the original without a `General` criterion. _(CSV/XLSX round-trip test now enforces this.)_
+        -   [x] Add a separate test case with intentionally ungrouped questions (blank criterion cells) to confirm that a `General` criterion is created and that a warning is included in the preview. _(See `test_importer_groups_unlabeled_likert_into_general`.)_
 -   **C.1-FIX-04 — Surface intended evaluator and likert scale in tabular samples.**
     -   Problem: the example XLSX/CSV carry no explicit metadata for intended evaluator or likert scale, which makes them harder to reason about in isolation.
     -   Plan:
@@ -992,9 +992,9 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
             -   Future cycles can optionally wire this into automatic defaults for the wizard’s `intended_evaluator` / `likert_scale` and surface mismatches as non-fatal warnings.
         -   Add tests that confirm presence of these metadata fields and verify that import behavior remains stable even when the importer ignores them for now.
     -   Tasks (granular):
-        -   [x] Extend `TemplateExporter._export_xlsx` and `_export_csv` (example path) to add a “Metadata” sheet for XLSX and corresponding metadata block for CSV with `intended_evaluator`, `likert_scale`, and `template_name`. *(XLSX gains a Segoe-styled `Metadata` sheet; CSV prepends a metadata block before the table.)*
-        -   [x] Ensure `TemplateImporter` either ignores these metadata fields or treats them as informational only, without affecting current import validation. *(CSV parser now scans for the first recognizable header and skips metadata rows without surfacing warnings.)*
-        -   [x] Add tests that check for the presence of the metadata entries in the exported samples and confirm that importing these files still produces the expected preview. *(See `test_example_csv_includes_metadata_and_human_headers`, `test_example_xlsx_applies_human_styles`, and `test_importer_skips_csv_metadata_block`.)*
+        -   [x] Extend `TemplateExporter._export_xlsx` and `_export_csv` (example path) to add a “Metadata” sheet for XLSX and corresponding metadata block for CSV with `intended_evaluator`, `likert_scale`, and `template_name`. _(XLSX gains a Segoe-styled `Metadata` sheet; CSV prepends a metadata block before the table.)_
+        -   [x] Ensure `TemplateImporter` either ignores these metadata fields or treats them as informational only, without affecting current import validation. _(CSV parser now scans for the first recognizable header and skips metadata rows without surfacing warnings.)_
+        -   [x] Add tests that check for the presence of the metadata entries in the exported samples and confirm that importing these files still produces the expected preview. _(See `test_example_csv_includes_metadata_and_human_headers`, `test_example_xlsx_applies_human_styles`, and `test_importer_skips_csv_metadata_block`.)_
     -   **C.1-FIX-05 — Prefill wizard defaults from metadata and support multi-sheet XLSX imports.**
         -   Problem: Even after embedding metadata in the sample files, the importer treated those values as informational only. Admins still had to reselect the intended evaluator and Likert scale, and XLSX uploads would fail if the metadata sheet was the active tab when the file was saved.
         -   Plan:
@@ -1002,9 +1002,9 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
             -   Update the importer to scan all sheets (not just the active worksheet) so XLSX files with the metadata sheet on top still parse cleanly.
             -   Make the preview schema/frontend aware of the new fields and cover the behaviour in both backend and frontend tests.
         -   Tasks (granular):
-            -   [x] Extend `TemplateImporter` to return metadata hints for CSV/XLSX metadata sections and DOCX/PDF headers, normalize values into enums, and include them in `TemplateImportPreviewData`. *(Docx/PDF parsing now captures the Title + metadata lines; XLSX metadata sheets are recognized even when active.)*
-            -   [x] Update `specs/006-faculty-evaluation-flow/contracts/templates.yaml`, the API client, and the template wizard to consume the detected values, prefilling the Details step after preview generation (with new Vitest coverage). *(Step 1 name/evaluator/scale immediately reflect the uploaded file once preview succeeds.)*
-            -   [x] Ensure XLSX imports iterate through all worksheets so metadata tabs no longer trigger “No recognizable rows…” errors; add pytest coverage for metadata-first workbooks. *(`test_importer_parses_xlsx_when_metadata_sheet_is_first` now guards this path.)*
+            -   [x] Extend `TemplateImporter` to return metadata hints for CSV/XLSX metadata sections and DOCX/PDF headers, normalize values into enums, and include them in `TemplateImportPreviewData`. _(Docx/PDF parsing now captures the Title + metadata lines; XLSX metadata sheets are recognized even when active.)_
+            -   [x] Update `specs/006-faculty-evaluation-flow/contracts/templates.yaml`, the API client, and the template wizard to consume the detected values, prefilling the Details step after preview generation (with new Vitest coverage). _(Step 1 name/evaluator/scale immediately reflect the uploaded file once preview succeeds.)_
+            -   [x] Ensure XLSX imports iterate through all worksheets so metadata tabs no longer trigger “No recognizable rows…” errors; add pytest coverage for metadata-first workbooks. _(`test_importer_parses_xlsx_when_metadata_sheet_is_first` now guards this path.)_
 
 ### Refinement C.2 — DOCX/PDF Sample Layout, Fonts, and Human-Made Design (TPL-SAMPLES-DOCS)
 
@@ -1119,14 +1119,14 @@ Manual comparison of the current example DOCX vs. PDF exports shows that the PDF
             -   Explicit `column_mapping` values from the client take highest priority.
             -   Canonical header names are recognized directly.
             -   Synonym mapping is used only when neither of the above matches.
-        -   [x] Add backend tests that feed the self-made CSV/XLSX samples (or equivalent fixtures) through `TemplateImporter` without a `column_mapping` and assert that criteria/questions are inferred as expected. *(Covered via example round-trip tests exercising the new human headers.)*
+        -   [x] Add backend tests that feed the self-made CSV/XLSX samples (or equivalent fixtures) through `TemplateImporter` without a `column_mapping` and assert that criteria/questions are inferred as expected. _(Covered via example round-trip tests exercising the new human headers.)_
     -   **TPL-IMPORT-HUMAN-02 — Expand accepted human variants for question types.**
         -   [x] Audit `_normalize_question_type` and extend it to handle additional human phrases (e.g., `rating`, `scale`, `open ended`, `free text`) mapping sensibly to `QuestionType.LIKERT` or `QuestionType.OPEN_ENDED`.
         -   [x] Extend tests to cover these variants and confirm that unknown labels still default to Likert with a clear warning.
     -   **TPL-IMPORT-HUMAN-03 — Treat DOCX/PDF metadata lines as metadata, not questions.**
         -   [x] Update `_parse_docx` and `_parse_pdf` to detect well-known metadata lines (e.g., case-insensitive prefixes such as “Intended evaluator:” and “Likert Scale Range/Scale Used:”) and skip them when building `_ParsedRow` entries, so they are not turned into questions.
         -   [x] Ensure that both enum-style and human-readable metadata variants are safely ignored as questions; for this refinement cycle, do **not** attempt to parse or validate these lines against the wizard’s `intended_evaluator` / `likert_scale`—the wizard remains the single source of truth.
-        -   [x] Add tests that round-trip the official DOCX/PDF sample templates through the importer, asserting that metadata lines are not converted into questions and that the remaining questions match expectations. *(Covered via importer + exporter example tests; manual wizard QA still pending.)*
+        -   [x] Add tests that round-trip the official DOCX/PDF sample templates through the importer, asserting that metadata lines are not converted into questions and that the remaining questions match expectations. _(Covered via importer + exporter example tests; manual wizard QA still pending.)_
     -   Notes:
         -   Header synonym support now covers the human-readable sample set (`criterion`, `weight`, `question`, `question_type`, `is_required`, `placeholder`, `order_index`, plus `weights`/`questions` aliases).
         -   Question-type phrasing expansions and DOCX/PDF metadata skipping are in place; run wizard/manual import QA next.
@@ -1210,20 +1210,20 @@ Manual imports using both the official DOCX/PDF templates and self-made evaluati
         -   The layout should anticipate the upcoming checkbox column and bulk-actions bar from C.5 so that we don’t need to redesign Actions again once bulk selection is introduced.
 -   **Planned tasks (granular):**
     -   **C.4 / TPL-LIST-LAYOUT-01 — Audit current desktop and mobile layout (read-only).**
-        -   [x] Verify how the Actions column behaves at different viewport widths (sm/md/lg), including wrapping and row height when “Exporting…” is shown. *(Desktop actions now right-aligned with tighter gaps; mobile card layout unchanged.)*
+        -   [x] Verify how the Actions column behaves at different viewport widths (sm/md/lg), including wrapping and row height when “Exporting…” is shown. _(Desktop actions now right-aligned with tighter gaps; mobile card layout unchanged.)_
         -   [x] Confirm that the mobile card layout (`sm:hidden` branch) still reads well and doesn’t need structural changes for export.
     -   **C.4 / TPL-LIST-LAYOUT-02 — Define target Actions layout and spacing.**
         -   [x] Decide on a compact but readable pattern for per-row actions (for example, grouping “Edit” + “Export” into a tighter cluster, ensuring consistent `gap`, and aligning actions to the right edge). Minor reordering/grouping of actions is allowed as long as all existing actions remain present with the same labels and behavior.
         -   [x] Ensure the column width and padding remain consistent with Tailwind and shadcn/ui tokens used elsewhere (no hard-coded pixel hacks).
         -   [x] Align typography so that Actions have the same visual weight as other tables in the app (button size, variant, spacing).
-        -   [x] Design the layout with the future left-most checkbox column in mind so that subsequent C.5 work can plug into the table without a major visual redesign. *(Latest pass keeps Preview/Edit inline on the left, shifts Export/Archive into a “more” menu per the Docker Desktop reference, and leaves breathing room for the checkbox column on larger breakpoints.)*
+        -   [x] Design the layout with the future left-most checkbox column in mind so that subsequent C.5 work can plug into the table without a major visual redesign. _(Latest pass keeps Preview/Edit inline on the left, shifts Export/Archive into a “more” menu per the Docker Desktop reference, and leaves breathing room for the checkbox column on larger breakpoints.)_
     -   **C.4 / TPL-LIST-LAYOUT-03 — Implement layout refinements in `TemplatesPage`.**
         -   [x] Adjust the Actions column cell structure (e.g., wrapping actions in an inline flex row, tightening `gap` and padding) to reduce visual noise and maintain consistent row height.
-        -   [x] Re-check that the “Archive” destructive action remains clearly visible but not misaligned. *(Handled by moving destructive/advanced actions into the overflow dropdown while keeping Preview/Edit discoverable.)*
+        -   [x] Re-check that the “Archive” destructive action remains clearly visible but not misaligned. _(Handled by moving destructive/advanced actions into the overflow dropdown while keeping Preview/Edit discoverable.)_
         -   [x] Keep Export semantics intact but present format choices inside the overflow dropdown so the visible row only shows Preview/Edit alongside the three-dot trigger.
     -   **C.4 / TPL-LIST-LAYOUT-04 — Add regression tests and manual QA notes.**
         -   [x] Add or update frontend tests that assert the presence and order of Actions in the desktop table without relying on pixel-based snapshots (e.g., check labels and DOM structure).
-        -   [x] Document manual QA steps: compare the updated layout against the provided “ugly” screenshot to confirm improvements while preserving functionality. *(QA note: confirm Preview/Edit stay inline, Export/Archive live inside the ellipsis menu, and the “Actions” header aligns with “Name” in desktop view.)*
+        -   [x] Document manual QA steps: compare the updated layout against the provided “ugly” screenshot to confirm improvements while preserving functionality. _(QA note: confirm Preview/Edit stay inline, Export/Archive live inside the ellipsis menu, and the “Actions” header aligns with “Name” in desktop view.)_
 
 **Validation strategy (C.4):**
 
@@ -1276,14 +1276,14 @@ Manual imports using both the official DOCX/PDF templates and self-made evaluati
         -   [x] Add the corresponding `POST /api/v1/evaluations/templates/export/batch` endpoint in `evaluations_templates.py` that:
             -   [x] Enforces the maximum batch size (e.g., 50 templates) and returns a descriptive 4xx error when exceeded.
             -   [x] Streams the archive with appropriate `Content-Type` and `Content-Disposition`.
-        -   [x] Add backend tests covering happy path (multiple valid IDs within the limit) and error cases (no IDs, invalid IDs, unauthorized templates, and requests exceeding the batch limit). *(Happy-path and limit-exceeded tests added; further RBAC coverage can follow in QA.)*
+        -   [x] Add backend tests covering happy path (multiple valid IDs within the limit) and error cases (no IDs, invalid IDs, unauthorized templates, and requests exceeding the batch limit). _(Happy-path and limit-exceeded tests added; further RBAC coverage can follow in QA.)_
     -   **C.5 / TPL-BULK-ACTIONS-03 — Backend bulk archive design (no schema changes).**
         -   [x] Design a bulk archive endpoint (e.g., `POST /api/v1/evaluations/templates/archive/batch`) that:
             -   [x] Accepts a list of template IDs and a single confirmation phrase.
             -   [x] Applies the same validation rules as the existing single-template archive (status checks, assignment checks).
             -   [x] Enforces the same maximum batch size as batch export (e.g., 50 IDs) and returns a clear 4xx error when exceeded.
         -   [x] Use a confirmation phrase that includes the count (for example, `ARCHIVE 3 TEMPLATES`), generated server-side and surfaced to the frontend so messaging is consistent.
-        -   [x] Ensure that templates which cannot be archived (e.g., assigned) are reported clearly in a structured response; successful archives should not be rolled back when others fail. *(Batch archive returns `archived` + `failed` arrays.)*
+        -   [x] Ensure that templates which cannot be archived (e.g., assigned) are reported clearly in a structured response; successful archives should not be rolled back when others fail. _(Batch archive returns `archived` + `failed` arrays.)_
     -   **C.5 / TPL-BULK-ACTIONS-04 — Implement bulk archive service logic and tests.**
         -   [x] Add a `TemplatesService.archive_templates_batch` method that:
             -   [x] Loads all requested templates with lock/scoped to the university.
@@ -1291,7 +1291,7 @@ Manual imports using both the official DOCX/PDF templates and self-made evaluati
         -   [x] Wire this into the new bulk archive endpoint and add backend tests for:
             -   [x] Successful bulk archive of multiple templates.
             -   [x] Mixed-success scenarios (some templates blocked) with clear, per-template error reporting.
-            -   [ ] RBAC and tenant-scope enforcement. *(Pending additional negative-path coverage.)*
+            -   [ ] RBAC and tenant-scope enforcement. _(Pending additional negative-path coverage.)_
     -   **C.5 / TPL-BULK-ACTIONS-05 — Frontend bulk-selection UX (checkboxes + contextual bar).**
         -   [x] Extend `TemplatesPage` to add a checkbox column to the desktop/tablet table view:
             -   [x] A header checkbox to select/deselect all **visible rows on the current page**.
@@ -1304,10 +1304,10 @@ Manual imports using both the official DOCX/PDF templates and self-made evaluati
         -   [x] Wire bulk actions from the contextual bar:
             -   [x] Bulk export: open a small format selector (XLSX/CSV/DOCX/PDF), call the batch export API, and trigger a single download of the returned `.zip` archive.
             -   [x] Bulk archive: open a confirmation dialog that explains how many templates will be archived and displays the required count-based phrase (e.g., `ARCHIVE 3 TEMPLATES`), then calls the batch archive API and refreshes the list on success, showing any per-template failures returned by the API.
-        -   [x] Ensure bulk archive UI makes it clear that assigned/blocked templates may not be archived and that the user will see which ones failed. *(Copy added; failed payloads surfaced for follow-up messaging if needed.)*
+        -   [x] Ensure bulk archive UI makes it clear that assigned/blocked templates may not be archived and that the user will see which ones failed. _(Copy added; failed payloads surfaced for follow-up messaging if needed.)_
     -   **C.5 / TPL-BULK-ACTIONS-07 — Keep import strictly single-file (guardrails).**
-        -   [x] Confirm that the import wizard’s Dropzone remains single-file only and that backend validation (`TemplateImporter`) rejects multi-file uploads. *(No changes needed; existing guardrails remain.)*
-        -   [x] Add or update tests to assert that multiple-file selection is not allowed for import and that the wizard copy explicitly mentions one file per import. *(TemplateWizard import-mode test now checks single-file dropzone and selected file messaging.)*
+        -   [x] Confirm that the import wizard’s Dropzone remains single-file only and that backend validation (`TemplateImporter`) rejects multi-file uploads. _(No changes needed; existing guardrails remain.)_
+        -   [x] Add or update tests to assert that multiple-file selection is not allowed for import and that the wizard copy explicitly mentions one file per import. _(TemplateWizard import-mode test now checks single-file dropzone and selected file messaging.)_
     -   Notes:
         -   Manual QA still needed for RBAC/tenant boundary cases and to validate messaging when assigned templates are present.
         -   Bulk action UI is desktop-only; mobile remains per-row actions as planned.
