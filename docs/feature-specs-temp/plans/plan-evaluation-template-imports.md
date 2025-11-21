@@ -864,3 +864,320 @@ This hotfix set covers regressions discovered after wiring evaluation-period win
 -   [x] Run `npm --prefix frontend test -- src/test/evaluations/assignment-page.test.tsx --run` to validate new tests and ensure no unrelated regressions. _(Assignment suite now has 9 tests passing.)_
 
 > Note: No hotfix work should proceed until this B-series checklist is explicitly approved for execution. Once approved, mark each bullet as completed or partially completed with short notes and link any new tests or follow-up items discovered during implementation.
+
+---
+
+## Refinement Set — Sample Template Formatting & Human-Readable Imports (2025-11-21)
+
+This refinement set captures QA findings around the sample template downloads (XLSX/CSV/DOCX/PDF) and how human-readable labels are handled by the import process. All C-series items focus on polishing the existing import/export behavior and UX rather than introducing new feature surfaces. No database schema or API contract changes are planned for this cycle.
+
+1. XLSX/CSV example formatting and human-friendly column labels (C.1 / TPL-SAMPLES-TABLE).
+2. DOCX/PDF sample layout, fonts, and “human-made” design (C.2 / TPL-SAMPLES-DOCS).
+3. Flexible handling of human-readable labels and enum-style values during import (C.3 / TPL-IMPORT-HUMAN).
+
+### Refinement C.1 — XLSX/CSV Sample Template Formatting & Labels (TPL-SAMPLES-TABLE)
+
+-   **Status:** pending
+-   **Affected areas:**
+    -   Backend: `backend/app/services/evaluations/template_exporter.py`, `backend/app/services/evaluations/template_examples.py`.
+    -   Backend tests: `backend/tests/services/test_template_examples.py`, `backend/tests/api/test_evaluation_templates.py` (example download + round-trip coverage).
+    -   Reference assets: `temp/evaluation-form-template-self-made-xlsx-ver.xlsx`, `temp/evaluation-form-template-self-made-csv-ver.csv`.
+-   **Current vs. desired behavior:**
+    -   Current:
+        -   Example XLSX/CSV downloads from `GET /api/v1/evaluations/templates/import/example?fmt=xlsx|csv` use technical column names (`criterion_code`, `criterion_label`, `weight_pct`, `question_text`, `type`, `is_required`, `placeholder`, `order_index`).
+        -   XLSX files rely on Excel defaults (Calibri, ~11pt, left/top alignment, narrow columns), producing a clearly machine-generated look that often truncates text until the user manually resizes columns.
+        -   CSV carries only the canonical headers; styling is determined entirely by the spreadsheet viewer.
+        -   Self-made samples in `temp/` use human-friendly headers (`criterion`, `weight`, `question`, `question_type`, etc.) and read naturally to an admin who doesn’t know internal enum/column names.
+    -   Desired:
+        -   Example XLSX/CSV files use human-readable headers aligned with the `temp/` samples (e.g., `criterion`, `weight`, `question`, `question_type`, `is_required`, `placeholder`, `order_index`) while remaining compatible with the importer.
+        -   XLSX examples open with Segoe UI at 12pt, sensible header emphasis, and columns sized so all sample text is visible without manual adjustment.
+        -   CSV examples retain the human-readable headers; font/visual styling continues to be driven by the user’s viewer.
+-   **Impact:**
+    -   UX clarity and trust: admins see spreadsheets that look like they were prepared by a human, with clear column meanings and legible content.
+    -   Onboarding: the sample becomes a realistic starting point for copying/pasting or light editing, rather than a schema dump.
+    -   Maintainability: changes are localized to export helpers and tests, with importer behavior kept compatible.
+-   **Planned tasks (granular):**
+    -   **TPL-SAMPLES-TABLE-01 — Align sample header schema with human-friendly labels.**
+        -   [ ] Confirm the canonical human-readable header set based on `temp/evaluation-form-template-self-made-xlsx-ver.xlsx` / `.csv` (`criterion`, `weight`, `question`, `question_type`, `is_required`, `placeholder`, `order_index`).
+        -   [ ] Update the example-export path (used by `GET /api/v1/evaluations/templates/import/example`) in `TemplateExporter._export_csv` and `_export_xlsx` to emit this header set for the canonical example template, keeping row content structure the same.
+        -   [ ] Ensure normal per-template CSV/XLSX exports (`/{template_id}/export`) retain their existing canonical headers; document this explicitly in comments so automated flows are not surprised.
+        -   [ ] Extend backend tests for example downloads and importer round-trips to assert that:
+            -   Example headers match the chosen human-readable schema.
+            -   Example XLSX/CSV files can be re-imported via the wizard **without custom column mappings** and produce the expected preview structure.
+    -   **TPL-SAMPLES-TABLE-02 — Apply Segoe UI 12pt and table formatting to XLSX examples.**
+        -   [ ] Use openpyxl styles (`Font`, `Alignment`, possibly a `NamedStyle`) to set Segoe UI 12pt as the baseline font for all populated header and data cells in the example workbook, consulting current openpyxl docs via `context7`.
+        -   [ ] Apply alignment rules:
+            -   Vertical alignment: center for all populated cells.
+            -   Horizontal alignment: center numeric/boolean columns (e.g., weight, required flag, order index); left-align text columns (criterion, question, placeholder).
+            -   Enable wrapping where needed for question text so columns do not become excessively wide.
+        -   [ ] Implement a simple auto-fit heuristic (for example, based on string length) and set `column_dimensions[col].width` so headers and sample values are visible on first open; keep implementation conservative to avoid layout instability across Excel versions.
+    -   **TPL-SAMPLES-TABLE-03 — CSV expectations and documentation.**
+        -   [ ] Confirm that CSV styling metadata is effectively ignored by common spreadsheet tools; keep CSV changes limited to header labels and content.
+        -   [ ] Document in developer notes or comments near the exporter/importer that:
+            -   Fonts and visual styling for CSV are entirely controlled by the viewer and cannot be enforced.
+            -   CSV headers and column ordering align with the XLSX sample and importer expectations so CSV and XLSX behave consistently on import.
+
+**Validation strategy (C.1):**
+
+-   Backend:
+    -   Add/extend tests that generate the XLSX/CSV example and verify:
+        -   Headers use the expected human-readable names.
+        -   A few key cells (criterion names, weights, question text, types) are present with correct values.
+    -   Where feasible, use openpyxl in tests to validate that header row has Segoe UI 12pt applied (accepting that some font checks may be environment-sensitive).
+-   Manual QA:
+    -   Download XLSX/CSV examples from the import wizard, open in Excel/LibreOffice, and confirm that:
+        -   Fonts, alignment, and column widths look human-made.
+        -   The sheet structure matches the human-readable headers.
+        -   The example file can be re-imported via the wizard without custom column mapping and produces the expected preview.
+
+**Risks and rollback (C.1):**
+
+-   Risk: auto-fit heuristics may not match all spreadsheet viewers; in some cases, columns may still truncate or become too wide.
+-   Risk: changing headers for regular exports (not just examples) could surprise power users relying on the original canonical schema.
+-   Rollback: limit header changes to the example export path if needed, or revert to the previous canonical headers while keeping styling improvements.
+
+### Refinement C.2 — DOCX/PDF Sample Layout, Fonts, and Human-Made Design (TPL-SAMPLES-DOCS)
+
+-   **Status:** pending
+-   **Affected areas:**
+    -   Backend: `backend/app/services/evaluations/template_exporter.py`, `backend/app/services/evaluations/template_examples.py`.
+    -   Backend tests: `backend/tests/services/test_template_examples.py`, `backend/tests/api/test_evaluation_templates.py`.
+    -   Reference assets: `temp/evaluation-form-template-self-made-docx-ver.docx`, `temp/evaluation-form-template-self-made-pdf-ver.pdf`.
+-   **Current vs. desired behavior:**
+    -   Current:
+        -   DOCX exports use python-docx with default styles; fonts are not explicitly set to Times New Roman, body text is roughly 11pt, and spacing uses Word defaults.
+        -   Metadata lines are rendered with enum representations (e.g., `Intended evaluator: IntendedEvaluator.STUDENT`, `Likert scale: LikertScale.FIVE_POINT`), which look technical to admins.
+        -   PDF exports via WeasyPrint generate simple HTML with headings and bullet lists, but no explicit font family, font sizes, or line spacing; the result does not visually match the DOCX output or the self-made PDF sample.
+    -   Desired:
+        -   **All** DOCX exports (both sample and per-template) use Times New Roman where available with:
+            -   Title at 26pt.
+            -   Section headings (e.g., criteria titles) at 14pt.
+            -   Body text at 12pt.
+            -   1.5 line spacing and no extra paragraph spacing before/after.
+        -   **All** PDF exports visually match the DOCX (as if exported from Word), using Times New Roman as the preferred font (with a generic serif fallback), 1.5 line spacing, and the same metadata/headings.
+        -   Metadata is expressed in human-readable terms (e.g., “Intended evaluator: Student”, “Likert Scale Range/Scale Used: 5-Point”) rather than exposing enum names.
+-   **Impact:**
+    -   UX polish: DOCX/PDF samples look like real university evaluation forms, increasing admin confidence.
+    -   Consistency: users see essentially the same layout and wording across DOCX and PDF.
+    -   Maintainability: centralizing layout logic reduces drift between exports and the example preview in the wizard.
+-   **Planned tasks (granular):**
+    -   **TPL-SAMPLES-DOCS-01 — Update example metadata copy and structure.**
+        -   [ ] Inspect the self-made DOCX/PDF samples under `temp/` to capture target headings, metadata labels, and grouping (e.g., title, “Intended evaluator”, “Likert Scale Range/Scale Used”, instructions, criteria sections, open-ended section).
+        -   [ ] Adjust `TemplateExampleFactory.build_student_example()` or an adjacent helper so the example template’s name and section text align with this human-readable wording while preserving semantic fields (intended evaluator, likert scale, criteria, questions). The same wording should flow through to regular template exports where applicable so DOCX/PDF outputs are consistent.
+    -   **TPL-SAMPLES-DOCS-02 — Configure DOCX base styles for fonts and spacing.**
+        -   [ ] Using python-docx (consulted via `context7`), update the document’s styles so:
+            -   The base `Normal` style uses Times New Roman 12pt with 1.5 line spacing (`paragraph_format.line_spacing = 1.5`) and zero `space_before`/`space_after`.
+            -   Heading styles used for the title and section headings are set to 26pt and 14pt respectively.
+        -   [ ] Ensure all paragraphs generated by `_export_docx` (metadata, headings, bullets) inherit these base settings to avoid inconsistent spacing across **all** DOCX exports.
+    -   **TPL-SAMPLES-DOCS-03 — Align PDF CSS with DOCX layout.**
+        -   [ ] Refactor `_export_pdf` to wrap the generated HTML with a `<style>` block that sets (using WeasyPrint’s CSS support, consulted via `context7`):
+            -   `body { font-family: 'Times New Roman', serif; font-size: 12pt; line-height: 1.5; }`
+            -   Appropriate sizes for `h1` (26pt) and `h2`/section headings (14pt), and minimal margins on paragraphs/lists.
+        -   [ ] Consider introducing a shared layout helper that builds a structured representation (metadata, criteria, open-ended questions) used by both the DOCX and PDF exporters, so content and wording stay in sync.
+        -   [ ] Extend or add backend tests that assert that for any given template:
+            -   PDF exports either succeed with the expected human-readable metadata strings present in extracted text, or
+            -   Return `TEMPLATE_EXPORT_FORMAT_UNAVAILABLE` when WeasyPrint dependencies are missing.
+
+**Validation strategy (C.2):**
+
+-   Backend:
+    -   Use python-docx in tests to assert that exported DOCX samples contain the expected metadata strings and, where feasible, expected font names/sizes on key styles.
+    -   For PDFs, use text extraction (where reliable) or string presence checks on the generated bytes to verify metadata wording.
+-   Manual QA:
+    -   Download DOCX and PDF samples, open in Word/LibreOffice/PDF reader, and visually confirm fonts, sizes, spacing, and layout match the self-made reference templates as closely as practical.
+
+**Risks and rollback (C.2):**
+
+-   Risk: Times New Roman may not be available in all environments; WeasyPrint will fall back to another serif font. Visual appearance may vary slightly between systems.
+-   Risk: Overly aggressive style changes in DOCX/PDF could subtly alter the appearance of previously exported templates.
+-   Rollback: if needed, relax some of the style overrides (for example, heading sizes) while keeping human-readable metadata and overall structure; existing single-template export APIs remain unchanged.
+
+### Refinement C.3 — Human-Readable Labels and Flexible Import Mapping (TPL-IMPORT-HUMAN)
+
+-   **Status:** pending
+-   **Affected areas:**
+    -   Backend: `backend/app/services/evaluations/template_importer.py`.
+    -   Backend tests: `backend/tests/services/test_template_importer.py`, `backend/tests/services/test_template_examples.py`.
+    -   Frontend (read-only for this refinement): `frontend/src/features/evaluations/admin/TemplateWizard.tsx` (import mapping UX), `frontend/src/api/evaluations/templates.ts`.
+    -   Reference assets: all `temp/evaluation-form-template-self-made-*` files.
+-   **Current vs. desired behavior:**
+    -   Current:
+        -   Tabular imports (CSV/XLSX) expect canonical column names (`criterion_label`, `criterion_code`, `weight_pct`, `question_text`, `type`, `is_required`, `placeholder`, `order_index`) unless the admin provides an explicit `column_mapping` JSON.
+        -   Self-made CSV/XLSX samples use headers like `criterion`, `weight`, `question`, `question_type`, which are not currently recognized without custom mapping.
+        -   `_normalize_question_type` is moderately flexible (`likert`, `open`, `open-ended`, `text`) but does not cover all likely human variants.
+        -   DOCX/PDF import treats any non-empty paragraph/line as a Likert question under a “General” criterion, so metadata lines such as “Intended evaluator: Student” or “Likert Scale Range/Scale Used: 5-Point” are interpreted as questions.
+        -   `intended_evaluator` and `likert_scale` parameters to `build_preview` are accepted but not yet used to reconcile with any metadata embedded in the file.
+    -   Desired:
+        -   The importer recognizes common human-friendly headers and values out of the box, making the self-made samples valid without additional mapping.
+        -   DOCX/PDF metadata lines are ignored as questions (and optionally parsed for future enrichment), preventing them from polluting the question list.
+        -   Both strict enum-style values and human-readable variants are accepted, with clear warnings only when values are truly ambiguous.
+-   **Impact:**
+    -   UX: admins can design templates in natural language (“criterion”, “weight”, “question_type”, “Student”, “5-Point”) without memorizing enum names.
+    -   Robustness: the importer becomes more forgiving to small wording variations, reducing failed imports.
+    -   Backwards compatibility: existing canonical templates and advanced workflows (using enum-style values) continue to work.
+-   **Planned tasks (granular):**
+    -   **TPL-IMPORT-HUMAN-01 — Add built-in column header synonyms for CSV/XLSX.**
+        -   [ ] Introduce a mapping of common human-readable headers to canonical keys (e.g., `criterion`/`criteria` → `criterion_label`, `weight`/`weights` → `weight_pct`, `question`/`questions` → `question_text`, `question_type` → `type`) inside `TemplateImporter`.
+        -   [ ] Update `_build_header_map` / `_rows_from_dicts` to apply these synonyms while preserving precedence:
+            -   Explicit `column_mapping` values from the client take highest priority.
+            -   Canonical header names are recognized directly.
+            -   Synonym mapping is used only when neither of the above matches.
+        -   [ ] Add backend tests that feed the self-made CSV/XLSX samples (or equivalent fixtures) through `TemplateImporter` without a `column_mapping` and assert that criteria/questions are inferred as expected.
+    -   **TPL-IMPORT-HUMAN-02 — Expand accepted human variants for question types.**
+        -   [ ] Audit `_normalize_question_type` and extend it to handle additional human phrases (e.g., `rating`, `scale`, `open ended`, `free text`) mapping sensibly to `QuestionType.LIKERT` or `QuestionType.OPEN_ENDED`.
+        -   [ ] Extend tests to cover these variants and confirm that unknown labels still default to Likert with a clear warning.
+    -   **TPL-IMPORT-HUMAN-03 — Treat DOCX/PDF metadata lines as metadata, not questions.**
+        -   [ ] Update `_parse_docx` and `_parse_pdf` to detect well-known metadata lines (e.g., case-insensitive prefixes such as “Intended evaluator:” and “Likert Scale Range/Scale Used:”) and skip them when building `_ParsedRow` entries, so they are not turned into questions.
+        -   [ ] Ensure that both enum-style and human-readable metadata variants are safely ignored as questions; for this refinement cycle, do **not** attempt to parse or validate these lines against the wizard’s `intended_evaluator` / `likert_scale`—the wizard remains the single source of truth.
+        -   [ ] Add tests that round-trip the official DOCX/PDF sample templates through the importer, asserting that metadata lines are not converted into questions and that the remaining questions match expectations.
+
+**Validation strategy (C.3):**
+
+-   Backend:
+    -   Extend importer unit tests to cover CSV/XLSX with human-friendly headers, additional question-type variants, and DOCX/PDF metadata lines.
+    -   Extend example round-trip tests to verify that example exports (after C.1/C.2) can be imported without custom mappings and without spurious questions from metadata.
+-   Manual QA:
+    -   Use the import wizard with the new official samples and the self-made `temp/` templates, confirming that previews look correct whether or not column mappings are provided.
+
+**Risks and rollback (C.3):**
+
+-   Risk: overly aggressive header synonym mapping could misinterpret columns in edge-case user files; synonyms must be conservative and clearly documented.
+-   Risk: skipping metadata lines might hide genuinely intended questions if a user copies the phrasing; pattern matching should focus on strongly structured prefixes (e.g., “Intended evaluator:” at the start of the line).
+-   Rollback: keep synonym mappings and metadata skips gated behind narrow patterns; if regressions appear, we can reduce the synonym set or temporarily disable metadata detection while leaving existing canonical behavior intact.
+
+### Refinement C.4 — Templates List Actions Layout & Visual Hierarchy (TPL-LIST-LAYOUT)
+
+-   **Status:** pending
+-   **Affected areas:**
+    -   Frontend: `frontend/src/features/evaluations/admin/TemplatesPage.tsx`, `frontend/src/features/evaluations/admin/TemplatePreviewAndArchive.tsx`.
+    -   Frontend tests: `frontend/src/test/evaluations/templates-list.test.tsx` (or new focused tests alongside existing evaluations tests).
+-   **Current vs. desired behavior:**
+    -   Current:
+        -   The desktop templates list under `/university-admin/dashboard?view=evaluation_form` renders an “Actions” column with inline buttons (“Preview”, “Edit”, “Export”, “Archive”/“Unarchive”) placed in a `flex` row with gaps.
+        -   Adding the new “Export” button and dropdown has widened the Actions column and changed spacing, making the row appear visually unbalanced and “ugly” (per the screenshot) compared to the clean layout before export was added.
+        -   The table header and cell typography are correct, but the actions feel crowded and not aligned with the rest of the row’s visual hierarchy.
+    -   Desired:
+        -   The list should retain the existing clean, card-like feel: Name/Intended/Status/Updated aligned in a grid, with Actions visually balanced and not overpowering the rest of the row.
+        -   The Actions column should:
+            -   Keep per-row actions discoverable (“Preview”, “Edit”, “Export”, “Archive”/“Unarchive”).
+            -   Avoid excessive horizontal space or awkward wrapping, especially at typical admin desktop widths.
+            -   Align vertically with row content and maintain consistent row height.
+        -   The layout should anticipate the upcoming checkbox column and bulk-actions bar from C.5 so that we don’t need to redesign Actions again once bulk selection is introduced.
+-   **Planned tasks (granular):**
+    -   **C.4 / TPL-LIST-LAYOUT-01 — Audit current desktop and mobile layout (read-only).**
+        -   [ ] Verify how the Actions column behaves at different viewport widths (sm/md/lg), including wrapping and row height when “Exporting…” is shown.
+        -   [ ] Confirm that the mobile card layout (`sm:hidden` branch) still reads well and doesn’t need structural changes for export.
+    -   **C.4 / TPL-LIST-LAYOUT-02 — Define target Actions layout and spacing.**
+        -   [ ] Decide on a compact but readable pattern for per-row actions (for example, grouping “Edit” + “Export” into a tighter cluster, ensuring consistent `gap`, and aligning actions to the right edge). Minor reordering/grouping of actions is allowed as long as all existing actions remain present with the same labels and behavior.
+        -   [ ] Ensure the column width and padding remain consistent with Tailwind and shadcn/ui tokens used elsewhere (no hard-coded pixel hacks).
+        -   [ ] Align typography so that Actions have the same visual weight as other tables in the app (button size, variant, spacing).
+        -   [ ] Design the layout with the future left-most checkbox column in mind so that subsequent C.5 work can plug into the table without a major visual redesign.
+    -   **C.4 / TPL-LIST-LAYOUT-03 — Implement layout refinements in `TemplatesPage`.**
+        -   [ ] Adjust the Actions column cell structure (e.g., wrapping actions in a `justify-end` flex container, tightening `gap` and padding) to reduce visual noise and maintain consistent row height.
+        -   [ ] Re-check that the “Archive” destructive action remains clearly visible but not misaligned.
+        -   [ ] Keep the existing per-row Export dropdown and semantics intact; only change layout and spacing.
+    -   **C.4 / TPL-LIST-LAYOUT-04 — Add regression tests and manual QA notes.**
+        -   [ ] Add or update frontend tests that assert the presence and order of Actions in the desktop table without relying on pixel-based snapshots (e.g., check labels and DOM structure).
+        -   [ ] Document manual QA steps: compare the updated layout against the provided “ugly” screenshot to confirm improvements while preserving functionality.
+
+**Validation strategy (C.4):**
+
+-   Frontend tests for basic DOM structure and presence of all actions.
+-   Manual UX pass at common breakpoints (e.g., 1280×720, 1440×900) using seeded templates to confirm the Actions column looks visually balanced and does not wrap unexpectedly.
+
+**Risks and rollback (C.4):**
+
+-   Risk: tightening spacing too aggressively could reduce discoverability of actions or hurt accessibility.
+-   Rollback: revert to the previous layout if necessary and re-iterate with smaller, incremental spacing tweaks.
+
+### Refinement C.5 — Bulk Selection & Multi-Export / Multi-Archive Actions (TPL-BULK-ACTIONS)
+
+-   **Status:** pending
+-   **Affected areas:**
+    -   Backend: `backend/app/api/v1/endpoints/evaluations_templates.py`, `backend/app/services/evaluations/templates.py`, `backend/app/services/evaluations/template_exporter.py`.
+    -   Backend tests: `backend/tests/api/test_evaluation_templates.py`, plus any new tests for batch export/archive behavior.
+    -   Frontend: `frontend/src/features/evaluations/admin/TemplatesPage.tsx`, `frontend/src/api/evaluations/templates.ts`, `frontend/src/features/evaluations/admin/download-utils.ts`.
+    -   Frontend tests: `frontend/src/test/evaluations/templates-list.test.tsx` and related evaluation admin tests.
+-   **Current vs. desired behavior:**
+    -   Current:
+        -   Templates can be exported one at a time via `GET /api/v1/evaluations/templates/{template_id}/export?fmt=…` with a per-row “Export” action.
+        -   Archiving is also per-template and requires a dedicated confirmation dialog that uses a per-template phrase.
+        -   The list UI does not support selecting multiple templates; there are no row checkboxes or bulk actions.
+        -   Import is intentionally single-file only and flows through the wizard; this must remain unchanged.
+        -   Desired:
+        -   Admins can:
+            -   Select multiple templates via checkboxes in the left-most column on the desktop/tablet table view (including a header checkbox to select/deselect all **on the current page**). The mobile card layout remains single-template only and does not expose bulk selection initially.
+            -   Trigger bulk actions (at minimum: bulk export, bulk archive) via a contextual bulk-actions bar that appears when one or more rows are selected, similar to modern UIs and the Docker Desktop screenshots.
+        -   Bulk export:
+            -   Allows choosing a target format (at least XLSX/CSV/DOCX/PDF).
+            -   Returns a single downloadable `.zip` archive containing one export file per template, each file generated through the same path as single-template export so it remains individually re-importable.
+        -   Bulk archive:
+            -   Lets admins archive multiple templates in one operation, with a clear confirmation phrase that includes the count (for example, `ARCHIVE 3 TEMPLATES`).
+            -   Applies a “best effort” strategy: templates that can be archived are archived; templates that cannot be archived (e.g., assigned templates) are reported back with reasons.
+            -   Respects existing business rules (e.g., cannot archive assigned templates; still enforces RBAC).
+        -   Import remains strictly single-file per wizard run; bulk import of templates is explicitly out of scope and is not added in this cycle.
+-   **Planned tasks (granular):**
+    -   **C.5 / TPL-BULK-ACTIONS-01 — Backend batch export API design.**
+        -   [ ] Design a `POST /api/v1/evaluations/templates/export/batch` endpoint with JSON body `{ "template_ids": [...], "format": "xlsx" }` that:
+            -   Returns a `.zip` archive with one export file per template, each generated via the existing single-template `TemplateExporter` code paths so every file remains individually re-importable.
+            -   Enforces a conservative maximum number of IDs per request (for example, 50); requests exceeding this cap return a clear 4xx error describing the limit.
+        -   [ ] Explicitly supersede the earlier “optional/out-of-scope” note about a generic `GET /api/v1/evaluations/templates/export` batch endpoint in this plan.
+        -   [ ] Ensure the design aligns with existing auth patterns (admin-only, tenant-scoped) and error-response conventions.
+    -   **C.5 / TPL-BULK-ACTIONS-02 — Implement batch export service logic.**
+        -   [ ] Add a service method (e.g., `TemplatesService.export_templates_batch`) that:
+            -   Validates requested IDs belong to the admin’s university and exist.
+            -   Uses `TemplateExporter` to generate per-template files in memory, reusing the same logic and formats as single-template export.
+            -   Packages them into a single `.zip` archive with safe filenames derived from template names/codes.
+        -   [ ] Add the corresponding `POST /api/v1/evaluations/templates/export/batch` endpoint in `evaluations_templates.py` that:
+            -   Enforces the maximum batch size (e.g., 50 templates) and returns a descriptive 4xx error when exceeded.
+            -   Streams the archive with appropriate `Content-Type` and `Content-Disposition`.
+        -   [ ] Add backend tests covering happy path (multiple valid IDs within the limit) and error cases (no IDs, invalid IDs, unauthorized templates, and requests exceeding the batch limit).
+    -   **C.5 / TPL-BULK-ACTIONS-03 — Backend bulk archive design (no schema changes).**
+        -   [ ] Design a bulk archive endpoint (e.g., `POST /api/v1/evaluations/templates/archive/batch`) that:
+            -   Accepts a list of template IDs and a single confirmation phrase.
+            -   Applies the same validation rules as the existing single-template archive (status checks, assignment checks).
+            -   Enforces the same maximum batch size as batch export (e.g., 50 IDs) and returns a clear 4xx error when exceeded.
+        -   [ ] Use a confirmation phrase that includes the count (for example, `ARCHIVE 3 TEMPLATES`), generated server-side and surfaced to the frontend so messaging is consistent.
+        -   [ ] Ensure that templates which cannot be archived (e.g., assigned) are reported clearly in a structured response; successful archives should not be rolled back when others fail.
+    -   **C.5 / TPL-BULK-ACTIONS-04 — Implement bulk archive service logic and tests.**
+        -   [ ] Add a `TemplatesService.archive_templates_batch` method that:
+            -   Loads all requested templates with lock/scoped to the university.
+            -   Reuses the existing `archive_template` logic for each template so behavior is consistent, collecting per-template success/failure results.
+        -   [ ] Wire this into the new bulk archive endpoint and add backend tests for:
+            -   Successful bulk archive of multiple templates.
+            -   Mixed-success scenarios (some templates blocked) with clear, per-template error reporting.
+            -   RBAC and tenant-scope enforcement.
+    -   **C.5 / TPL-BULK-ACTIONS-05 — Frontend bulk-selection UX (checkboxes + contextual bar).**
+        -   [ ] Extend `TemplatesPage` to add a checkbox column to the desktop/tablet table view:
+            -   A header checkbox to select/deselect all **visible rows on the current page**.
+            -   A row checkbox for each template, with proper keyboard focus and accessible labels.
+        -   [ ] Implement selection state management (e.g., `selectedTemplateIds`) and visual feedback (row background highlight, count of selected templates).
+        -   [ ] Add a contextual bulk-actions bar or panel that appears only when `selectedTemplateIds.length > 0`, similar to the Docker Desktop pattern (e.g., showing “Selected N templates” and available actions).
+        -   [ ] Keep the mobile card layout (`sm:hidden` branch) as single-template-only for this cycle (no checkboxes or bulk bar) to avoid cramped UI; ensure per-row actions still work as before.
+    -   **C.5 / TPL-BULK-ACTIONS-06 — Frontend bulk export and archive actions.**
+        -   [ ] Add frontend API wrappers for the new batch export and batch archive endpoints in `frontend/src/api/evaluations/templates.ts`, reusing `resolveFilename` and `triggerBlobDownload` for downloads.
+        -   [ ] Wire bulk actions from the contextual bar:
+            -   Bulk export: open a small format selector (XLSX/CSV/DOCX/PDF), call the batch export API, and trigger a single download of the returned `.zip` archive.
+            -   Bulk archive: open a confirmation dialog that explains how many templates will be archived and displays the required count-based phrase (e.g., `ARCHIVE 3 TEMPLATES`), then calls the batch archive API and refreshes the list on success, showing any per-template failures returned by the API.
+        -   [ ] Ensure bulk archive UI makes it clear that assigned/blocked templates may not be archived and that the user will see which ones failed.
+    -   **C.5 / TPL-BULK-ACTIONS-07 — Keep import strictly single-file (guardrails).**
+        -   [ ] Confirm that the import wizard’s Dropzone remains single-file only and that backend validation (`TemplateImporter`) rejects multi-file uploads.
+        -   [ ] Add or update tests to assert that multiple-file selection is not allowed for import and that the wizard copy explicitly mentions one file per import.
+
+**Validation strategy (C.5):**
+
+-   Backend:
+    -   New tests for batch export and batch archive endpoints, including RBAC, tenant scoping, and mixed-success scenarios.
+-   Frontend:
+    -   Tests that:
+        -   Toggle selection via row and header checkboxes and verify the contextual bar appears/disappears.
+        -   Trigger bulk export and bulk archive actions and assert correct API calls and UI feedback.
+    -   Manual UX pass comparing behavior to the provided Docker Desktop screenshots (unchecked vs. checked states) to ensure the interaction feels modern and familiar.
+
+**Risks and rollback (C.5):**
+
+-   Risk: long-running batch operations (many templates, large file sizes) could cause timeouts or heavy memory usage when generating archives; limits and clear error messaging are required.
+-   Risk: bulk archive behavior might surprise admins if confirmation copy is not crystal clear, especially when some templates cannot be archived.
+-   Rollback:
+    -   Scope bulk actions initially to export only if archive complexity proves too high; keep single-template archive as the safe fallback.
+    -   If the new batch endpoints introduce instability, they can be feature-flagged or temporarily disabled while existing single-template endpoints remain available.
