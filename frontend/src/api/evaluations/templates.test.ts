@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { AxiosResponse } from 'axios'
+
 import { apiClient } from '@/api/client'
 import { exportTemplate } from '@/api/evaluations/templates'
 
@@ -13,7 +15,7 @@ describe('exportTemplate', () => {
     const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue({
       data: blob,
       headers: { 'content-disposition': 'attachment; filename="Custom-Template.xlsx"' },
-    } as any)
+    } as AxiosResponse<Blob>)
 
     const result = await exportTemplate({
       templateId: 42,
@@ -35,7 +37,7 @@ describe('exportTemplate', () => {
     vi.spyOn(apiClient, 'get').mockResolvedValue({
       data: blob,
       headers: {},
-    } as any)
+    } as AxiosResponse<Blob>)
 
     const result = await exportTemplate({
       templateId: 7,

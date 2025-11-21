@@ -3,6 +3,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -66,4 +67,23 @@ async def rate_limit_exception_handler(request: Request, exc: RateLimitExceeded)
         code='RATE_LIMIT_EXCEEDED',
         message='Please wait a moment before trying again.',
         request_id=request_id,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Return structured errors for FastAPI request validation failures."""
+    request_id = getattr(request.state, 'request_id', str(uuid4()))
+    logger.debug(
+        'request_validation_error',
+        extra={'request_id': request_id, 'path': str(request.url.path)},
+    )
+    return error_response(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        code='REQUEST_VALIDATION_ERROR',
+        message='The submitted data is invalid. Check the highlighted fields and try again.',
+        request_id=request_id,
+        meta={'errors': exc.errors()},
     )
