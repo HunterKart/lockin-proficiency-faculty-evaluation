@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { MoreVertical } from 'lucide-react'
 
-import type {
-  TemplateStatusFilter,
-  TemplateSummary,
-  TemplateUpsertPayload,
-  TemplateDetail,
+import {
+  fetchBatchArchivePhrase,
+  type TemplateStatusFilter,
+  type TemplateSummary,
+  type TemplateUpsertPayload,
+  type TemplateDetail,
 } from '@/api/evaluations/templates'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -101,6 +102,11 @@ export default function TemplatesPage() {
   const [selectedTemplateIds, setSelectedTemplateIds] = useState<number[]>([])
   const [bulkArchiveOpen, setBulkArchiveOpen] = useState(false)
   const [bulkArchiveInput, setBulkArchiveInput] = useState('')
+  const [bulkArchivePhrase, setBulkArchivePhrase] = useState('')
+  const [isBulkPhraseLoading, setIsBulkPhraseLoading] = useState(false)
+  const [bulkPhraseError, setBulkPhraseError] = useState<string | null>(null)
+  const [bulkArchiveAcknowledged, setBulkArchiveAcknowledged] = useState(false)
+  const phraseRequestIdRef = useRef(0)
 
   const queryParams = useMemo(
     () => ({ status: statusFilter, search: searchTerm.trim() || undefined }),
@@ -135,18 +141,72 @@ export default function TemplatesPage() {
     setSelectedTemplateIds((prev) => prev.filter((id) => visibleTemplateIds.includes(id)))
   }, [visibleTemplateIds])
   const hasSelection = selectedTemplateIds.length > 0
-  const bulkArchivePhrase =
-    selectedTemplateIds.length > 0 ? `ARCHIVE ${selectedTemplateIds.length} TEMPLATES` : ''
+  const requiresBulkAcknowledgement = selectedTemplateIds.length > 1
+  const selectedTemplatesDetails = useMemo(
+    () =>
+      templates
+        .filter((template) => selectedTemplateIds.includes(template.id))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [templates, selectedTemplateIds],
+  )
+  const loadBulkArchivePhrase = useCallback(async () => {
+    if (!hasSelection) {
+      setBulkArchivePhrase('')
+      setBulkPhraseError(null)
+      setIsBulkPhraseLoading(false)
+      return
+    }
+    const requestId = ++phraseRequestIdRef.current
+    setIsBulkPhraseLoading(true)
+    setBulkPhraseError(null)
+    try {
+      const phrase = await fetchBatchArchivePhrase(selectedTemplateIds)
+      if (phraseRequestIdRef.current !== requestId) return
+      setBulkArchivePhrase(phrase)
+      setBulkArchiveInput('')
+    } catch {
+      if (phraseRequestIdRef.current !== requestId) return
+      setBulkPhraseError('Unable to load the confirmation phrase. Please try again.')
+      setBulkArchivePhrase('')
+    } finally {
+      if (phraseRequestIdRef.current === requestId) {
+        setIsBulkPhraseLoading(false)
+      }
+    }
+  }, [hasSelection, selectedTemplateIds])
+  const isBulkArchiveActionDisabled =
+    !hasSelection ||
+    !bulkArchivePhrase ||
+    bulkArchiveInput.trim() !== bulkArchivePhrase ||
+    isBatchArchiving ||
+    isBulkPhraseLoading ||
+    Boolean(bulkPhraseError) ||
+    (requiresBulkAcknowledgement && !bulkArchiveAcknowledged)
   useEffect(() => {
     if (!hasSelection && bulkArchiveOpen) {
       setBulkArchiveOpen(false)
       setBulkArchiveInput('')
+      setBulkArchivePhrase('')
+      setBulkPhraseError(null)
+      setBulkArchiveAcknowledged(false)
     }
   }, [hasSelection, bulkArchiveOpen])
 
   useEffect(() => {
     setSearchInput(searchTerm)
   }, [searchTerm])
+
+  useEffect(() => {
+    void loadBulkArchivePhrase()
+  }, [loadBulkArchivePhrase])
+
+  useEffect(() => {
+    if (!requiresBulkAcknowledgement) {
+      setBulkArchiveAcknowledged(true)
+      return
+    }
+    setBulkArchiveAcknowledged(false)
+  }, [requiresBulkAcknowledgement])
 
   const setSearch = useCallback(
     (
@@ -324,7 +384,13 @@ export default function TemplatesPage() {
   }
 
   async function handleBulkArchiveConfirm() {
-    if (!hasSelection || !bulkArchivePhrase) return
+    if (
+      !hasSelection ||
+      !bulkArchivePhrase ||
+      (requiresBulkAcknowledgement && !bulkArchiveAcknowledged)
+    ) {
+      return
+    }
     const result = await archiveBatch({
       template_ids: selectedTemplateIds,
       confirmation_phrase: bulkArchivePhrase,
@@ -332,6 +398,7 @@ export default function TemplatesPage() {
     setSelectedTemplateIds((prev) => prev.filter((id) => !result.archived.includes(id)))
     setBulkArchiveInput('')
     setBulkArchiveOpen(false)
+    setBulkArchiveAcknowledged(false)
   }
 
   async function handleUnarchiveConfirm(templateId: number) {
@@ -650,6 +717,7 @@ export default function TemplatesPage() {
           setBulkArchiveOpen(open)
           if (!open) {
             setBulkArchiveInput('')
+            setBulkArchiveAcknowledged(!requiresBulkAcknowledgement)
           }
         }}
       >
@@ -657,21 +725,66 @@ export default function TemplatesPage() {
           <DialogHeader>
             <DialogTitle>Archive selected templates</DialogTitle>
             <DialogDescription>
-              Type <span className="font-semibold text-foreground">{bulkArchivePhrase}</span> to
-              confirm archiving {selectedTemplateIds.length} template
-              {selectedTemplateIds.length === 1 ? '' : 's'}. Assigned templates will be skipped.
+              {bulkArchivePhrase ? (
+                <>
+                  Type <span className="font-semibold text-foreground">{bulkArchivePhrase}</span> to
+                  confirm archiving {selectedTemplateIds.length} template
+                  {selectedTemplateIds.length === 1 ? '' : 's'}. Assigned templates will be skipped.
+                </>
+              ) : isBulkPhraseLoading ? (
+                'Loading the confirmation phrase…'
+              ) : (
+                'Unable to load the confirmation phrase right now. Close this dialog and try again.'
+              )}
             </DialogDescription>
           </DialogHeader>
+          {requiresBulkAcknowledgement && selectedTemplatesDetails.length > 0 ? (
+            <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+              <p className="font-medium">You are about to archive:</p>
+              <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+                {selectedTemplatesDetails.map((template) => (
+                  <li key={`archive-${template.id}`} className="flex justify-between gap-4">
+                    <span className="font-medium text-foreground">{template.name}</span>
+                    <span className="text-xs text-muted-foreground">{template.code}</span>
+                  </li>
+                ))}
+              </ul>
+              <label className="mt-3 flex items-center gap-2">
+                <Checkbox
+                  checked={bulkArchiveAcknowledged}
+                  onChange={(event) => setBulkArchiveAcknowledged(event.target.checked)}
+                />
+                <span>I reviewed this list and want to archive these templates.</span>
+              </label>
+            </div>
+          ) : null}
           <div className="space-y-2">
             <Input
               value={bulkArchiveInput}
               onChange={(event) => setBulkArchiveInput(event.target.value)}
-              placeholder={bulkArchivePhrase}
+              placeholder={bulkArchivePhrase || 'Waiting for archive phrase…'}
+              disabled={!bulkArchivePhrase || isBulkPhraseLoading || Boolean(bulkPhraseError)}
               autoFocus
             />
             <p className="text-xs text-muted-foreground">
               Archives are soft-deleted for a limited time before permanent removal.
             </p>
+            {bulkPhraseError ? (
+              <div className="flex items-center justify-between text-xs text-destructive">
+                <span>{bulkPhraseError}</span>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="px-0 text-destructive"
+                  onClick={() => {
+                    void loadBulkArchivePhrase()
+                  }}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : null}
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setBulkArchiveOpen(false)}>
@@ -680,9 +793,7 @@ export default function TemplatesPage() {
             <Button
               variant="destructive"
               onClick={handleBulkArchiveConfirm}
-              disabled={
-                !hasSelection || bulkArchiveInput.trim() !== bulkArchivePhrase || isBatchArchiving
-              }
+              disabled={isBulkArchiveActionDisabled}
             >
               {isBatchArchiving ? 'Archiving…' : 'Archive selected'}
             </Button>

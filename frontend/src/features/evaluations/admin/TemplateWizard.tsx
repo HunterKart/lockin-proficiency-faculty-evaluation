@@ -858,8 +858,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         const preview = response.data
         const { mappedCriteria, mappedQuestions } = mapPreviewToDrafts(preview)
         const resolvedName = preview.suggested_name ?? name.trim()
-        const nextIntendedEvaluator =
-          preview.detected_intended_evaluator ?? intendedEvaluator
+        const nextIntendedEvaluator = preview.detected_intended_evaluator ?? intendedEvaluator
         const nextLikertScale = preview.detected_likert_scale ?? likertScale
         setIntendedEvaluator(nextIntendedEvaluator)
         setLikertScale(nextLikertScale)
@@ -1218,8 +1217,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     >
                       {metadataStatus === 'loading'
                         ? 'Reading metadata from the uploaded file…'
-                        : metadataMessage ??
-                          'Upload a file to auto-fill these details automatically. Use Generate preview to parse criteria and questions.'}
+                        : (metadataMessage ??
+                          'Upload a file to auto-fill these details automatically. Use Generate preview to parse criteria and questions.')}
                     </p>
                     {showColumnMapping ? (
                       <div className="rounded-lg border p-4">

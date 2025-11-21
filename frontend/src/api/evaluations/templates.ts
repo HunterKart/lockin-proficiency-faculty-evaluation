@@ -124,6 +124,10 @@ export type TemplateBatchArchiveResponse = {
   failed: { id: number; reason: string }[]
 }
 
+export type TemplateBatchArchivePhraseResponse = {
+  phrase: string
+}
+
 export type TemplateStatusFilter = 'all' | TemplateStatus
 
 export type TemplateListParams = {
@@ -282,6 +286,14 @@ export async function archiveTemplatesBatch(params: {
     params,
   )
   return response.data
+}
+
+export async function fetchBatchArchivePhrase(templateIds: number[]): Promise<string> {
+  const response = await apiClient.post<TemplateBatchArchivePhraseResponse>(
+    '/api/v1/evaluations/templates/archive/batch/phrase',
+    { template_ids: templateIds },
+  )
+  return response.data.phrase
 }
 
 function sanitizeFilenameComponent(value?: string | null): string | null {

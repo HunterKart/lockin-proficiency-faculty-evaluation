@@ -198,60 +198,7 @@ class TemplateExporter:
             # Similar to DOCX, PDF export depends on optional libraries (WeasyPrint + system
             # packages). Raising TemplateExportError keeps behaviour consistent for callers.
             raise TemplateExportError('PDF export is unavailable. Contact support.') from exc
-        metadata = self._build_human_metadata(template)
-        rows = self._build_rows(template)
-        html_parts = [
-            (
-                '<style>'
-                '@page { margin: 24px; }'
-                'body { font-family: "Times New Roman", serif; font-size: 12pt; line-height: 1.5; }'
-                'h1 { font-size: 26pt; margin: 0 0 12px 0; }'
-                'h2 { font-size: 14pt; margin: 12px 0 6px 0; }'
-                'p { margin: 4px 0; }'
-                'ul { margin: 4px 0 4px 18px; }'
-                'li { margin: 2px 0; }'
-                '</style>'
-            ),
-            f'<h1>{self._safe_name(template.name)}</h1>',
-            (
-                '<p>'
-                f'Intended evaluator: {metadata.evaluator}<br/>'
-                f'Likert Scale Range/Scale Used: {metadata.likert_scale}'
-                '</p>'
-            ),
-        ]
-        current_criterion = None
-        for row in rows:
-            if row['type'] == QuestionType.LIKERT:
-                label = row['criterion_label'] or 'General'
-                if label != current_criterion:
-                    if current_criterion is not None:
-                        html_parts.append('</ul>')
-                    html_parts.append(f'<h2>{label} ({row.get("weight_pct") or 0:.2f}%)</h2>')
-                    html_parts.append('<ul>')
-                    current_criterion = label
-                html_parts.append(
-                    '<li>{text}{required}</li>'.format(
-                        text=row['question_text'],
-                        required=' <em>(Required)</em>' if row.get('is_required') else '',
-                    )
-                )
-        if current_criterion is not None:
-            html_parts.append('</ul>')
-
-        open_ended = [row for row in rows if row['type'] == QuestionType.OPEN_ENDED]
-        if open_ended:
-            html_parts.append('<h2>Open-ended questions</h2><ul>')
-            for row in open_ended:
-                html_parts.append(
-                    '<li>{text}{required}</li>'.format(
-                        text=row['question_text'],
-                        required=' <em>(Required)</em>' if row.get('is_required') else '',
-                    )
-                )
-            html_parts.append('</ul>')
-
-        html = HTML(string=''.join(html_parts))
+        html = HTML(string=self._build_pdf_html(template))
         pdf_bytes = html.write_pdf()
         return ExportResult(
             filename=f'{self._safe_name(template.name)}.pdf',
@@ -282,7 +229,9 @@ class TemplateExporter:
             ('likert_scale', metadata.likert_scale),
         ]
 
-    def _append_example_metadata_sheet(self, workbook: Workbook, template: EvaluationTemplate) -> None:
+    def _append_example_metadata_sheet(
+        self, workbook: Workbook, template: EvaluationTemplate
+    ) -> None:
         sheet = workbook.create_sheet('Metadata')
         sheet.append(['Key', 'Value'])
         for cell in sheet[1]:
@@ -375,7 +324,9 @@ class TemplateExporter:
                 column = headers[idx]
                 horizontal = 'center' if column in center_columns else 'left'
                 cell.font = body_font
-                cell.alignment = Alignment(horizontal=horizontal, vertical='center', wrap_text=False)
+                cell.alignment = Alignment(
+                    horizontal=horizontal, vertical='center', wrap_text=False
+                )
 
         for idx, header in enumerate(headers, start=1):
             column_letter = get_column_letter(idx)
@@ -403,3 +354,56 @@ class TemplateExporter:
         for criterion in criteria_sorted:
             crit_questions = [q for q in questions_sorted if q.criterion_id == criterion.id]
             yield criterion, crit_questions
+
+    def _build_pdf_html(self, template: EvaluationTemplate) -> str:
+        metadata = self._build_human_metadata(template)
+        html_parts = [
+            (
+                '<style>'
+                '@page { margin: 1in 0.85in 1in 0.85in; }'
+                'body { font-family: "Times New Roman", serif; font-size: 12pt; line-height: 1.5; margin: 0; }'
+                'h1 { font-size: 26pt; margin: 0 0 18pt 0; }'
+                'h2 { font-size: 14pt; margin: 18pt 0 6pt 0; }'
+                'section { margin: 0 0 12pt 0; }'
+                'p { margin: 4pt 0; }'
+                'ul { margin: 4pt 0 4pt 22pt; padding: 0; }'
+                'li { margin: 2pt 0; }'
+                '</style>'
+            ),
+            f'<h1>{self._safe_name(template.name)}</h1>',
+            (
+                '<section class="metadata">'
+                '<p>'
+                f'Intended evaluator: {metadata.evaluator}<br/>'
+                f'Likert Scale Range/Scale Used: {metadata.likert_scale}'
+                '</p>'
+                '</section>'
+            ),
+        ]
+
+        for criterion, questions in self._questions_by_criterion(template):
+            if not questions:
+                continue
+            html_parts.append('<section class="criterion">')
+            html_parts.append(f'<h2>{criterion.title} ({criterion.weight_pct:.2f}%)</h2>')
+            html_parts.append('<ul>')
+            for question in questions:
+                required = ' <em>(Required)</em>' if question.is_required else ''
+                html_parts.append(f'<li>{question.prompt}{required}</li>')
+            html_parts.append('</ul></section>')
+
+        open_ended = [
+            question
+            for question in sorted(template.questions, key=lambda q: q.order_index)
+            if question.type == QuestionType.OPEN_ENDED
+        ]
+        if open_ended:
+            html_parts.append('<section class="open-ended">')
+            html_parts.append('<h2>Open-ended questions</h2>')
+            html_parts.append('<ul>')
+            for question in open_ended:
+                required = ' <em>(Required)</em>' if question.is_required else ''
+                html_parts.append(f'<li>{question.prompt}{required}</li>')
+            html_parts.append('</ul></section>')
+
+        return ''.join(html_parts)

@@ -156,3 +156,27 @@ def test_example_pdf_contains_human_metadata() -> None:
     extracted = ''.join(page.extract_text() or '' for page in reader.pages)
     assert 'Intended evaluator: Student' in extracted
     assert 'Likert Scale Range/Scale Used: 5-Point' in extracted
+
+
+def test_pdf_html_uses_docx_structure_and_spacing() -> None:
+    factory = TemplateExampleFactory()
+    exporter = TemplateExporter()
+    example = factory.build_student_example()
+
+    html = exporter._build_pdf_html(example)
+    assert '@page { margin: 1in 0.85in 1in 0.85in; }' in html
+    assert 'h2 { font-size: 14pt; margin: 18pt 0 6pt 0; }' in html
+    assert '<section class="metadata">' in html
+
+    sequence_markers = [
+        'Intended evaluator: Student',
+        'Instruction Clarity (40.00%)',
+        'Engagement (35.00%)',
+        'Student Support (25.00%)',
+        'Open-ended questions',
+    ]
+    last_index = -1
+    for marker in sequence_markers:
+        index = html.index(marker)
+        assert index > last_index
+        last_index = index

@@ -5,6 +5,56 @@ import { getTestApiBase } from '@/test/api'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
 
+const COUNT_WORDS: Record<number, string> = {
+  0: 'Zero',
+  1: 'One',
+  2: 'Two',
+  3: 'Three',
+  4: 'Four',
+  5: 'Five',
+  6: 'Six',
+  7: 'Seven',
+  8: 'Eight',
+  9: 'Nine',
+  10: 'Ten',
+  11: 'Eleven',
+  12: 'Twelve',
+  13: 'Thirteen',
+  14: 'Fourteen',
+  15: 'Fifteen',
+  16: 'Sixteen',
+  17: 'Seventeen',
+  18: 'Eighteen',
+  19: 'Nineteen',
+}
+
+const TENS_WORDS: Record<number, string> = {
+  20: 'Twenty',
+  30: 'Thirty',
+  40: 'Forty',
+  50: 'Fifty',
+}
+
+function countToWords(count: number): string {
+  if (count < 20) {
+    return COUNT_WORDS[count]
+  }
+  const tensValue = Math.floor(count / 10) * 10
+  const remainder = count % 10
+  const tensWord = TENS_WORDS[tensValue]
+  if (!tensWord) {
+    return COUNT_WORDS[count] ?? 'Zero'
+  }
+  if (remainder === 0) {
+    return tensWord
+  }
+  return `${tensWord}-${COUNT_WORDS[remainder]}`
+}
+
+function buildArchivePhrase(count: number): string {
+  return `Archive-Confirm-${countToWords(count)}-Templates`
+}
+
 type TermState = {
   id: number
   semester: '1st Semester' | '2nd Semester' | 'Summer'
@@ -723,12 +773,17 @@ export function getEvaluationHandlers(): HttpHandler[] {
         headers: { 'Content-Disposition': 'attachment; filename="evaluation-templates.zip"' },
       })
     }),
+    http.post(`${API_BASE_URL}/evaluations/templates/archive/batch/phrase`, async ({ request }) => {
+      const payload = (await request.json()) as { template_ids: number[] }
+      const phrase = buildArchivePhrase(payload.template_ids.length)
+      return HttpResponse.json({ phrase }, { status: 200 })
+    }),
     http.post(`${API_BASE_URL}/evaluations/templates/archive/batch`, async ({ request }) => {
       const payload = (await request.json()) as {
         template_ids: number[]
         confirmation_phrase: string
       }
-      const expected = `ARCHIVE ${payload.template_ids.length} TEMPLATES`
+      const expected = buildArchivePhrase(payload.template_ids.length)
       if (payload.confirmation_phrase !== expected) {
         return HttpResponse.json(
           { error: { code: 'TEMPLATE_ARCHIVE_CONFIRMATION_INVALID', message: 'Invalid phrase' } },

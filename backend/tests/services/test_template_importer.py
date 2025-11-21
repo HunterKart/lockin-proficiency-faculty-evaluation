@@ -5,6 +5,7 @@ import io
 import pytest
 from app.core.config import settings
 from app.models.evaluations import IntendedEvaluator, LikertScale, QuestionType
+from app.services.evaluations.exceptions import TemplateExportError
 from app.services.evaluations.template_examples import TemplateExampleFactory
 from app.services.evaluations.template_exporter import TemplateExporter
 from app.services.evaluations.template_importer import TemplateImporter
@@ -149,6 +150,7 @@ async def test_extract_metadata_returns_hints_without_rows() -> None:
     assert metadata.detected_intended_evaluator == IntendedEvaluator.STUDENT
     assert metadata.detected_likert_scale == LikertScale.FIVE_POINT
 
+
 @pytest.mark.asyncio
 async def test_importer_groups_unlabeled_likert_into_general() -> None:
     csv_payload = (
@@ -170,3 +172,95 @@ async def test_importer_groups_unlabeled_likert_into_general() -> None:
     assert 'Instruction Clarity' in titles
     assert 'General' in titles
     assert any('criterion name' in warning.lower() for warning in preview.warnings)
+
+
+@pytest.mark.asyncio
+async def test_importer_parses_docx_sections_and_types() -> None:
+    try:
+        from docx import Document  # type: ignore  # noqa: F401
+    except ImportError:  # pragma: no cover - dependency missing
+        pytest.skip('python-docx dependency is unavailable.')
+
+    factory = TemplateExampleFactory()
+    exporter = TemplateExporter()
+    example = factory.build_student_example()
+    try:
+        export_result = exporter.export_template(example, fmt='docx', example_layout=True)
+    except TemplateExportError as exc:  # pragma: no cover - dependency missing
+        pytest.skip(f'docx export unavailable: {exc}')
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='example.docx', file=io.BytesIO(export_result.payload))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    titles = {c.title for c in preview.criteria}
+    assert {'Instruction Clarity', 'Engagement', 'Student Support'} <= titles
+    assert 'General' not in titles
+    likert_questions = [q for q in preview.questions if q.type == QuestionType.LIKERT]
+    open_questions = [q for q in preview.questions if q.type == QuestionType.OPEN_ENDED]
+    assert len(likert_questions) == 9
+    assert len(open_questions) == 2
+    assert all(not question.is_required for question in open_questions)
+
+
+@pytest.mark.asyncio
+async def test_importer_parses_pdf_sections_and_types() -> None:
+    factory = TemplateExampleFactory()
+    exporter = TemplateExporter()
+    example = factory.build_student_example()
+    try:
+        export_result = exporter.export_template(example, fmt='pdf', example_layout=True)
+    except TemplateExportError as exc:  # pragma: no cover - dependency missing
+        pytest.skip(f'pdf export unavailable: {exc}')
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='example.pdf', file=io.BytesIO(export_result.payload))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    titles = {c.title for c in preview.criteria}
+    assert {'Instruction Clarity', 'Engagement', 'Student Support'} <= titles
+    assert 'General' not in titles
+    assert preview.detected_intended_evaluator == IntendedEvaluator.STUDENT
+    assert preview.detected_likert_scale == LikertScale.FIVE_POINT
+    open_questions = [q for q in preview.questions if q.type == QuestionType.OPEN_ENDED]
+    assert open_questions, 'Open-ended questions were not detected in PDF import.'
+
+
+@pytest.mark.asyncio
+async def test_docx_without_headings_creates_general_warning() -> None:
+    try:
+        from docx import Document  # type: ignore
+    except ImportError:  # pragma: no cover - dependency missing
+        pytest.skip('python-docx dependency is unavailable.')
+
+    doc = Document()
+    doc.add_paragraph('First question without heading.')
+    doc.add_paragraph('Second question without heading.')
+    buffer = io.BytesIO()
+    doc.save(buffer)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='no-headings.docx', file=io.BytesIO(buffer.getvalue()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    titles = {c.title for c in preview.criteria}
+    assert titles == {'General'}
+    assert any('grouped under "General"' in warning for warning in preview.warnings)

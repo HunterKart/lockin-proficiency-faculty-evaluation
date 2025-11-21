@@ -487,6 +487,20 @@ async def test_batch_export_returns_zip(
 
 
 @pytest.mark.asyncio
+async def test_batch_archive_phrase_endpoint(
+    api_client: AsyncClient, admin_context: AdminContext
+) -> None:
+    await login_admin(api_client, admin_context)
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/archive/batch/phrase',
+        json={'template_ids': [1, 2, 3]},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['phrase'] == 'Archive-Confirm-Three-Templates'
+
+
+@pytest.mark.asyncio
 async def test_batch_archive_archives_multiple_templates(
     api_client: AsyncClient, admin_context: AdminContext
 ) -> None:
@@ -500,7 +514,7 @@ async def test_batch_archive_archives_multiple_templates(
     assert first.status_code == status.HTTP_201_CREATED
     assert second.status_code == status.HTTP_201_CREATED
 
-    phrase = 'ARCHIVE 2 TEMPLATES'
+    phrase = 'Archive-Confirm-Two-Templates'
     response = await api_client.post(
         '/api/v1/evaluations/templates/archive/batch',
         json={'template_ids': [1, 2], 'confirmation_phrase': phrase},
@@ -530,7 +544,7 @@ async def test_batch_archive_reports_assigned_templates(
     record.status = TemplateStatus.ASSIGNED
     await db_session.commit()
 
-    phrase = 'ARCHIVE 2 TEMPLATES'
+    phrase = 'Archive-Confirm-Two-Templates'
     response = await api_client.post(
         '/api/v1/evaluations/templates/archive/batch',
         json={
