@@ -105,6 +105,14 @@ class TemplatesBatchExportRequest(BaseModel):
     format: Literal['csv', 'xlsx', 'docx', 'pdf'] = 'xlsx'
 
 
+class TemplatesBatchArchivePhraseRequest(BaseModel):
+    template_ids: list[int] = Field(min_length=1)
+
+
+class TemplatesBatchArchivePhraseResponse(BaseModel):
+    phrase: str
+
+
 class TemplateCriterionRead(BaseModel):
     id: int
     order_index: int

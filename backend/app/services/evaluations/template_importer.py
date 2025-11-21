@@ -6,6 +6,7 @@ import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+import re
 
 from fastapi import UploadFile
 from openpyxl import load_workbook
@@ -139,7 +140,11 @@ class TemplateImporter:
         )
         warnings.extend(normalization_warnings)
 
-        name = suggested_name or metadata_hints.template_name or (Path(file.filename or '').stem or None)
+        name = (
+            suggested_name
+            or metadata_hints.template_name
+            or (Path(file.filename or '').stem or None)
+        )
 
         return TemplateImportPreviewData(
             criteria=criteria_inputs,
@@ -268,8 +273,13 @@ class TemplateImporter:
 
         document = Document(io.BytesIO(raw))
         warnings: list[str] = []
-        questions: list[_ParsedRow] = []
+        rows: list[_ParsedRow] = []
         metadata: dict[str, str] = {}
+        current_section: str | None = None
+        current_label: str | None = None
+        current_weight: float | None = None
+        orphan_question_detected = False
+
         for para in document.paragraphs:
             text = (para.text or '').strip()
             if not text:
@@ -279,34 +289,73 @@ class TemplateImporter:
             if metadata_pair:
                 metadata[metadata_pair[0]] = metadata_pair[1]
                 continue
-            if style_name in {'title'} and 'template_name' not in metadata:
+            if style_name == 'title' and 'template_name' not in metadata:
                 metadata['template_name'] = text
                 continue
-            questions.append(
+
+            heading = self._interpret_heading(text, style_name)
+            if heading is not None:
+                label, weight, is_open = heading
+                if is_open:
+                    current_section = 'open'
+                    current_label = None
+                    current_weight = None
+                else:
+                    current_section = 'likert'
+                    current_label = label or text
+                    current_weight = weight
+                continue
+
+            if not self._looks_like_question_paragraph(style_name):
+                continue
+
+            default_required = current_section != 'open'
+            prompt, is_required = self._extract_question_prompt(
+                text, default_required=default_required
+            )
+            if not prompt:
+                continue
+
+            if current_section is None:
+                orphan_question_detected = True
+
+            section_type = current_section or 'likert'
+            rows.append(
                 _ParsedRow(
-                    criterion_label='General',
-                    weight_pct=100.0,
-                    question_text=text,
-                    type='likert',
-                    is_required=True,
+                    criterion_label=current_label if section_type == 'likert' else None,
+                    weight_pct=current_weight if section_type == 'likert' else None,
+                    question_text=prompt,
+                    type='open_ended' if section_type == 'open' else 'likert',
+                    is_required=is_required,
                     placeholder=None,
                 )
             )
-        if not questions:
+
+        if not rows:
             warnings.append('No paragraphs with content were found in the DOCX file.')
-        return _ParsedContent(rows=questions, warnings=warnings, metadata=metadata)
+        if orphan_question_detected:
+            warnings.append(
+                'Some DOCX questions were not associated with a heading and were grouped under "General".'
+            )
+        return _ParsedContent(rows=rows, warnings=warnings, metadata=metadata)
 
     def _parse_pdf(self, raw: bytes) -> _ParsedContent:
         reader = PdfReader(io.BytesIO(raw))
         warnings: list[str] = []
-        questions: list[_ParsedRow] = []
+        rows: list[_ParsedRow] = []
         metadata: dict[str, str] = {}
         template_name_recorded = False
+        current_section: str | None = None
+        current_label: str | None = None
+        current_weight: float | None = None
+        orphan_question_detected = False
         for page in reader.pages:
             text = page.extract_text() or ''
             for line in text.splitlines():
                 cleaned = line.strip()
                 if not cleaned:
+                    continue
+                if cleaned in {'•', '•.'}:
                     continue
                 metadata_pair = self._parse_metadata_line(cleaned)
                 if metadata_pair:
@@ -316,19 +365,43 @@ class TemplateImporter:
                     metadata['template_name'] = cleaned
                     template_name_recorded = True
                     continue
-                questions.append(
+                heading = self._interpret_heading(cleaned, '')
+                if heading is not None:
+                    label, weight, is_open = heading
+                    if is_open:
+                        current_section = 'open'
+                        current_label = None
+                        current_weight = None
+                    else:
+                        current_section = 'likert'
+                        current_label = label or cleaned
+                        current_weight = weight
+                    continue
+                section_type = current_section or 'likert'
+                prompt, is_required = self._extract_question_prompt(
+                    cleaned, default_required=section_type != 'open'
+                )
+                if not prompt:
+                    continue
+                rows.append(
                     _ParsedRow(
-                        criterion_label='General',
-                        weight_pct=100.0,
-                        question_text=cleaned,
-                        type='likert',
-                        is_required=True,
+                        criterion_label=current_label if section_type == 'likert' else None,
+                        weight_pct=current_weight if section_type == 'likert' else None,
+                        question_text=prompt,
+                        type='open_ended' if section_type == 'open' else 'likert',
+                        is_required=is_required,
                         placeholder=None,
                     )
                 )
-        if not questions:
+                if current_section is None:
+                    orphan_question_detected = True
+        if not rows:
             warnings.append('No readable text was found in the PDF file.')
-        return _ParsedContent(rows=questions, warnings=warnings, metadata=metadata)
+        if orphan_question_detected:
+            warnings.append(
+                'Some PDF questions were not associated with a heading and were grouped under "General".'
+            )
+        return _ParsedContent(rows=rows, warnings=warnings, metadata=metadata)
 
     def _build_header_map(
         self, headers: Iterable[str | None], column_mapping: dict[str, str]
@@ -357,7 +430,9 @@ class TemplateImporter:
                     continue
                 mapped[resolved] = '' if value is None else value
 
-            raw_label = (mapped.get('criterion_label') or mapped.get('criterion_code') or '').strip()
+            raw_label = (
+                mapped.get('criterion_label') or mapped.get('criterion_code') or ''
+            ).strip()
             criterion_label = raw_label or None
             question_text = (mapped.get('question_text') or '').strip()
             placeholder = mapped.get('placeholder') or None
@@ -485,9 +560,7 @@ class TemplateImporter:
             criterion_id = None
             if q_type == QuestionType.LIKERT:
                 label = (row.criterion_label or '').strip()
-                criterion_id = criterion_ids.get(label) or criterion_ids.get(
-                    'General'
-                )
+                criterion_id = criterion_ids.get(label) or criterion_ids.get('General')
             questions.append(
                 TemplateQuestionInput(
                     criterion_id=criterion_id,
@@ -579,6 +652,59 @@ class TemplateImporter:
             if key:
                 metadata[key] = value
         return metadata
+
+    def _interpret_heading(
+        self, text: str, style_name: str | None
+    ) -> tuple[str | None, float | None, bool] | None:
+        normalized_text = text.strip()
+        if not normalized_text:
+            return None
+        lower_text = normalized_text.lower()
+        if 'open-ended' in lower_text:
+            return None, None, True
+        style_hint = False
+        if style_name:
+            lowered_style = style_name.lower()
+            style_hint = 'heading' in lowered_style
+        weight_hint = bool(re.search(r'\(\s*-?\d+(?:\.\d+)?\s*%?\s*\)\s*$', normalized_text))
+        if style_hint or weight_hint:
+            label, weight = self._split_heading_parts(normalized_text)
+            return label or normalized_text, weight, False
+        return None
+
+    def _split_heading_parts(self, text: str) -> tuple[str | None, float | None]:
+        match = re.match(r'(?P<label>.+?)\s*\((?P<weight>-?\d+(?:\.\d+)?)\s*%?\)\s*$', text)
+        if match:
+            label = match.group('label').strip()
+            try:
+                weight = float(match.group('weight'))
+            except ValueError:
+                weight = None
+            return label, weight
+        return text.strip(), None
+
+    def _looks_like_question_paragraph(self, style_name: str | None) -> bool:
+        if not style_name:
+            return True
+        lowered = style_name.lower()
+        if lowered in {'normal', 'body text'}:
+            return True
+        return any(token in lowered for token in {'bullet', 'list', 'number'})
+
+    def _extract_question_prompt(self, text: str, *, default_required: bool) -> tuple[str, bool]:
+        cleaned = text.strip()
+        if not cleaned:
+            return '', default_required
+        normalized = cleaned.lower()
+        required = default_required
+        if '(optional' in normalized:
+            cleaned = re.sub(r'\s*\(optional\)', '', cleaned, flags=re.IGNORECASE).strip()
+            required = False
+        if '(required' in normalized:
+            cleaned = re.sub(r'\s*\(required\)', '', cleaned, flags=re.IGNORECASE).strip()
+            required = True
+        cleaned = ' '.join(cleaned.split())
+        return cleaned, required
 
     def _parse_metadata_line(self, text: str) -> tuple[str, str] | None:
         normalized = text.strip()

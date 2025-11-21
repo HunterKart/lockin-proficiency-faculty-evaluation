@@ -402,12 +402,7 @@ class TemplatesService(BaseEvaluationService):
         user_id: int,
         payload: TemplatesBatchArchiveRequest,
     ) -> TemplatesBatchArchiveResponse:
-        self._validate_batch_ids(payload.template_ids)
-        if len(payload.template_ids) > BATCH_LIMIT:
-            raise TemplateValidationError(
-                f'Cannot archive more than {BATCH_LIMIT} templates at once.'
-            )
-        expected_phrase = self._build_batch_phrase(len(payload.template_ids))
+        expected_phrase = self.build_batch_archive_phrase(payload.template_ids)
         if payload.confirmation_phrase.strip() != expected_phrase:
             raise TemplateArchiveConfirmationError(expected_phrase)
 
@@ -647,7 +642,17 @@ class TemplatesService(BaseEvaluationService):
             raise TemplateValidationError('Template ids must be positive integers.')
 
     def _build_batch_phrase(self, count: int) -> str:
-        return f'ARCHIVE {count} TEMPLATES'
+        words = self._count_to_words(count)
+        return f'Archive-Confirm-{words}-Templates'
+
+    def build_batch_archive_phrase(self, template_ids: list[int]) -> str:
+        self._validate_batch_ids(template_ids)
+        count = len(template_ids)
+        if count > BATCH_LIMIT:
+            raise TemplateValidationError(
+                f'Cannot archive more than {BATCH_LIMIT} templates at once.'
+            )
+        return self._build_batch_phrase(count)
 
     def _build_archive_name(self, names: list[str]) -> str:
         base = '-'.join(names[:3]) or 'templates'
@@ -660,3 +665,49 @@ class TemplatesService(BaseEvaluationService):
 
     def _safe_name(self, name: str) -> str:
         return ''.join(char if char.isalnum() or char in ('-', '_') else '_' for char in name)
+
+    def _count_to_words(self, count: int) -> str:
+        if count <= 0:
+            raise TemplateValidationError('At least one template id is required.')
+        if count > BATCH_LIMIT:
+            raise TemplateValidationError(
+                f'Cannot archive more than {BATCH_LIMIT} templates at once.'
+            )
+        ones = {
+            0: 'Zero',
+            1: 'One',
+            2: 'Two',
+            3: 'Three',
+            4: 'Four',
+            5: 'Five',
+            6: 'Six',
+            7: 'Seven',
+            8: 'Eight',
+            9: 'Nine',
+            10: 'Ten',
+            11: 'Eleven',
+            12: 'Twelve',
+            13: 'Thirteen',
+            14: 'Fourteen',
+            15: 'Fifteen',
+            16: 'Sixteen',
+            17: 'Seventeen',
+            18: 'Eighteen',
+            19: 'Nineteen',
+        }
+        tens = {
+            20: 'Twenty',
+            30: 'Thirty',
+            40: 'Forty',
+            50: 'Fifty',
+        }
+        if count < 20:
+            return ones[count]
+        tens_value = (count // 10) * 10
+        remainder = count % 10
+        tens_word = tens.get(tens_value)
+        if tens_word is None:
+            raise TemplateValidationError('Confirmation phrase is unavailable for this selection.')
+        if remainder == 0:
+            return tens_word
+        return f'{tens_word}-{ones[remainder]}'

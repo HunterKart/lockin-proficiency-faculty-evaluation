@@ -34,6 +34,8 @@ from app.schemas.evaluations.templates import (
     TemplateRead,
     TemplatesBatchArchiveRequest,
     TemplatesBatchArchiveResponse,
+    TemplatesBatchArchivePhraseRequest,
+    TemplatesBatchArchivePhraseResponse,
     TemplatesBatchExportRequest,
     TemplateSummary,
     TemplateUpdateRequest,
@@ -591,6 +593,33 @@ async def archive_template(
             request_id=request_id,
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    '/archive/batch/phrase',
+    response_model=TemplatesBatchArchivePhraseResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_batch_archive_phrase(
+    request: Request,
+    user: SessionUser,
+    payload: TemplatesBatchArchivePhraseRequest,
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+) -> TemplatesBatchArchivePhraseResponse | Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        phrase = service.build_batch_archive_phrase(payload.template_ids)
+    except TemplateValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            code='TEMPLATE_VALIDATION_ERROR',
+            message=str(exc),
+            request_id=request_id,
+        )
+    return TemplatesBatchArchivePhraseResponse(phrase=phrase)
 
 
 @router.post('/archive/batch', response_model=TemplatesBatchArchiveResponse)

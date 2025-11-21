@@ -1008,7 +1008,7 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
 
 ### Refinement C.2 — DOCX/PDF Sample Layout, Fonts, and Human-Made Design (TPL-SAMPLES-DOCS)
 
--   **Status:** in progress (PDF layout still diverges from DOCX)
+-   **Status:** in progress (manual DOCX⇄PDF parity QA pending)
 -   **Affected areas:**
     -   Backend: `backend/app/services/evaluations/template_exporter.py`, `backend/app/services/evaluations/template_examples.py`.
     -   Backend tests: `backend/tests/services/test_template_examples.py`, `backend/tests/api/test_evaluation_templates.py`.
@@ -1064,9 +1064,9 @@ Manual comparison of the current example DOCX vs. PDF exports shows that the PDF
             -   Ensure `line-height: 1.5` and paragraph/list spacing match the DOCX base (`space_before`/`space_after` ≈ 0 in most sections, with explicit spacing between headings and the following list).
         -   Add a focused test (or snapshot-text check) to ensure the CSS block includes the agreed margin/spacing rules.
     -   Tasks (granular):
-        -   [ ] Update the `_export_pdf` CSS block to use DOCX-like margins and spacing (top/bottom/left/right, line-height, and spacing around headings/lists).
-        -   [ ] Add a unit test that inspects the generated HTML/CSS string (before WeasyPrint) to verify that the expected margin and spacing rules are present.
-        -   [ ] Manually export a sample PDF and compare margins/spacing against the DOCX example to confirm “one conversion away” behavior.
+        -   [x] Update the `_export_pdf` CSS block to use DOCX-like margins and spacing (top/bottom/left/right, line-height, and spacing around headings/lists). _(CSS now sets 1″ top/bottom, ~0.85″ sides, and mirrors DOCX spacing rules.)_
+        -   [x] Add a unit test that inspects the generated HTML/CSS string (before WeasyPrint) to verify that the expected margin and spacing rules are present. _(New `test_pdf_html_uses_docx_structure_and_spacing` asserts CSS markers.)_
+        -   [ ] Manually export a sample PDF and compare margins/spacing against the DOCX example to confirm “one conversion away” behavior. _(Pending QA with real viewers; CLI environment cannot capture screenshots.)_
 -   **C.2-FIX-02 — Mirror DOCX section structure in the PDF.**
     -   Problem: the PDF groups headings and question lists differently from the DOCX version, producing a noticeably different visual hierarchy.
     -   Plan:
@@ -1075,9 +1075,9 @@ Manual comparison of the current example DOCX vs. PDF exports shows that the PDF
             -   Criterion sections and the “Open-ended questions” section are rendered with the same heading levels and ordering as the DOCX.
         -   Extend tests to assert that the PDF contains the same sequence of section titles and section labels as the DOCX example, regardless of page breaks.
     -   Tasks (granular):
-        -   [ ] Review `_export_docx` to document the exact section ordering and heading labels used for metadata, criteria, and open-ended questions.
-        -   [ ] Refactor `_export_pdf`’s HTML builder to emit headings and sections in the same order and with the same labels.
-        -   [ ] Add a regression test that extracts text from the generated PDF (or from the HTML source) and asserts the sequence of headings/section labels matches the DOCX example.
+        -   [x] Review `_export_docx` to document the exact section ordering and heading labels used for metadata, criteria, and open-ended questions. _(Notes captured while adding the new HTML builder helper.)_
+        -   [x] Refactor `_export_pdf`’s HTML builder to emit headings and sections in the same order and with the same labels. _(New `_build_pdf_html` mirrors `_questions_by_criterion` output and open-ended sections.)_
+        -   [x] Add a regression test that extracts text from the generated PDF (or from the HTML source) and asserts the sequence of headings/section labels matches the DOCX example. _(HTML-order assertions added to `test_pdf_html_uses_docx_structure_and_spacing`.)_
 -   **C.2-FIX-03 — Validate visual parity via manual QA loop.**
     -   Plan:
         -   After CSS and structure adjustments, run a manual check:
@@ -1085,9 +1085,43 @@ Manual comparison of the current example DOCX vs. PDF exports shows that the PDF
             -   Open DOCX in Word/LibreOffice and the PDF in a standard viewer, and visually confirm that margins, heading sizes, spacing, and section ordering now feel “one conversion away” (i.e., the PDF looks like a direct export of the DOCX), accepting that line wraps and page breaks may differ.
         -   Capture at least one updated screenshot pair and link them in this doc (or a sibling QA note) for future regressions. Font family differences are acceptable as long as a serif face is used and overall hierarchy remains intact.
     -   Tasks (granular):
-        -   [ ] Perform the side-by-side DOCX vs. PDF visual comparison at least once after code changes, noting any residual differences.
-        -   [ ] Capture updated screenshots for both DOCX and PDF and attach them under `temp/` (or a sibling QA doc) as parity references.
+        -   [ ] Perform the side-by-side DOCX vs. PDF visual comparison at least once after code changes, noting any residual differences. _(Needs manual viewer; flagging for QA desk.)_
+        -   [ ] Capture updated screenshots for both DOCX and PDF and attach them under `temp/` (or a sibling QA doc) as parity references. _(Blocked pending manual validation environment.)_
         -   [ ] Update this plan or an accompanying QA note with a brief summary of the parity check outcome.
+
+-   **C.2-FIX-04 — PDF visual parity: typography, colors, and spacing.**
+    -   Problem: even after C.2-FIX-01–03, the generated PDF still feels “one design away” from the DOCX reference. Differences include:
+        -   The title uses the sanitized filename variant (`Evaluation_Template_Example`) instead of the human-readable name.
+        -   Heading colors, underline treatment, and spacing do not match the DOCX (blue headings with a subtle rule under the title, 1″ margins on all sides, 1.5 line spacing, and no extra paragraph spacing).
+        -   Minor differences in bullet indentation and vertical rhythm make the PDF look like a separate template rather than a direct export of the DOCX.
+    -   Plan:
+        -   Revisit `_build_pdf_html` in `TemplateExporter` and:
+            -   Render the title using the template’s display name (not the sanitized filename), matching the DOCX heading text exactly.
+            -   Update the CSS to:
+                -   Use `@page { margin: 1in; }` (all sides) to match DOCX page layout.
+                -   Apply the same base typography as DOCX (`Times New Roman`, 12 pt body, 26 pt `h1`, 14 pt `h2`) with `line-height: 1.5` and zero paragraph spacing between items, relying on explicit margins around headings and lists.
+                -   Add a thin blue rule under the title and blue text color for headings (e.g., approximating the Office “Accent 1” color) so the hierarchy and accenting match the DOCX reference.
+                -   Align bullet indentation and list spacing with DOCX by tuning `ul`/`li` margins and padding.
+            -   Keep the HTML structure aligned with `_export_docx` so future changes remain centralized.
+        -   Consult WeasyPrint’s CSS/layout documentation (via Context7) to confirm best practices for page margins, font fallbacks, and list rendering; document any limitations (e.g., system font availability) that may keep the PDF from being 100 % pixel-identical.
+        -   Update backend tests to:
+            -   Assert that the PDF HTML source contains the new `@page { margin: 1in; }` rule, heading color declarations, and the unsanitized template name.
+            -   Keep text-extraction tests (`pypdf`) validating that headings, metadata, and section titles still appear in the expected order.
+        -   Add a short lint task to ensure all new CSS strings and imports are Ruff-compliant (no over‑long lines); re‑run `make lint` as part of this refinement.
+    -   Tasks (granular):
+        -   [ ] Update `_build_pdf_html` to:
+            -   Use `template.name` for the `<h1>` title instead of `_safe_name(template.name)`.
+            -   Switch `@page` margins to `1in` on all sides and adjust `body`, `h1`, `h2`, `p`, `ul`, and `li` styles to match DOCX typography (Times New Roman, 12 pt body/26 pt `h1`/14 pt `h2`, 1.5 line-height, no paragraph spacing).
+            -   Introduce blue heading color and a horizontal rule under the title consistent with the DOCX example.
+        -   [ ] Split long CSS strings into shorter segments to satisfy Ruff’s 100-character line limit while keeping the CSS readable.
+        -   [ ] Extend `test_pdf_html_uses_docx_structure_and_spacing` (or add a sibling test) to assert:
+            -   Presence of `@page { margin: 1in; }`.
+            -   Use of the unsanitized template name in the HTML.
+            -   Presence of the new heading color/rule CSS.
+        -   [ ] Manually export the example DOCX and PDF from the wizard and compare them side by side (Word/LibreOffice vs. a PDF viewer), noting:
+            -   Margins and vertical rhythm.
+            -   Heading colors, rule under the title, and bullet indentation.
+        -   [ ] Update this plan (or a sibling QA note) with a short summary of the parity results and any remaining acceptable differences (e.g., minor font rendering variance).
 
 ### Refinement C.3 — Human-Readable Labels and Flexible Import Mapping (TPL-IMPORT-HUMAN)
 
@@ -1150,6 +1184,7 @@ Manual comparison of the current example DOCX vs. PDF exports shows that the PDF
 Manual imports using both the official DOCX/PDF templates and self-made evaluation forms surfaced several gaps that require tightening the heuristics for non-tabular formats:
 
 -   **C.3-FIX-01 — Correct DOCX/PDF question vs. criterion inference.**
+
     -   Problems observed:
         -   Metadata lines such as “Intended evaluator: Student” and “Likert Scale Range/Scale Used: 5-Point” still appear in the preview as questions in some templates.
         -   All DOCX/PDF lines are currently mapped as Likert questions under a single “General” criterion, so:
@@ -1168,10 +1203,11 @@ Manual imports using both the official DOCX/PDF templates and self-made evaluati
             -   Import the official DOCX/PDF examples and assert that metadata lines do **not** produce questions.
             -   Verify that criterion headings become criteria with the expected weights and that open-ended questions are typed as `OPEN_ENDED` for those official patterns.
     -   Tasks (granular):
-        -   [ ] Inspect the official DOCX sample to document which heading levels/styles are used for criteria and open-ended sections.
-        -   [ ] Update `_parse_docx` to treat those heading styles as criteria markers and group subsequent paragraphs/list items as questions under the appropriate criterion or open-ended section.
-        -   [ ] Update `_parse_pdf` to use labeled sections (e.g., “Open-ended questions”) and nearby lines as hints for grouping, while preserving the existing behavior when such labels are absent.
-        -   [ ] Add regression tests for DOCX and PDF imports that assert metadata lines are skipped, criteria are inferred from headings, and open-ended questions are correctly typed.
+        -   [x] Inspect the official DOCX sample to document which heading levels/styles are used for criteria and open-ended sections. _(Confirmed Heading 1 for sections, List Bullet for prompts; codified via `_interpret_heading`.)_
+        -   [x] Update `_parse_docx` to treat those heading styles as criteria markers and group subsequent paragraphs/list items as questions under the appropriate criterion or open-ended section. _(DOCX parser now tracks active sections, captures weights from heading text, and infers OPEN_ENDED vs. LIKERT.)_
+        -   [x] Update `_parse_pdf` to use labeled sections (e.g., “Open-ended questions”) and nearby lines as hints for grouping, while preserving the existing behavior when such labels are absent. _(PDF parser now mirrors the DOCX structure using the same helper, skipping bullet glyphs and metadata lines.)_
+        -   [x] Add regression tests for DOCX and PDF imports that assert metadata lines are skipped, criteria are inferred from headings, and open-ended questions are correctly typed. _(See `test_importer_parses_docx_sections_and_types` / `_parses_pdf_sections_and_types`.)_
+
 -   **C.3-FIX-02 — Avoid redundant “General” criteria for DOCX/PDF.**
     -   Problem: imports from DOCX/PDF and even some XLSX/CSV flows still introduce an extra “General” criterion with 0% weight, which is confusing when the source template already defines all criteria.
     -   Plan:
@@ -1180,10 +1216,71 @@ Manual imports using both the official DOCX/PDF templates and self-made evaluati
             -   When headings supply explicit criterion titles (as in the official samples), we do **not** add a separate fallback “General” entry for those questions.
         -   When `General` is used to group truly unassigned questions, surface a clear warning in the preview so admins can review whether that grouping is intentional.
         -   Add tests that import both DOCX and PDF examples and assert that the resulting criteria set matches the named sections in the source, without an extra “General” unless the file genuinely contains ungrouped questions.
+	    -   Tasks (granular):
+	        -   [x] Adjust `_ParsedRow` population and `_to_payload_inputs` so that DOCX/PDF rows inherit criterion labels from headings where available and only fall back to `General` when no criterion can be inferred. _(Rows now carry the active heading + weight; orphan questions append once with a “grouped under General” warning.)_
+	        -   [x] Add a test for an official DOCX/PDF sample asserting that the criteria set matches the named sections and does not include `General`. _(Docx/pdf regression tests assert the example’s three criteria without the fallback.)_
+	        -   [x] Add a test for a DOCX/PDF sample with deliberately ungrouped questions to verify that `General` is created and that a warning is present in the preview. _(New `test_docx_without_headings_creates_general_warning` covers this scenario.)_
+	-   **C.3-FIX-03 — Future enrichment: reconcile intended evaluator and likert scale metadata.**
+	    -   Note: this remains an optional next-step, but QA confirmed that admins expect the DOCX/PDF metadata to remain consistent with wizard selections.
+	    -   Plan:
+	        -   Document a future enhancement path where `intended_evaluator` and `likert_scale` parameters in `build_preview` are cross-checked against parsed metadata (when present) and discrepancies are surfaced as warnings instead of silently ignored.
+	        -   Keep current cycle scoped to avoiding bad questions and criteria; any automatic override of wizard fields should be explicitly gated behind a separate refinement or feature flag.
+
+-   **C.3-FIX-04 — Immediate warning surfacing and tolerant imports for “messy” documents.**
+    -   Problems observed:
+        -   When admins import loosely formatted DOCX/PDF/XLSX/CSV files (no heading styles, ad‑hoc section labels, inconsistent headers), the backend now does a reasonable job of inferring structure and emits warnings—but those warnings are only visible in the Review step and the Upload/metadata step, not at the moment the preview is generated.
+        -   Admins can click “Generate preview”, be taken straight to the Criteria step, and never notice critical import warnings unless they explicitly navigate back, which is both tiring and risky.
+        -   Some warning strings are still relatively technical (“criterion names were not provided”) rather than describing what went wrong in human terms and how to fix it.
+    -   Plan:
+        -   Frontend (TemplateWizard UX):
+            -   When `onImportPreview` returns a preview with non‑empty `warnings`, present a dedicated “Import warnings” dialog immediately **after** preview generation and **before** moving away from the Upload step.
+                -   Summarize the warning list in plain language, reusing the existing Review‑step panel but focused on the most important issues (e.g., “All questions were placed under a General section”).
+                -   Allow admins to either proceed (acknowledging the warnings) or cancel and adjust their source file / mapping.
+            -   Keep the existing Review‑step warning acknowledgment checkbox, but ensure that:
+                -   The Import warnings dialog is the first place admins see problems when using non-ideal files.
+                -   The wizard tracks that warnings were displayed at import-time so we don’t show redundant messaging in subsequent steps.
+            -   Add Vitest coverage to simulate:
+                -   A preview response with warnings: assert that the dialog appears, the wizard does **not** advance until the dialog is dismissed, and the Review step still shows the consolidated warnings later.
+                -   A preview response without warnings: assert we skip the dialog and go straight into the normal flow.
+        -   Backend heuristics and messaging:
+            -   Extend `TemplateImporter` heuristics to better accommodate “messy” inputs while still surfacing explicit warnings:
+                -   For DOCX/PDF:
+                    -   Treat lines like “Instruction Clarity (40%)” or “Open-ended questions:” as headings even when styled as `Normal` by looking for patterns (capitalized phrases + weight/colon) in addition to heading styles.
+                    -   Recognize numbered lists (`1.`, `2)`, `a)` patterns) as questions associated with the current section, not standalone headings.
+                -   For XLSX/CSV:
+                    -   Accept additional header variants (e.g., `questionnaire_item`, `score`, `section`) and map them to canonical or “General” structures as appropriate.
+                    -   Provide more descriptive warnings when all questions end up under “General” because no usable section labels were found.
+            -   Rewrite warning strings to be human‑readable and actionable, for example:
+                -   “We couldn’t find any section titles in your file, so we grouped all questions under a single section called ‘General’. Consider adding headings like ‘Instruction Clarity’ or ‘Engagement’ to keep questions organized.”
+                -   “Some questions didn’t have a clear section; they were placed under ‘General’. Double‑check that the grouping is what you expect.”
+            -   Ensure that warning text stays short enough to avoid backend line-length violations and is stable across languages (no dynamic formatting that would be hard to localize later).
+        -   Validation:
+            -   Backend: new pytest fixtures for intentionally under‑formatted DOCX/PDF and XLSX/CSV files; assert that:
+                -   Preview still produces usable criteria/questions (no hard failures).
+                -   Warnings are populated with the new, humanized messages.
+            -   Frontend: tests that the new warning modal appears only when appropriate and blocks navigation until acknowledged.
+            -   CI: confirm `make lint` and `ruff check` remain green after adjusting strings/imports.
     -   Tasks (granular):
-        -   [ ] Adjust `_ParsedRow` population and `_to_payload_inputs` so that DOCX/PDF rows inherit criterion labels from headings where available and only fall back to `General` when no criterion can be inferred.
-        -   [ ] Add a test for an official DOCX/PDF sample asserting that the criteria set matches the named sections and does not include `General`.
-        -   [ ] Add a test for a DOCX/PDF sample with deliberately ungrouped questions to verify that `General` is created and that a warning is present in the preview.
+        -   [ ] Frontend — import warnings dialog:
+            -   [ ] Add local state in `TemplateWizard` to track when preview warnings are present and whether the “Import warnings” dialog is open.
+            -   [ ] After a successful `onImportPreview` call, if `preview.warnings.length > 0`, populate dialog state and present the modal instead of immediately advancing the step.
+            -   [ ] Ensure the dialog lists warnings in plain language, with clear primary/secondary actions (“Continue to preview” vs “Cancel and adjust file”).
+            -   [ ] Keep the Review-step warning panel and acknowledgment checkbox, but avoid duplicating wording that already appears in the dialog.
+            -   [ ] Add Vitest coverage for:
+                -   Preview with warnings → dialog appears, wizard stays on Upload until the user continues.
+                -   Preview without warnings → no dialog, normal flow.
+        -   [ ] Backend — heuristic improvements:
+            -   [ ] Extend DOCX/PDF heading inference to treat unstyled lines like “Instruction Clarity (40%)” / “Open-ended questions:” as headings based on capitalization + numeric/colon patterns.
+            -   [ ] Adjust question parsing to treat numbered lists (`1.`, `2)`, `a)`, etc.) as questions under the current heading.
+            -   [ ] Expand CSV/XLSX header synonyms to include additional realistic variants (e.g., `questionnaire_item`, `score`, `section`) and map them conservatively to canonical or “General” structures.
+        -   [ ] Backend — human-readable warnings:
+            -   [ ] Replace technical warning strings (e.g., “No criteria names were provided”) with user-oriented copy that explains impact and suggests fixes.
+            -   [ ] Ensure each warning fits within Ruff’s 100-character line limit (using string concatenation where necessary).
+            -   [ ] Add/import pytest fixtures for messy DOCX/PDF/XLSX/CSV inputs and assert that:
+                -   Criteria and questions are still produced.
+                -   The new warning messages appear as expected.
+        -   [ ] CI / tooling:
+            -   [ ] Re-run `ruff check backend` and `make lint` after the importer/message changes to ensure no new lint violations.
 -   **C.3-FIX-03 — Future enrichment: reconcile intended evaluator and likert scale metadata.**
     -   Note: this remains an optional next-step, but QA confirmed that admins expect the DOCX/PDF metadata to remain consistent with wizard selections.
     -   Plan:
@@ -1345,9 +1442,9 @@ QA and design review surfaced two additional safety/polish expectations for bulk
             -   Render the phrase exactly as delivered by the backend (treating it as opaque text).
             -   Maintain clear instructions about what the admin must type.
     -   Tasks (granular):
-        -   [ ] Update `TemplatesService._build_batch_phrase` (or equivalent) to emit the new `Archive-Confirm-{N_in_words}-Templates` phrase and add tests for several representative counts (1–5, max limit).
-        -   [ ] Adjust backend validation to use the new phrase format, ensuring that only exact matches (including case/hyphenation) are accepted.
-        -   [ ] Update the bulk archive dialog UI to display the server-provided phrase and ensure the input field validation treats it as opaque text.
+        -   [x] Update `TemplatesService._build_batch_phrase` (or equivalent) to emit the new `Archive-Confirm-{N_in_words}-Templates` phrase and add tests for several representative counts (1–5, max limit). _(Helper now pluralizes 1–50 with words + hyphens; batch phrase endpoint returns the exact string.)_
+        -   [x] Adjust backend validation to use the new phrase format, ensuring that only exact matches (including case/hyphenation) are accepted. _(Batch archive compares against `build_batch_archive_phrase`; new `/archive/batch/phrase` route surfaces server truth.)_
+        -   [x] Update the bulk archive dialog UI to display the server-provided phrase and ensure the input field validation treats it as opaque text. _(Dialog now fetches the phrase, disables input on errors, and requires the exact string before enabling Archive.)_
 -   **C.5-FIX-02 — Add a secondary confirmation step listing affected templates.**
     -   Problem: the current flow only shows the count and a generic phrase; admins cannot easily verify **which** templates they are archiving before committing.
     -   Plan:
@@ -1358,7 +1455,71 @@ QA and design review surfaced two additional safety/polish expectations for bulk
         -   Add frontend tests that:
             -   Assert the list of template names appears for a multi-selection, and that the extra confirmation is **not** shown for single-template archives.
             -   Ensure the Archive action remains disabled until the user both acknowledges the list and types the phrase correctly.
+	    -   Tasks (granular):
+	        -   [x] Extend the bulk archive UI to render a confirmation step listing selected template names/codes and require an explicit “Yes, archive these templates” action for multi-template operations. _(Selected list now appears with acknowledgement checkbox gating the confirm button.)_
+	        -   [x] Ensure the extra confirmation step is skipped for single-template archives, preserving the existing flow there. _(Acknowledgement auto-enables when only one template is selected.)_
+	        -   [x] Add frontend tests that simulate multi-selection, verify the presence of the list and acknowledgement step, and assert that the Archive button is disabled until both the acknowledgement and phrase input are satisfied. _(See `templates-list-actions.test.tsx` new scenario.)_
+
+-   **C.5-FIX-03 — Multi-actions semantics and multi-unarchive support.**
+    -   Problem:
+        -   The current bulk actions bar supports multi-export and multi-archive but not multi-unarchive.
+        -   Per-row “Preview” and “Edit” actions remain visible even when multiple items are selected; this can mislead admins into expecting unsupported “bulk preview/edit” behavior and visually competes with the dedicated bulk actions.
+    -   Plan:
+        -   Backend:
+            -   Design and implement a `POST /api/v1/evaluations/templates/unarchive/batch` endpoint that:
+                -   Accepts a list of template IDs (subject to the same `BATCH_LIMIT`) and unarchives any templates currently in `archived` status.
+                -   Returns a result shape analogous to bulk archive—e.g., `{ "unarchived": [...], "failed": [{ "id": X, "reason": "..." }, ...] }`—without requiring a confirmation phrase (since unarchive is non-destructive).
+                -   Enforces tenant scoping and admin RBAC, mirroring existing single-template unarchive checks.
+            -   Add a `TemplatesService.unarchive_templates_batch` method that:
+                -   Reuses existing `unarchive_template` logic where possible to keep behavior consistent.
+                -   Treats non-archived templates in the request as failures with clear reasons (e.g., `"Template is not archived."`).
+            -   Extend backend tests to cover:
+                -   Happy-path unarchive of multiple templates.
+                -   Mixed scenarios (some not archived / not found) with appropriate `failed` entries.
+                -   RBAC/tenant boundary behavior in line with batch archive.
+        -   Frontend:
+            -   API layer:
+                -   Add a `unarchiveTemplatesBatch` client wrapper in `templates.ts` and wire it into `useEvaluationTemplates` alongside `archiveTemplatesBatch`.
+            -   TemplatesPage bulk bar:
+                -   When selection includes one or more archived templates, surface a “Bulk unarchive” button that:
+                    -   Calls the new batch unarchive endpoint with the selected IDs.
+                    -   Shows appropriate success/error toasts and refreshes the list via React Query invalidation.
+                    -   Only attempts to unarchive IDs currently in `archived` status; others remain untouched.
+            -   Row-level actions semantics:
+                -   When `selectedTemplateIds.length > 1`, hide or visually de-emphasize the per-row “Preview” and “Edit” buttons (both in the desktop table and mobile card views), so the primary affordances in that state are the bulk actions (export, archive, unarchive).
+                -   Preserve normal per-row Preview/Edit behavior when zero or one template is selected.
+                -   Add helper copy to the bulk actions bar clarifying that bulk operations cover export/archive/unarchive only, and that Preview/Edit remain single-template actions.
+            -   Testing:
+                -   Extend the existing templates list tests to verify:
+                    -   Multi-selection reveals Bulk export/archive/unarchive but hides or disables per-row Preview/Edit controls.
+                    -   Multi-unarchive triggers the correct API call and updates row statuses.
     -   Tasks (granular):
-        -   [ ] Extend the bulk archive UI to render a confirmation step listing selected template names/codes and require an explicit “Yes, archive these templates” action for multi-template operations.
-        -   [ ] Ensure the extra confirmation step is skipped for single-template archives, preserving the existing flow there.
-        -   [ ] Add frontend tests that simulate multi-selection, verify the presence of the list and acknowledgement step, and assert that the Archive button is disabled until both the acknowledgement and phrase input are satisfied.
+        -   [ ] Backend — batch unarchive API:
+            -   [ ] Add `TemplatesBatchUnarchiveRequest` / `TemplatesBatchUnarchiveResponse` schemas mirroring the archive batch response shape.
+            -   [ ] Implement `TemplatesService.unarchive_templates_batch`, reusing `unarchive_template` checks and enforcing `BATCH_LIMIT`.
+            -   [ ] Add a new `/api/v1/evaluations/templates/unarchive/batch` route that:
+                -   Validates access via `_ensure_admin_access`.
+                -   Calls the new service method and returns the typed response.
+                -   Maps validation errors to existing `TEMPLATE_VALIDATION_ERROR` patterns.
+            -   [ ] Add pytest coverage for:
+                -   Successful unarchive of multiple archived templates.
+                -   Requests where some IDs are not archived or not found, verifying `failed` entries.
+                -   RBAC/tenant boundaries (non-admin / cross-tenant access).
+        -   [ ] Frontend — API and hooks:
+            -   [ ] Add `unarchiveTemplatesBatch` to `frontend/src/api/evaluations/templates.ts`.
+            -   [ ] Wire `unarchiveTemplatesBatch` into `useTemplateBatchMutations` / `useEvaluationTemplates`, mirroring the existing archive/export batch hooks.
+        -   [ ] Frontend — bulk bar and row actions:
+            -   [ ] Update `TemplatesPage` so that when any selected template has `status === 'archived'`, a “Bulk unarchive” button appears alongside Bulk export/archive.
+            -   [ ] Ensure Bulk unarchive:
+                -   Sends the selected IDs to the batch unarchive API.
+                -   Shows success/error messaging (using the existing toast/log patterns).
+                -   Clears or updates `selectedTemplateIds` to reflect unarchived rows.
+            -   [ ] Hide or visually de-emphasize row-level Preview/Edit buttons when `selectedTemplateIds.length > 1` (desktop + mobile views), ensuring:
+                -   The bulk bar becomes the primary action area.
+                -   Single selection still shows normal row actions.
+            -   [ ] Add a short helper copy line in the bulk bar clarifying that bulk actions apply only to export/archive/unarchive.
+        -   [ ] Frontend — tests:
+            -   [ ] Extend the MSW handler in `src/test/api/evaluations.ts` to support the new batch unarchive route.
+            -   [ ] Add Vitest cases that:
+                -   Select multiple archived templates and perform bulk unarchive, asserting the API call and status updates.
+                -   Confirm that per-row Preview/Edit controls are hidden/disabled when multiple rows are selected, but visible when zero or one is selected.
