@@ -15,6 +15,7 @@ from app.core.config import Settings
 from app.models.evaluations import IntendedEvaluator, LikertScale, QuestionType
 from app.schemas.evaluations.templates import (
     TemplateCriterionInput,
+    TemplateImportMetadata,
     TemplateImportPreviewData,
     TemplateQuestionInput,
 )
@@ -63,7 +64,7 @@ HEADER_SYNONYMS = {
 
 @dataclass(slots=True)
 class _ParsedRow:
-    criterion_label: str
+    criterion_label: str | None
     weight_pct: float | None
     question_text: str
     type: str | None
@@ -76,6 +77,20 @@ class _CriterionAccumulator:
     label: str
     weight_pct: float | None = None
     provided_weight: bool = False
+
+
+@dataclass(slots=True)
+class _ParsedContent:
+    rows: list[_ParsedRow]
+    warnings: list[str]
+    metadata: dict[str, str]
+
+
+@dataclass(slots=True)
+class _MetadataHints:
+    template_name: str | None = None
+    intended_evaluator: IntendedEvaluator | None = None
+    likert_scale: LikertScale | None = None
 
 
 class TemplateImporter:
@@ -105,7 +120,11 @@ class TemplateImporter:
 
         ext = Path(file.filename or '').suffix.lower().lstrip('.')
         normalized_mapping = self._normalize_mapping(column_mapping or {})
-        rows, parse_warnings = self._parse_by_type(raw, ext, normalized_mapping)
+        parsed = self._parse_by_type(raw, ext, normalized_mapping)
+        rows = parsed.rows
+        warnings = list(parsed.warnings)
+        metadata_hints, metadata_warnings = self._normalize_metadata(parsed.metadata)
+        warnings.extend(metadata_warnings)
         if not rows:
             raise TemplateImportParseError('No recognizable rows were found in the uploaded file.')
         if len(rows) > self.max_rows:
@@ -114,19 +133,37 @@ class TemplateImporter:
             )
 
         normalized = self._normalize_rows(rows)
-        warnings = parse_warnings + normalized.warnings
+        warnings.extend(normalized.warnings)
         criteria_inputs, question_inputs, normalization_warnings = self._to_payload_inputs(
             normalized.rows
         )
         warnings.extend(normalization_warnings)
 
-        name = suggested_name or (Path(file.filename or '').stem or None)
+        name = suggested_name or metadata_hints.template_name or (Path(file.filename or '').stem or None)
 
         return TemplateImportPreviewData(
             criteria=criteria_inputs,
             questions=question_inputs,
             warnings=warnings,
             suggested_name=name,
+            detected_intended_evaluator=metadata_hints.intended_evaluator,
+            detected_likert_scale=metadata_hints.likert_scale,
+        )
+
+    async def extract_metadata(self, *, file: UploadFile) -> TemplateImportMetadata:
+        raw = await file.read()
+        if not raw:
+            raise TemplateImportParseError('Uploaded file is empty.')
+        ext = Path(file.filename or '').suffix.lower().lstrip('.')
+        parsed = self._parse_by_type(raw, ext, {})
+        hints, metadata_warnings = self._normalize_metadata(parsed.metadata)
+        name = hints.template_name or (Path(file.filename or '').stem or None)
+        warnings = metadata_warnings + parsed.warnings
+        return TemplateImportMetadata(
+            suggested_name=name,
+            detected_intended_evaluator=hints.intended_evaluator,
+            detected_likert_scale=hints.likert_scale,
+            warnings=warnings,
         )
 
     def _normalize_mapping(self, mapping: dict[str, str]) -> dict[str, str]:
@@ -134,7 +171,7 @@ class TemplateImporter:
 
     def _parse_by_type(
         self, raw: bytes, ext: str, column_mapping: dict[str, str]
-    ) -> tuple[list[_ParsedRow], list[str]]:
+    ) -> _ParsedContent:
         if ext in {'csv'}:
             return self._parse_csv(raw, column_mapping)
         if ext in {'xlsx', 'xls'}:
@@ -147,36 +184,81 @@ class TemplateImporter:
             'Unsupported file type. Please upload XLSX, CSV, DOCX, or PDF files.'
         )
 
-    def _parse_csv(
-        self, raw: bytes, column_mapping: dict[str, str]
-    ) -> tuple[list[_ParsedRow], list[str]]:
+    def _parse_csv(self, raw: bytes, column_mapping: dict[str, str]) -> _ParsedContent:
         stream = io.StringIO(raw.decode(errors='ignore'))
-        reader = csv.DictReader(stream)
-        return self._rows_from_dicts(reader, column_mapping)
+        reader = csv.reader(stream)
+        metadata: dict[str, str] = {}
+        header_row: list[str] | None = None
+        data_rows: list[dict[str, str]] = []
+        warnings: list[str] = []
+        for row in reader:
+            if not row or not any(str(cell).strip() for cell in row):
+                continue
+            normalized_row = [str(cell or '').strip() for cell in row]
+            if (
+                header_row is None
+                and len(normalized_row) >= 2
+                and self._looks_like_metadata_header(normalized_row[:2])
+            ):
+                metadata.update(self._consume_csv_metadata(reader))
+                continue
+            if header_row is None:
+                header_map = self._build_header_map(normalized_row, column_mapping)
+                if header_map:
+                    header_row = normalized_row
+                continue
+            row_dict: dict[str, str] = {}
+            for idx, header in enumerate(header_row):
+                value = normalized_row[idx] if idx < len(normalized_row) else ''
+                row_dict[header] = value
+            data_rows.append(row_dict)
+        if header_row is None:
+            warnings.append('CSV file has no recognizable header row.')
+            return _ParsedContent(rows=[], warnings=warnings, metadata=metadata)
+        rows, row_warnings = self._rows_from_dicts(data_rows, column_mapping)
+        warnings.extend(row_warnings)
+        return _ParsedContent(rows=rows, warnings=warnings, metadata=metadata)
 
-    def _parse_xlsx(
-        self, raw: bytes, column_mapping: dict[str, str]
-    ) -> tuple[list[_ParsedRow], list[str]]:
+    def _parse_xlsx(self, raw: bytes, column_mapping: dict[str, str]) -> _ParsedContent:
         workbook = load_workbook(io.BytesIO(raw), data_only=True, read_only=True)
-        sheet = workbook.active
-        rows_iter = sheet.iter_rows(values_only=True)
-        try:
-            headers = next(rows_iter)
-        except StopIteration:
-            return [], ['XLSX file has no rows.']
-        header_map = self._build_header_map(headers, column_mapping)
-        dict_rows: list[dict[str, str | None]] = []
-        for row in rows_iter:
-            row_dict: dict[str, str | None] = {}
-            for idx, value in enumerate(row):
-                canon_key = header_map.get(idx)
-                if not canon_key:
-                    continue
-                row_dict[canon_key] = '' if value is None else str(value)
-            dict_rows.append(row_dict)
-        return self._rows_from_dicts(dict_rows, {})
+        metadata: dict[str, str] = {}
+        warnings: list[str] = []
+        parsed_rows: list[_ParsedRow] = []
+        data_parsed = False
+        for sheet in workbook.worksheets:
+            rows_iter = sheet.iter_rows(values_only=True)
+            try:
+                headers = next(rows_iter)
+            except StopIteration:
+                continue
+            header_values = [str(value or '').strip() for value in headers]
+            if len(header_values) >= 2 and self._looks_like_metadata_header(header_values[:2]):
+                metadata.update(self._extract_metadata_sheet(sheet))
+                continue
+            if data_parsed:
+                continue
+            header_map = self._build_header_map(header_values, column_mapping)
+            if not header_map:
+                continue
+            dict_rows: list[dict[str, str | None]] = []
+            for row in rows_iter:
+                row_dict: dict[str, str | None] = {}
+                for idx, value in enumerate(row):
+                    canon_key = header_map.get(idx)
+                    if not canon_key:
+                        continue
+                    row_dict[canon_key] = '' if value is None else str(value)
+                dict_rows.append(row_dict)
+            rows, row_warnings = self._rows_from_dicts(dict_rows, {})
+            if rows:
+                parsed_rows.extend(rows)
+                warnings.extend(row_warnings)
+                data_parsed = True
+        if not parsed_rows:
+            warnings.append('No recognizable rows were found in the XLSX file.')
+        return _ParsedContent(rows=parsed_rows, warnings=warnings, metadata=metadata)
 
-    def _parse_docx(self, raw: bytes) -> tuple[list[_ParsedRow], list[str]]:
+    def _parse_docx(self, raw: bytes) -> _ParsedContent:
         try:
             from docx import Document  # type: ignore
         except ImportError as exc:  # pragma: no cover - dependency missing
@@ -187,11 +269,18 @@ class TemplateImporter:
         document = Document(io.BytesIO(raw))
         warnings: list[str] = []
         questions: list[_ParsedRow] = []
+        metadata: dict[str, str] = {}
         for para in document.paragraphs:
             text = (para.text or '').strip()
             if not text:
                 continue
-            if self._should_skip_metadata_line(text):
+            style_name = (para.style.name if para.style else '').lower()
+            metadata_pair = self._parse_metadata_line(text)
+            if metadata_pair:
+                metadata[metadata_pair[0]] = metadata_pair[1]
+                continue
+            if style_name in {'title'} and 'template_name' not in metadata:
+                metadata['template_name'] = text
                 continue
             questions.append(
                 _ParsedRow(
@@ -205,19 +294,27 @@ class TemplateImporter:
             )
         if not questions:
             warnings.append('No paragraphs with content were found in the DOCX file.')
-        return questions, warnings
+        return _ParsedContent(rows=questions, warnings=warnings, metadata=metadata)
 
-    def _parse_pdf(self, raw: bytes) -> tuple[list[_ParsedRow], list[str]]:
+    def _parse_pdf(self, raw: bytes) -> _ParsedContent:
         reader = PdfReader(io.BytesIO(raw))
         warnings: list[str] = []
         questions: list[_ParsedRow] = []
+        metadata: dict[str, str] = {}
+        template_name_recorded = False
         for page in reader.pages:
             text = page.extract_text() or ''
             for line in text.splitlines():
                 cleaned = line.strip()
                 if not cleaned:
                     continue
-                if self._should_skip_metadata_line(cleaned):
+                metadata_pair = self._parse_metadata_line(cleaned)
+                if metadata_pair:
+                    metadata[metadata_pair[0]] = metadata_pair[1]
+                    continue
+                if not template_name_recorded:
+                    metadata['template_name'] = cleaned
+                    template_name_recorded = True
                     continue
                 questions.append(
                     _ParsedRow(
@@ -231,7 +328,7 @@ class TemplateImporter:
                 )
         if not questions:
             warnings.append('No readable text was found in the PDF file.')
-        return questions, warnings
+        return _ParsedContent(rows=questions, warnings=warnings, metadata=metadata)
 
     def _build_header_map(
         self, headers: Iterable[str | None], column_mapping: dict[str, str]
@@ -260,7 +357,8 @@ class TemplateImporter:
                     continue
                 mapped[resolved] = '' if value is None else value
 
-            criterion_label = mapped.get('criterion_label') or mapped.get('criterion_code') or ''
+            raw_label = (mapped.get('criterion_label') or mapped.get('criterion_code') or '').strip()
+            criterion_label = raw_label or None
             question_text = (mapped.get('question_text') or '').strip()
             placeholder = mapped.get('placeholder') or None
             weight = self._parse_float(mapped.get('weight_pct'))
@@ -274,7 +372,7 @@ class TemplateImporter:
                 continue
             parsed_rows.append(
                 _ParsedRow(
-                    criterion_label=criterion_label or 'General',
+                    criterion_label=criterion_label,
                     weight_pct=weight,
                     question_text=question_text,
                     type=q_type,
@@ -302,25 +400,52 @@ class TemplateImporter:
         self, rows: list[_ParsedRow]
     ) -> tuple[list[TemplateCriterionInput], list[TemplateQuestionInput], list[str]]:
         warnings: list[str] = []
-        criteria_map: dict[str, _CriterionAccumulator] = {}
+        typed_rows: list[tuple[_ParsedRow, QuestionType]] = []
         for row in rows:
-            key = row.criterion_label.strip() or 'General'
-            if key not in criteria_map:
-                criteria_map[key] = _CriterionAccumulator(label=key)
-            if row.weight_pct is not None:
-                acc = criteria_map[key]
-                if acc.weight_pct is None:
-                    acc.weight_pct = row.weight_pct
-                    acc.provided_weight = True
-                elif abs(acc.weight_pct - row.weight_pct) > 0.01:
-                    warnings.append(
-                        f'Multiple weights provided for "{key}". '
-                        f'Using the first value {acc.weight_pct:.2f}.'
-                    )
+            q_type = self._normalize_question_type(row.type, warnings)
+            typed_rows.append((row, q_type))
+
+        criteria_map: dict[str, _CriterionAccumulator] = {}
+        likert_without_label = False
+        fallback_weight: float | None = None
+        for row, q_type in typed_rows:
+            label = (row.criterion_label or '').strip()
+            if label:
+                if label not in criteria_map:
+                    criteria_map[label] = _CriterionAccumulator(label=label)
+                acc = criteria_map[label]
+                if row.weight_pct is not None:
+                    if acc.weight_pct is None:
+                        acc.weight_pct = row.weight_pct
+                        acc.provided_weight = True
+                    elif abs(acc.weight_pct - row.weight_pct) > 0.01:
+                        warnings.append(
+                            f'Multiple weights provided for "{label}". '
+                            f'Using the first value {acc.weight_pct:.2f}.'
+                        )
+                continue
+            if q_type == QuestionType.LIKERT:
+                likert_without_label = True
+                if row.weight_pct is not None and fallback_weight is None:
+                    fallback_weight = row.weight_pct
 
         criteria_list = list(criteria_map.values())
         if not criteria_list:
-            raise TemplateImportParseError('No criteria could be inferred from the uploaded file.')
+            general_acc = _CriterionAccumulator(label='General', weight_pct=fallback_weight)
+            criteria_map['General'] = general_acc
+            criteria_list = [general_acc]
+            warnings.append(
+                'No criteria names were provided. Created a "General" criterion for ungrouped questions.'
+            )
+        elif likert_without_label:
+            general_acc = criteria_map.get('General')
+            if general_acc is None:
+                general_acc = _CriterionAccumulator(label='General', weight_pct=fallback_weight)
+                criteria_map['General'] = general_acc
+                criteria_list.append(general_acc)
+            warnings.append(
+                'Some questions lacked a criterion name. They were grouped under "General".'
+            )
 
         # Weight normalization
         provided_weights = [c.weight_pct for c in criteria_list if c.weight_pct is not None]
@@ -355,12 +480,12 @@ class TemplateImporter:
             )
 
         questions: list[TemplateQuestionInput] = []
-        for idx, row in enumerate(rows):
-            q_type = self._normalize_question_type(row.type, warnings)
+        for idx, (row, q_type) in enumerate(typed_rows):
             is_required = True if row.is_required is None else row.is_required
             criterion_id = None
             if q_type == QuestionType.LIKERT:
-                criterion_id = criterion_ids.get(row.criterion_label) or criterion_ids.get(
+                label = (row.criterion_label or '').strip()
+                criterion_id = criterion_ids.get(label) or criterion_ids.get(
                     'General'
                 )
             questions.append(
@@ -428,16 +553,93 @@ class TemplateImporter:
             return synonym
         return None
 
-    def _should_skip_metadata_line(self, text: str) -> bool:
-        normalized = text.strip().lower()
-        prefixes = (
-            'intended evaluator:',
-            'likert scale range',
-            'likert scale range/scale used',
-            'likert scale:',
-            'likert scale',
-        )
-        return any(normalized.startswith(prefix) for prefix in prefixes)
+    def _looks_like_metadata_header(self, header: list[str]) -> bool:
+        if len(header) < 2:
+            return False
+        left = header[0].strip().lower()
+        right = header[1].strip().lower()
+        return left in {'metadata_key', 'key'} and right in {'metadata_value', 'value'}
+
+    def _consume_csv_metadata(self, reader: csv.reader) -> dict[str, str]:
+        metadata: dict[str, str] = {}
+        for row in reader:
+            if not row or not any(str(cell).strip() for cell in row):
+                break
+            key = (row[0] or '').strip().lower()
+            value = (row[1] or '').strip() if len(row) > 1 else ''
+            if key:
+                metadata[key] = value
+        return metadata
+
+    def _extract_metadata_sheet(self, sheet) -> dict[str, str]:
+        metadata: dict[str, str] = {}
+        for row in sheet.iter_rows(min_row=2, values_only=True):
+            key = str(row[0] or '').strip().lower()
+            value = str(row[1] or '').strip() if len(row) > 1 else ''
+            if key:
+                metadata[key] = value
+        return metadata
+
+    def _parse_metadata_line(self, text: str) -> tuple[str, str] | None:
+        normalized = text.strip()
+        lower = normalized.lower()
+        if lower.startswith('intended evaluator'):
+            value = normalized.split(':', 1)[1].strip() if ':' in normalized else ''
+            return 'intended_evaluator', value
+        if lower.startswith('likert scale'):
+            value = normalized.split(':', 1)[1].strip() if ':' in normalized else ''
+            return 'likert_scale', value
+        return None
+
+    def _normalize_metadata(self, metadata: dict[str, str]) -> tuple[_MetadataHints, list[str]]:
+        hints = _MetadataHints()
+        warnings: list[str] = []
+        name = metadata.get('template_name') or metadata.get('name')
+        if name:
+            hints.template_name = name.strip()
+        evaluator_raw = metadata.get('intended_evaluator')
+        if evaluator_raw:
+            evaluator = self._match_intended_evaluator(evaluator_raw)
+            if evaluator:
+                hints.intended_evaluator = evaluator
+            else:
+                warnings.append(
+                    f'Unable to interpret intended evaluator "{evaluator_raw}". Please review the details step.'
+                )
+        likert_raw = metadata.get('likert_scale')
+        if likert_raw:
+            likert = self._match_likert_scale(likert_raw)
+            if likert:
+                hints.likert_scale = likert
+            else:
+                warnings.append(
+                    f'Unable to interpret likert scale "{likert_raw}". Please review the details step.'
+                )
+        return hints, warnings
+
+    def _match_intended_evaluator(self, value: str) -> IntendedEvaluator | None:
+        normalized = ' '.join(value.strip().lower().replace('_', ' ').split())
+        mapping = {
+            'student': IntendedEvaluator.STUDENT,
+            'students': IntendedEvaluator.STUDENT,
+            'learner': IntendedEvaluator.STUDENT,
+            'department head': IntendedEvaluator.DEPARTMENT_HEAD,
+            'dept head': IntendedEvaluator.DEPARTMENT_HEAD,
+            'chair': IntendedEvaluator.DEPARTMENT_HEAD,
+            'shared': IntendedEvaluator.SHARED,
+        }
+        return mapping.get(normalized)
+
+    def _match_likert_scale(self, value: str) -> LikertScale | None:
+        normalized = value.strip().lower().replace('_', ' ')
+        digits = ''.join(char for char in normalized if char.isdigit())
+        if digits == '4' or 'four' in normalized:
+            return LikertScale.FOUR_POINT
+        if digits == '5' or 'five' in normalized:
+            return LikertScale.FIVE_POINT
+        if digits == '7' or 'seven' in normalized:
+            return LikertScale.SEVEN_POINT
+        return None
 
 
 def parse_column_mapping(raw_mapping: str | None) -> dict[str, str] | None:

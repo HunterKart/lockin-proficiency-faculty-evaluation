@@ -100,12 +100,17 @@ class TemplateExporter:
     ) -> ExportResult:
         rows = self._build_rows(template)
         headers = HUMAN_TEMPLATE_HEADERS if example_layout else CANONICAL_HEADERS
-        # CSV styling is entirely viewer-managed; we only adjust headers/content for readability.
         mapped_rows = [self._format_row(row, example_layout=example_layout) for row in rows]
         buffer = io.StringIO()
-        writer = csv.DictWriter(buffer, fieldnames=headers)
-        writer.writeheader()
-        writer.writerows(mapped_rows)
+        writer = csv.writer(buffer)
+        if example_layout:
+            writer.writerow(['metadata_key', 'metadata_value'])
+            for key, value in self._example_metadata_pairs(template):
+                writer.writerow([key, value])
+            writer.writerow([])
+        writer.writerow(headers)
+        for mapped in mapped_rows:
+            writer.writerow([mapped.get(header, '') for header in headers])
         payload = buffer.getvalue().encode()
         return ExportResult(
             filename=f'{self._safe_name(template.name)}.csv',
@@ -127,6 +132,7 @@ class TemplateExporter:
             sheet.append([mapped.get(header) for header in headers])
         if example_layout:
             self._apply_example_xlsx_styles(sheet, headers=headers)
+            self._append_example_metadata_sheet(workbook, template)
         buffer = io.BytesIO()
         workbook.save(buffer)
         return ExportResult(
@@ -268,6 +274,38 @@ class TemplateExporter:
         }.get(str(likert_raw), str(likert_raw))
         return _HumanMetadata(evaluator=evaluator, likert_scale=likert)
 
+    def _example_metadata_pairs(self, template: EvaluationTemplate) -> list[tuple[str, str]]:
+        metadata = self._build_human_metadata(template)
+        return [
+            ('template_name', template.name),
+            ('intended_evaluator', metadata.evaluator),
+            ('likert_scale', metadata.likert_scale),
+        ]
+
+    def _append_example_metadata_sheet(self, workbook: Workbook, template: EvaluationTemplate) -> None:
+        sheet = workbook.create_sheet('Metadata')
+        sheet.append(['Key', 'Value'])
+        for cell in sheet[1]:
+            cell.font = Font(name='Segoe UI', size=12, bold=True)
+            cell.alignment = Alignment(horizontal='center', vertical='center')
+        for key, value in self._example_metadata_pairs(template):
+            sheet.append([key, value])
+        for row in sheet.iter_rows(min_row=2, max_row=sheet.max_row):
+            for cell in row:
+                cell.font = Font(name='Segoe UI', size=12)
+                cell.alignment = Alignment(horizontal='left', vertical='center')
+        for idx in range(1, 3):
+            column_letter = get_column_letter(idx)
+            column_iter = sheet.iter_cols(
+                min_col=idx, max_col=idx, min_row=1, max_row=sheet.max_row, values_only=True
+            )
+            column_values = [str(value or '') for value in next(column_iter, [])]
+            max_length = max((len(value) for value in column_values), default=1)
+            width = (max_length * 1.1) + 2
+            sheet.column_dimensions[column_letter].width = width
+            sheet.column_dimensions[column_letter].bestFit = True
+        workbook.active = 0
+
     def _apply_docx_styles(self, document) -> None:  # pragma: no cover - style only
         from docx.shared import Pt  # type: ignore
 
@@ -314,8 +352,17 @@ class TemplateExporter:
     def _apply_example_xlsx_styles(self, sheet, *, headers: list[str]) -> None:
         header_font = Font(name='Segoe UI', size=12, bold=True)
         body_font = Font(name='Segoe UI', size=12)
-        wrap_columns = {'question', 'placeholder'}
-        center_columns = {'weight', 'is_required', 'order_index'}
+        long_text_columns = {'question', 'placeholder'}
+        center_columns = {'weight', 'question_type', 'is_required', 'order_index'}
+        column_width_bounds = {
+            'question': (28, 52),
+            'placeholder': (24, 48),
+            'criterion': (18, 36),
+            'weight': (12, 18),
+            'question_type': (18, 28),
+            'is_required': (13, 20),
+            'order_index': (14, 20),
+        }
 
         for header_cell in sheet[1]:
             header_cell.font = header_font
@@ -328,27 +375,23 @@ class TemplateExporter:
                 column = headers[idx]
                 horizontal = 'center' if column in center_columns else 'left'
                 cell.font = body_font
-                cell.alignment = Alignment(
-                    horizontal=horizontal, vertical='center', wrap_text=column in wrap_columns
-                )
+                cell.alignment = Alignment(horizontal=horizontal, vertical='center', wrap_text=False)
 
         for idx, header in enumerate(headers, start=1):
             column_letter = get_column_letter(idx)
-            max_length = len(str(header))
             column_cells = next(
                 sheet.iter_cols(min_col=idx, max_col=idx, min_row=1, max_row=sheet.max_row)
             )
+            max_length = max(len(str(header)), 1)
             for cell in column_cells:
                 value = '' if cell.value is None else str(cell.value)
                 max_length = max(max_length, len(value))
-            width = max_length + 4
-            if header in wrap_columns:
-                width = min(max(width, 24), 50)
-            elif header in center_columns:
-                width = min(max(width, 12), 24)
-            else:
-                width = min(max(width, 16), 40)
+            approx_width = (max_length * 1.1) + 2
+            min_width, max_width = column_width_bounds.get(header, (16, 34))
+            width = min(max(approx_width, min_width), max_width)
             sheet.column_dimensions[column_letter].width = width
+            if header in long_text_columns or header in center_columns or header == 'criterion':
+                sheet.column_dimensions[column_letter].bestFit = True
 
     def _safe_name(self, name: str) -> str:
         sanitized = ''.join(char if char.isalnum() or char in ('-', '_') else '_' for char in name)

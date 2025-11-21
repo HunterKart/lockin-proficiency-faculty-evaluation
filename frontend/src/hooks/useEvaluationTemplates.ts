@@ -14,6 +14,7 @@ import {
   fetchTemplateExamplePreview,
   exportTemplatesBatch,
   archiveTemplatesBatch,
+  importTemplateMetadata,
 } from '@/api/evaluations/templates'
 import type {
   TemplateExportFormat,
@@ -121,6 +122,10 @@ export function useTemplateImportMutations() {
     mutationFn: importTemplatePreview,
   })
 
+  const metadataMutation = useMutation({
+    mutationFn: importTemplateMetadata,
+  })
+
   const confirmMutation = useMutation({
     mutationFn: importTemplateConfirm,
     onSuccess: (detail) => {
@@ -139,12 +144,14 @@ export function useTemplateImportMutations() {
 
   return {
     importPreview: previewMutation.mutateAsync,
+    importMetadata: metadataMutation.mutateAsync,
     importConfirm: confirmMutation.mutateAsync,
     isImporting: previewMutation.isPending || confirmMutation.isPending,
     downloadExample: downloadExampleMutation.mutateAsync,
     fetchExamplePreview: examplePreviewMutation.mutateAsync,
     isDownloadingExample: downloadExampleMutation.isPending,
     isFetchingExamplePreview: examplePreviewMutation.isPending,
+    isFetchingMetadata: metadataMutation.isPending,
   }
 }
 

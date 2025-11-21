@@ -952,8 +952,8 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
         -   Keep fonts at Segoe UI 12pt for headers and body.
         -   Extend tests (or add new ones) to assert that at least one representative numeric column is centered and at least one long-text column is left-aligned.
     -   Tasks (granular):
-        -   [ ] Update `TemplateExporter._apply_example_xlsx_styles` to apply the revised alignment rules for headers, numeric/boolean fields, and long-text columns.
-        -   [ ] Verify programmatically (in a focused unit test) that a numeric column (e.g., `weight`) is centered and a long-text column (e.g., `question`) is left-aligned in the generated workbook.
+        -   [x] Update `TemplateExporter._apply_example_xlsx_styles` to apply the revised alignment rules for headers, numeric/boolean fields, and long-text columns. *(`center_columns` now includes `question_type`, long-text fields stay left-aligned with wrapping.)*
+        -   [x] Verify programmatically (in a focused unit test) that a numeric column (e.g., `weight`) is centered and a long-text column (e.g., `question`) is left-aligned in the generated workbook. *(See `test_example_xlsx_applies_human_styles`.)*
         -   [ ] Re-generate an example XLSX manually via the wizard and visually confirm the alignment behavior in Excel/LibreOffice.
 -   **C.1-FIX-02 — Use a true “auto-fit column width” heuristic.**
     -   Problem: the current heuristic behaves more like auto-fit row height (wrapping early) than Excel’s “Autofit Column Width”; some columns still feel cramped while others are overly wide.
@@ -964,9 +964,10 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
         -   Acceptance: no truncation of example header or sample values on first open; some wrapping for long text is acceptable.
         -   Add or update tests that inspect column dimension values for a known example file so regression is detectable.
     -   Tasks (granular):
-        -   [ ] Refine the column width computation in `_apply_example_xlsx_styles` to use max string length with type-specific min/max caps.
-        -   [ ] Add or extend a unit test that inspects `sheet.column_dimensions[col].width` for representative columns and asserts they fall within expected ranges.
-        -   [ ] Manually open the exported XLSX in Excel/LibreOffice to confirm that headers and sample values are fully visible without horizontal scrolling.
+        -   [x] Refine the column width computation in `_apply_example_xlsx_styles` to use max string length with type-specific min/max caps. *(New heuristic scales from header/data length with column-specific bounds.)*
+        -   [x] Add or extend a unit test that inspects `sheet.column_dimensions[col].width` for representative columns and asserts they fall within expected ranges. *(Updated `test_example_xlsx_applies_human_styles` to assert width ranges.)*
+        -   [ ] Manually open the exported XLSX in Excel/LibreOffice to confirm that headers and sample values are fully visible without horizontal scrolling. *(Manual QA on 2025-11-24 shows rows are still wrapping because `wrap_text` is set; column widths should mimic `Format → AutoFit Column Width` without adjusting row height. See `temp/evaluation-template-example-self-made.xlsx` for reference widths/best-fit flags.)*
+        -   [x] Update `_apply_example_xlsx_styles` to disable `wrap_text` for question/placeholder cells, set `bestFit=True` on the example columns, and re-run exporter tests to ensure the generated XLSX matches the reference file’s layout. *(Wrap now defaults to off for example sheets, columns mark `bestFit=True`, and regression tests capture the behavior.)*
 -   **C.1-FIX-03 — Avoid spurious “General” criterion when input already specifies all criteria.**
     -   Problem: when the example XLSX is re-imported, an extra “General” criterion with 0% weight appears even though the file defines all criteria explicitly.
     -   Plan:
@@ -978,9 +979,9 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
             -   The number of criteria matches the source.
             -   No extra “General” criterion is created for that specific file.
     -   Tasks (granular):
-        -   [ ] Update `_rows_from_dicts` and/or `_to_payload_inputs` in `TemplateImporter` to respect the new rules for when `General` is introduced.
-        -   [ ] Add a regression test that exports the canonical XLSX example with `example_layout=True`, re-imports it, and asserts that the resulting criteria set matches the original without a `General` criterion.
-        -   [ ] Add a separate test case with intentionally ungrouped questions (blank criterion cells) to confirm that a `General` criterion is created and that a warning is included in the preview.
+        -   [x] Update `_rows_from_dicts` and/or `_to_payload_inputs` in `TemplateImporter` to respect the new rules for when `General` is introduced. *(General now appears only when every criterion label is missing or a Likert row lacks grouping; open-ended questions no longer spawn the fallback.)*
+        -   [x] Add a regression test that exports the canonical XLSX example with `example_layout=True`, re-imports it, and asserts that the resulting criteria set matches the original without a `General` criterion. *(CSV/XLSX round-trip test now enforces this.)*
+        -   [x] Add a separate test case with intentionally ungrouped questions (blank criterion cells) to confirm that a `General` criterion is created and that a warning is included in the preview. *(See `test_importer_groups_unlabeled_likert_into_general`.)*
 -   **C.1-FIX-04 — Surface intended evaluator and likert scale in tabular samples.**
     -   Problem: the example XLSX/CSV carry no explicit metadata for intended evaluator or likert scale, which makes them harder to reason about in isolation.
     -   Plan:
@@ -991,9 +992,19 @@ Manual QA of the current XLSX/CSV examples surfaced several gaps that require a 
             -   Future cycles can optionally wire this into automatic defaults for the wizard’s `intended_evaluator` / `likert_scale` and surface mismatches as non-fatal warnings.
         -   Add tests that confirm presence of these metadata fields and verify that import behavior remains stable even when the importer ignores them for now.
     -   Tasks (granular):
-        -   [ ] Extend `TemplateExporter._export_xlsx` and `_export_csv` (example path) to add a “Metadata” sheet for XLSX and corresponding metadata block for CSV with `intended_evaluator`, `likert_scale`, and `template_name`.
-        -   [ ] Ensure `TemplateImporter` either ignores these metadata fields or treats them as informational only, without affecting current import validation.
-        -   [ ] Add tests that check for the presence of the metadata entries in the exported samples and confirm that importing these files still produces the expected preview.
+        -   [x] Extend `TemplateExporter._export_xlsx` and `_export_csv` (example path) to add a “Metadata” sheet for XLSX and corresponding metadata block for CSV with `intended_evaluator`, `likert_scale`, and `template_name`. *(XLSX gains a Segoe-styled `Metadata` sheet; CSV prepends a metadata block before the table.)*
+        -   [x] Ensure `TemplateImporter` either ignores these metadata fields or treats them as informational only, without affecting current import validation. *(CSV parser now scans for the first recognizable header and skips metadata rows without surfacing warnings.)*
+        -   [x] Add tests that check for the presence of the metadata entries in the exported samples and confirm that importing these files still produces the expected preview. *(See `test_example_csv_includes_metadata_and_human_headers`, `test_example_xlsx_applies_human_styles`, and `test_importer_skips_csv_metadata_block`.)*
+    -   **C.1-FIX-05 — Prefill wizard defaults from metadata and support multi-sheet XLSX imports.**
+        -   Problem: Even after embedding metadata in the sample files, the importer treated those values as informational only. Admins still had to reselect the intended evaluator and Likert scale, and XLSX uploads would fail if the metadata sheet was the active tab when the file was saved.
+        -   Plan:
+            -   Parse metadata blocks/sheets during import and return structured hints (`detected_intended_evaluator`, `detected_likert_scale`, `suggested_name`) so the wizard can prefill the Details step automatically.
+            -   Update the importer to scan all sheets (not just the active worksheet) so XLSX files with the metadata sheet on top still parse cleanly.
+            -   Make the preview schema/frontend aware of the new fields and cover the behaviour in both backend and frontend tests.
+        -   Tasks (granular):
+            -   [x] Extend `TemplateImporter` to return metadata hints for CSV/XLSX metadata sections and DOCX/PDF headers, normalize values into enums, and include them in `TemplateImportPreviewData`. *(Docx/PDF parsing now captures the Title + metadata lines; XLSX metadata sheets are recognized even when active.)*
+            -   [x] Update `specs/006-faculty-evaluation-flow/contracts/templates.yaml`, the API client, and the template wizard to consume the detected values, prefilling the Details step after preview generation (with new Vitest coverage). *(Step 1 name/evaluator/scale immediately reflect the uploaded file once preview succeeds.)*
+            -   [x] Ensure XLSX imports iterate through all worksheets so metadata tabs no longer trigger “No recognizable rows…” errors; add pytest coverage for metadata-first workbooks. *(`test_importer_parses_xlsx_when_metadata_sheet_is_first` now guards this path.)*
 
 ### Refinement C.2 — DOCX/PDF Sample Layout, Fonts, and Human-Made Design (TPL-SAMPLES-DOCS)
 

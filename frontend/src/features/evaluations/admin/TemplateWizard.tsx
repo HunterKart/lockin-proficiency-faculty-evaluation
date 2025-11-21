@@ -17,6 +17,7 @@ import type {
   TemplateDetail,
   TemplateExampleDownloadResult,
   TemplateExportFormat,
+  TemplateImportMetadataResponse,
   TemplateImportPreview,
   TemplateImportPreviewResponse,
   TemplateQuestionInput,
@@ -55,6 +56,7 @@ import {
 import { EvaluationLikertQuestion, EvaluationOpenQuestion } from '@/features/evaluations/components'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import { logger } from '@/lib/logger'
+import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
 const MIN_CRITERIA = 1
@@ -237,6 +239,7 @@ export type TemplateWizardProps = {
     payload: TemplateUpsertPayload,
   ) => Promise<TemplateDetail | void> | TemplateDetail | void
   onImportPreview?: (params: TemplateImportPreviewParams) => Promise<TemplateImportPreviewResponse>
+  onImportMetadata?: (params: { file: File }) => Promise<TemplateImportMetadataResponse>
   onDownloadExample?: (
     format?: TemplateExportFormat,
   ) => Promise<TemplateExampleDownloadResult | void | undefined>
@@ -285,6 +288,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       isImporting = false,
       onSubmit,
       onImportPreview,
+      onImportMetadata,
       onDownloadExample,
       onFetchExamplePreview,
       isDownloadingExample = false,
@@ -328,6 +332,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [unsavedPromptOpen, setUnsavedPromptOpen] = useState(false)
     const [isSavingDraftToExit, setIsSavingDraftToExit] = useState(false)
     const baselineSnapshotRef = useRef<string>('')
+    const [metadataStatus, setMetadataStatus] = useState<'idle' | 'loading' | 'success' | 'error'>(
+      'idle',
+    )
+    const [metadataMessage, setMetadataMessage] = useState<string | null>(null)
     const [examplePreview, setExamplePreview] = useState<TemplateImportPreview | null>(null)
     const [exampleDialogOpen, setExampleDialogOpen] = useState(false)
     const [examplePreviewError, setExamplePreviewError] = useState<string | null>(null)
@@ -583,6 +591,51 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       [markPreviewStale],
     )
 
+    useEffect(() => {
+      if (!isImportMode || !importFile || !onImportMetadata) {
+        setMetadataStatus('idle')
+        setMetadataMessage(null)
+        return
+      }
+      let isCancelled = false
+      setMetadataStatus('loading')
+      setMetadataMessage('Reading metadata from the uploaded file…')
+      onImportMetadata({ file: importFile })
+        .then((response) => {
+          if (isCancelled || !response) {
+            return
+          }
+          const { data } = response
+          if (data.suggested_name) {
+            setName(data.suggested_name)
+          }
+          if (data.detected_intended_evaluator) {
+            setIntendedEvaluator(data.detected_intended_evaluator)
+          }
+          if (data.detected_likert_scale) {
+            setLikertScale(data.detected_likert_scale)
+          }
+          setMetadataStatus('success')
+          const warningText = data.warnings.length ? ` (${data.warnings.join(' ')})` : ''
+          setMetadataMessage(
+            `Template details were filled from file metadata. Generate a preview to parse criteria and questions.${warningText}`,
+          )
+        })
+        .catch((error) => {
+          if (isCancelled) {
+            return
+          }
+          logger.error({ error, context: 'TemplateWizard:metadata' })
+          setMetadataStatus('error')
+          setMetadataMessage(
+            'Unable to read metadata automatically. Update the fields manually before generating a preview.',
+          )
+        })
+      return () => {
+        isCancelled = true
+      }
+    }, [importFile, isImportMode, onImportMetadata])
+
     const openEndedQuestions = useMemo(
       () => questions.filter((question) => question.type === 'open_ended'),
       [questions],
@@ -804,7 +857,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         })
         const preview = response.data
         const { mappedCriteria, mappedQuestions } = mapPreviewToDrafts(preview)
-        const resolvedName = name.trim() || preview.suggested_name || ''
+        const resolvedName = preview.suggested_name ?? name.trim()
+        const nextIntendedEvaluator =
+          preview.detected_intended_evaluator ?? intendedEvaluator
+        const nextLikertScale = preview.detected_likert_scale ?? likertScale
+        setIntendedEvaluator(nextIntendedEvaluator)
+        setLikertScale(nextLikertScale)
         setName(resolvedName)
         setCriteria(mappedCriteria)
         setQuestions(mappedQuestions)
@@ -814,8 +872,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setStepIndex(1)
         baselineSnapshotRef.current = serializeWizardState({
           name: resolvedName,
-          intendedEvaluator,
-          likertScale,
+          intendedEvaluator: nextIntendedEvaluator,
+          likertScale: nextLikertScale,
           criteria: mappedCriteria,
           questions: mappedQuestions,
         })
@@ -1152,6 +1210,17 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         </div>
                       </div>
                     </div>
+                    <p
+                      className={cn(
+                        'text-sm',
+                        metadataStatus === 'error' ? 'text-destructive' : 'text-muted-foreground',
+                      )}
+                    >
+                      {metadataStatus === 'loading'
+                        ? 'Reading metadata from the uploaded file…'
+                        : metadataMessage ??
+                          'Upload a file to auto-fill these details automatically. Use Generate preview to parse criteria and questions.'}
+                    </p>
                     {showColumnMapping ? (
                       <div className="rounded-lg border p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">

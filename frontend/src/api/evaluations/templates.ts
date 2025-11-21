@@ -90,10 +90,23 @@ export type TemplateImportPreview = {
   questions: TemplateQuestionInput[]
   warnings: string[]
   suggested_name?: string | null
+  detected_intended_evaluator?: IntendedEvaluator | null
+  detected_likert_scale?: LikertScale | null
 }
 
 export type TemplateImportPreviewResponse = {
   data: TemplateImportPreview
+}
+
+export type TemplateImportMetadata = {
+  suggested_name?: string | null
+  detected_intended_evaluator?: IntendedEvaluator | null
+  detected_likert_scale?: LikertScale | null
+  warnings: string[]
+}
+
+export type TemplateImportMetadataResponse = {
+  data: TemplateImportMetadata
 }
 
 export type TemplateImportConfirmPayload = TemplateUpsertPayload & {
@@ -187,6 +200,21 @@ export async function importTemplatePreview(params: {
   }
   const response = await apiClient.post<TemplateImportPreviewResponse>(
     '/api/v1/evaluations/templates/import/preview',
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    },
+  )
+  return response.data
+}
+
+export async function importTemplateMetadata(params: {
+  file: File
+}): Promise<TemplateImportMetadataResponse> {
+  const formData = new FormData()
+  formData.append('file', params.file)
+  const response = await apiClient.post<TemplateImportMetadataResponse>(
+    '/api/v1/evaluations/templates/import/metadata',
     formData,
     {
       headers: { 'Content-Type': 'multipart/form-data' },

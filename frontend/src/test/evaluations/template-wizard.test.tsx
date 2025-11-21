@@ -111,6 +111,65 @@ describe('TemplateWizard draft behaviour', () => {
     expect(payload.criteria[0].weight_pct).toBe(70)
   })
 
+  it('prefills intended evaluator and likert scale using detected metadata', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: [],
+        suggested_name: 'Metadata Template',
+        detected_intended_evaluator: 'department_head',
+        detected_likert_scale: '7_point',
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const onImportMetadata = vi.fn().mockResolvedValue({
+      data: {
+        suggested_name: 'Metadata Template',
+        detected_intended_evaluator: 'department_head',
+        detected_likert_scale: '7_point',
+        warnings: [],
+      },
+    })
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+      onImportMetadata,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(fileInput, new File(['question_text'], 'import.xlsx'))
+    await waitFor(() => expect(onImportMetadata).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    await user.click(screen.getByRole('button', { name: /^back$/i }))
+
+    const evaluatorSelect = screen.getByLabelText(/intended evaluator/i) as HTMLSelectElement
+    const likertSelect = screen.getByLabelText(/likert scale/i) as HTMLSelectElement
+    expect(evaluatorSelect.value).toBe('department_head')
+    expect(likertSelect.value).toBe('7_point')
+  })
+
   it('allows saving a draft on the questions step even when likert counts are below minimums', async () => {
     const { onSubmit, user } = renderWizard()
 
@@ -179,6 +238,8 @@ describe('TemplateWizard import mode', () => {
         ],
         warnings: ['Weights normalized to 100%.'],
         suggested_name: 'Imported from file',
+        detected_intended_evaluator: 'department_head',
+        detected_likert_scale: '4_point',
       },
     }
     const onImportPreview = vi.fn().mockResolvedValue(previewResponse)

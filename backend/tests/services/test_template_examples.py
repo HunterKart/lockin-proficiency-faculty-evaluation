@@ -43,15 +43,30 @@ async def test_example_template_round_trip(fmt: str) -> None:
     )
     assert preview.criteria, f'No criteria parsed for {fmt}'
     assert preview.questions, f'No questions parsed for {fmt}'
+    if fmt in {'csv', 'xlsx'}:
+        titles = {criterion.title for criterion in preview.criteria}
+        assert 'General' not in titles, f'Unexpected General criterion for {fmt} example import'
+        assert preview.detected_intended_evaluator == IntendedEvaluator.STUDENT
+        assert preview.detected_likert_scale == LikertScale.FIVE_POINT
+    elif fmt in {'docx', 'pdf'}:
+        assert preview.detected_intended_evaluator == IntendedEvaluator.STUDENT
+        assert preview.detected_likert_scale == LikertScale.FIVE_POINT
 
 
-def test_example_csv_uses_human_headers() -> None:
+def test_example_csv_includes_metadata_and_human_headers() -> None:
     factory = TemplateExampleFactory()
     exporter = TemplateExporter()
     example = factory.build_student_example()
     export_result = exporter.export_template(example, fmt='csv', example_layout=True)
     rows = list(csv.reader(io.StringIO(export_result.payload.decode())))
-    assert rows[0] == HUMAN_TEMPLATE_HEADERS
+    assert rows[0] == ['metadata_key', 'metadata_value']
+    metadata_rows = rows[1:4]
+    metadata = {row[0]: row[1] for row in metadata_rows}
+    assert metadata['template_name'] == example.name
+    assert metadata['intended_evaluator'] == 'Student'
+    assert metadata['likert_scale'] == '5-Point'
+    header_index = next(i for i, row in enumerate(rows) if row == HUMAN_TEMPLATE_HEADERS)
+    assert header_index > 0
 
 
 def test_example_xlsx_applies_human_styles() -> None:
@@ -75,11 +90,29 @@ def test_example_xlsx_applies_human_styles() -> None:
     assert sheet['A2'].font.size == 12
     assert sheet['B2'].alignment.horizontal == 'center'
     assert sheet['C2'].alignment.horizontal == 'left'
-    assert sheet['C2'].alignment.wrap_text is True
+    assert sheet['C2'].alignment.wrap_text in (False, None)
+    assert sheet['D2'].alignment.horizontal == 'center'
 
     # Column widths should be widened for readability on first open.
-    assert sheet.column_dimensions['C'].width is not None
-    assert sheet.column_dimensions['C'].width > 20
+    question_width = sheet.column_dimensions['C'].width
+    placeholder_width = sheet.column_dimensions['F'].width
+    weight_width = sheet.column_dimensions['B'].width
+    assert question_width is not None and 28 <= question_width <= 52
+    assert placeholder_width is not None and 24 <= placeholder_width <= 48
+    assert weight_width is not None and 12 <= weight_width <= 18
+    assert sheet.column_dimensions['C'].bestFit is True
+
+    metadata_sheet = workbook['Metadata']
+    metadata_values = {
+        row[0]: row[1]
+        for row in metadata_sheet.iter_rows(min_row=2, max_col=2, values_only=True)
+        if row[0]
+    }
+    assert metadata_values['template_name'] == example.name
+    assert metadata_values['intended_evaluator'] == 'Student'
+    assert metadata_values['likert_scale'] == '5-Point'
+    assert metadata_sheet.column_dimensions['A'].bestFit is True
+    assert metadata_sheet.column_dimensions['B'].bestFit is True
 
 
 def test_example_docx_has_human_metadata_and_styles() -> None:

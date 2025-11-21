@@ -5,6 +5,8 @@ import io
 import pytest
 from app.core.config import settings
 from app.models.evaluations import IntendedEvaluator, LikertScale, QuestionType
+from app.services.evaluations.template_examples import TemplateExampleFactory
+from app.services.evaluations.template_exporter import TemplateExporter
 from app.services.evaluations.template_importer import TemplateImporter
 from fastapi import UploadFile
 
@@ -27,14 +29,39 @@ async def test_importer_accepts_human_headers_without_mapping() -> None:
         likert_scale=LikertScale.FIVE_POINT,
     )
 
-    assert {c.title for c in preview.criteria} == {
-        'Instruction Clarity',
-        'Engagement',
-        'General',
-    }
+    assert {c.title for c in preview.criteria} == {'Instruction Clarity', 'Engagement'}
     assert len(preview.questions) == 3
     assert preview.questions[1].type == QuestionType.LIKERT
     assert preview.questions[2].type == QuestionType.OPEN_ENDED
+
+
+@pytest.mark.asyncio
+async def test_importer_reads_csv_metadata_block() -> None:
+    csv_payload = (
+        b'metadata_key,metadata_value\n'
+        b'template_name,Sample Template\n'
+        b'intended_evaluator,Student\n'
+        b'likert_scale,5-Point\n'
+        b'\n'
+        b'criterion,weight,question,question_type,is_required,placeholder,order_index\n'
+        b'Instruction Clarity,40,Explains clearly,likert,TRUE,,0\n'
+        b'Engagement,35,Encourages discussion,likert,TRUE,,1\n'
+    )
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='example.csv', file=io.BytesIO(csv_payload))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    titles = {c.title for c in preview.criteria}
+    assert 'Instruction Clarity' in titles
+    assert 'Engagement' in titles
+    assert preview.detected_intended_evaluator == IntendedEvaluator.STUDENT
+    assert preview.detected_likert_scale == LikertScale.FIVE_POINT
 
 
 @pytest.mark.asyncio
@@ -68,3 +95,78 @@ async def test_importer_skips_docx_metadata_lines(tmp_path) -> None:
     assert 'Second question here.' in prompts
     assert not any('intended evaluator' in prompt.lower() for prompt in prompts)
     assert not any('likert scale' in prompt.lower() for prompt in prompts)
+    assert preview.detected_intended_evaluator == IntendedEvaluator.STUDENT
+    assert preview.detected_likert_scale == LikertScale.FIVE_POINT
+
+
+@pytest.mark.asyncio
+async def test_importer_parses_xlsx_when_metadata_sheet_is_first() -> None:
+    factory = TemplateExampleFactory()
+    exporter = TemplateExporter()
+    example = factory.build_student_example()
+    export_result = exporter.export_template(example, fmt='xlsx', example_layout=True)
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(io.BytesIO(export_result.payload))
+    metadata_sheet = workbook['Metadata']
+    template_sheet = workbook['Template']
+    workbook._sheets = [metadata_sheet, template_sheet]  # type: ignore[attr-defined]
+    workbook.active = 0
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='metadata-first.xlsx', file=io.BytesIO(buffer.getvalue()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert preview.criteria
+    assert preview.detected_intended_evaluator == IntendedEvaluator.STUDENT
+    assert preview.detected_likert_scale == LikertScale.FIVE_POINT
+
+
+@pytest.mark.asyncio
+async def test_extract_metadata_returns_hints_without_rows() -> None:
+    factory = TemplateExampleFactory()
+    exporter = TemplateExporter()
+    example = factory.build_student_example()
+    export_result = exporter.export_template(example, fmt='xlsx', example_layout=True)
+    upload = UploadFile(
+        filename='example.xlsx',
+        file=io.BytesIO(export_result.payload),
+    )
+    upload.file.seek(0)
+
+    importer = TemplateImporter(settings=settings)
+    metadata = await importer.extract_metadata(file=upload)
+
+    assert metadata.suggested_name == example.name
+    assert metadata.detected_intended_evaluator == IntendedEvaluator.STUDENT
+    assert metadata.detected_likert_scale == LikertScale.FIVE_POINT
+
+@pytest.mark.asyncio
+async def test_importer_groups_unlabeled_likert_into_general() -> None:
+    csv_payload = (
+        b'criterion,weight,question,question_type,is_required,placeholder,order_index\n'
+        b'Instruction Clarity,40,Explains clearly,likert,TRUE,,0\n'
+        b',,Ungrouped question,likert,TRUE,,1\n'
+    )
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='general.csv', file=io.BytesIO(csv_payload))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    titles = {c.title for c in preview.criteria}
+    assert 'Instruction Clarity' in titles
+    assert 'General' in titles
+    assert any('criterion name' in warning.lower() for warning in preview.warnings)
