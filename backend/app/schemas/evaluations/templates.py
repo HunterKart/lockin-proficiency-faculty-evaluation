@@ -72,6 +72,26 @@ class TemplateArchiveRequest(BaseModel):
     confirmation_phrase: str = Field(..., max_length=255)
 
 
+class TemplatesBatchArchiveRequest(BaseModel):
+    template_ids: list[int] = Field(min_length=1)
+    confirmation_phrase: str = Field(..., max_length=255)
+
+
+class TemplatesBatchArchiveFailure(BaseModel):
+    id: int
+    reason: str
+
+
+class TemplatesBatchArchiveResponse(BaseModel):
+    archived: list[int] = Field(default_factory=list)
+    failed: list[TemplatesBatchArchiveFailure] = Field(default_factory=list)
+
+
+class TemplatesBatchExportRequest(BaseModel):
+    template_ids: list[int] = Field(min_length=1)
+    format: Literal['csv', 'xlsx', 'docx', 'pdf'] = 'xlsx'
+
+
 class TemplateCriterionRead(BaseModel):
     id: int
     order_index: int

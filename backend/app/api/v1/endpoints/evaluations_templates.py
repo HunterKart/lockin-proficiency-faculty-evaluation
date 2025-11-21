@@ -31,6 +31,9 @@ from app.schemas.evaluations.templates import (
     TemplateImportPreviewResponse,
     TemplatePage,
     TemplateRead,
+    TemplatesBatchArchiveRequest,
+    TemplatesBatchArchiveResponse,
+    TemplatesBatchExportRequest,
     TemplateSummary,
     TemplateUpdateRequest,
 )
@@ -270,7 +273,7 @@ async def download_import_example(
     request_id = getattr(request.state, 'request_id', None)
     example_template = examples.build_student_example()
     try:
-        export_result = exporter.export_template(example_template, fmt=fmt)
+        export_result = exporter.export_template(example_template, fmt=fmt, example_layout=True)
     except ValueError:
         return error_response(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -410,6 +413,54 @@ async def export_template(
     return response
 
 
+@router.post('/export/batch')
+async def export_templates_batch(
+    request: Request,
+    user: SessionUser,
+    payload: TemplatesBatchExportRequest,
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+    exporter: TemplateExporter = Depends(get_template_exporter),  # noqa: B008
+) -> Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        export_result = await service.export_templates_batch(
+            university_id=user.university_id,
+            payload=payload,
+            exporter=exporter,
+        )
+    except TemplateNotFoundError:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='TEMPLATE_NOT_FOUND',
+            message='Template not found.',
+            request_id=request_id,
+        )
+    except TemplateValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code='TEMPLATE_VALIDATION_ERROR',
+            message=str(exc),
+            request_id=request_id,
+        )
+    except (ValueError, TemplateExportError) as exc:
+        return error_response(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code='TEMPLATE_EXPORT_FORMAT_UNAVAILABLE',
+            message=str(exc),
+            request_id=request_id,
+        )
+
+    response = StreamingResponse(
+        io.BytesIO(export_result.payload),
+        media_type=export_result.content_type,
+    )
+    response.headers['Content-Disposition'] = f'attachment; filename="{export_result.filename}"'
+    return response
+
+
 @router.put('/{template_id}', response_model=TemplateRead)
 async def update_template(
     request: Request,
@@ -501,6 +552,48 @@ async def archive_template(
             request_id=request_id,
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post('/archive/batch', response_model=TemplatesBatchArchiveResponse)
+async def archive_templates_batch(
+    request: Request,
+    user: SessionUser,
+    payload: TemplatesBatchArchiveRequest,
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+) -> TemplatesBatchArchiveResponse | Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        result = await service.archive_templates_batch(
+            university_id=user.university_id,
+            user_id=user.id,
+            payload=payload,
+        )
+    except TemplateNotFoundError:
+        # Treat as validation error with missing ids surfaced in payload.
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='TEMPLATE_NOT_FOUND',
+            message='Template not found.',
+            request_id=request_id,
+        )
+    except TemplateArchiveConfirmationError as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='TEMPLATE_ARCHIVE_CONFIRMATION_INVALID',
+            message=f"Type '{exc.expected_phrase}' to archive these templates.",
+            request_id=request_id,
+        )
+    except TemplateValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code='TEMPLATE_VALIDATION_ERROR',
+            message=str(exc),
+            request_id=request_id,
+        )
+    return result
 
 
 @router.post('/{template_id}/unarchive', status_code=status.HTTP_204_NO_CONTENT)

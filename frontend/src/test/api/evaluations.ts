@@ -699,6 +699,43 @@ export function getEvaluationHandlers(): HttpHandler[] {
       )
       return HttpResponse.json(updated, { status: 200 })
     }),
+    http.post(`${API_BASE_URL}/evaluations/templates/export/batch`, async ({ request }) => {
+      const payload = (await request.json()) as { template_ids: number[]; format: string }
+      const buffer = new TextEncoder().encode(
+        `batch-${payload.format}-${payload.template_ids.length}`,
+      )
+      return HttpResponse.arrayBuffer(buffer.buffer, {
+        status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename="evaluation-templates.zip"' },
+      })
+    }),
+    http.post(`${API_BASE_URL}/evaluations/templates/archive/batch`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        template_ids: number[]
+        confirmation_phrase: string
+      }
+      const expected = `ARCHIVE ${payload.template_ids.length} TEMPLATES`
+      if (payload.confirmation_phrase !== expected) {
+        return HttpResponse.json(
+          { error: { code: 'TEMPLATE_ARCHIVE_CONFIRMATION_INVALID', message: 'Invalid phrase' } },
+          { status: 400 },
+        )
+      }
+      const archivedIds: number[] = []
+      const failed: { id: number; reason: string }[] = []
+      evaluationState.templates = evaluationState.templates.map((template) => {
+        if (payload.template_ids.includes(template.id)) {
+          if (template.status === 'assigned') {
+            failed.push({ id: template.id, reason: 'Assigned templates cannot be archived.' })
+            return template
+          }
+          archivedIds.push(template.id)
+          return { ...template, status: 'archived', updated_at: new Date().toISOString() }
+        }
+        return template
+      })
+      return HttpResponse.json({ archived: archivedIds, failed }, { status: 200 })
+    }),
     http.delete(
       `${API_BASE_URL}/evaluations/templates/:templateId`,
       async ({ params, request }) => {

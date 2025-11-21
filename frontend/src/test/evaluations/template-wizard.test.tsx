@@ -376,6 +376,26 @@ describe('TemplateWizard import mode', () => {
     expect(nextButton).toBeDisabled()
   })
 
+  it('keeps import dropzone single-file and copy reinforces one-file uploads', async () => {
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview: vi.fn(),
+    })
+
+    const dropzoneInput = screen.getByTestId('dropzone-input')
+    expect(dropzoneInput.getAttribute('multiple')).toBeNull()
+    expect(screen.getAllByLabelText(/upload a form file/i)[0]).toBeVisible()
+    expect(screen.getByText(/template file/i)).toBeVisible()
+
+    const files = [
+      new File(['first'], 'one.csv', { type: 'text/csv' }),
+      new File(['second'], 'two.csv', { type: 'text/csv' }),
+    ]
+    await user.upload(dropzoneInput, files)
+
+    expect(await screen.findByText(/one\.csv/)).toBeVisible()
+  })
+
   it('offers download sample actions for multiple formats', async () => {
     const previewResponse = {
       data: {

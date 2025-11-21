@@ -5,6 +5,9 @@ import io
 from dataclasses import dataclass
 
 from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font
+from openpyxl.utils import get_column_letter
+from pydantic import BaseModel
 
 from app.models.evaluations import EvaluationTemplate, QuestionType
 from app.services.evaluations.exceptions import TemplateExportError
@@ -17,16 +20,51 @@ class ExportResult:
     payload: bytes
 
 
+CANONICAL_HEADERS = [
+    'criterion_code',
+    'criterion_label',
+    'weight_pct',
+    'question_text',
+    'type',
+    'is_required',
+    'placeholder',
+    'order_index',
+]
+
+HUMAN_TEMPLATE_HEADERS = [
+    'criterion',
+    'weight',
+    'question',
+    'question_type',
+    'is_required',
+    'placeholder',
+    'order_index',
+]
+
+
+class _HumanMetadata(BaseModel):
+    evaluator: str
+    likert_scale: str
+
+
 class TemplateExporter:
     def __init__(self) -> None:
         pass
 
-    def export_template(self, template: EvaluationTemplate, *, fmt: str) -> ExportResult:
+    def export_template(
+        self, template: EvaluationTemplate, *, fmt: str, example_layout: bool = False
+    ) -> ExportResult:
+        """Exports a template in the requested format.
+
+        Normal exports keep canonical headers for automation compatibility. Example downloads
+        (used by the import wizard) set `example_layout=True` to emit human-friendly headers and
+        XLSX styling without changing the schema of real template exports.
+        """
         fmt_normalized = fmt.lower()
         if fmt_normalized == 'csv':
-            return self._export_csv(template)
+            return self._export_csv(template, example_layout=example_layout)
         if fmt_normalized == 'xlsx':
-            return self._export_xlsx(template)
+            return self._export_xlsx(template, example_layout=example_layout)
         if fmt_normalized == 'docx':
             return self._export_docx(template)
         if fmt_normalized == 'pdf':
@@ -57,22 +95,17 @@ class TemplateExporter:
             )
         return rows
 
-    def _export_csv(self, template: EvaluationTemplate) -> ExportResult:
+    def _export_csv(
+        self, template: EvaluationTemplate, *, example_layout: bool = False
+    ) -> ExportResult:
         rows = self._build_rows(template)
-        headers = [
-            'criterion_code',
-            'criterion_label',
-            'weight_pct',
-            'question_text',
-            'type',
-            'is_required',
-            'placeholder',
-            'order_index',
-        ]
+        headers = HUMAN_TEMPLATE_HEADERS if example_layout else CANONICAL_HEADERS
+        # CSV styling is entirely viewer-managed; we only adjust headers/content for readability.
+        mapped_rows = [self._format_row(row, example_layout=example_layout) for row in rows]
         buffer = io.StringIO()
         writer = csv.DictWriter(buffer, fieldnames=headers)
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(mapped_rows)
         payload = buffer.getvalue().encode()
         return ExportResult(
             filename=f'{self._safe_name(template.name)}.csv',
@@ -80,35 +113,20 @@ class TemplateExporter:
             payload=payload,
         )
 
-    def _export_xlsx(self, template: EvaluationTemplate) -> ExportResult:
+    def _export_xlsx(
+        self, template: EvaluationTemplate, *, example_layout: bool = False
+    ) -> ExportResult:
         workbook = Workbook()
         sheet = workbook.active
         sheet.title = 'Template'
-        sheet.append(
-            [
-                'criterion_code',
-                'criterion_label',
-                'weight_pct',
-                'question_text',
-                'type',
-                'is_required',
-                'placeholder',
-                'order_index',
-            ]
-        )
-        for row in self._build_rows(template):
-            sheet.append(
-                [
-                    row.get('criterion_code'),
-                    row.get('criterion_label'),
-                    row.get('weight_pct'),
-                    row.get('question_text'),
-                    row.get('type'),
-                    row.get('is_required'),
-                    row.get('placeholder'),
-                    row.get('order_index'),
-                ]
-            )
+        headers = HUMAN_TEMPLATE_HEADERS if example_layout else CANONICAL_HEADERS
+        sheet.append(headers)
+        rows = self._build_rows(template)
+        for row in rows:
+            mapped = self._format_row(row, example_layout=example_layout)
+            sheet.append([mapped.get(header) for header in headers])
+        if example_layout:
+            self._apply_example_xlsx_styles(sheet, headers=headers)
         buffer = io.BytesIO()
         workbook.save(buffer)
         return ExportResult(
@@ -120,18 +138,18 @@ class TemplateExporter:
     def _export_docx(self, template: EvaluationTemplate) -> ExportResult:
         try:
             from docx import Document  # type: ignore
+            from docx.shared import Pt  # type: ignore
         except ImportError as exc:  # pragma: no cover - dependency missing
             # DOCX export relies on optional system/extra Python dependencies. Raising a
             # TemplateExportError here ensures callers can surface a clear “DOCX unavailable”
             # message and fall back to other formats like CSV/XLSX.
             raise TemplateExportError('DOCX export is unavailable. Contact support.') from exc
         document = Document()
+        self._apply_docx_styles(document)
+        metadata = self._build_human_metadata(template)
         document.add_heading(template.name, 0)
-        document.add_paragraph(
-            'Intended evaluator: '
-            f'{template.intended_evaluator} • '
-            f'Likert scale: {template.likert_scale}'
-        )
+        document.add_paragraph(f'Intended evaluator: {metadata.evaluator}')
+        document.add_paragraph(f'Likert Scale Range/Scale Used: {metadata.likert_scale}')
 
         likert_sections = self._questions_by_criterion(template)
         for criterion, questions in likert_sections:
@@ -141,6 +159,10 @@ class TemplateExporter:
                 para.add_run(question.prompt)
                 if question.is_required:
                     para.add_run(' (Required)').italic = True
+                if para.paragraph_format:
+                    para.paragraph_format.line_spacing = 1.5
+                    para.paragraph_format.space_before = Pt(0)
+                    para.paragraph_format.space_after = Pt(0)
 
         open_ended = [q for q in template.questions if q.type == QuestionType.OPEN_ENDED]
         if open_ended:
@@ -150,6 +172,10 @@ class TemplateExporter:
                 para.add_run(question.prompt)
                 if question.is_required:
                     para.add_run(' (Required)').italic = True
+                if para.paragraph_format:
+                    para.paragraph_format.line_spacing = 1.5
+                    para.paragraph_format.space_before = Pt(0)
+                    para.paragraph_format.space_after = Pt(0)
 
         buffer = io.BytesIO()
         document.save(buffer)
@@ -166,13 +192,25 @@ class TemplateExporter:
             # Similar to DOCX, PDF export depends on optional libraries (WeasyPrint + system
             # packages). Raising TemplateExportError keeps behaviour consistent for callers.
             raise TemplateExportError('PDF export is unavailable. Contact support.') from exc
+        metadata = self._build_human_metadata(template)
         rows = self._build_rows(template)
         html_parts = [
+            (
+                '<style>'
+                '@page { margin: 24px; }'
+                'body { font-family: "Times New Roman", serif; font-size: 12pt; line-height: 1.5; }'
+                'h1 { font-size: 26pt; margin: 0 0 12px 0; }'
+                'h2 { font-size: 14pt; margin: 12px 0 6px 0; }'
+                'p { margin: 4px 0; }'
+                'ul { margin: 4px 0 4px 18px; }'
+                'li { margin: 2px 0; }'
+                '</style>'
+            ),
             f'<h1>{self._safe_name(template.name)}</h1>',
             (
                 '<p>'
-                f'Intended evaluator: {template.intended_evaluator} • '
-                f'Likert scale: {template.likert_scale}'
+                f'Intended evaluator: {metadata.evaluator}<br/>'
+                f'Likert Scale Range/Scale Used: {metadata.likert_scale}'
                 '</p>'
             ),
         ]
@@ -214,6 +252,103 @@ class TemplateExporter:
             content_type='application/pdf',
             payload=pdf_bytes,
         )
+
+    def _build_human_metadata(self, template: EvaluationTemplate) -> _HumanMetadata:
+        evaluator_raw = getattr(template.intended_evaluator, 'value', template.intended_evaluator)
+        evaluator = {
+            'student': 'Student',
+            'department_head': 'Department Head',
+            'shared': 'Shared',
+        }.get(str(evaluator_raw), str(evaluator_raw))
+        likert_raw = getattr(template.likert_scale, 'value', template.likert_scale)
+        likert = {
+            '4_point': '4-Point',
+            '5_point': '5-Point',
+            '7_point': '7-Point',
+        }.get(str(likert_raw), str(likert_raw))
+        return _HumanMetadata(evaluator=evaluator, likert_scale=likert)
+
+    def _apply_docx_styles(self, document) -> None:  # pragma: no cover - style only
+        from docx.shared import Pt  # type: ignore
+
+        normal = document.styles['Normal']
+        normal.font.name = 'Times New Roman'
+        normal.font.size = Pt(12)
+        if normal.paragraph_format:
+            normal.paragraph_format.line_spacing = 1.5
+            normal.paragraph_format.space_before = Pt(0)
+            normal.paragraph_format.space_after = Pt(0)
+
+        for style_name, size in (('Title', 26), ('Heading 1', 14)):
+            if style_name not in document.styles:
+                continue
+            style = document.styles[style_name]
+            style.font.name = 'Times New Roman'
+            style.font.size = Pt(size)
+            if style.paragraph_format:
+                style.paragraph_format.line_spacing = 1.5
+                style.paragraph_format.space_before = Pt(0)
+                style.paragraph_format.space_after = Pt(0)
+
+    def _format_row(
+        self, row: dict[str, str | int | float | bool | None], *, example_layout: bool
+    ) -> dict[str, str | int | float | bool | None]:
+        if not example_layout:
+            return row
+        type_value = row.get('type')
+        if isinstance(type_value, QuestionType):
+            type_value = type_value.value
+        weight_value = row.get('weight_pct')
+        if weight_value is not None:
+            weight_value = float(weight_value)
+        return {
+            'criterion': row.get('criterion_label') or row.get('criterion_code'),
+            'weight': weight_value,
+            'question': row.get('question_text'),
+            'question_type': type_value,
+            'is_required': row.get('is_required'),
+            'placeholder': row.get('placeholder'),
+            'order_index': row.get('order_index'),
+        }
+
+    def _apply_example_xlsx_styles(self, sheet, *, headers: list[str]) -> None:
+        header_font = Font(name='Segoe UI', size=12, bold=True)
+        body_font = Font(name='Segoe UI', size=12)
+        wrap_columns = {'question', 'placeholder'}
+        center_columns = {'weight', 'is_required', 'order_index'}
+
+        for header_cell in sheet[1]:
+            header_cell.font = header_font
+            header_cell.alignment = Alignment(
+                horizontal='center', vertical='center', wrap_text=True
+            )
+
+        for row in sheet.iter_rows(min_row=2, max_row=sheet.max_row):
+            for idx, cell in enumerate(row):
+                column = headers[idx]
+                horizontal = 'center' if column in center_columns else 'left'
+                cell.font = body_font
+                cell.alignment = Alignment(
+                    horizontal=horizontal, vertical='center', wrap_text=column in wrap_columns
+                )
+
+        for idx, header in enumerate(headers, start=1):
+            column_letter = get_column_letter(idx)
+            max_length = len(str(header))
+            column_cells = next(
+                sheet.iter_cols(min_col=idx, max_col=idx, min_row=1, max_row=sheet.max_row)
+            )
+            for cell in column_cells:
+                value = '' if cell.value is None else str(cell.value)
+                max_length = max(max_length, len(value))
+            width = max_length + 4
+            if header in wrap_columns:
+                width = min(max(width, 24), 50)
+            elif header in center_columns:
+                width = min(max(width, 12), 24)
+            else:
+                width = min(max(width, 16), 40)
+            sheet.column_dimensions[column_letter].width = width
 
     def _safe_name(self, name: str) -> str:
         sanitized = ''.join(char if char.isalnum() or char in ('-', '_') else '_' for char in name)

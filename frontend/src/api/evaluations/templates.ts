@@ -106,6 +106,11 @@ export type TemplateExampleDownloadResult = {
   filename: string
 }
 
+export type TemplateBatchArchiveResponse = {
+  archived: number[]
+  failed: { id: number; reason: string }[]
+}
+
 export type TemplateStatusFilter = 'all' | TemplateStatus
 
 export type TemplateListParams = {
@@ -228,6 +233,29 @@ export async function fetchTemplateExamplePreview(): Promise<TemplateImportPrevi
   return response.data.data
 }
 
+export async function exportTemplatesBatch(params: {
+  template_ids: number[]
+  format: TemplateExportFormat
+}): Promise<TemplateExampleDownloadResult> {
+  const response = await apiClient.post('/api/v1/evaluations/templates/export/batch', params, {
+    responseType: 'blob',
+  })
+  const fallback = 'evaluation-templates.zip'
+  const filename = resolveFilename(response.headers['content-disposition'], fallback)
+  return { blob: response.data, filename }
+}
+
+export async function archiveTemplatesBatch(params: {
+  template_ids: number[]
+  confirmation_phrase: string
+}): Promise<TemplateBatchArchiveResponse> {
+  const response = await apiClient.post<TemplateBatchArchiveResponse>(
+    '/api/v1/evaluations/templates/archive/batch',
+    params,
+  )
+  return response.data
+}
+
 function sanitizeFilenameComponent(value?: string | null): string | null {
   if (!value) return null
   const trimmed = value.trim()
@@ -249,9 +277,10 @@ function buildTemplateExportFilename({
 }) {
   const sanitizedName = sanitizeFilenameComponent(name) ?? 'evaluation-template'
   const sanitizedCode = sanitizeFilenameComponent(code) ?? ''
-  const base = sanitizedCode && !sanitizedName.includes(sanitizedCode)
-    ? `${sanitizedName}-${sanitizedCode}`
-    : sanitizedName
+  const base =
+    sanitizedCode && !sanitizedName.includes(sanitizedCode)
+      ? `${sanitizedName}-${sanitizedCode}`
+      : sanitizedName
   // Guard against overly long filenames once the extension is added.
   const extension = fmt || 'xlsx'
   const maxBaseLength = Math.max(10, 80 - (extension.length + 1))

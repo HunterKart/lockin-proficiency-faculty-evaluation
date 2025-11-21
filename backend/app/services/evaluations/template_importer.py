@@ -47,6 +47,19 @@ CANONICAL_COLUMNS = [
     'order_index',
 ]
 
+HEADER_SYNONYMS = {
+    'criterion': 'criterion_label',
+    'criteria': 'criterion_label',
+    'criterion_name': 'criterion_label',
+    'weight': 'weight_pct',
+    'weights': 'weight_pct',
+    'question': 'question_text',
+    'questions': 'question_text',
+    'question_type': 'type',
+    'required': 'is_required',
+    'order': 'order_index',
+}
+
 
 @dataclass(slots=True)
 class _ParsedRow:
@@ -178,6 +191,8 @@ class TemplateImporter:
             text = (para.text or '').strip()
             if not text:
                 continue
+            if self._should_skip_metadata_line(text):
+                continue
             questions.append(
                 _ParsedRow(
                     criterion_label='General',
@@ -202,6 +217,8 @@ class TemplateImporter:
                 cleaned = line.strip()
                 if not cleaned:
                     continue
+                if self._should_skip_metadata_line(cleaned):
+                    continue
                 questions.append(
                     _ParsedRow(
                         criterion_label='General',
@@ -223,10 +240,9 @@ class TemplateImporter:
         for idx, header in enumerate(headers):
             if not header:
                 continue
-            header_normalized = str(header).strip().lower()
-            mapped = column_mapping.get(header_normalized, header_normalized)
-            if mapped in CANONICAL_COLUMNS:
-                header_map[idx] = mapped
+            resolved = self._resolve_header_key(header, column_mapping)
+            if resolved:
+                header_map[idx] = resolved
         return header_map
 
     def _rows_from_dicts(
@@ -237,8 +253,13 @@ class TemplateImporter:
         for row in rows:
             if not row:
                 continue
-            normalized = {key.lower(): (value or '') for key, value in row.items()}
-            mapped = {column_mapping.get(key, key): value for key, value in normalized.items()}
+            mapped: dict[str, str] = {}
+            for key, value in row.items():
+                resolved = self._resolve_header_key(key, column_mapping)
+                if not resolved:
+                    continue
+                mapped[resolved] = '' if value is None else value
+
             criterion_label = mapped.get('criterion_label') or mapped.get('criterion_code') or ''
             question_text = (mapped.get('question_text') or '').strip()
             placeholder = mapped.get('placeholder') or None
@@ -359,9 +380,22 @@ class TemplateImporter:
         if not raw:
             return QuestionType.LIKERT
         value = raw.strip().lower()
-        if value in {'likert', 'scale'}:
+        likert_aliases = {'likert', 'scale', 'rating', 'score'}
+        open_aliases = {
+            'open',
+            'open_ended',
+            'open-ended',
+            'text',
+            'text response',
+            'free text',
+            'free-text',
+            'essay',
+            'comment',
+            'comments',
+        }
+        if value in likert_aliases:
             return QuestionType.LIKERT
-        if value in {'open', 'open_ended', 'open-ended', 'text'}:
+        if value in open_aliases:
             return QuestionType.OPEN_ENDED
         warnings.append(f'Unknown question type "{raw}". Defaulted to likert.')
         return QuestionType.LIKERT
@@ -383,6 +417,27 @@ class TemplateImporter:
         if normalized in {'false', '0', 'no', 'n'}:
             return False
         return default
+
+    def _resolve_header_key(self, header: str, column_mapping: dict[str, str]) -> str | None:
+        normalized = str(header).strip().lower()
+        mapped = column_mapping.get(normalized, normalized)
+        if mapped in CANONICAL_COLUMNS:
+            return mapped
+        synonym = HEADER_SYNONYMS.get(mapped)
+        if synonym in CANONICAL_COLUMNS:
+            return synonym
+        return None
+
+    def _should_skip_metadata_line(self, text: str) -> bool:
+        normalized = text.strip().lower()
+        prefixes = (
+            'intended evaluator:',
+            'likert scale range',
+            'likert scale range/scale used',
+            'likert scale:',
+            'likert scale',
+        )
+        return any(normalized.startswith(prefix) for prefix in prefixes)
 
 
 def parse_column_mapping(raw_mapping: str | None) -> dict[str, str] | None:
