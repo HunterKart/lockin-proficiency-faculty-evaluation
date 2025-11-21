@@ -18,6 +18,7 @@ import {
   useTemplateImportMutations,
 } from '@/hooks/useEvaluationTemplates'
 import { cn } from '@/lib/utils'
+import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -235,16 +236,13 @@ export default function TemplatesPage() {
   ) {
     setExportingTemplateId(template.id)
     try {
-      const blob = await exportMutation.mutateAsync({ templateId: template.id, format })
-      const url = window.URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      const extension = format ?? 'xlsx'
-      link.download = `${template.code || 'template'}.${extension}`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.URL.revokeObjectURL(url)
+      const { blob, filename } = await exportMutation.mutateAsync({
+        templateId: template.id,
+        format,
+        templateName: template.name,
+        templateCode: template.code,
+      })
+      triggerBlobDownload(blob, filename)
     } finally {
       setExportingTemplateId(null)
     }

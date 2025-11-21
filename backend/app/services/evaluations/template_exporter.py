@@ -121,6 +121,9 @@ class TemplateExporter:
         try:
             from docx import Document  # type: ignore
         except ImportError as exc:  # pragma: no cover - dependency missing
+            # DOCX export relies on optional system/extra Python dependencies. Raising a
+            # TemplateExportError here ensures callers can surface a clear “DOCX unavailable”
+            # message and fall back to other formats like CSV/XLSX.
             raise TemplateExportError('DOCX export is unavailable. Contact support.') from exc
         document = Document()
         document.add_heading(template.name, 0)
@@ -160,6 +163,8 @@ class TemplateExporter:
         try:
             from weasyprint import HTML  # type: ignore
         except ImportError as exc:  # pragma: no cover - dependency missing
+            # Similar to DOCX, PDF export depends on optional libraries (WeasyPrint + system
+            # packages). Raising TemplateExportError keeps behaviour consistent for callers.
             raise TemplateExportError('PDF export is unavailable. Contact support.') from exc
         rows = self._build_rows(template)
         html_parts = [

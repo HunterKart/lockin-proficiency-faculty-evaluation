@@ -211,6 +211,28 @@ async def test_download_import_example_returns_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('fmt', ['docx', 'pdf'])
+async def test_download_import_example_handles_doc_and_pdf_formats(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    fmt: str,
+) -> None:
+    await login_admin(api_client, admin_context)
+    response = await api_client.get(
+        '/api/v1/evaluations/templates/import/example',
+        params={'fmt': fmt},
+    )
+    if response.status_code == status.HTTP_200_OK:
+        disposition = response.headers.get('content-disposition', '')
+        assert disposition.endswith(f'.{fmt}"')
+        assert len(response.content) > 0
+    else:
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        payload = response.json()
+        assert payload['error']['code'] == 'TEMPLATE_EXPORT_FORMAT_UNAVAILABLE'
+
+
+@pytest.mark.asyncio
 async def test_import_example_preview_returns_structure(
     api_client: AsyncClient,
     admin_context: AdminContext,
