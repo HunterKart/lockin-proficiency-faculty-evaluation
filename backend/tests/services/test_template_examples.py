@@ -164,9 +164,10 @@ def test_pdf_html_uses_docx_structure_and_spacing() -> None:
     example = factory.build_student_example()
 
     html = exporter._build_pdf_html(example)
-    assert '@page { margin: 1in 0.85in 1in 0.85in; }' in html
-    assert 'h2 { font-size: 14pt; margin: 18pt 0 6pt 0; }' in html
-    assert '<section class="metadata">' in html
+    assert '@page { margin: 1in; }' in html
+    assert 'ul { margin: 0 0 0.10in 0.25in; padding: 0; }' in html
+    assert '#2F5597' in html
+    assert '<h1>Evaluation Template Example</h1>' in html
 
     sequence_markers = [
         'Intended evaluator: Student',

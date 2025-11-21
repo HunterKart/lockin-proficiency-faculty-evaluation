@@ -470,6 +470,47 @@ const defaultTemplateDetails: TemplateDetailStub[] = [
       },
     ],
   },
+  {
+    id: 3,
+    code: 'ARC-001',
+    name: 'Archived Evaluation',
+    status: 'archived',
+    intended_evaluator: 'student',
+    likert_scale: '5_point',
+    version: 1,
+    created_at: new Date(Date.now() - 86400000 * 20).toISOString(),
+    updated_at: new Date(Date.now() - 86400000 * 5).toISOString(),
+    criteria: [{ id: 31, title: 'General', description: null, weight_pct: 100, order_index: 0 }],
+    questions: [
+      {
+        id: 301,
+        criterion_id: 31,
+        type: 'likert',
+        prompt: 'Provides timely updates',
+        placeholder: null,
+        is_required: true,
+        order_index: 0,
+      },
+      {
+        id: 302,
+        criterion_id: 31,
+        type: 'likert',
+        prompt: 'Shares useful resources',
+        placeholder: null,
+        is_required: true,
+        order_index: 1,
+      },
+      {
+        id: 303,
+        criterion_id: null,
+        type: 'open_ended',
+        prompt: 'Share suggestions for this course',
+        placeholder: 'Optional comments',
+        is_required: false,
+        order_index: 2,
+      },
+    ],
+  },
 ]
 
 type EvaluationState = {
@@ -528,7 +569,7 @@ const defaultEvaluationState: EvaluationState = {
       overall_score: 4.45,
     },
   ],
-  nextTemplateId: 3,
+  nextTemplateId: 4,
   nextCriterionId: 1000,
   nextQuestionId: 2000,
   nextPeriodId: 100,
@@ -804,6 +845,23 @@ export function getEvaluationHandlers(): HttpHandler[] {
         return template
       })
       return HttpResponse.json({ archived: archivedIds, failed }, { status: 200 })
+    }),
+    http.post(`${API_BASE_URL}/evaluations/templates/unarchive/batch`, async ({ request }) => {
+      const payload = (await request.json()) as { template_ids: number[] }
+      const unarchived: number[] = []
+      const failed: { id: number; reason: string }[] = []
+      evaluationState.templates = evaluationState.templates.map((template) => {
+        if (!payload.template_ids.includes(template.id)) {
+          return template
+        }
+        if (template.status !== 'archived') {
+          failed.push({ id: template.id, reason: 'Template is not archived.' })
+          return template
+        }
+        unarchived.push(template.id)
+        return { ...template, status: 'draft', updated_at: new Date().toISOString() }
+      })
+      return HttpResponse.json({ unarchived, failed }, { status: 200 })
     }),
     http.delete(
       `${API_BASE_URL}/evaluations/templates/:templateId`,

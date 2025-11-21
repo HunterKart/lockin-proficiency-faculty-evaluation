@@ -14,6 +14,7 @@ import {
   fetchTemplateExamplePreview,
   exportTemplatesBatch,
   archiveTemplatesBatch,
+  unarchiveTemplatesBatch,
   importTemplateMetadata,
 } from '@/api/evaluations/templates'
 import type {
@@ -107,11 +108,20 @@ export function useTemplateBatchMutations() {
     },
   })
 
+  const unarchiveBatchMutation = useMutation({
+    mutationFn: unarchiveTemplatesBatch,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+    },
+  })
+
   return {
     exportBatch: exportBatchMutation.mutateAsync,
     archiveBatch: archiveBatchMutation.mutateAsync,
+    unarchiveBatch: unarchiveBatchMutation.mutateAsync,
     isBatchExporting: exportBatchMutation.isPending,
     isBatchArchiving: archiveBatchMutation.isPending,
+    isBatchUnarchiving: unarchiveBatchMutation.isPending,
   }
 }
 

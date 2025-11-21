@@ -32,11 +32,13 @@ from app.schemas.evaluations.templates import (
     TemplateImportPreviewResponse,
     TemplatePage,
     TemplateRead,
-    TemplatesBatchArchiveRequest,
-    TemplatesBatchArchiveResponse,
     TemplatesBatchArchivePhraseRequest,
     TemplatesBatchArchivePhraseResponse,
+    TemplatesBatchArchiveRequest,
+    TemplatesBatchArchiveResponse,
     TemplatesBatchExportRequest,
+    TemplatesBatchUnarchiveRequest,
+    TemplatesBatchUnarchiveResponse,
     TemplateSummary,
     TemplateUpdateRequest,
 )
@@ -696,3 +698,37 @@ async def unarchive_template(
             request_id=request_id,
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post('/unarchive/batch', response_model=TemplatesBatchUnarchiveResponse)
+async def unarchive_templates_batch(
+    request: Request,
+    user: SessionUser,
+    payload: TemplatesBatchUnarchiveRequest,
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+) -> TemplatesBatchUnarchiveResponse | Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        result = await service.unarchive_templates_batch(
+            university_id=user.university_id,
+            user_id=user.id,
+            payload=payload,
+        )
+    except TemplateNotFoundError:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='TEMPLATE_NOT_FOUND',
+            message='Template not found.',
+            request_id=request_id,
+        )
+    except TemplateValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code='TEMPLATE_VALIDATION_ERROR',
+            message=str(exc),
+            request_id=request_id,
+        )
+    return result

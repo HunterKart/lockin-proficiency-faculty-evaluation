@@ -318,6 +318,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [importFile, setImportFile] = useState<File | null>(null)
     const [columnMapping, setColumnMapping] = useState<Record<string, string>>({})
     const [importWarnings, setImportWarnings] = useState<string[]>([])
+    const [structuralWarnings, setStructuralWarnings] = useState<string[]>([])
+    const [importWarningDialogOpen, setImportWarningDialogOpen] = useState(false)
+    const [hasPendingStructuralWarnings, setHasPendingStructuralWarnings] = useState(false)
     const [hasGeneratedPreview, setHasGeneratedPreview] = useState(false)
     const [acknowledgeWarnings, setAcknowledgeWarnings] = useState(false)
     const [importError, setImportError] = useState<string | null>(null)
@@ -566,6 +569,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const markPreviewStale = useCallback(() => {
       setHasGeneratedPreview(false)
       setImportWarnings([])
+      setStructuralWarnings([])
+      setImportWarningDialogOpen(false)
+      setHasPendingStructuralWarnings(false)
       setAcknowledgeWarnings(false)
     }, [])
 
@@ -860,15 +866,20 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         const resolvedName = preview.suggested_name ?? name.trim()
         const nextIntendedEvaluator = preview.detected_intended_evaluator ?? intendedEvaluator
         const nextLikertScale = preview.detected_likert_scale ?? likertScale
+        const structuralWarningsFromPreview = preview.structural_warnings ?? []
+        const hasStructuralWarnings = structuralWarningsFromPreview.length > 0
         setIntendedEvaluator(nextIntendedEvaluator)
         setLikertScale(nextLikertScale)
         setName(resolvedName)
         setCriteria(mappedCriteria)
         setQuestions(mappedQuestions)
         setImportWarnings(preview.warnings ?? [])
+        setStructuralWarnings(structuralWarningsFromPreview)
         setHasGeneratedPreview(true)
+        setHasPendingStructuralWarnings(hasStructuralWarnings)
+        setImportWarningDialogOpen(hasStructuralWarnings)
         setAcknowledgeWarnings(false)
-        setStepIndex(1)
+        setStepIndex(hasStructuralWarnings ? 0 : 1)
         baselineSnapshotRef.current = serializeWizardState({
           name: resolvedName,
           intendedEvaluator: nextIntendedEvaluator,
@@ -889,6 +900,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       } finally {
         setIsPreviewing(false)
       }
+    }
+
+    function handleStructuralWarningsContinue() {
+      setImportWarningDialogOpen(false)
+      setHasPendingStructuralWarnings(false)
+      setStepIndex(1)
     }
 
     function goToNextStep() {
@@ -926,7 +943,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const combinedCriteriaErrors = [...serverCriteriaErrors, ...criteriaStepErrors]
 
     const canProceedFromDetails = Boolean(name.trim())
-    const canProceedFromFirstStep = isImportMode ? hasGeneratedPreview : canProceedFromDetails
+    const canProceedFromFirstStep = isImportMode
+      ? hasGeneratedPreview && !hasPendingStructuralWarnings
+      : canProceedFromDetails
     const canProceedFromCriteria = criteriaStepErrors.length === 0
     const hasDanglingLikertRefs = questions.some(
       (question) =>
@@ -2171,6 +2190,47 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 Download the sample file to review the recommended format.
               </p>
             )}
+          </DialogContent>
+        </Dialog>
+        <Dialog
+          open={importWarningDialogOpen}
+          onOpenChange={(open) => {
+            if (!open) {
+              setImportWarningDialogOpen(false)
+            }
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Import warnings detected</DialogTitle>
+              <DialogDescription>
+                We grouped parts of your file to keep the preview usable. Review these warnings
+                before editing criteria and questions.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                {structuralWarnings.map((warning) => (
+                  <li key={`structural-${warning}`}>{warning}</li>
+                ))}
+              </ul>
+              <p className="text-xs text-muted-foreground">
+                Choose Continue to inspect the parsed preview, or Cancel to adjust your file and run
+                the import again.
+              </p>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setImportWarningDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="button" onClick={handleStructuralWarningsContinue}>
+                Continue to preview
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
         <Dialog open={unsavedPromptOpen} onOpenChange={setUnsavedPromptOpen}>

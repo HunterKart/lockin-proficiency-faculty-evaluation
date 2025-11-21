@@ -37,6 +37,31 @@ async def test_importer_accepts_human_headers_without_mapping() -> None:
 
 
 @pytest.mark.asyncio
+async def test_importer_accepts_additional_header_synonyms() -> None:
+    csv_payload = (
+        b'section,score,questionnaire_item\n'
+        b'Instruction Clarity,40,Explains clearly\n'
+        b'Engagement,60,Encourages participation\n'
+    )
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='synonyms.csv', file=io.BytesIO(csv_payload))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    titles = {c.title for c in preview.criteria}
+    assert titles == {'Instruction Clarity', 'Engagement'}
+    prompts = {q.prompt for q in preview.questions}
+    assert 'Explains clearly' in prompts
+    assert 'Encourages participation' in prompts
+    assert preview.structural_warnings == []
+
+
+@pytest.mark.asyncio
 async def test_importer_reads_csv_metadata_block() -> None:
     csv_payload = (
         b'metadata_key,metadata_value\n'
@@ -171,7 +196,7 @@ async def test_importer_groups_unlabeled_likert_into_general() -> None:
     titles = {c.title for c in preview.criteria}
     assert 'Instruction Clarity' in titles
     assert 'General' in titles
-    assert any('criterion name' in warning.lower() for warning in preview.warnings)
+    assert any('grouped under "General"' in warning for warning in preview.structural_warnings)
 
 
 @pytest.mark.asyncio
@@ -207,6 +232,42 @@ async def test_importer_parses_docx_sections_and_types() -> None:
     assert len(likert_questions) == 9
     assert len(open_questions) == 2
     assert all(not question.is_required for question in open_questions)
+
+
+@pytest.mark.asyncio
+async def test_importer_handles_colon_headings_and_numbered_lists() -> None:
+    try:
+        from docx import Document  # type: ignore
+    except ImportError:  # pragma: no cover - dependency missing
+        pytest.skip('python-docx dependency is unavailable.')
+
+    doc = Document()
+    doc.add_paragraph('Instruction Clarity:')
+    doc.add_paragraph('1. Explains objectives clearly.')
+    doc.add_paragraph('2) Provides updated slides.')
+    doc.add_paragraph('Engagement (35%)')
+    doc.add_paragraph('a) Encourages participation.')
+    doc.add_paragraph('Open-ended questions:')
+    doc.add_paragraph('1) Share detailed feedback.')
+    buffer = io.BytesIO()
+    doc.save(buffer)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='colon-headings.docx', file=io.BytesIO(buffer.getvalue()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    titles = {c.title for c in preview.criteria}
+    assert {'Instruction Clarity', 'Engagement'} <= titles
+    likert_prompts = [q.prompt for q in preview.questions if q.type == QuestionType.LIKERT]
+    assert likert_prompts[0] == 'Explains objectives clearly.'
+    assert any(q.type == QuestionType.OPEN_ENDED for q in preview.questions)
+    assert preview.structural_warnings == []
 
 
 @pytest.mark.asyncio
@@ -263,4 +324,4 @@ async def test_docx_without_headings_creates_general_warning() -> None:
 
     titles = {c.title for c in preview.criteria}
     assert titles == {'General'}
-    assert any('grouped under "General"' in warning for warning in preview.warnings)
+    assert any('grouped under "General"' in warning for warning in preview.structural_warnings)

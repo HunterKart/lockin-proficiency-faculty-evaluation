@@ -89,6 +89,7 @@ export type TemplateImportPreview = {
   criteria: TemplateCriterionInput[]
   questions: TemplateQuestionInput[]
   warnings: string[]
+  structural_warnings?: string[]
   suggested_name?: string | null
   detected_intended_evaluator?: IntendedEvaluator | null
   detected_likert_scale?: LikertScale | null
@@ -121,6 +122,11 @@ export type TemplateExampleDownloadResult = {
 
 export type TemplateBatchArchiveResponse = {
   archived: number[]
+  failed: { id: number; reason: string }[]
+}
+
+export type TemplateBatchUnarchiveResponse = {
+  unarchived: number[]
   failed: { id: number; reason: string }[]
 }
 
@@ -294,6 +300,16 @@ export async function fetchBatchArchivePhrase(templateIds: number[]): Promise<st
     { template_ids: templateIds },
   )
   return response.data.phrase
+}
+
+export async function unarchiveTemplatesBatch(params: {
+  template_ids: number[]
+}): Promise<TemplateBatchUnarchiveResponse> {
+  const response = await apiClient.post<TemplateBatchUnarchiveResponse>(
+    '/api/v1/evaluations/templates/unarchive/batch',
+    params,
+  )
+  return response.data
 }
 
 function sanitizeFilenameComponent(value?: string | null): string | null {
