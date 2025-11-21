@@ -28,6 +28,7 @@ from app.schemas.evaluations.templates import (
     TemplateAssignedCounts,
     TemplateCreateRequest,
     TemplateImportConfirmRequest,
+    TemplateImportMetadataResponse,
     TemplateImportPreviewResponse,
     TemplatePage,
     TemplateRead,
@@ -256,6 +257,44 @@ async def import_template_preview(
             request_id=request_id,
         )
     return TemplateImportPreviewResponse(data=preview)
+
+
+@router.post('/import/metadata', response_model=TemplateImportMetadataResponse)
+async def import_template_metadata(
+    request: Request,
+    user: SessionUser,
+    file: Annotated[UploadFile, File(...)],
+    importer: TemplateImporter = Depends(get_template_importer),  # noqa: B008
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+) -> TemplateImportMetadataResponse | Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        metadata = await importer.extract_metadata(file=file)
+    except TemplateImportUnsupportedType as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='IMPORT_UNSUPPORTED_TYPE',
+            message=str(exc),
+            request_id=request_id,
+        )
+    except TemplateImportSizeError as exc:
+        return error_response(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            code='IMPORT_SIZE_EXCEEDED',
+            message=str(exc),
+            request_id=request_id,
+        )
+    except TemplateImportParseError as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='IMPORT_PARSE_ERROR',
+            message=str(exc),
+            request_id=request_id,
+        )
+    return TemplateImportMetadataResponse(data=metadata)
 
 
 @router.get('/import/example')

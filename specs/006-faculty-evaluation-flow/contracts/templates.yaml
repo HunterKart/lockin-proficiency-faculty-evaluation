@@ -185,6 +185,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/evaluations/templates/import/metadata:
+    post:
+      summary: Extract template metadata (name/evaluator/likert) from an uploaded file
+      tags: [Evaluation Templates]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Same accepted formats as the preview endpoint.
+      responses:
+        "200":
+          description: Metadata hints that can prefill the Details step.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateImportMetadataResponse"
+        "400":
+          description: Unsupported type or parse error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: File exceeds allowed size.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/evaluations/templates/import/confirm:
     post:
       summary: Confirm an imported template preview and persist as draft or active
@@ -501,6 +536,40 @@ components:
         suggested_name:
           type: string
           nullable: true
+        detected_intended_evaluator:
+          type: string
+          nullable: true
+          description: |
+            Hint derived from file metadata. UI should treat this as a suggested default and still allow manual overrides.
+          enum: [student, department_head, shared]
+        detected_likert_scale:
+          type: string
+          nullable: true
+          enum: [4_point, 5_point, 7_point]
+    TemplateImportMetadataResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/TemplateImportMetadata"
+    TemplateImportMetadata:
+      type: object
+      properties:
+        suggested_name:
+          type: string
+          nullable: true
+        detected_intended_evaluator:
+          type: string
+          nullable: true
+          enum: [student, department_head, shared]
+        detected_likert_scale:
+          type: string
+          nullable: true
+          enum: [4_point, 5_point, 7_point]
+        warnings:
+          type: array
+          items:
+            type: string
     ErrorResponse:
       type: object
       required: [error, requestId]

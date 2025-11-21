@@ -13,12 +13,25 @@ class TemplateImportPreviewData(BaseModel):
     questions: list[TemplateQuestionInput] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     suggested_name: str | None = None
+    detected_intended_evaluator: IntendedEvaluator | None = None
+    detected_likert_scale: LikertScale | None = None
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
 
 class TemplateImportPreviewResponse(BaseModel):
     data: TemplateImportPreviewData
+
+
+class TemplateImportMetadata(BaseModel):
+    suggested_name: str | None = None
+    detected_intended_evaluator: IntendedEvaluator | None = None
+    detected_likert_scale: LikertScale | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class TemplateImportMetadataResponse(BaseModel):
+    data: TemplateImportMetadata
 
 
 class TemplateImportConfirmRequest(BaseModel):

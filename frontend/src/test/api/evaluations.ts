@@ -626,8 +626,22 @@ export function getEvaluationHandlers(): HttpHandler[] {
           ],
           warnings: ['Weights normalized to 100%.'],
           suggested_name: suggestedName || 'Imported Template',
+          detected_intended_evaluator: 'student',
+          detected_likert_scale: '5_point',
         },
         requestId: 'mock-import-preview',
+      })
+    }),
+    http.post(`${API_BASE_URL}/evaluations/templates/import/metadata`, async ({ request }) => {
+      const formData = await request.formData()
+      const filename = (formData.get('file') as File | null)?.name ?? 'template'
+      return HttpResponse.json({
+        data: {
+          suggested_name: filename.replace(/\.[^.]+$/, ''),
+          detected_intended_evaluator: 'student',
+          detected_likert_scale: '5_point',
+          warnings: [],
+        },
       })
     }),
     http.post(`${API_BASE_URL}/evaluations/templates/import/confirm`, async ({ request }) => {
