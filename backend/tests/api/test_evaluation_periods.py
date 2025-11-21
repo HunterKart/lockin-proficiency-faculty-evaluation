@@ -97,8 +97,9 @@ async def test_create_period_requires_modality(
     }
     response = await api_client.post('/api/v1/evaluations/periods', json=payload)
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-    detail = response.json()['detail']
-    assert any(item['loc'][-1] == 'modality_id' for item in detail)
+    body = response.json()
+    errors = body['error']['meta']['errors']
+    assert any(item['loc'][-1] == 'modality_id' for item in errors)
 
 
 @pytest.mark.asyncio

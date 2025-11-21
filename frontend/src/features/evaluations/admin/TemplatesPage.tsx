@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useRouterState } from '@tanstack/react-router'
+import { MoreVertical } from 'lucide-react'
 
 import type {
   TemplateStatusFilter,
@@ -9,6 +10,15 @@ import type {
 } from '@/api/evaluations/templates'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { TemplatePreviewAndArchive } from '@/features/evaluations/admin/TemplatePreviewAndArchive'
 import TemplateWizardPage from '@/features/evaluations/admin/TemplateWizardPage'
 import {
@@ -23,6 +33,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { TemplateExportFormat } from '@/api/evaluations/templates'
@@ -34,6 +46,7 @@ const STATUS_TABS: { label: string; value: TemplateStatusFilter }[] = [
   { label: 'Assigned', value: 'assigned' },
   { label: 'Archived', value: 'archived' },
 ]
+const EXPORT_FORMATS: readonly TemplateExportFormat[] = ['xlsx', 'csv', 'docx', 'pdf']
 
 type TemplateFiltersSearch = {
   view?: string
@@ -85,6 +98,9 @@ export default function TemplatesPage() {
   const [unarchiveTemplateId, setUnarchiveTemplateId] = useState<number | null>(null)
   const [exportingTemplateId, setExportingTemplateId] = useState<number | null>(null)
   const [lastSubmittedTemplate, setLastSubmittedTemplate] = useState<TemplateDetail | null>(null)
+  const [selectedTemplateIds, setSelectedTemplateIds] = useState<number[]>([])
+  const [bulkArchiveOpen, setBulkArchiveOpen] = useState(false)
+  const [bulkArchiveInput, setBulkArchiveInput] = useState('')
 
   const queryParams = useMemo(
     () => ({ status: statusFilter, search: searchTerm.trim() || undefined }),
@@ -100,6 +116,10 @@ export default function TemplatesPage() {
     isSaving,
     isArchiving,
     isUnarchiving,
+    exportBatch,
+    archiveBatch,
+    isBatchExporting,
+    isBatchArchiving,
   } = useEvaluationTemplates(queryParams)
   const importMutations = useTemplateImportMutations()
   const exportMutation = useTemplateExportMutation()
@@ -107,8 +127,22 @@ export default function TemplatesPage() {
   const archiveDetail = useTemplateDetail(isWizard ? null : archiveTemplateId)
   const unarchiveDetail = useTemplateDetail(isWizard ? null : unarchiveTemplateId)
 
-  const templates = templatesQuery.data?.data ?? []
+  const templateData = templatesQuery.data?.data
+  const templates = useMemo(() => templateData ?? [], [templateData])
   const [searchInput, setSearchInput] = useState(searchTerm)
+  const visibleTemplateIds = useMemo(() => templates.map((template) => template.id), [templates])
+  useEffect(() => {
+    setSelectedTemplateIds((prev) => prev.filter((id) => visibleTemplateIds.includes(id)))
+  }, [visibleTemplateIds])
+  const hasSelection = selectedTemplateIds.length > 0
+  const bulkArchivePhrase =
+    selectedTemplateIds.length > 0 ? `ARCHIVE ${selectedTemplateIds.length} TEMPLATES` : ''
+  useEffect(() => {
+    if (!hasSelection && bulkArchiveOpen) {
+      setBulkArchiveOpen(false)
+      setBulkArchiveInput('')
+    }
+  }, [hasSelection, bulkArchiveOpen])
 
   useEffect(() => {
     setSearchInput(searchTerm)
@@ -167,6 +201,28 @@ export default function TemplatesPage() {
     }, 300)
     return () => window.clearTimeout(timer)
   }, [searchInput, searchTerm, handleSearchChange])
+
+  const allVisibleSelected =
+    visibleTemplateIds.length > 0 &&
+    visibleTemplateIds.every((id) => selectedTemplateIds.includes(id))
+  const someVisibleSelected =
+    visibleTemplateIds.some((id) => selectedTemplateIds.includes(id)) && !allVisibleSelected
+
+  const toggleSelectAllVisible = (checked: boolean) => {
+    if (checked) {
+      setSelectedTemplateIds((prev) => Array.from(new Set([...prev, ...visibleTemplateIds])))
+    } else {
+      setSelectedTemplateIds((prev) => prev.filter((id) => !visibleTemplateIds.includes(id)))
+    }
+  }
+
+  const toggleSelectOne = (templateId: number, checked: boolean) => {
+    if (checked) {
+      setSelectedTemplateIds((prev) => (prev.includes(templateId) ? prev : [...prev, templateId]))
+    } else {
+      setSelectedTemplateIds((prev) => prev.filter((id) => id !== templateId))
+    }
+  }
 
   function openCreateWizard() {
     setSearch((prev) => ({
@@ -248,6 +304,15 @@ export default function TemplatesPage() {
     }
   }
 
+  async function handleBulkExport(format: TemplateExportFormat) {
+    if (!hasSelection) return
+    const { blob, filename } = await exportBatch({
+      template_ids: selectedTemplateIds,
+      format,
+    })
+    triggerBlobDownload(blob, filename)
+  }
+
   function handleWizardCancel() {
     setLastSubmittedTemplate(null)
     closeWizard(true)
@@ -256,6 +321,17 @@ export default function TemplatesPage() {
   async function handleArchiveConfirm(templateId: number, phrase: string) {
     await archiveTemplate({ templateId, confirmationPhrase: phrase })
     setArchiveTemplateId(null)
+  }
+
+  async function handleBulkArchiveConfirm() {
+    if (!hasSelection || !bulkArchivePhrase) return
+    const result = await archiveBatch({
+      template_ids: selectedTemplateIds,
+      confirmation_phrase: bulkArchivePhrase,
+    })
+    setSelectedTemplateIds((prev) => prev.filter((id) => !result.archived.includes(id)))
+    setBulkArchiveInput('')
+    setBulkArchiveOpen(false)
   }
 
   async function handleUnarchiveConfirm(templateId: number) {
@@ -334,6 +410,43 @@ export default function TemplatesPage() {
           </button>
         ))}
       </div>
+
+      {hasSelection ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/50 px-4 py-3">
+          <p className="text-sm font-medium">
+            Selected {selectedTemplateIds.length} template
+            {selectedTemplateIds.length === 1 ? '' : 's'}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="secondary" size="sm" disabled={isBatchExporting}>
+                  {isBatchExporting ? 'Exporting…' : 'Bulk export'}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {EXPORT_FORMATS.map((fmt) => (
+                  <DropdownMenuItem
+                    key={fmt}
+                    onClick={() => handleBulkExport(fmt)}
+                    disabled={isBatchExporting}
+                  >
+                    Export as {fmt.toUpperCase()}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={isBatchArchiving}
+              onClick={() => setBulkArchiveOpen(true)}
+            >
+              {isBatchArchiving ? 'Archiving…' : 'Bulk archive'}
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="rounded-2xl border">
         {templatesQuery.isLoading ? (
@@ -419,16 +532,36 @@ export default function TemplatesPage() {
             <table className="hidden w-full table-fixed sm:table">
               <thead>
                 <tr className="border-b text-left text-sm font-semibold">
+                  <th className="w-12 px-4 py-3 font-semibold">
+                    <Checkbox
+                      aria-label="Select all templates"
+                      checked={allVisibleSelected}
+                      ref={(input) => {
+                        if (input) {
+                          input.indeterminate = someVisibleSelected
+                        }
+                      }}
+                      onChange={(event) => toggleSelectAllVisible(event.target.checked)}
+                      disabled={templates.length === 0}
+                    />
+                  </th>
                   <th className="px-6 py-3 font-semibold">Name</th>
                   <th className="px-6 py-3 font-semibold">Intended</th>
                   <th className="px-6 py-3 font-semibold">Status</th>
                   <th className="px-6 py-3 font-semibold">Updated</th>
-                  <th className="px-6 py-3 font-semibold">Actions</th>
+                  <th className="w-64 px-6 py-3 text-left font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {templates.map((template) => (
                   <tr key={`desktop-${template.id}`} className="border-b text-sm">
+                    <td className="px-4 py-4 align-middle">
+                      <Checkbox
+                        aria-label={`Select ${template.name}`}
+                        checked={selectedTemplateIds.includes(template.id)}
+                        onChange={(event) => toggleSelectOne(template.id, event.target.checked)}
+                      />
+                    </td>
                     <td className="px-6 py-4 align-top">
                       <p className="font-medium">{template.name}</p>
                       <p className="text-xs text-muted-foreground">Code {template.code}</p>
@@ -449,8 +582,8 @@ export default function TemplatesPage() {
                     <td className="px-6 py-4 align-middle text-xs text-muted-foreground">
                       {new Date(template.updated_at).toLocaleDateString()}
                     </td>
-                    <td className="px-6 py-4 align-middle">
-                      <div className="flex flex-wrap items-center gap-2">
+                    <td className="w-64 px-6 py-4 align-middle">
+                      <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2">
                         <Button
                           variant="ghost"
                           size="sm"
@@ -468,51 +601,20 @@ export default function TemplatesPage() {
                           </Button>
                         ) : (
                           <>
-                            <div className="flex items-center gap-2">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => openEditWizard(template.id)}
-                              >
-                                Edit
-                              </Button>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={
-                                      exportingTemplateId === template.id ||
-                                      exportMutation.isPending
-                                    }
-                                  >
-                                    {exportingTemplateId === template.id ? 'Exporting…' : 'Export'}
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  {(['xlsx', 'csv', 'docx', 'pdf'] as const).map((fmt) => (
-                                    <DropdownMenuItem
-                                      key={fmt}
-                                      onClick={() => handleExport(template, fmt)}
-                                      disabled={
-                                        exportingTemplateId === template.id ||
-                                        exportMutation.isPending
-                                      }
-                                    >
-                                      Export as {fmt.toUpperCase()}
-                                    </DropdownMenuItem>
-                                  ))}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="text-destructive"
-                              onClick={() => setArchiveTemplateId(template.id)}
+                              onClick={() => openEditWizard(template.id)}
                             >
-                              Archive
+                              Edit
                             </Button>
+                            <RowActionsMenu
+                              template={template}
+                              onExport={handleExport}
+                              onArchive={() => setArchiveTemplateId(template.id)}
+                              exportingTemplateId={exportingTemplateId}
+                              isMutatingExport={exportMutation.isPending}
+                            />
                           </>
                         )}
                       </div>
@@ -541,6 +643,111 @@ export default function TemplatesPage() {
         onExportTemplate={(template) => handleExport(template)}
         isExporting={exportMutation.isPending || exportingTemplateId === previewTemplateId}
       />
+      <Dialog
+        open={bulkArchiveOpen}
+        onOpenChange={(open) => {
+          setBulkArchiveOpen(open)
+          if (!open) {
+            setBulkArchiveInput('')
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Archive selected templates</DialogTitle>
+            <DialogDescription>
+              Type <span className="font-semibold text-foreground">{bulkArchivePhrase}</span> to
+              confirm archiving {selectedTemplateIds.length} template
+              {selectedTemplateIds.length === 1 ? '' : 's'}. Assigned templates will be skipped.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Input
+              value={bulkArchiveInput}
+              onChange={(event) => setBulkArchiveInput(event.target.value)}
+              placeholder={bulkArchivePhrase}
+              autoFocus
+            />
+            <p className="text-xs text-muted-foreground">
+              Archives are soft-deleted for a limited time before permanent removal.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setBulkArchiveOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleBulkArchiveConfirm}
+              disabled={
+                !hasSelection || bulkArchiveInput.trim() !== bulkArchivePhrase || isBatchArchiving
+              }
+            >
+              {isBatchArchiving ? 'Archiving…' : 'Archive selected'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
+  )
+}
+
+type RowActionsMenuProps = {
+  template: TemplateSummary
+  exportingTemplateId: number | null
+  isMutatingExport: boolean
+  onExport: (template: TemplateSummary, format: TemplateExportFormat) => void | Promise<void>
+  onArchive: () => void
+}
+
+function RowActionsMenu({
+  template,
+  exportingTemplateId,
+  isMutatingExport,
+  onExport,
+  onArchive,
+}: RowActionsMenuProps) {
+  const isExportingThisTemplate = exportingTemplateId === template.id
+  const disableExport = isMutatingExport || isExportingThisTemplate
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative size-8"
+          aria-label={`More actions for ${template.name}`}
+          aria-busy={disableExport}
+        >
+          <MoreVertical className="size-4" aria-hidden="true" />
+          {isExportingThisTemplate ? (
+            <span
+              aria-hidden="true"
+              className="bg-primary absolute -right-0.5 -top-0.5 size-2 rounded-full animate-pulse"
+            />
+          ) : null}
+          <span className="sr-only">
+            {disableExport ? 'Processing template actions' : 'Open more template actions'}
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>More actions</DropdownMenuLabel>
+        {EXPORT_FORMATS.map((fmt) => (
+          <DropdownMenuItem
+            key={fmt}
+            onClick={() => onExport(template, fmt)}
+            disabled={disableExport}
+          >
+            Export as {fmt.toUpperCase()}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onClick={onArchive}>
+          Archive
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
