@@ -1,6 +1,21 @@
 # Evaluation Templates — Import/Export Plan and Related Hardening Tasks
 
-This document is the implementation-ready plan for adding import/export capabilities to the evaluation templates feature and for addressing related hardening gaps discovered while reviewing the evaluation assignment window and term metadata plan. It focuses on enabling admins to generate templates from existing forms (Excel/CSV/Docx/PDF), export templates back to those formats, and safely preview/edit imported structures before saving. No code or database changes should occur until this plan is explicitly approved.
+This document is the implementation-ready plan for adding import/export capabilities to the evaluation templates feature and for addressing related hardening gaps discovered while reviewing the evaluation assignment window and term metadata plan. It focuses on enabling admins to generate templates from existing forms (Excel/CSV/Docx/PDF), export templates back to those formats, and safely preview/edit imported structures before saving.
+
+Cluster relationship and completion:
+
+- This plan is supported by four dedicated cluster plans:
+  - Cluster 1 — DOCX/PDF import hardening: `docs/feature-specs-temp/plans/plan-evaluation-cluster-1-docx-pdf-import-hardening-and-warnings.md`
+  - Cluster 2 — Export & round-trip import consistency: `docs/feature-specs-temp/plans/plan-evaluation-cluster-2-template-export-roundtrip-consistency.md`
+  - Cluster 3 — DOCX/PDF parity and formatting: `docs/feature-specs-temp/plans/plan-evaluation-cluster-3-docx-pdf-parity-and-formatting.md`
+  - Cluster 4 — Evaluation assignment reuse, scheduling, and versioning: `docs/feature-specs-temp/plans/plan-evaluation-cluster-4-assignment-reuse-scheduling-and-versioning.md`
+- When implementing work related to these areas, treat the corresponding cluster plan as the primary source of truth for behavior, constraints, and acceptance criteria. This document provides the overarching context.
+- As each cluster is fully implemented:
+  - Update the relevant cluster plan by toggling its checklist items to `[x]` and, optionally, add a short dated note under that plan.
+  - Update this document (e.g., in a short status subsection or checklist) to reflect that the cluster is complete.
+- Once all four clusters are complete and their acceptance criteria are met, this plan (`plan-evaluation-template-imports.md`) can be marked as fully complete for the evaluation templates import/export and assignment hardening scope.
+
+No code or database changes should occur until this plan and the relevant cluster plan(s) are explicitly approved.
 
 References (current implementation)
 

@@ -1,0 +1,17 @@
+metadata_key,metadata_value
+template_name,Evaluation Template Example
+intended_evaluator,Student
+likert_scale,5-Point
+
+criterion,weight,question,question_type,is_required,placeholder,order_index
+Instruction Clarity,40.0,Explains the course objectives clearly.,likert,True,,0
+Instruction Clarity,40.0,Provides organized lesson plans or slides.,likert,True,,1
+Instruction Clarity,40.0,Connects lessons to real-world examples.,likert,True,,2
+Engagement,35.0,Encourages participation and discussion.,likert,True,,3
+Engagement,35.0,Uses activities that keep me focused during class.,likert,True,,4
+Engagement,35.0,Provides timely updates on class announcements.,likert,True,,5
+Student Support,25.0,Offers consultation or help outside class hours.,likert,True,,6
+Student Support,25.0,Gives constructive feedback on my progress.,likert,True,,7
+Student Support,25.0,Responds promptly to questions or concerns.,likert,True,,8
+,,What teaching practices worked best for you?,open_ended,False,Share specific examples of strengths.,9
+,,How can this instructor improve future classes?,open_ended,False,Provide actionable suggestions.,10

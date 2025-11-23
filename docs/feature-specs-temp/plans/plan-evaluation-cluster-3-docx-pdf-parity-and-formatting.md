@@ -1,0 +1,361 @@
+# Evaluation Templates — DOCX/PDF Parity and Canonical Formatting Plan
+
+Cluster: **3 of 4** (PDF vs DOCX parity and formatting).
+
+This document is the implementation-ready plan for achieving true visual parity and canonical formatting across all DOCX and PDF outputs for evaluation templates. It covers both downloadable sample templates from the Template Wizard and exports of real templates via the export endpoint. It refines behavior defined in:
+
+- `docs/feature-specs-temp/plans/plan-evaluation-template-imports.md`
+- `docs/feature-specs-temp/plans/plan-evaluation-cluster-4-assignment-reuse-scheduling-and-versioning.md`
+- `specs/006-faculty-evaluation-flow/spec.md`
+- `specs/006-faculty-evaluation-flow/data-model.md`
+
+No code changes should occur until this plan is explicitly approved.
+
+## References (current implementation)
+
+- Template Wizard (import/export UI and sample downloads):
+  - `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+  - `frontend/src/features/evaluations/admin/TemplateWizardPage.tsx`
+- Templates list / preview (export buttons and links to samples):
+  - `frontend/src/features/evaluations/admin/TemplatesPage.tsx`
+  - `frontend/src/features/evaluations/admin/TemplatePreviewAndArchive.tsx`
+- Template export implementation (DOCX/PDF generation and style helpers):
+  - `backend/app/services/evaluations/template_exporter.py`
+  - `backend/app/api/v1/endpoints/evaluations_templates.py`
+- Template import (DOCX/PDF parsing heuristics — for parity with samples):
+  - `backend/app/services/evaluations/template_importer.py`
+  - `backend/tests/api/test_evaluation_templates.py`
+- Specs and contracts:
+  - `specs/006-faculty-evaluation-flow/spec.md`
+  - `specs/006-faculty-evaluation-flow/contracts/templates.yaml`
+- QA artefacts (for manual comparison and regression screenshots):
+  - `temp/manual-qa/docx-parity-2025-11-23.png`
+  - `temp/manual-qa/pdf-parity-2025-11-23.png`
+  - Example export set:
+    - `temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.docx`
+    - `temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.pdf`
+
+## Scope
+
+In scope:
+
+- Ensuring that DOCX and PDF outputs (samples and exports) are visually “one conversion away” from each other:
+  - Same content structure, section ordering, and metadata layout.
+  - Same typography (fonts, sizes, weight) and line spacing.
+  - Same margins, color usage, and list/bullet indentation.
+- Enforcing the canonical formatting rules:
+  - Times New Roman for all text in DOCX and PDF.
+  - Title/heading/body sizes as agreed (see detailed rules below).
+  - Line spacing = 1.5, with no extra paragraph spacing between list items/questions.
+  - Canonical heading color (blue `#2F5597`) where applicable.
+- Aligning downloadable sample templates and real-template exports so they share the same style and layout.
+- Making these rules explicit in code, tests, and (lightweight) documentation, so future changes do not accidentally regress formatting.
+
+Out of scope:
+
+- Changing the content model of templates (criteria, questions, metadata fields) — those are covered by other plans.
+- Supporting institution-specific branding themes for PDFs/DOCX; this plan assumes a single canonical style for all tenants for now.
+
+## Relationship to existing plans
+
+This plan extends:
+
+- `plan-evaluation-template-imports.md`:
+  - That document defines import/export behavior and initial formatting expectations but does not fully codify the final typography and spacing rules now agreed upon.
+  - For DOCX/PDF formatting, this plan is the source of truth.
+- `plan-evaluation-cluster-4-assignment-reuse-scheduling-and-versioning.md`:
+  - That document refers to PDF exports as “reader-facing evaluation forms.”
+  - This plan defines exactly how those forms should look so they remain professional and consistent across time.
+
+Where there is any conflict between prior formatting descriptions and this plan, this plan takes precedence for DOCX/PDF output.
+
+## Source of truth and maintenance
+
+- Treat this cluster plan as the primary source of truth for DOCX/PDF visual parity and canonical formatting.
+- During implementation:
+  - Use the “Implementation Tasks (Checklist)” section to track progress by toggling `[ ]` → `[x]` as tasks are completed.
+  - Update this document whenever formatting decisions change so it remains aligned with the actual exporter behavior.
+- Once all tasks and acceptance criteria in this cluster are satisfied:
+  - Mark all relevant checklist items in this file as completed.
+  - Update `docs/feature-specs-temp/plans/plan-evaluation-template-imports.md` to note that Cluster 3 (DOCX/PDF parity and formatting) is fully delivered.
+- When all four clusters (1–4) are complete:
+  - `plan-evaluation-template-imports.md` can be marked as fully complete for the evaluation templates import/export and assignment hardening scope.
+
+---
+
+## Issue 1 — Canonical Typography and Spacing for DOCX/PDF
+
+### Current behavior (from QA)
+
+- Structure and layout parity between DOCX and PDF is now generally good:
+  - Title, metadata block, criteria sections, and open-ended questions appear in the same order.
+  - The overall visual hierarchy is similar across DOCX and PDF.
+- However, both DOCX and PDF still fail to consistently follow the canonical formatting requirements:
+  - Not all text uses Times New Roman.
+  - Line spacing is not consistently 1.5 across all paragraphs and list items.
+  - Extra paragraph spacing sometimes appears between questions (e.g., extra whitespace between bullets).
+- There is also a misalignment between downloadable samples and exports:
+  - Samples were updated to be cleaner and more intentional.
+  - Some exports still appear “rougher” and have not caught up with the same styling.
+
+### Target behavior
+
+- All DOCX and PDF outputs associated with evaluation templates (samples and exports) must adhere to a single canonical style:
+  - **Font family**: Times New Roman for all visible text (title, metadata, headings, question text, footnotes).
+  - **Font sizes** (approximate, subject to library constraints):
+    - Title: ~26 pt.
+    - Section headings (criteria names, “Open-ended questions”): ~14 pt.
+    - Body text (metadata text, question sentences, scale explanations): ~12 pt.
+  - **Line spacing**:
+    - 1.5 line spacing for paragraphs and list items.
+    - No additional “before”/“after” paragraph spacing beyond what is necessary for headings and section separation.
+  - **Colors**:
+    - Title and main section headings may use the canonical blue `#2F5597`, with a thin rule under the main title (consistent with the PDF parity checklist).
+    - Body text is black or a dark neutral color; no ad-hoc color usage.
+  - **Margins**:
+    - Approximately 1" on all sides (DOCX and PDF, within the constraints of the rendering libraries).
+  - **Lists and bullets**:
+    - Bullet indentation and per-item spacing is consistent and matches between DOCX and PDF as closely as the engines allow.
+
+### Plan of change
+
+Backend (DOCX generation — `template_exporter.py`):
+
+- Centralize style definitions:
+  - Introduce a “style profile” object or constants that define:
+    - Base font family and sizes.
+    - Named styles for title, heading, body.
+    - Paragraph spacing and line spacing defaults.
+  - Apply these consistently when creating:
+    - Document-level defaults.
+    - Paragraph styles used for title, metadata, headings, and list items.
+- Normalize paragraph formatting:
+  - Ensure line spacing is set to 1.5 for:
+    - Title paragraph.
+    - All heading paragraphs.
+    - All body paragraphs and list items.
+  - Set paragraph “space before”/“space after” to:
+    - 0 for list items and standard body paragraphs.
+    - Minimal values for headings, just enough to visually separate sections.
+- Apply canonical color for headings:
+  - Set title and section heading color to `#2F5597`.
+  - Keep body text in black/dark gray.
+
+Backend (PDF generation — `template_exporter.py`):
+
+- Make PDF formatting follow the same style profile used for DOCX:
+  - Ensure font family in PDF templates is Times New Roman or the closest available serif fallback when Times New Roman is not installed:
+    - If the PDF engine requires a registered font, register Times New Roman if available, and clearly document any fallback (e.g., “If TNR is unavailable, fall back to standard serif font X”).
+  - Mirror title/heading/body sizes and line spacing from the DOCX style profile.
+  - Apply the same heading color (`#2F5597`) and layout conventions (title rule, section spacing).
+- Tune paragraph spacing:
+  - Avoid extra vertical gaps between consecutive list items; ensure that what appears as blank lines in DOCX is not doubled in PDF rendering.
+
+Frontend:
+
+- Do not enforce typography directly in the browser for these outputs; formatting is driven by the backend.
+- Ensure labeling and help text consistently describe outputs as “Times New Roman, 1.5 line spacing, no extra paragraph spacing.”
+
+### Acceptance criteria
+
+- When generating a DOCX sample or export from a template and opening it in Word/LibreOffice:
+  - Inspecting paragraph styles shows:
+    - Base font = Times New Roman for all styles in use.
+    - Title ~26 pt, section headings ~14 pt, body ~12 pt.
+    - Line spacing set to 1.5, with no additional per-paragraph spacing on list items.
+  - There are no visible occurrences of Calibri or other fonts in the document content.
+- When generating a PDF sample or export and viewing it in a standard PDF viewer:
+  - The visual font matches Times New Roman or a very close serif equivalent.
+  - Line spacing appears equivalent to 1.5; list items are tightly grouped without unexplained extra gaps.
+  - Title and headings use `#2F5597` and have a thin rule under the main title, matching DOCX.
+- When visually comparing a DOCX and PDF pair (sample or export) for the same template:
+  - Differences are limited to rendering engine nuances (e.g., anti-aliasing), not to fonts, spacing, or section layout.
+- Automated tests:
+  - At least one backend test inspects generated DOCX/PDF properties (at a minimum: verifying style names or key XML nodes for DOCX and the presence of expected CSS/structure for PDF).
+  - A regression test ensures that no unexpected font families appear in DOCX after style normalization.
+
+---
+
+## Issue 2 — Alignment Between Downloadable Samples and Real-template Exports
+
+### Current behavior (from QA)
+
+- Downloadable DOCX/PDF samples from the Template Wizard:
+  - Have been improved to follow the intended structure and are visually cleaner.
+  - Still suffer from the typography/spacing issues described above.
+- DOCX/PDF exports of real templates:
+  - Are structurally close to samples but can appear slightly rougher.
+  - Do not consistently inherit the same styling refinements made to samples.
+- Net effect:
+  - Samples and exports are “visually similar” but not truly aligned with the final, documented formatting standard.
+  - Admins may perceive exports as less polished than the samples they used as a reference.
+
+### Target behavior
+
+- For any given template structure:
+  - The downloadable sample for that template shape (e.g. student evaluation) and the export of a real template should be nearly indistinguishable in typography and layout.
+- From an admin perspective:
+  - Downloading a sample and downloading an export of a real template should result in documents that “feel the same” in formatting and polish.
+
+### Plan of change
+
+Backend:
+
+- Unify sample and export generation logic:
+  - Ensure that sample DOCX/PDF generation reuses the same code paths and style profile as real-template exports:
+    - Samples should essentially be exports of pre-defined “sample templates” stored as data, not a separate code path with its own layout rules.
+  - If sample generation currently uses separate helper functions or templates, refactor those helpers to call into the same `template_exporter` logic used for exports.
+- Standardize metadata and header content:
+  - Ensure samples and exports both:
+    - Use the same wording for metadata labels (e.g., “Intended evaluator…”, “Likert Scale Range/Scale Used…”).
+    - Show the metadata block in the same order and formatting.
+
+Frontend:
+
+- Template Wizard sample download:
+  - Ensure “Download DOCX sample” and “Download PDF sample” endpoints are backed by the unified export logic.
+  - Update any help text to indicate that samples reflect the exact formatting used for real exports.
+
+### Acceptance criteria
+
+- Visually comparing:
+  - A DOCX sample for the canonical student evaluation template.
+  - A DOCX export generated from an equivalent real template.
+  - The two should be indistinguishable in terms of fonts, spacing, margins, and heading styling.
+- The same holds true for PDF sample vs PDF export.
+- Code-level:
+  - There is a single style profile used for both samples and exports.
+  - Sample generation calls reuse the same export functions, with only the input template differing.
+- Tests:
+  - At least one test generates a sample and an export with the same structure and asserts that their high-level formatting metadata (e.g., parsed styles or relevant XML attributes) is the same.
+
+---
+
+## Issue 3 — Structural and Layout Parity Checklist Enforcement
+
+### Current behavior (from QA)
+
+- Structural parity between DOCX and PDF has largely been achieved, but this has been validated mainly via manual QA:
+  - Title text matches the template name.
+  - Metadata block appears at the top.
+  - Criteria sections appear in the same order and label set.
+  - “Open-ended questions” appears as a final section where appropriate.
+  - Bullets and indentation look similar.
+- There are no explicit automated checks that enforce this parity; it relies on the implementation not drifting.
+
+### Target behavior
+
+- The following checklist from manual QA should be codified as expected behavior for both DOCX and PDF:
+  - Title and typography:
+    - Title matches the template name (no sanitized underscore variants).
+    - Title uses the canonical title style (font, size, color).
+  - Margins and spacing:
+    - Margins are approximately 1" on all sides.
+    - Line spacing is 1.5 and consistent.
+  - Colors and heading styling:
+    - Title and headings use `#2F5597` and a thin rule under the title.
+    - Visual hierarchy between title, criterion headings, and question text is consistent.
+  - Section ordering and labels:
+    - Metadata block appears at the top.
+    - Criteria sections are in the same order and with exact labels.
+    - “Open-ended questions” appears as the final section (when present).
+  - Bullet indentation and rhythm:
+    - Bullets in PDF align reasonably with those in DOCX.
+    - No extra blank lines between questions compared to DOCX.
+
+### Plan of change
+
+Backend:
+
+- Ensure export logic adheres to the checklist:
+  - For DOCX:
+    - Title uses the template name string exactly (no slugified versions).
+    - Add or confirm the thin rule under the title using standard DOCX constructs.
+  - For PDF:
+    - Reuse the same title text and layout (title + rule + metadata block).
+    - Ensure section ordering is derived from the same data structure used for DOCX.
+- Introduce parity-validation utilities for tests:
+  - Provide a helper that:
+    - Generates a DOCX and a PDF for a known template.
+    - Extracts:
+      - Title text.
+      - Section headings.
+      - Question counts per section.
+    - Asserts equality of these elements across formats.
+
+Frontend:
+
+- No structural enforcement in the browser is required; parity is achieved via backend generation.
+
+### Acceptance criteria
+
+- For a canonical test template:
+  - DOCX and PDF exports have identical title text and section headings.
+  - The count of questions per criterion and per “Open-ended questions” section is the same in both formats.
+  - The ordering of sections matches exactly.
+- Manual QA parity checklist:
+  - When re-running the earlier DOCX vs PDF parity manual checks, all items pass without needing ad-hoc fixes.
+- Automated tests:
+  - Include at least one “DOCX vs PDF parity” test that:
+    - Generates both formats.
+    - Asserts equality of title, section labels/order, and question counts.
+
+---
+
+## Issue 4 — Documentation and QA Guidance for Formatting
+
+### Problem
+
+- Formatting rules exist in scattered notes and manual QA prompts but are not documented in a single succinct place for developers or QA.
+- Without clear guidance, future contributors may:
+  - Change fonts or spacing without realizing they’re breaking a core consistency requirement.
+  - Introduce new samples/exports that diverge from the canonical style.
+
+### Target behavior
+
+- Developers and QA engineers should have a single, concise reference:
+  - Explaining DOCX/PDF canonical formatting.
+  - Summarizing what needs to be checked when reviewing new exports or making changes.
+
+### Plan of change
+
+- Add a short “Formatting reference” section to:
+  - `specs/006-faculty-evaluation-flow/spec.md` or a nearby companion doc.
+  - Optionally, a brief note in `helpful-standards/ui-ux-principles.md` referencing evaluation form documents.
+- Reference:
+  - Times New Roman requirement.
+  - Title/heading/body size guidelines.
+  - 1.5 line spacing and no extra paragraph spacing.
+  - Color and margin expectations.
+- Ensure CI or code review checklists:
+  - Point reviewers to this plan when reviewing changes to `template_exporter.py`.
+
+### Acceptance criteria
+
+- The canonical DOCX/PDF formatting rules are captured in a spec or helper doc and referenced from this plan.
+- New contributors can find these rules without digging through prompts or QA notes.
+- At least one test case or QA checklist item explicitly cites the formatting reference when validating outputs.
+
+---
+
+## Implementation Tasks (Checklist)
+
+Backend:
+
+- [ ] Centralize DOCX/PDF style definitions in `template_exporter.py` (font, sizes, spacing, colors).
+- [ ] Update DOCX generation to apply Times New Roman, 1.5 line spacing, and canonical heading/body styles.
+- [ ] Update PDF generation to mirror DOCX styles as closely as the PDF engine allows.
+- [ ] Unify sample and export generation logic to share the same style profile and layout code paths.
+- [ ] Add parity-validation helpers and tests comparing DOCX vs PDF structure and key formatting markers.
+- [ ] Add regression tests guarding against introduction of non-canonical fonts or spacing in DOCX.
+
+Frontend:
+
+- [ ] Ensure Template Wizard sample download UI uses the unified export endpoints.
+- [ ] Update help text where appropriate to describe the standardized formatting of downloads.
+
+Docs & QA:
+
+- [ ] Add/update formatting reference in `specs/006-faculty-evaluation-flow/spec.md` (or a closely-related doc).
+- [ ] Update manual QA docs under `docs/manual-qa/` to reference this plan and new expectations.
+- [ ] Capture updated parity screenshots once the new formatting is in place.
