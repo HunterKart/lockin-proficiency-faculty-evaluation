@@ -35,7 +35,7 @@ No code or database changes should occur until this plan is explicitly approved.
 In scope:
 
 - Fixing the bug where an active template that has already been used once becomes unavailable for a clearly non-overlapping future evaluation window, especially after reload/refresh.
-- Introducing a minimal but robust capability for assigning a template to multiple windows without repetitive one-by-one manual configuration (multi-assignment / recurring scheduling).
+- Introducing a minimal but robust capability for assigning a template to multiple windows without repetitive one-by-one manual configuration (multi-assignment via a multi-window wizard and batch API; recurring patterns are design-only in this cluster).
 - Encoding domain-aware constraints for Philippine universities:
   - Overlap rules on date/time ranges across school year, semester, modality, and assessment period.
   - Reasonable constraints around “how many evaluation windows per assessment period per term”, including the case of multiple finals windows in one semester.
@@ -47,7 +47,7 @@ Out of scope (for this plan):
 
 - Student / department-head submission flows and analytics beyond what is necessary to keep them compatible with new assignment rules.
 - Complex calendar visualizations; we only require that the list and confirmation views clearly show windows, terms, and periods.
-- Bulk cloning of windows across many years/terms in one shot (can be considered as a follow-up once basic recurring patterns are in place).
+- Bulk cloning of windows across many years/terms in one shot (recurring/scheduling patterns are considered future enhancements and not implemented in this cluster).
 
 ## Relationship to existing plans
 
@@ -128,6 +128,14 @@ Backend:
     - Optional flags (e.g. allow-multi-windows-per-period),
     - Returns a list of templates eligible for selection, along with:
       - Reasons for ineligibility for templates that are filtered out (for future debugging / admin tooling).
+  - Eligibility logic should explicitly consider:
+    - Overlap rules and domain constraints from Issue 3.
+    - Template status (e.g. only active templates by default).
+    - Intended evaluator vs target audience:
+      - Treat compatible evaluator/audience combinations as fully eligible.
+      - Treat clearly incompatible combinations as exceptional and require explicit override/confirmation (see frontend behavior), even if they still appear in advanced listings.
+    - Template versioning (Issue 5):
+      - Evaluate eligibility at the level of the logical template’s current active version; past versions remain referenced by existing windows but are not exposed as separate choices for new assignments.
   - Ensure the rules explicitly inspect existing windows rather than simply checking “has assignments”.
 - Wire evaluation-period creation flow:
   - When the frontend requests the “Select template” step for a new window, call a backend endpoint that applies eligibility logic:
@@ -198,11 +206,11 @@ We target a minimal, incremental capability first rather than a full scheduler:
      - Step 3: Confirmation step summarizing all windows and templates.
    - On confirm, create all listed windows in one backend call or transaction.
 
-2. **Limited recurring rules as a follow-up** (optional in this plan, but design-ready):
-   - Support simple rules like “Repeat this finals window for the next N school years”:
-     - System pre-populates additional rows in the multi-window list.
-     - Admin can still edit/remove rows before confirmation.
-   - Ensure the backend only persists explicit windows, not a separate cron-like schedule.
+2. **Limited recurring rules as a follow-up** (design-only in this cluster):
+   - It is valuable to recognize the future need for simple recurring patterns (e.g. “Repeat this finals window for the next N school years”), but:
+     - In this cluster, multi-assignment will be implemented via explicit multi-window configuration only.
+     - Recurring rules should be treated as a future enhancement that would pre-populate the multi-window list, not as functionality to be implemented now.
+   - Even when recurrence is implemented later, the backend should persist explicit windows, not a separate cron-like schedule.
 
 ### Plan of change
 
@@ -216,6 +224,8 @@ Backend:
     - An array of window inputs with term/modality/assessment/start/end/template_id.
     - The same validations as the single-create endpoint, applied per window, plus:
       - Cross-window checks inside the batch (no internal overlaps or domain violations).
+    - Return per-row results (indexed or keyed) so the frontend can highlight specific rows that violate overlap or domain rules.
+    - For domain uniqueness warnings (AY + semester + assessment_period), treat the combination as the unit of override: one override flag applies to all rows for that combination in the batch.
   - Continue to support the current single-window create endpoint, possibly implementing it as a thin wrapper around the batch logic.
 
 Frontend:
@@ -293,10 +303,10 @@ This issue merges two aspects:
 
 Backend:
 
-- Assessment-period uniqueness check:
-  - Before creating a new window, query for existing windows with:
-    - Same `term_id` (which encodes AY + semester).
-    - Same `assessment_period`.
+  - Assessment-period uniqueness check:
+    - Before creating a new window, query for existing windows with:
+      - Same `term_id` (which encodes AY + semester).
+      - Same `assessment_period` (modality is intentionally not part of this uniqueness key).
   - If one or more existing windows are found:
     - If configuration is “hard block”:
       - Return a validation error (e.g. `MULTIPLE_ASSESSMENT_PERIOD_WINDOWS_NOT_ALLOWED`) with:
@@ -306,8 +316,8 @@ Backend:
         - Return a validation error (e.g. `MULTIPLE_ASSESSMENT_PERIOD_WINDOWS_REQUIRES_CONFIRMATION`) with summary data.
       - If the request includes the override flag set to true:
         - Proceed with creation, provided all other validations (overlaps, term, modality) pass.
-- Persist minimal audit information for overrides:
-  - E.g. logs with `requestId`, admin ID, and a short reason if provided by the frontend.
+  - Persist minimal audit information for overrides:
+    - For example, logs with `requestId`, admin ID, and a short reason if provided by the frontend.
 
 Frontend:
 
@@ -450,18 +460,22 @@ Backend:
   - Introduce a version field or related table for templates:
     - E.g. `template_id` (logical identifier) + `version` (integer) + `template_version_id` (PK) referenced by windows.
   - On “edit template”:
-    - If the template is associated only with future windows and rules permit in-place edits:
-      - Allow update of the existing version, within constraints.
-    - If the template is associated with current/past windows:
-      - Create a new version and update only the relevant future windows to use the new version (with explicit admin choice).
+    - If the template has no associated windows, or is associated only with future windows that have not started and have no responses:
+      - Allow in-place edits to the existing template; all such future windows will automatically reflect the updated template.
+    - If the template is associated with any current or past windows, or with windows that already have responses:
+      - Create a new template version and keep all existing windows pinned to the previous version; only new windows can be configured to use the new version.
 - Evaluation window editing:
   - Add `update_period` logic that:
     - Validates changes against overlap and domain rules.
     - Distinguishes between:
-      - Edits before the start time (more flexible).
-      - Edits after the start time (limited).
+      - Windows that have not started and have no responses:
+        - Allow edits to core fields (term, modality, assessment period, start/end) as long as all validations pass.
+      - Windows that have started but have no responses:
+        - Allow only edits to the end time (primarily to extend the window); treat term, modality, and assessment period as immutable once the window is live.
+      - Windows that have one or more responses:
+        - Treat core metadata (term, modality, assessment period, and template) as immutable; optionally allow extending the end time if business rules permit.
   - Define when `409 Conflict` is appropriate:
-    - E.g. editing a window that has already started and has responses may be rejected with a structured error explaining why.
+    - E.g. editing a window that has already started and has responses, or attempting to change term/modality/assessment period beyond the allowed rules, should be rejected with a structured error explaining why and advising admins to create new windows instead.
 
 Frontend:
 
@@ -472,7 +486,7 @@ Frontend:
 - Template edit flows:
   - When editing a template that is used in windows:
     - Show a summary of which windows will be affected.
-    - If a new version will be created, make the consequences clear (existing windows keep the old version; new windows use the new version).
+    - If a new version will be created (because the template is in use by current/past windows or windows with responses), make the consequences clear (existing windows keep the old version; new windows use the new version).
 
 ### Acceptance criteria
 
@@ -517,13 +531,16 @@ Frontend:
     - Overlapping windows with same AY/semester/modality/assessment period (blocked).
     - Boundary-touching windows (allowed).
     - Second window for same AY/semester/assessment period:
-      - Receives domain warning code when rule is enabled.
-      - Succeeds when override flag is provided.
+      - Receives domain warning code when rule is enabled (using AY + semester + assessment_period as the uniqueness key, ignoring modality).
+      - Succeeds when a combination-level override flag is provided.
   - Add tests for assessment period enumeration:
     - Creating windows for each of Prelim, Midterms, Semi-finals, Finals.
   - Add tests for template reuse:
     - Template remains eligible for non-overlapping windows.
     - Regression guard for “used once ⇒ hidden” bug.
+  - Add tests for intended evaluator vs target audience compatibility:
+    - Compatible evaluator/audience templates are fully eligible.
+    - Incompatible combinations trigger the expected override/warning flow (backend code + frontend modal).
 - Frontend tests (`frontend/src/test/evaluations/assignment-page.test.tsx`):
   - Simulate:
     - Creating multiple windows in one wizard run (batch).
