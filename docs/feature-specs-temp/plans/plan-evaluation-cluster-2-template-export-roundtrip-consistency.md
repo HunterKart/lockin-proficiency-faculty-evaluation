@@ -46,8 +46,9 @@ In scope:
   - Stable section grouping (no unexpected “General” sections).
   - Only expected, clearly-explained warnings (e.g., weight normalization).
 - Clarifying and enforcing the project’s stance on PDF round-trip:
-  - Ensuring that PDFs exported by this system are as parse-friendly as practical.
-  - Guaranteeing that failures to parse are surfaced explicitly, never silently.
+  - Treating PDFs exported by this system as the canonical printable/export format.
+  - Providing significantly safer and more predictable import behavior for system-generated PDFs (especially those produced under the new export format), while accepting that PDF import remains best-effort compared with XLSX/DOCX.
+  - Guaranteeing that failures to parse are surfaced explicitly (no silent truncation or loss of questions), even if structural warnings are sometimes necessary.
 - Aligning export formatting and layout with the canonical sample templates across all formats:
   - Column structure, metadata representation, fonts, and layout conventions.
 - Reducing confusion for admins by making exports behave as a faithful, editable representation of templates that can be safely modified and re-imported.
@@ -66,6 +67,19 @@ This plan:
 
 Where there is any ambiguity about round-trip semantics versus visual formatting, this plan governs semantics (what data must survive export/import), while the DOCX/PDF parity plan governs visual appearance.
 
+## Export format versioning
+
+To support safe evolution of export formats over time:
+
+- All four export formats (XLSX/CSV/DOCX/PDF) should embed a small `export_format_version` marker:
+  - XLSX: as a key/value entry in the `Metadata` sheet (see Issue 2).
+  - CSV: as part of the metadata key/value section at the top of the file (see Issue 3).
+  - DOCX: as a custom document property or equivalent metadata field.
+  - PDF: as a small metadata tag and/or a short, consistent identifier in a non-user-facing header/footer.
+- Importers should:
+  - Read `export_format_version` when present and use it to select the appropriate parsing behavior.
+  - Treat files without a recognizable version as legacy or external and apply best-effort heuristics, with stronger warnings when structure does not match the current canonical formats.
+
 ## Source of truth and maintenance
 
 - Treat this cluster plan as the primary source of truth for export and round-trip import behavior across XLSX/CSV/DOCX/PDF.
@@ -80,7 +94,7 @@ Where there is any ambiguity about round-trip semantics versus visual formatting
 
 ---
 
-## Issue 1 — PDF Round-trip Import: Parsing Failures and Silent Degradation
+## Issue 1 — PDF Round-trip Import: Parsing Failures, Silent Degradation, and Versioned Behavior
 
 ### Current behavior (from QA)
 
@@ -98,20 +112,22 @@ Where there is any ambiguity about round-trip semantics versus visual formatting
 
 ### Target behavior and stance on PDF round-trip
 
-- PDF exports produced by this system should:
-  - Be structured in a way that the importer can reliably reconstruct:
-    - Full template title and metadata.
-    - All questions, without splitting or truncating sentences.
-  - When imported back, yield a template that matches the source template in:
-    - Title and metadata.
-    - Question text.
-    - Question counts and ordering.
-    - Question types where possible, or at least produce explicit warnings when type inference is uncertain.
-- For externally-produced PDFs:
-  - The importer remains best-effort; it cannot guarantee perfect round-trip.
-  - However, any significant uncertainty or degradation must be surfaced:
+- PDFs exported by this system are primarily:
+  - Canonical printable/export documents that match the DOCX layout and formatting (see Cluster 3).
+  - Not the primary recommended format for offline editing and re-import; XLSX and DOCX remain the first-class round-trip formats.
+- For system-generated PDFs that:
+  - Carry a recognizable `export_format_version` marker, and
+  - Were produced under the current canonical export layout,
+  the importer should:
+  - Reconstruct full template title and metadata.
+  - Preserve all questions without silent truncation or fragmentation.
+  - Produce structurally equivalent templates for typical, sample-like documents, with no critical warnings in normal cases.
+  - Still be allowed to emit structural warnings in unusual edge cases, but never silently drop content.
+- For legacy system-generated PDFs (without the marker or using older layouts) and for externally-produced PDFs:
+  - The importer remains best-effort; perfect round-trip is not guaranteed.
+  - Any significant uncertainty or degradation must be surfaced:
     - Structural warnings in the modal.
-    - Clear messaging that PDF imports are “best effort” and XLSX/DOCX are preferred for editable round-trip workflows.
+    - Clear messaging that PDF imports are best-effort and that XLSX/DOCX are preferred for editing and re-import.
 
 ### Plan of change
 
@@ -126,10 +142,14 @@ Backend (PDF export):
     - Criteria headings and section boundaries follow a predictable pattern (used by the importer).
 - If the PDF engine currently re-wraps text aggressively:
   - Explore hints (e.g., non-breaking spaces, explicit paragraph boundaries) that reduce mid-sentence splitting.
+- Embed an `export_format_version` marker:
+  - Store a short version identifier in PDF metadata and/or a small, consistent, non-user-facing footer/header.
+  - Ensure the chosen mechanism aligns with the PDF library’s documented best practices.
 
 Backend (PDF import):
 
 - Tighten parsing heuristics for PDFs generated by our exporter:
+  - First, attempt to detect whether the file is a system-generated export by reading `export_format_version` or by recognizing the canonical header/footer pattern.
   - Treat contiguous lines belonging to one bullet/number as a single question until:
     - A new bullet/number appears.
     - A clear section boundary is detected.
@@ -166,12 +186,13 @@ Frontend:
 ### Acceptance criteria
 
 - When exporting a template to PDF and immediately re-importing it:
-  - The preview shows:
-    - The full template title.
-    - All questions, without sentence fragmentation.
-    - The same number of questions per criterion as the source template.
-  - No critical warnings appear for a “healthy” system-generated PDF export (warnings for minor normalization are acceptable).
-- When importing a PDF that does not match the system-generated structure:
+  - For system-generated PDFs with a recognized `export_format_version` and using the canonical layout:
+    - The preview shows:
+      - The full template title.
+      - All questions, without sentence fragmentation.
+      - The same number of questions per criterion as the source template.
+    - No critical warnings appear for typical, sample-like templates (warnings for minor normalization are acceptable).
+- When importing a PDF that does not match the current system-generated structure (legacy or external):
   - Structural warnings appear summarizing:
     - Any truncated titles or split questions.
     - Sections that could not be recognized.
@@ -211,16 +232,31 @@ Frontend:
 
 Backend (XLSX export):
 
-- Define a canonical schema for exported XLSX:
-  - Columns for questions should include, at minimum:
-    - `criterion_title` (or a stable identifier plus a separate `criterion_title` column).
-    - `question_type` (with canonical values such as `likert`, `open_ended`, etc.).
-    - `prompt` (question text).
-    - `required` (boolean).
-    - `order_index` or similar.
-  - Ensure that:
-    - `question_type` uses the canonical values the importer understands, not the internal enum names.
-    - Criteria-related columns are always populated for questions that belong to a criterion.
+- Define a canonical workbook schema for exported XLSX with three sheets:
+  - `Criteria` sheet:
+    - Columns:
+      - `criterion_code` (optional, stable identifier if available).
+      - `criterion_title`.
+      - `weight_pct`.
+      - `order_index`.
+  - `Questions` sheet:
+    - Columns:
+      - `criterion_code` (or `criterion_title` if codes are not exposed at this layer).
+      - `question_type` (canonical values such as `likert`, `open_ended`, etc.).
+      - `prompt` (question text).
+      - `required` (boolean).
+      - `order_index`.
+      - `placeholder` (optional).
+    - Ensure that:
+      - `question_type` uses the canonical values the importer understands, not internal enum names.
+      - Criterion-related columns are always populated for questions that belong to a criterion.
+  - `Metadata` sheet:
+    - Represent template-level metadata as key/value pairs, including at least:
+      - `template_name`.
+      - `intended_evaluator`.
+      - Likert scale description fields.
+      - `export_format_version`.
+      - `export_timestamp` (optional but recommended).
 - Backward compatibility:
   - If it is likely that some existing XLSX exports are in use:
     - Importer should recognize both old (`QuestionType.LIKERT`) and new (`likert`) encodings, mapping them correctly.
@@ -229,7 +265,9 @@ Backend (XLSX import):
 
 - Align the importer’s expectations with the canonical schema:
   - Recognize canonical `question_type` values and map them to internal enums.
-  - Prefer explicit `criterion_title` columns and avoid grouping into “General” when a criterion is clearly specified.
+  - Prefer the `Criteria`/`Questions`/`Metadata` three-sheet layout when present, and treat that as the strongest, most supported path.
+  - Use `criterion_code` (or `criterion_title` when codes are not present) to bind questions to criteria and avoid spurious grouping into “General” when a criterion is clearly specified.
+  - When no `Metadata` sheet or `export_format_version` is present, treat the workbook as legacy or external and fall back to more forgiving heuristics, with appropriate warnings.
 - Tighten warnings:
   - Reserve “unknown question type” warnings for truly unrecognized values (e.g. user-typed arbitrary strings), not for exports produced by our own system.
   - Provide clear guidance when unknown types appear (e.g., “Change `question_type` to ‘likert’ or ‘open_ended’ in the spreadsheet, then re-import.”).
@@ -282,13 +320,17 @@ Frontend:
 Backend (CSV export):
 
 - Define a canonical CSV format:
-  - Align with existing sample:
-    - Same header row (column names).
-    - Same approach for encoding metadata (either in dedicated columns or a separate metadata section at the top that the importer explicitly supports).
-  - Ensure columns for:
+  - Align with the CSV sample by:
+    - Encoding template-level metadata as a small key/value section at the top of the file, for example:
+      - `template_name,<value>`
+      - `intended_evaluator,<value>`
+      - Likert scale fields, and `export_format_version,<value>`
+      - Followed by a blank row.
+    - After the metadata section, emit a single header row for the questions table (for example: `criterion_title,question_type,prompt,required,order_index,...`) and then one row per question.
+  - Ensure the questions header and columns match what the importer expects:
     - Criteria/section identification.
     - Question text.
-    - Question type.
+    - Question type (canonical values).
     - Required flag.
     - Any other fields required by the importer.
 - Adjust CSV export to:
@@ -297,8 +339,8 @@ Backend (CSV export):
 Backend (CSV import):
 
 - Ensure importer understands:
-  - The canonical CSV format from both sample and export.
-  - Any necessary legacy format, if previously documented, with clear warnings when legacy formats are detected.
+  - The canonical CSV format (metadata key/value section, blank row, then questions header and data).
+  - Any necessary legacy format, if previously documented, with clear warnings when legacy formats are detected or when metadata is missing.
 
 Frontend:
 
@@ -308,8 +350,8 @@ Frontend:
 ### Acceptance criteria
 
 - CSV sample and CSV export for the same template structure:
-  - Have the same header columns in the same order.
-  - Encode metadata in the same way.
+  - Encode metadata using the same key/value section at the top.
+  - Have the same questions header columns in the same order.
 - Round-tripping a CSV export:
   - Produces a preview equivalent to the source template (criteria, questions, types), with at most minor normalization warnings.
 - Tests:
@@ -406,10 +448,10 @@ Frontend:
 Backend:
 
 - Normalize warning taxonomy:
-  - Distinguish warnings into:
-    - Structural (e.g., missing sections, malformed rows).
-    - Semantic (e.g., unknown question type).
-    - Best-effort import (e.g., external PDF/Docx that does not match our export structure).
+  - Distinguish warnings into shared top-level categories that are reused across all formats and clusters:
+    - Structural (e.g., missing sections, malformed rows, dropped or unclassified questions).
+    - Semantic (e.g., unknown question type, ambiguous mappings).
+    - Normalization/best-effort import (e.g., legacy or external files that do not match canonical formats, minor cleanups).
 - Ensure:
   - Structural warnings always trigger the warning modal.
   - Semantic warnings appear in the Review step and in the modal’s “details” section.
@@ -431,7 +473,7 @@ Frontend:
 - Round-tripping unmodified system-generated exports:
   - XLSX and DOCX: no warnings beyond optional, clearly-labeled normalization notices (e.g., weight totals normalized to 100%).
   - CSV: no structural warnings when the file has not been manually edited.
-  - PDF: no structural warnings for exports produced by this system that follow the agreed PDF-export contract.
+  - PDF: no structural warnings for typical sample-like exports produced by this system that follow the agreed PDF-export contract; structural warnings are acceptable in unusual edge cases but must never be silent.
 - Round-tripping manually-edited exports:
   - Warnings identify:
     - Specific problems (e.g., unknown `question_type` value).
@@ -444,14 +486,30 @@ Frontend:
 
 Backend:
 
-- [ ] Adjust PDF export layout and PDF import heuristics to support safe round-trip for system-generated PDFs and explicit warnings for external PDFs.
-- [ ] Define canonical `question_type` and criterion columns for XLSX exports and update exporter/importer accordingly.
-- [ ] Implement backward-compatible handling of legacy XLSX `question_type` encodings.
-- [ ] Align CSV exports with the canonical CSV sample format and adjust CSV importer to match.
-- [ ] Add/extend tests for:
-  - XLSX round-trip with preserved question types and section grouping.
-  - CSV round-trip matching sample structure.
-  - PDF round-trip for system-generated exports, including warning behavior for malformed PDFs.
+- [ ] Implement `export_format_version` support across all export formats:
+  - [ ] Embed `export_format_version` in XLSX `Metadata` sheet and ensure importer reads it when present.
+  - [ ] Embed `export_format_version` in CSV metadata key/value section and ensure importer reads it when present.
+  - [ ] Embed `export_format_version` (or equivalent marker) in DOCX custom properties and ensure importer can detect system-generated DOCX files.
+  - [ ] Embed `export_format_version` (or equivalent marker) in PDF metadata and/or a small non-user-facing header/footer and ensure importer uses it to distinguish current system-generated PDFs from legacy/external PDFs.
+- [ ] Adjust PDF export layout and PDF import heuristics:
+  - [ ] Keep PDF layout aligned with the canonical DOCX layout (Cluster 3) while making titles, sections, and questions parse-friendly.
+  - [ ] For versioned system-generated PDFs, implement parsing that preserves full title, metadata, and complete questions for typical templates, with no silent truncation or fragmentation.
+  - [ ] For legacy or external PDFs, treat imports as best-effort with explicit structural warnings when structure cannot be reliably reconstructed.
+- [ ] Implement the canonical XLSX workbook schema:
+  - [ ] Export templates as three-sheet workbooks (`Criteria`, `Questions`, `Metadata`) following the schema defined in this plan.
+  - [ ] Update the XLSX importer to prefer this schema when present, binding questions to criteria via `criterion_code` (or `criterion_title`) and avoiding spurious “General” grouping.
+  - [ ] Implement backward-compatible handling of legacy XLSX exports, including recognition of `QuestionType.LIKERT`/`QuestionType.OPEN_ENDED` values and mapping them to canonical `likert`/`open_ended`.
+- [ ] Align CSV exports and imports with the canonical CSV format:
+  - [ ] Export CSV files with a metadata key/value section at the top, followed by a blank row, then the questions header row and question data.
+  - [ ] Update the CSV importer to understand this structure and treat missing metadata or non-matching structures as legacy/external, emitting appropriate warnings.
+- [ ] Implement and centralize the unified warning taxonomy:
+  - [ ] Ensure all export/import warnings for XLSX/CSV/DOCX/PDF use the shared top-level categories (Structural, Semantic, Normalization/best-effort).
+  - [ ] Ensure Structural warnings are used only for issues that risk data loss or serious mis-structure and always trigger the warning modal.
+- [ ] Add/extend backend tests for:
+  - [ ] XLSX round-trip using canonical three-sheet workbooks, asserting `TemplateRead`-level equivalence and preserved question types/section grouping.
+  - [ ] CSV round-trip using canonical metadata+questions format, asserting structural equivalence to the source template.
+  - [ ] PDF round-trip for versioned system-generated exports (canonical layout), asserting complete preservation of title, question counts, and no silent loss, plus appropriate warnings for malformed or external PDFs.
+  - [ ] Legacy exports (XLSX/CSV/PDF) to ensure they remain importable, with explicit warnings where formats deviate from canonical structures.
 
 Frontend:
 
@@ -461,6 +519,11 @@ Frontend:
 
 Docs & QA:
 
-- [ ] Update `specs/006-faculty-evaluation-flow/spec.md` to clarify round-trip expectations per format.
-- [ ] Add or update manual QA docs under `docs/manual-qa/` to include explicit round-trip scenarios for each format.
-- [ ] Capture representative export/import screenshots and sample files after the new behavior is implemented.
+- [ ] Update `specs/006-faculty-evaluation-flow/spec.md` to:
+  - [ ] Clarify round-trip expectations per format, including that XLSX and DOCX are preferred for editing and re-import, CSV is an advanced option, and PDF is primarily a printable/export format with best-effort import.
+  - [ ] Document the canonical XLSX workbook schema (Criteria/Questions/Metadata), canonical CSV structure (metadata section + questions table), and `export_format_version` behavior.
+- [ ] Add or update manual QA docs under `docs/manual-qa/` to include explicit round-trip scenarios for each format:
+  - [ ] XLSX round-trip using the canonical three-sheet format.
+  - [ ] CSV round-trip using the metadata+questions format.
+  - [ ] DOCX and PDF round-trip tests for system-generated exports and best-effort imports for external files.
+- [ ] Capture representative export/import screenshots and sample files after the new behavior is implemented and keep them under `temp/manual-qa/` (or a similarly structured path) as regression references.

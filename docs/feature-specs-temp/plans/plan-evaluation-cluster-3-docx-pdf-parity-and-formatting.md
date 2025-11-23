@@ -44,17 +44,18 @@ In scope:
   - Same typography (fonts, sizes, weight) and line spacing.
   - Same margins, color usage, and list/bullet indentation.
 - Enforcing the canonical formatting rules:
-  - Times New Roman for all text in DOCX and PDF.
+  - Times New Roman for all text in DOCX and PDF where available.
   - Title/heading/body sizes as agreed (see detailed rules below).
   - Line spacing = 1.5, with no extra paragraph spacing between list items/questions.
   - Canonical heading color (blue `#2F5597`) where applicable.
 - Aligning downloadable sample templates and real-template exports so they share the same style and layout.
 - Making these rules explicit in code, tests, and (lightweight) documentation, so future changes do not accidentally regress formatting.
+- Ensuring styles and layout remain robust and readable for multi-page documents (templates that span more than one page in DOCX/PDF).
 
 Out of scope:
 
 - Changing the content model of templates (criteria, questions, metadata fields) — those are covered by other plans.
-- Supporting institution-specific branding themes for PDFs/DOCX; this plan assumes a single canonical style for all tenants for now.
+- Supporting institution-specific branding themes for PDFs/DOCX; this plan assumes a single global canonical style for all tenants for now. Any future tenant-specific branding or theming will be treated as a separate feature built on top of this canonical layout and will require coordination with Cluster 2’s parsing rules.
 
 ## Relationship to existing plans
 
@@ -68,6 +69,17 @@ This plan extends:
   - This plan defines exactly how those forms should look so they remain professional and consistent across time.
 
 Where there is any conflict between prior formatting descriptions and this plan, this plan takes precedence for DOCX/PDF output.
+
+### Versioning and cluster dependencies
+
+- For system-generated DOCX/PDF exports that carry a recognized `export_format_version` (see Cluster 2), the canonical styling and layout defined in this plan are part of the export contract:
+  - The PDF import heuristics in `plan-evaluation-cluster-2-template-export-roundtrip-consistency.md` rely on:
+    - A predictable metadata block at the top.
+    - Consistent title/heading styles.
+    - A stable “Open-ended questions” section for open-ended items.
+- Any meaningful change to DOCX/PDF layout or section structure that could affect import or round-trip behavior must:
+  - Bump `export_format_version` in the relevant exporters.
+  - Be mirrored in the Cluster 2 parsing heuristics and tests.
 
 ## Source of truth and maintenance
 
@@ -101,7 +113,9 @@ Where there is any conflict between prior formatting descriptions and this plan,
 ### Target behavior
 
 - All DOCX and PDF outputs associated with evaluation templates (samples and exports) must adhere to a single canonical style:
-  - **Font family**: Times New Roman for all visible text (title, metadata, headings, question text, footnotes).
+  - **Font family**:
+    - DOCX: Times New Roman for all visible text (title, metadata, headings, question text, footnotes) via `Normal`, `Title`, and heading styles.
+    - PDF: CSS should request `font-family: "Times New Roman", serif`. If Times New Roman is not available in the runtime environment, a visually similar serif fallback is acceptable as long as typography remains consistent with the DOCX output.
   - **Font sizes** (approximate, subject to library constraints):
     - Title: ~26 pt.
     - Section headings (criteria names, “Open-ended questions”): ~14 pt.
@@ -116,6 +130,8 @@ Where there is any conflict between prior formatting descriptions and this plan,
     - Approximately 1" on all sides (DOCX and PDF, within the constraints of the rendering libraries).
   - **Lists and bullets**:
     - Bullet indentation and per-item spacing is consistent and matches between DOCX and PDF as closely as the engines allow.
+  - **Multi-page behavior**:
+    - Styles and layout must remain readable and consistent when templates span multiple pages. Headings and lists should not break in obviously confusing ways (e.g., a heading floating alone at the bottom of a page with all items on the next page).
 
 ### Plan of change
 
@@ -165,13 +181,15 @@ Frontend:
     - Line spacing set to 1.5, with no additional per-paragraph spacing on list items.
   - There are no visible occurrences of Calibri or other fonts in the document content.
 - When generating a PDF sample or export and viewing it in a standard PDF viewer:
-  - The visual font matches Times New Roman or a very close serif equivalent.
+  - The visual font matches Times New Roman or a very close serif equivalent (serif, appropriate proportions) as determined by the configured `font-family: "Times New Roman", serif` CSS.
   - Line spacing appears equivalent to 1.5; list items are tightly grouped without unexplained extra gaps.
   - Title and headings use `#2F5597` and have a thin rule under the main title, matching DOCX.
 - When visually comparing a DOCX and PDF pair (sample or export) for the same template:
   - Differences are limited to rendering engine nuances (e.g., anti-aliasing), not to fonts, spacing, or section layout.
 - Automated tests:
-  - At least one backend test inspects generated DOCX/PDF properties (at a minimum: verifying style names or key XML nodes for DOCX and the presence of expected CSS/structure for PDF).
+  - At least one backend test inspects generated DOCX/PDF properties:
+    - DOCX: verifies `Normal`, `Title`, and heading styles for font family, size, spacing, and color.
+    - PDF: verifies that generated HTML/CSS (used for PDF) includes the expected font settings, colors, and spacing (e.g., checks `<h1>`/`<h2>` CSS as defined by the canonical style).
   - A regression test ensures that no unexpected font families appear in DOCX after style normalization.
 
 ---
@@ -258,7 +276,7 @@ Frontend:
   - Section ordering and labels:
     - Metadata block appears at the top.
     - Criteria sections are in the same order and with exact labels.
-    - “Open-ended questions” appears as the final section (when present).
+    - “Open-ended questions” appears as the final section (when present), using that exact label for system-generated templates. This label is currently treated as canonical and is also used by import and round-trip parsing logic (Clusters 1 and 2); any future change or localization of this label must be coordinated with those clusters and will likely require an `export_format_version` bump.
   - Bullet indentation and rhythm:
     - Bullets in PDF align reasonably with those in DOCX.
     - No extra blank lines between questions compared to DOCX.
@@ -342,20 +360,37 @@ Frontend:
 
 Backend:
 
-- [ ] Centralize DOCX/PDF style definitions in `template_exporter.py` (font, sizes, spacing, colors).
-- [ ] Update DOCX generation to apply Times New Roman, 1.5 line spacing, and canonical heading/body styles.
-- [ ] Update PDF generation to mirror DOCX styles as closely as the PDF engine allows.
-- [ ] Unify sample and export generation logic to share the same style profile and layout code paths.
-- [ ] Add parity-validation helpers and tests comparing DOCX vs PDF structure and key formatting markers.
-- [ ] Add regression tests guarding against introduction of non-canonical fonts or spacing in DOCX.
+- [ ] Centralize DOCX/PDF style definitions in `template_exporter.py` (font, sizes, spacing, colors, margins) as a reusable style profile.
+- [ ] Update DOCX generation:
+  - [ ] Ensure `Normal`, `Title`, and heading styles are set to Times New Roman with the canonical font sizes and 1.5 line spacing and with no extra paragraph spacing for list items/questions.
+  - [ ] Ensure the metadata block, criteria headings, and “Open-ended questions” section use the correct styles and appear in the correct order.
+  - [ ] Verify behavior for multi-page templates and adjust paragraph/section settings as needed so headings and lists do not break in obviously confusing ways.
+- [ ] Update PDF generation:
+  - [ ] Mirror DOCX styles in HTML/CSS (font-family `"Times New Roman", serif`, canonical sizes, 1.5 line-height, margins, heading color, and title rule).
+  - [ ] Ensure the layout (title, metadata block, criteria sections, “Open-ended questions” section) matches the DOCX structure.
+  - [ ] Keep PDF styling aligned with the expectations of `export_format_version`-aware import semantics in Cluster 2.
+- [ ] Unify sample and export generation logic:
+  - [ ] Ensure DOCX/PDF sample downloads are generated using the same exporter and style profile as real template exports, differing only in the underlying template data.
+  - [ ] Remove or refactor any special-case sample-generation paths that do not reuse the canonical exporter.
+- [ ] Add parity-validation helpers and tests:
+  - [ ] Provide a helper that generates DOCX and PDF for a canonical test template and extracts title, section headings, and question counts per section.
+  - [ ] Assert that title text, section labels/order, and question counts per section are identical between DOCX and PDF.
+- [ ] Add regression tests guarding against introduction of non-canonical fonts or spacing in DOCX/PDF:
+  - [ ] Check DOCX styles (`Normal`, `Title`, headings) for the correct font family, sizes, and spacing.
+  - [ ] Check PDF HTML/CSS for the expected `font-family`, heading color, line-height, and margins.
+  - [ ] Include at least one test that exercises a multi-page template and verifies that formatting and section structure remain correct across page boundaries.
 
 Frontend:
 
-- [ ] Ensure Template Wizard sample download UI uses the unified export endpoints.
-- [ ] Update help text where appropriate to describe the standardized formatting of downloads.
+- [ ] Ensure Template Wizard sample download UI uses the unified export endpoints so DOCX/PDF samples always reflect the canonical styles.
+- [ ] Update help text where appropriate to describe the standardized formatting of downloads (Times New Roman, 1.5 line spacing, consistent sections/headings).
 
 Docs & QA:
 
-- [ ] Add/update formatting reference in `specs/006-faculty-evaluation-flow/spec.md` (or a closely-related doc).
-- [ ] Update manual QA docs under `docs/manual-qa/` to reference this plan and new expectations.
-- [ ] Capture updated parity screenshots once the new formatting is in place.
+- [ ] Add/update a concise formatting reference in `specs/006-faculty-evaluation-flow/spec.md` (or a closely-related doc):
+  - [ ] Document canonical DOCX/PDF font family, sizes, spacing, colors, margins, and section ordering (including the “Open-ended questions” section label).
+  - [ ] Note that this formatting is tied to `export_format_version` for system-generated DOCX/PDF exports and is relied upon by Cluster 2’s PDF import heuristics.
+- [ ] Update manual QA docs under `docs/manual-qa/` to:
+  - [ ] Reference this plan and the formatting reference when describing expected DOCX/PDF appearance.
+  - [ ] Include explicit parity checklists and at least one multi-page template scenario.
+- [ ] Capture updated DOCX/PDF parity screenshots (including multi-page examples) once the new formatting is in place and store them under `temp/manual-qa/` as regression references.

@@ -48,6 +48,9 @@ In scope:
 - Aligning sample DOCX/PDF templates with the parsing heuristics:
   - So that samples serve as true “canonical examples” of what the importer expects and can handle robustly.
 - Adding tests and QA guidance so DOCX/PDF imports remain stable as the system evolves.
+- Distinguishing clearly between:
+  - Current system-generated DOCX/PDF exports that follow the canonical, versioned layout (Clusters 2 and 3).
+  - Legacy system-generated documents and external DOCX/PDF files that only loosely resemble the samples and therefore require more heuristic, best-effort parsing.
 
 Out of scope:
 
@@ -67,6 +70,17 @@ Out of scope:
   - This plan focuses on semantic parsing and warning behavior, assuming those visual rules are in place.
 
 Where semantic parsing and visual formatting concerns intersect, this plan governs parsing and warnings; the parity plan governs typography and layout.
+
+Versioned vs heuristic paths:
+
+- For current system-generated DOCX/PDF exports that:
+  - Carry a recognizable `export_format_version`, and
+  - Follow the canonical layout defined in Cluster 3 (metadata block, criteria sections, final “Open-ended questions” section),
+  the importer should use a simplified, strict parsing path that assumes this structure and does not depend heavily on general-purpose heuristics or synonyms.
+- For legacy system-generated or external DOCX/PDF files that:
+  - Lack a recognized `export_format_version`, or
+  - Deviate significantly from the canonical layout,
+  the importer should fall back to the layered heuristic pipeline (style-based, text-based, indentation-based) with confidence scoring and warnings.
 
 ## Source of truth and maintenance
 
@@ -167,15 +181,22 @@ Backend (DOCX/PDF import heuristics):
 
 - Clarify the structural assumptions for open-ended questions:
   - Common patterns to support:
-    - A dedicated heading such as “Open-ended questions”, “Comments”, or “Remarks”, followed by one or more paragraphs or bullets.
-    - A single open-ended question at the end of the document with a label like “Comments:” or “Additional feedback:”.
+    - For current system-generated DOCX/PDF that follow the canonical layout and carry a recognized `export_format_version`:
+      - A dedicated “Open-ended questions” section using that exact label, followed by one or more bullets or paragraphs, is treated as the canonical open-ended section.
+    - For legacy or external documents:
+      - A dedicated heading such as “Open-ended questions”, “Comments”, or “Remarks”, followed by one or more paragraphs or bullets.
+      - A single open-ended question at the end of the document with a label like “Comments:” or “Additional feedback:”.
   - Expand heuristics to recognize:
-    - Headings with synonyms (e.g., “Comments”, “Open comments”, “Other feedback”) mapped to an open-ended section.
+    - For legacy/external documents, headings with synonyms (e.g., “Comments”, “Open comments”, “Other feedback”) mapped to an open-ended section.
     - Question lines without scale markers (e.g., no Likert scale description) under an open-ended heading are treated as open-ended.
 - Maintain a clear detection pipeline:
   - Step 1: Identify candidate open-ended section headings using:
-    - Heading styles (when present).
-    - Text patterns (e.g., “Open-ended”, “Comments”, “Remarks”, “Suggestions”).
+    - For DOCX:
+      - Heading styles (when present).
+      - Text patterns (e.g., “Open-ended questions”, “Comments”, “Remarks”, “Suggestions”) for non-canonical headings in legacy/external documents.
+    - For PDFs:
+      - The canonical HTML/CSS structure for system-generated exports (per Cluster 3).
+      - Fallback text patterns and line breaks for external PDFs.
   - Step 2: Collect subsequent paragraphs/list items until:
     - Next heading of the same level appears, or
     - Document ends.
@@ -258,8 +279,12 @@ Backend (heuristics):
     - Medium: style or text pattern alone.
     - Low: only weak pattern cues.
   - Use this score to:
-    - Decide whether to auto-classify.
-    - Decide when to emit warnings.
+    - Decide whether to auto-classify, emit SEMANTIC warnings, or treat content as unassigned structural risk:
+      - High confidence: auto-classify without warnings (or with at most NORMALIZATION warnings).
+      - Medium confidence: auto-classify but emit SEMANTIC warnings indicating that classification was inferred and should be reviewed.
+      - Low confidence: do not auto-attach content to a specific criterion or section; instead:
+        - Place the affected questions under an explicit “Unassigned” logical group in the preview.
+        - Emit STRUCTURAL warnings explaining that some questions could not be confidently assigned and must be reviewed manually.
 
 Frontend (guidance):
 
@@ -267,6 +292,9 @@ Frontend (guidance):
   - Provide a short “How to structure your DOCX/PDF” link or tooltip that:
     - Encourages using sample templates and preserving their headings.
     - Explains that bolded, all-caps headings plus bullet lists are also supported but less precise.
+    - Clarifies that:
+      - Current system-generated DOCX/PDF exports with canonical layout are fully supported for import.
+      - External or heavily edited documents are parsed on a best-effort basis and may result in “Unassigned” questions that require manual review.
 
 ### Acceptance criteria
 
@@ -315,7 +343,7 @@ Backend:
 - Define warning categories:
   - `STRUCTURAL`:
     - Missing or unrecognized sections (e.g., no criteria detected).
-    - Dropped or unclassified questions.
+    - Dropped or unclassified questions, or questions placed into the “Unassigned” group.
     - Unparseable weights or severe inconsistencies in structure.
   - `SEMANTIC`:
     - Unknown question types.
@@ -376,6 +404,7 @@ Frontend:
     - Only minimal normalization warnings, if any.
 - Any changes to sample templates:
   - Must be validated against the importer via automated tests.
+  - Should only be made in tandem with updates to the canonical layout/styling (Cluster 3) and, if necessary, `export_format_version` (Cluster 2) so that parsing rules and sample appearance remain aligned.
 
 ### Plan of change
 
@@ -462,14 +491,33 @@ Frontend:
 
 Backend:
 
-- [ ] Refine DOCX/PDF import heuristics for open-ended questions and style-light documents.
-- [ ] Implement confidence scoring and fallback behavior for heading and section detection.
-- [ ] Classify and emit structured warning codes/categories (`STRUCTURAL`, `SEMANTIC`, `NORMALIZATION`) for DOCX/PDF imports.
-- [ ] Establish canonical sample fixtures and tests that export then re-import DOCX/PDF samples.
+- [ ] Integrate export_format_version and canonical layout into import behavior:
+  - [ ] Detect current system-generated DOCX/PDF exports by reading `export_format_version` and/or recognizing the canonical layout from Cluster 3.
+  - [ ] For recognized, current system-generated exports:
+    - [ ] Use a simplified, strict parsing path that assumes the canonical structure (title → metadata block → criteria sections → final “Open-ended questions” section).
+    - [ ] Avoid relying on general-purpose synonyms or fragile heuristics when the canonical structure is present.
+  - [ ] For legacy or external DOCX/PDF files:
+    - [ ] Fall back to the layered heuristic pipeline with confidence scoring and warnings.
+- [ ] Refine DOCX/PDF import heuristics for open-ended questions and style-light documents:
+  - [ ] For canonical system-generated documents, treat the “Open-ended questions” section as authoritative for open-ended questions.
+  - [ ] For legacy/external documents, support synonyms (“Comments”, “Remarks”, etc.) and trailing comments questions using text patterns and list structure.
+- [ ] Implement confidence scoring and fallback behavior for heading and section detection:
+  - [ ] Classify detections as high/medium/low confidence and:
+    - [ ] Auto-classify high-confidence matches without warnings (or with only normalization warnings).
+    - [ ] Auto-classify medium-confidence matches but emit SEMANTIC warnings that they were inferred and require review.
+    - [ ] For low-confidence matches, avoid auto-attaching questions; place them into an explicit “Unassigned” group and emit STRUCTURAL warnings.
+- [ ] Classify and emit structured warning codes/categories (`STRUCTURAL`, `SEMANTIC`, `NORMALIZATION`) for DOCX/PDF imports:
+  - [ ] Ensure STRUCTURAL warnings cover missing sections, unrecognized documents, dropped/unclassified questions, and questions placed into the “Unassigned” group.
+  - [ ] Ensure SEMANTIC warnings are used for ambiguous but non-fatal inferences (e.g., inferred open-ended vs Likert).
+  - [ ] Ensure NORMALIZATION warnings cover benign adjustments (weights normalization, whitespace cleanup).
+- [ ] Establish canonical sample fixtures and tests:
+  - [ ] Represent DOCX/PDF samples as fixtures and generate them via the unified exporter (Cluster 3).
+  - [ ] For each sample, export to DOCX/PDF and re-import, asserting structural equivalence and absence of STRUCTURAL warnings.
 - [ ] Add tests for:
-  - Open-ended detection under various patterns.
-  - Style-light documents.
-  - External-like PDFs with best-effort parsing and proper warnings.
+  - [ ] Open-ended detection under various patterns (canonical “Open-ended questions” sections, synonyms in legacy/external docs, trailing comments).
+  - [ ] Style-light documents where headings are implied by capitalization and bullets.
+  - [ ] System-generated PDFs (current and legacy) and external-like PDFs to ensure best-effort parsing with proper warnings and safe failure when documents are too irregular.
+  - [ ] Cases where imports should be rejected with a clear STRUCTURAL error because the document does not resemble the canonical structure enough to be parsed safely.
 
 Frontend:
 
