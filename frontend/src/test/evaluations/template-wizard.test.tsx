@@ -366,9 +366,7 @@ describe('TemplateWizard import mode', () => {
       new File(['pdf-bytes'], 'example.pdf', { type: 'application/pdf' }),
     )
 
-    expect(
-      screen.getByText(/You selected a PDF. For the safest round-trip/i),
-    ).toBeVisible()
+    expect(screen.getByText(/You selected a PDF. For the safest round-trip/i)).toBeVisible()
   })
 
   it('sends column mappings when requesting an import preview', async () => {

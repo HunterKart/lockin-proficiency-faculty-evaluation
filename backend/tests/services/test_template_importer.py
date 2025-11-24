@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 import pytest
 from app.core.config import settings
@@ -385,6 +386,48 @@ def test_extract_question_prompt_handles_status_markers() -> None:
 
 
 @pytest.mark.asyncio
+async def test_weight_normalization_warning_is_non_structural() -> None:
+    csv_payload = (
+        b'criterion,weight,question,question_type,is_required,placeholder,order_index\n'
+        b'Instruction Clarity,60,Explains clearly,likert,TRUE,,0\n'
+        b'Engagement,60,Encourages participation,likert,TRUE,,1\n'
+    )
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='weights.csv', file=io.BytesIO(csv_payload))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert any('normalized to 100%' in warning for warning in preview.warnings)
+    assert not any('normalized to 100%' in warning for warning in preview.structural_warnings)
+
+
+@pytest.mark.asyncio
+async def test_missing_weights_warning_is_non_structural() -> None:
+    csv_payload = (
+        b'criterion,question,question_type,is_required,placeholder,order_index\n'
+        b'Instruction Clarity,Explains clearly,likert,TRUE,,0\n'
+        b'Engagement,Encourages participation,likert,TRUE,,1\n'
+    )
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='missing-weights.csv', file=io.BytesIO(csv_payload))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert any('split 100% evenly' in warning for warning in preview.warnings)
+    assert not any('split 100% evenly' in warning for warning in preview.structural_warnings)
+
+
+@pytest.mark.asyncio
 async def test_importer_parses_pdf_sections_and_types() -> None:
     factory = TemplateExampleFactory()
     exporter = TemplateExporter()
@@ -421,12 +464,140 @@ async def test_importer_parses_pdf_sections_and_types() -> None:
     open_questions = [q for q in preview.questions if q.type == QuestionType.OPEN_ENDED]
     assert open_questions, 'Open-ended questions were not detected in PDF import.'
     assert preview.structural_warnings == []
-    first_prompt = next(q.prompt for q in preview.questions if q.criterion_id == preview.criteria[0].id)
+    first_prompt = next(
+        q.prompt for q in preview.questions if q.criterion_id == preview.criteria[0].id
+    )
     assert 'monthly or weekly basis to guide on their course activities' in first_prompt
     assert '(Required' not in first_prompt
     assert all('(Required' not in q.prompt for q in preview.questions)
     assert all('(Optional' not in q.prompt for q in preview.questions)
     assert preview.questions[0].is_required is True
+
+
+@pytest.mark.asyncio
+async def test_legacy_sample_xlsx_importable_with_best_effort_warning() -> None:
+    importer = TemplateImporter(settings=settings)
+    path = Path('temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.xlsx')
+    upload = UploadFile(filename=path.name, file=io.BytesIO(path.read_bytes()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert preview.criteria
+    assert preview.questions
+    assert any('export_format_version' in warning for warning in preview.warnings)
+    assert preview.structural_warnings == []
+
+
+@pytest.mark.asyncio
+async def test_legacy_sample_csv_importable_with_best_effort_warning() -> None:
+    importer = TemplateImporter(settings=settings)
+    path = Path('temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.csv')
+    upload = UploadFile(filename=path.name, file=io.BytesIO(path.read_bytes()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert preview.criteria
+    assert preview.questions
+    assert any('export_format_version' in warning for warning in preview.warnings)
+    assert preview.structural_warnings == []
+
+
+@pytest.mark.asyncio
+async def test_legacy_sample_pdf_importable_with_best_effort_warning() -> None:
+    importer = TemplateImporter(settings=settings)
+    path = Path('temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.pdf')
+    upload = UploadFile(filename=path.name, file=io.BytesIO(path.read_bytes()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert preview.criteria
+    assert preview.questions
+    assert any('export_format_version' in warning for warning in preview.warnings)
+    assert preview.structural_warnings == []
+
+
+@pytest.mark.asyncio
+async def test_external_pdf_with_structural_issues_adds_best_effort_structural_warning(
+    monkeypatch,
+) -> None:
+    class _FakePage:
+        def __init__(self, lines: list[str]) -> None:
+            self._lines = lines
+
+        def extract_text(self) -> str:
+            return '\n'.join(self._lines)
+
+    class _FakeReader:
+        def __init__(self, _):
+            lines = [
+                'External Evaluation Form',
+                'Intended evaluator: Student',
+                'Likert Scale Range/Scale Used: 5-Point',
+                '1. First question without a section heading.',
+                '2. Second question also without a heading.',
+            ]
+            self.pages = [_FakePage(lines)]
+            self.metadata = {}
+
+    monkeypatch.setattr('app.services.evaluations.template_importer.PdfReader', _FakeReader)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='external.pdf', file=io.BytesIO(b'%PDF-FAKE'))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert preview.structural_warnings
+    assert any('grouped under "General"' in warning for warning in preview.structural_warnings)
+    assert any(
+        'does not match the current system-generated export format' in warning
+        for warning in preview.structural_warnings
+    )
+
+
+@pytest.mark.asyncio
+async def test_importer_adds_best_effort_warning_when_export_format_version_missing() -> None:
+    csv_payload = (
+        b'metadata_key,metadata_value\n'
+        b'template_name,Legacy Template\n'
+        b'intended_evaluator,Student\n'
+        b'likert_scale,5-Point\n'
+        b'\n'
+        b'criterion,weight,question,question_type,is_required,placeholder,order_index\n'
+        b'Instruction Clarity,40,Explains clearly,likert,TRUE,,0\n'
+        b'Engagement,35,Encourages discussion,likert,TRUE,,1\n'
+    )
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='legacy-example.csv', file=io.BytesIO(csv_payload))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert any('export_format_version' in warning for warning in preview.warnings)
+    assert preview.structural_warnings == []
 
 
 @pytest.mark.asyncio
@@ -457,9 +628,7 @@ async def test_pdf_importer_joins_wrapped_title_and_strips_required(monkeypatch)
             ]
             self.metadata = {}
 
-    monkeypatch.setattr(
-        'app.services.evaluations.template_importer.PdfReader', _FakeReader
-    )
+    monkeypatch.setattr('app.services.evaluations.template_importer.PdfReader', _FakeReader)
 
     importer = TemplateImporter(settings=settings)
     upload = UploadFile(filename='wrapped.pdf', file=io.BytesIO(b'%PDF-FAKE'))
@@ -508,9 +677,7 @@ async def test_pdf_importer_detects_optional_markers_with_additional_text(monkey
             self.pages = [_FakePage(lines)]
             self.metadata = {'/Subject': 'export_format_version=v2'}
 
-    monkeypatch.setattr(
-        'app.services.evaluations.template_importer.PdfReader', _FakeReader
-    )
+    monkeypatch.setattr('app.services.evaluations.template_importer.PdfReader', _FakeReader)
 
     importer = TemplateImporter(settings=settings)
     upload = UploadFile(filename='optional.pdf', file=io.BytesIO(b'%PDF-FAKE'))
@@ -548,15 +715,16 @@ async def test_pdf_importer_merges_bulleted_wrap_with_optional_tail(monkeypatch)
                 'Likert Scale Range/Scale Used: 5-Point',
                 'export_format_version: v2',
                 'Instruction Clarity (40.00%)',
-                '• Designs activities that span multiple weeks and require coordination across groups',
+                (
+                    '• Designs activities that span multiple weeks and require '
+                    'coordination across groups'
+                ),
                 '• (Optional)',
             ]
             self.pages = [_FakePage(lines)]
             self.metadata = {'/Subject': 'export_format_version=v2'}
 
-    monkeypatch.setattr(
-        'app.services.evaluations.template_importer.PdfReader', _FakeReader
-    )
+    monkeypatch.setattr('app.services.evaluations.template_importer.PdfReader', _FakeReader)
 
     importer = TemplateImporter(settings=settings)
     upload = UploadFile(filename='wrapped-optional.pdf', file=io.BytesIO(b'%PDF-FAKE'))
@@ -571,9 +739,7 @@ async def test_pdf_importer_merges_bulleted_wrap_with_optional_tail(monkeypatch)
     assert preview.questions
     assert preview.questions[0].is_required is False
     assert 'Optional' not in preview.questions[0].prompt
-    assert preview.questions[0].prompt.startswith(
-        'Designs activities that span multiple weeks'
-    )
+    assert preview.questions[0].prompt.startswith('Designs activities that span multiple weeks')
 
 
 @pytest.mark.asyncio
@@ -599,9 +765,7 @@ async def test_pdf_importer_handles_hyphenated_optional_word(monkeypatch) -> Non
             self.pages = [_FakePage(lines)]
             self.metadata = {'/Subject': 'export_format_version=v2'}
 
-    monkeypatch.setattr(
-        'app.services.evaluations.template_importer.PdfReader', _FakeReader
-    )
+    monkeypatch.setattr('app.services.evaluations.template_importer.PdfReader', _FakeReader)
 
     importer = TemplateImporter(settings=settings)
     upload = UploadFile(filename='hyphen-optional.pdf', file=io.BytesIO(b'%PDF-FAKE'))
@@ -642,9 +806,7 @@ async def test_pdf_importer_handles_wrapped_optional_lines(monkeypatch) -> None:
             self.pages = [_FakePage(lines)]
             self.metadata = {'/Subject': 'export_format_version=v2'}
 
-    monkeypatch.setattr(
-        'app.services.evaluations.template_importer.PdfReader', _FakeReader
-    )
+    monkeypatch.setattr('app.services.evaluations.template_importer.PdfReader', _FakeReader)
 
     importer = TemplateImporter(settings=settings)
     upload = UploadFile(filename='wrapped-lines.pdf', file=io.BytesIO(b'%PDF-FAKE'))

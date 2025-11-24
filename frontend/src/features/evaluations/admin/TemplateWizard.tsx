@@ -1216,8 +1216,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       </div>
                       {isPdfImport ? (
                         <p className="text-xs text-amber-700">
-                          You selected a PDF. For the safest round-trip, re-export or edit in XLSX or
-                          DOCX. We’ll try to parse this PDF but may show structural warnings to
+                          You selected a PDF. For the safest round-trip, re-export or edit in XLSX
+                          or DOCX. We’ll try to parse this PDF but may show structural warnings to
                           review.
                         </p>
                       ) : null}
