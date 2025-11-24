@@ -76,7 +76,6 @@ HEADER_SYNONYMS = {
     'question_type': 'type',
     'criterion_title': 'criterion_label',
     'criterion name': 'criterion_label',
-    'criterion_name': 'criterion_label',
     'required': 'is_required',
     'order': 'order_index',
 }
@@ -179,6 +178,17 @@ class TemplateImporter:
         ) = self._to_payload_inputs(normalized.rows)
         warnings.extend(normalization_warnings)
         structural_warnings.extend(normalization_structural)
+
+        if ext == 'pdf' and not parsed.metadata.get('export_format_version'):
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                (
+                    'This PDF does not match the current system-generated export format. '
+                    'Parsing used best-effort heuristics; review sections and questions carefully.'
+                ),
+                structural=bool(structural_warnings),
+            )
 
         name = (
             suggested_name
@@ -456,9 +466,7 @@ class TemplateImporter:
                 text = (para.text or '').strip()
                 if not text:
                     continue
-                prompt, is_required, _ = self._extract_question_prompt(
-                    text, default_required=True
-                )
+                prompt, is_required, _ = self._extract_question_prompt(text, default_required=True)
                 if not prompt:
                     continue
                 fallback_rows.append(
@@ -519,9 +527,7 @@ class TemplateImporter:
             and XLSX_SHEET_QUESTIONS.lower() in sheet_names
         )
 
-    def _parse_canonical_workbook(
-        self, workbook, column_mapping: dict[str, str]
-    ) -> _ParsedContent:
+    def _parse_canonical_workbook(self, workbook, column_mapping: dict[str, str]) -> _ParsedContent:
         metadata: dict[str, str] = {}
         warnings: list[str] = []
         structural_warnings: list[str] = []
@@ -555,9 +561,13 @@ class TemplateImporter:
                         continue
                     normalized_label = (label or '').strip()
                     if normalized_label:
-                        criteria_by_label.setdefault(normalized_label.lower(), (normalized_label, weight))
+                        criteria_by_label.setdefault(
+                            normalized_label.lower(), (normalized_label, weight)
+                        )
                     if code:
-                        criteria_by_code.setdefault(code.lower(), (normalized_label or code, weight))
+                        criteria_by_code.setdefault(
+                            code.lower(), (normalized_label or code, weight)
+                        )
             else:
                 self._add_warning(
                     warnings,
@@ -737,6 +747,7 @@ class TemplateImporter:
             )
             current_question_parts = []
             current_question_required = None
+
         for page in reader.pages:
             text = page.extract_text() or ''
             for line in text.splitlines():
@@ -853,8 +864,8 @@ class TemplateImporter:
                     orphan_question_detected = True
         flush_question()
         finalize_template_name()
-        versioned = versioned or ('export_format_version' in metadata)
-        merged_rows = self._merge_wrapped_rows(rows, versioned=versioned)
+        effective_versioned = versioned or ('export_format_version' in metadata)
+        merged_rows = self._merge_wrapped_rows(rows, versioned=effective_versioned)
         if not rows:
             self._add_warning(
                 warnings,
@@ -869,6 +880,16 @@ class TemplateImporter:
                 (
                     'Some questions were not under a section heading, so they were grouped '
                     'under "General". Add headings to keep sections organized.'
+                ),
+                structural=True,
+            )
+        if not effective_versioned and structural_warnings:
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                (
+                    'This PDF does not match the current system-generated export format. '
+                    'Parsing used best-effort heuristics; review sections and questions carefully.'
                 ),
                 structural=True,
             )
@@ -1253,7 +1274,6 @@ class TemplateImporter:
         if not cleaned:
             return '', default_required, False
         cleaned = self._strip_question_prefix(cleaned)
-        normalized = cleaned.lower()
         required = default_required
         punctuation_tail = ' .,!?:;-–—…'
         status_found = False
@@ -1264,7 +1284,7 @@ class TemplateImporter:
             removed = False
             matches = list(pattern.finditer(cleaned))
             for match in reversed(matches):
-                trailing = cleaned[match.end():]
+                trailing = cleaned[match.end() :]
                 if trailing.strip(punctuation_tail):
                     continue
                 contents = match.group(0)[1:-1]
@@ -1402,6 +1422,13 @@ class TemplateImporter:
                     f'Unable to interpret likert scale "{likert_raw}". '
                     'Please review the details step.'
                 )
+        version_raw = metadata.get('export_format_version')
+        if not (version_raw and str(version_raw).strip()):
+            warnings.append(
+                'This file does not include an export_format_version marker. '
+                'It may come from an older export or external source, so parsing used '
+                'best-effort heuristics.',
+            )
         return hints, warnings
 
     def _extract_version_token(self, text: str) -> str | None:

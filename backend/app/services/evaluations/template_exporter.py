@@ -16,7 +16,6 @@ from app.services.evaluations.exceptions import TemplateExportError
 from app.services.evaluations.template_formats import (
     DOCX_CORE_SUBJECT_KEY,
     EXPORT_FORMAT_VERSION,
-    PDF_SUBJECT_KEY,
     XLSX_SHEET_CRITERIA,
     XLSX_SHEET_METADATA,
     XLSX_SHEET_QUESTIONS,
@@ -411,11 +410,7 @@ class TemplateExporter:
                 '</p>'
                 '</section>'
             ),
-            (
-                '<div class="export-meta">'
-                f'export_format_version: {EXPORT_FORMAT_VERSION}'
-                '</div>'
-            ),
+            (f'<div class="export-meta">export_format_version: {EXPORT_FORMAT_VERSION}</div>'),
         ]
 
         for criterion, questions in self._questions_by_criterion(template):
