@@ -9,9 +9,11 @@ from app.models.evaluations import IntendedEvaluator, LikertScale
 from app.services.evaluations.exceptions import TemplateExportError
 from app.services.evaluations.template_examples import TemplateExampleFactory
 from app.services.evaluations.template_exporter import (
-    HUMAN_TEMPLATE_HEADERS,
+    CRITERIA_HEADERS,
+    QUESTION_HEADERS,
     TemplateExporter,
 )
+from app.services.evaluations.template_formats import EXPORT_FORMAT_VERSION
 from app.services.evaluations.template_importer import TemplateImporter
 from fastapi import UploadFile
 from openpyxl import load_workbook
@@ -53,20 +55,28 @@ async def test_example_template_round_trip(fmt: str) -> None:
         assert preview.detected_likert_scale == LikertScale.FIVE_POINT
 
 
-def test_example_csv_includes_metadata_and_human_headers() -> None:
+def test_example_csv_includes_metadata_and_canonical_headers() -> None:
     factory = TemplateExampleFactory()
     exporter = TemplateExporter()
     example = factory.build_student_example()
     export_result = exporter.export_template(example, fmt='csv', example_layout=True)
     rows = list(csv.reader(io.StringIO(export_result.payload.decode())))
     assert rows[0] == ['metadata_key', 'metadata_value']
-    metadata_rows = rows[1:4]
-    metadata = {row[0]: row[1] for row in metadata_rows}
+    metadata: dict[str, str] = {}
+    data_start = 1
+    for idx, row in enumerate(rows[1:], start=1):
+        if not any(cell.strip() for cell in row):
+            data_start = idx + 1
+            break
+        if len(row) >= 2 and row[0]:
+            metadata[row[0]] = row[1]
+
     assert metadata['template_name'] == example.name
     assert metadata['intended_evaluator'] == 'Student'
     assert metadata['likert_scale'] == '5-Point'
-    header_index = next(i for i, row in enumerate(rows) if row == HUMAN_TEMPLATE_HEADERS)
-    assert header_index > 0
+    assert metadata['export_format_version']
+    assert data_start < len(rows)
+    assert rows[data_start] == QUESTION_HEADERS
 
 
 def test_example_xlsx_applies_human_styles() -> None:
@@ -75,32 +85,36 @@ def test_example_xlsx_applies_human_styles() -> None:
     example = factory.build_student_example()
     export_result = exporter.export_template(example, fmt='xlsx', example_layout=True)
     workbook = load_workbook(io.BytesIO(export_result.payload))
-    sheet = workbook.active
+    questions_sheet = workbook['Questions']
 
-    headers = next(sheet.iter_rows(values_only=True))
-    assert list(headers) == HUMAN_TEMPLATE_HEADERS
+    headers = next(questions_sheet.iter_rows(values_only=True))
+    assert list(headers) == QUESTION_HEADERS
 
-    # Styles: Segoe UI 12pt, centered headers, and column auto-fit for questions.
-    assert sheet['A1'].font.name == 'Segoe UI'
-    assert sheet['A1'].font.size == 12
-    assert sheet['A1'].alignment.horizontal == 'center'
+    # Styles: Segoe UI 12pt, centered headers, and column sizing for readability.
+    assert questions_sheet['A1'].font.name == 'Segoe UI'
+    assert questions_sheet['A1'].font.size == 12
+    assert questions_sheet['A1'].alignment.horizontal == 'center'
 
     # Body rows inherit the base font and alignment rules.
-    assert sheet['A2'].font.name == 'Segoe UI'
-    assert sheet['A2'].font.size == 12
-    assert sheet['B2'].alignment.horizontal == 'center'
-    assert sheet['C2'].alignment.horizontal == 'left'
-    assert sheet['C2'].alignment.wrap_text in (False, None)
-    assert sheet['D2'].alignment.horizontal == 'center'
+    assert questions_sheet['A2'].font.name == 'Segoe UI'
+    assert questions_sheet['A2'].font.size == 12
+    assert questions_sheet['C2'].alignment.horizontal == 'center'  # weight_pct
+    assert questions_sheet['D2'].alignment.horizontal == 'left'  # question_text
+    assert questions_sheet['D2'].alignment.wrap_text in (False, None)
+    assert questions_sheet['F2'].alignment.horizontal == 'center'  # is_required
 
     # Column widths should be widened for readability on first open.
-    question_width = sheet.column_dimensions['C'].width
-    placeholder_width = sheet.column_dimensions['F'].width
-    weight_width = sheet.column_dimensions['B'].width
+    question_width = questions_sheet.column_dimensions['D'].width
+    placeholder_width = questions_sheet.column_dimensions['G'].width
+    weight_width = questions_sheet.column_dimensions['C'].width
     assert question_width is not None and 28 <= question_width <= 52
     assert placeholder_width is not None and 24 <= placeholder_width <= 48
     assert weight_width is not None and 12 <= weight_width <= 18
-    assert sheet.column_dimensions['C'].bestFit is True
+    assert questions_sheet.column_dimensions['D'].bestFit is True
+
+    criteria_sheet = workbook['Criteria']
+    criteria_headers = next(criteria_sheet.iter_rows(values_only=True))
+    assert list(criteria_headers) == CRITERIA_HEADERS
 
     metadata_sheet = workbook['Metadata']
     metadata_values = {
@@ -111,6 +125,7 @@ def test_example_xlsx_applies_human_styles() -> None:
     assert metadata_values['template_name'] == example.name
     assert metadata_values['intended_evaluator'] == 'Student'
     assert metadata_values['likert_scale'] == '5-Point'
+    assert metadata_values['export_format_version']
     assert metadata_sheet.column_dimensions['A'].bestFit is True
     assert metadata_sheet.column_dimensions['B'].bestFit is True
 
@@ -134,6 +149,7 @@ def test_example_docx_has_human_metadata_and_styles() -> None:
     texts = [para.text for para in document.paragraphs if para.text]
     assert any('Intended evaluator: Student' in text for text in texts)
     assert any('Likert Scale Range/Scale Used: 5-Point' in text for text in texts)
+    assert document.core_properties.subject == f'export_format_version={EXPORT_FORMAT_VERSION}'
 
     normal = document.styles['Normal']
     assert normal.font.name == 'Times New Roman'
@@ -156,6 +172,7 @@ def test_example_pdf_contains_human_metadata() -> None:
     extracted = ''.join(page.extract_text() or '' for page in reader.pages)
     assert 'Intended evaluator: Student' in extracted
     assert 'Likert Scale Range/Scale Used: 5-Point' in extracted
+    assert f'export_format_version: {EXPORT_FORMAT_VERSION}' in extracted
 
 
 def test_pdf_html_uses_docx_structure_and_spacing() -> None:

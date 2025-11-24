@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { Info } from 'lucide-react'
 
 import type {
   IntendedEvaluator,
@@ -316,6 +317,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       createDefaultQuestions(createDefaultCriteria()),
     )
     const [importFile, setImportFile] = useState<File | null>(null)
+    const [importFileExtension, setImportFileExtension] = useState<string | null>(null)
     const [columnMapping, setColumnMapping] = useState<Record<string, string>>({})
     const [importWarnings, setImportWarnings] = useState<string[]>([])
     const [structuralWarnings, setStructuralWarnings] = useState<string[]>([])
@@ -582,15 +584,18 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
         if (!['csv', 'xlsx', 'docx', 'pdf'].includes(extension)) {
           setImportFile(null)
+          setImportFileExtension(null)
           setImportError('Unsupported file type. Upload XLSX, CSV, DOCX, or PDF files.')
           return
         }
         if (file.size > MAX_IMPORT_FILE_BYTES) {
           setImportFile(null)
+          setImportFileExtension(null)
           setImportError('File too large. Maximum allowed size is 5 MB.')
           return
         }
         setImportFile(file)
+        setImportFileExtension(extension)
         setImportError(null)
         markPreviewStale()
       },
@@ -601,6 +606,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       if (!isImportMode || !importFile || !onImportMetadata) {
         setMetadataStatus('idle')
         setMetadataMessage(null)
+        if (!importFile) {
+          setImportFileExtension(null)
+        }
         return
       }
       let isCancelled = false
@@ -646,6 +654,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       () => questions.filter((question) => question.type === 'open_ended'),
       [questions],
     )
+    const isPdfImport = importFileExtension === 'pdf'
     const currentSnapshot = useMemo(
       () =>
         serializeWizardState({
@@ -1181,6 +1190,35 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           aria-live="assertive"
                         >
                           {importError}
+                        </p>
+                      ) : null}
+                      <div className="flex gap-3 rounded-md border border-border/70 bg-muted/40 p-3">
+                        <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                        <div className="space-y-1 text-xs text-muted-foreground">
+                          <p className="font-medium text-foreground">Format guidance</p>
+                          <ul className="list-disc space-y-1 pl-4">
+                            <li>
+                              Prefer <span className="font-medium">XLSX</span> or{' '}
+                              <span className="font-medium">DOCX</span> for round-trip edits (clean
+                              imports, preserves sections and question types).
+                            </li>
+                            <li>
+                              <span className="font-medium">CSV</span> is supported for advanced
+                              edits—keep the metadata block and headers unchanged from the sample.
+                            </li>
+                            <li>
+                              <span className="font-medium">PDF</span> imports are best-effort and
+                              intended mainly for sharing/printing. Expect warnings if structure is
+                              unclear.
+                            </li>
+                          </ul>
+                        </div>
+                      </div>
+                      {isPdfImport ? (
+                        <p className="text-xs text-amber-700">
+                          You selected a PDF. For the safest round-trip, re-export or edit in XLSX or
+                          DOCX. We’ll try to parse this PDF but may show structural warnings to
+                          review.
                         </p>
                       ) : null}
                     </div>
@@ -2204,20 +2242,41 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             <DialogHeader>
               <DialogTitle>Import warnings detected</DialogTitle>
               <DialogDescription>
-                We grouped parts of your file to keep the preview usable. Review these warnings
-                before editing criteria and questions.
+                Structural issues need review before continuing. Fix them in your file or continue
+                to inspect the parsed preview.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-3">
-              <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-                {structuralWarnings.map((warning) => (
-                  <li key={`structural-${warning}`}>{warning}</li>
-                ))}
-              </ul>
-              <p className="text-xs text-muted-foreground">
-                Choose Continue to inspect the parsed preview, or Cancel to adjust your file and run
-                the import again.
-              </p>
+            <div className="space-y-4">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Structural warnings</p>
+                <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                  {structuralWarnings.map((warning) => (
+                    <li key={`structural-${warning}`}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
+              {importWarnings.length > 0 ? (
+                <div className="rounded-md border border-border/70 bg-muted/40 p-3">
+                  <p className="text-sm font-semibold text-foreground">Other notes</p>
+                  <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+                    {importWarnings.map((warning) => (
+                      <li key={`warning-${warning}`}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <div className="space-y-1 text-xs text-muted-foreground">
+                {isPdfImport ? (
+                  <p>
+                    PDF imports are best-effort. If the structure looks off, re-export or edit using
+                    XLSX/DOCX for a cleaner round-trip.
+                  </p>
+                ) : null}
+                <p>
+                  Choose Continue to inspect the parsed preview, or Cancel to adjust your file and
+                  run the import again.
+                </p>
+              </div>
             </div>
             <DialogFooter>
               <Button

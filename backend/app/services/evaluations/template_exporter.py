@@ -10,8 +10,17 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from pydantic import BaseModel
 
+from app.core.timezone import now
 from app.models.evaluations import EvaluationTemplate, QuestionType
 from app.services.evaluations.exceptions import TemplateExportError
+from app.services.evaluations.template_formats import (
+    DOCX_CORE_SUBJECT_KEY,
+    EXPORT_FORMAT_VERSION,
+    PDF_SUBJECT_KEY,
+    XLSX_SHEET_CRITERIA,
+    XLSX_SHEET_METADATA,
+    XLSX_SHEET_QUESTIONS,
+)
 
 
 @dataclass(slots=True)
@@ -21,7 +30,14 @@ class ExportResult:
     payload: bytes
 
 
-CANONICAL_HEADERS = [
+CRITERIA_HEADERS = [
+    'criterion_code',
+    'criterion_label',
+    'weight_pct',
+    'order_index',
+]
+
+QUESTION_HEADERS = [
     'criterion_code',
     'criterion_label',
     'weight_pct',
@@ -32,15 +48,11 @@ CANONICAL_HEADERS = [
     'order_index',
 ]
 
-HUMAN_TEMPLATE_HEADERS = [
-    'criterion',
-    'weight',
-    'question',
-    'question_type',
-    'is_required',
-    'placeholder',
-    'order_index',
-]
+METADATA_HEADERS = ['metadata_key', 'metadata_value']
+
+# Backwards-compatible aliases kept for dependent modules/tests.
+CANONICAL_HEADERS = QUESTION_HEADERS
+HUMAN_TEMPLATE_HEADERS = QUESTION_HEADERS
 
 
 class _HumanMetadata(BaseModel):
@@ -57,9 +69,9 @@ class TemplateExporter:
     ) -> ExportResult:
         """Exports a template in the requested format.
 
-        Normal exports keep canonical headers for automation compatibility. Example downloads
-        (used by the import wizard) set `example_layout=True` to emit human-friendly headers and
-        XLSX styling without changing the schema of real template exports.
+        Normal and example exports share the canonical schema. Example downloads
+        (used by the import wizard) set `example_layout=True` only to enable
+        sample-friendly styling; the data layout remains identical to normal exports.
         """
         fmt_normalized = fmt.lower()
         if fmt_normalized == 'csv':
@@ -82,13 +94,18 @@ class TemplateExporter:
         rows: list[dict[str, str | int | float | bool | None]] = []
         for question in sorted(template.questions, key=lambda q: q.order_index):
             criterion = criteria_map.get(question.criterion_id) if question.criterion_id else None
+            type_value = (
+                question.type.value
+                if isinstance(question.type, QuestionType)
+                else str(question.type or '').lower()
+            )
             rows.append(
                 {
-                    'criterion_code': criterion.title if criterion else None,
+                    'criterion_code': str(criterion.id) if criterion else None,
                     'criterion_label': criterion.title if criterion else None,
-                    'weight_pct': criterion.weight_pct if criterion else None,
+                    'weight_pct': float(criterion.weight_pct) if criterion else None,
                     'question_text': question.prompt,
-                    'type': question.type,
+                    'type': type_value,
                     'is_required': question.is_required,
                     'placeholder': question.placeholder,
                     'order_index': question.order_index,
@@ -99,19 +116,17 @@ class TemplateExporter:
     def _export_csv(
         self, template: EvaluationTemplate, *, example_layout: bool = False
     ) -> ExportResult:
-        rows = self._build_rows(template)
-        headers = HUMAN_TEMPLATE_HEADERS if example_layout else CANONICAL_HEADERS
-        mapped_rows = [self._format_row(row, example_layout=example_layout) for row in rows]
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        if example_layout:
-            writer.writerow(['metadata_key', 'metadata_value'])
-            for key, value in self._example_metadata_pairs(template):
-                writer.writerow([key, value])
-            writer.writerow([])
+        writer.writerow(METADATA_HEADERS)
+        for key, value in self._metadata_pairs(template):
+            writer.writerow([key, value])
+        writer.writerow([])
+        headers = CANONICAL_HEADERS
+        rows = self._build_rows(template)
         writer.writerow(headers)
-        for mapped in mapped_rows:
-            writer.writerow([mapped.get(header, '') for header in headers])
+        for row in rows:
+            writer.writerow([row.get(header, '') for header in headers])
         payload = buffer.getvalue().encode()
         return ExportResult(
             filename=f'{self._safe_name(template.name)}.csv',
@@ -123,17 +138,67 @@ class TemplateExporter:
         self, template: EvaluationTemplate, *, example_layout: bool = False
     ) -> ExportResult:
         workbook = Workbook()
-        sheet = workbook.active
-        sheet.title = 'Template'
-        headers = HUMAN_TEMPLATE_HEADERS if example_layout else CANONICAL_HEADERS
-        sheet.append(headers)
+        questions_sheet = workbook.active
+        questions_sheet.title = XLSX_SHEET_QUESTIONS
+
         rows = self._build_rows(template)
+        questions_sheet.append(QUESTION_HEADERS)
         for row in rows:
-            mapped = self._format_row(row, example_layout=example_layout)
-            sheet.append([mapped.get(header) for header in headers])
-        if example_layout:
-            self._apply_example_xlsx_styles(sheet, headers=headers)
-            self._append_example_metadata_sheet(workbook, template)
+            questions_sheet.append([row.get(header) for header in QUESTION_HEADERS])
+        self._apply_table_styles(
+            questions_sheet,
+            headers=QUESTION_HEADERS,
+            long_text_columns={'question_text', 'placeholder'},
+            center_columns={'weight_pct', 'type', 'is_required', 'order_index', 'criterion_code'},
+            column_width_bounds={
+                'question_text': (28, 52),
+                'placeholder': (24, 48),
+                'criterion_code': (14, 18),
+                'criterion_label': (18, 36),
+                'weight_pct': (12, 18),
+                'type': (18, 26),
+                'is_required': (13, 18),
+                'order_index': (14, 18),
+            },
+        )
+
+        criteria_sheet = workbook.create_sheet(XLSX_SHEET_CRITERIA)
+        criteria_sheet.append(CRITERIA_HEADERS)
+        for criterion in sorted(template.criteria, key=lambda c: c.order_index):
+            criteria_sheet.append(
+                [
+                    str(criterion.id),
+                    criterion.title,
+                    float(criterion.weight_pct),
+                    criterion.order_index,
+                ]
+            )
+        self._apply_table_styles(
+            criteria_sheet,
+            headers=CRITERIA_HEADERS,
+            long_text_columns={'criterion_label'},
+            center_columns={'criterion_code', 'weight_pct', 'order_index'},
+            column_width_bounds={
+                'criterion_label': (22, 48),
+                'criterion_code': (12, 18),
+                'weight_pct': (12, 18),
+                'order_index': (12, 16),
+            },
+        )
+
+        metadata_sheet = workbook.create_sheet(XLSX_SHEET_METADATA)
+        metadata_sheet.append(['Key', 'Value'])
+        for key, value in self._metadata_pairs(template):
+            metadata_sheet.append([key, value])
+        self._apply_table_styles(
+            metadata_sheet,
+            headers=['Key', 'Value'],
+            long_text_columns={'Key', 'Value'},
+            center_columns=set(),
+            column_width_bounds={'Key': (14, 22), 'Value': (22, 52)},
+        )
+
+        workbook.active = workbook.sheetnames.index(XLSX_SHEET_QUESTIONS)
         buffer = io.BytesIO()
         workbook.save(buffer)
         return ExportResult(
@@ -154,6 +219,8 @@ class TemplateExporter:
         document = Document()
         self._apply_docx_styles(document)
         metadata = self._build_human_metadata(template)
+        # Embed version marker in DOCX core properties (visible via file info).
+        document.core_properties.subject = f'{DOCX_CORE_SUBJECT_KEY}={EXPORT_FORMAT_VERSION}'
         document.add_heading(template.name, 0)
         document.add_paragraph(f'Intended evaluator: {metadata.evaluator}')
         document.add_paragraph(f'Likert Scale Range/Scale Used: {metadata.likert_scale}')
@@ -164,8 +231,8 @@ class TemplateExporter:
             for question in questions:
                 para = document.add_paragraph(style='List Bullet')
                 para.add_run(question.prompt)
-                if question.is_required:
-                    para.add_run(' (Required)').italic = True
+                status = ' (Required)' if question.is_required else ' (Optional)'
+                para.add_run(status).italic = True
                 if para.paragraph_format:
                     para.paragraph_format.line_spacing = 1.5
                     para.paragraph_format.space_before = Pt(0)
@@ -177,8 +244,8 @@ class TemplateExporter:
             for question in open_ended:
                 para = document.add_paragraph(style='List Bullet')
                 para.add_run(question.prompt)
-                if question.is_required:
-                    para.add_run(' (Required)').italic = True
+                status = ' (Required)' if question.is_required else ' (Optional)'
+                para.add_run(status).italic = True
                 if para.paragraph_format:
                     para.paragraph_format.line_spacing = 1.5
                     para.paragraph_format.space_before = Pt(0)
@@ -222,39 +289,15 @@ class TemplateExporter:
         }.get(str(likert_raw), str(likert_raw))
         return _HumanMetadata(evaluator=evaluator, likert_scale=likert)
 
-    def _example_metadata_pairs(self, template: EvaluationTemplate) -> list[tuple[str, str]]:
+    def _metadata_pairs(self, template: EvaluationTemplate) -> list[tuple[str, str]]:
         metadata = self._build_human_metadata(template)
         return [
             ('template_name', template.name),
             ('intended_evaluator', metadata.evaluator),
             ('likert_scale', metadata.likert_scale),
+            ('export_format_version', EXPORT_FORMAT_VERSION),
+            ('exported_at', now().isoformat()),
         ]
-
-    def _append_example_metadata_sheet(
-        self, workbook: Workbook, template: EvaluationTemplate
-    ) -> None:
-        sheet = workbook.create_sheet('Metadata')
-        sheet.append(['Key', 'Value'])
-        for cell in sheet[1]:
-            cell.font = Font(name='Segoe UI', size=12, bold=True)
-            cell.alignment = Alignment(horizontal='center', vertical='center')
-        for key, value in self._example_metadata_pairs(template):
-            sheet.append([key, value])
-        for row in sheet.iter_rows(min_row=2, max_row=sheet.max_row):
-            for cell in row:
-                cell.font = Font(name='Segoe UI', size=12)
-                cell.alignment = Alignment(horizontal='left', vertical='center')
-        for idx in range(1, 3):
-            column_letter = get_column_letter(idx)
-            column_iter = sheet.iter_cols(
-                min_col=idx, max_col=idx, min_row=1, max_row=sheet.max_row, values_only=True
-            )
-            column_values = [str(value or '') for value in next(column_iter, [])]
-            max_length = max((len(value) for value in column_values), default=1)
-            width = (max_length * 1.1) + 2
-            sheet.column_dimensions[column_letter].width = width
-            sheet.column_dimensions[column_letter].bestFit = True
-        workbook.active = 0
 
     def _apply_docx_styles(self, document) -> None:  # pragma: no cover - style only
         from docx.shared import Pt  # type: ignore
@@ -278,41 +321,20 @@ class TemplateExporter:
                 style.paragraph_format.space_before = Pt(0)
                 style.paragraph_format.space_after = Pt(0)
 
-    def _format_row(
-        self, row: dict[str, str | int | float | bool | None], *, example_layout: bool
-    ) -> dict[str, str | int | float | bool | None]:
-        if not example_layout:
-            return row
-        type_value = row.get('type')
-        if isinstance(type_value, QuestionType):
-            type_value = type_value.value
-        weight_value = row.get('weight_pct')
-        if weight_value is not None:
-            weight_value = float(weight_value)
-        return {
-            'criterion': row.get('criterion_label') or row.get('criterion_code'),
-            'weight': weight_value,
-            'question': row.get('question_text'),
-            'question_type': type_value,
-            'is_required': row.get('is_required'),
-            'placeholder': row.get('placeholder'),
-            'order_index': row.get('order_index'),
-        }
-
-    def _apply_example_xlsx_styles(self, sheet, *, headers: list[str]) -> None:
+    def _apply_table_styles(
+        self,
+        sheet,
+        *,
+        headers: list[str],
+        long_text_columns: set[str] | None = None,
+        center_columns: set[str] | None = None,
+        column_width_bounds: dict[str, tuple[float, float]] | None = None,
+    ) -> None:
         header_font = Font(name='Segoe UI', size=12, bold=True)
         body_font = Font(name='Segoe UI', size=12)
-        long_text_columns = {'question', 'placeholder'}
-        center_columns = {'weight', 'question_type', 'is_required', 'order_index'}
-        column_width_bounds = {
-            'question': (28, 52),
-            'placeholder': (24, 48),
-            'criterion': (18, 36),
-            'weight': (12, 18),
-            'question_type': (18, 28),
-            'is_required': (13, 20),
-            'order_index': (14, 20),
-        }
+        long_text_columns = long_text_columns or set()
+        center_columns = center_columns or set()
+        column_width_bounds = column_width_bounds or {}
 
         for header_cell in sheet[1]:
             header_cell.font = header_font
@@ -342,7 +364,7 @@ class TemplateExporter:
             min_width, max_width = column_width_bounds.get(header, (16, 34))
             width = min(max(approx_width, min_width), max_width)
             sheet.column_dimensions[column_letter].width = width
-            if header in long_text_columns or header in center_columns or header == 'criterion':
+            if header in long_text_columns or header in center_columns:
                 sheet.column_dimensions[column_letter].bestFit = True
 
     def _safe_name(self, name: str) -> str:
@@ -374,6 +396,7 @@ class TemplateExporter:
                 'p { margin: 0 0 0.10in 0; }',
                 'ul { margin: 0 0 0.10in 0.25in; padding: 0; }',
                 'li { margin: 0.03in 0; }',
+                '.export-meta { font-size: 6pt; color: #f5f5f5; margin-top: 0.05in; }',
                 '</style>',
             )
         )
@@ -388,6 +411,11 @@ class TemplateExporter:
                 '</p>'
                 '</section>'
             ),
+            (
+                '<div class="export-meta">'
+                f'export_format_version: {EXPORT_FORMAT_VERSION}'
+                '</div>'
+            ),
         ]
 
         for criterion, questions in self._questions_by_criterion(template):
@@ -398,8 +426,8 @@ class TemplateExporter:
             html_parts.append(f'<h2>{title} ({criterion.weight_pct:.2f}%)</h2>')
             html_parts.append('<ul>')
             for question in questions:
-                required = ' <em>(Required)</em>' if question.is_required else ''
-                html_parts.append(f'<li>{escape(question.prompt)}{required}</li>')
+                status = ' <em>(Required)</em>' if question.is_required else ' <em>(Optional)</em>'
+                html_parts.append(f'<li>{escape(question.prompt)}{status}</li>')
             html_parts.append('</ul></section>')
 
         open_ended = [
@@ -412,8 +440,8 @@ class TemplateExporter:
             html_parts.append('<h2>Open-ended questions</h2>')
             html_parts.append('<ul>')
             for question in open_ended:
-                required = ' <em>(Required)</em>' if question.is_required else ''
-                html_parts.append(f'<li>{escape(question.prompt)}{required}</li>')
+                status = ' <em>(Required)</em>' if question.is_required else ' <em>(Optional)</em>'
+                html_parts.append(f'<li>{escape(question.prompt)}{status}</li>')
             html_parts.append('</ul></section>')
 
         return ''.join(html_parts)

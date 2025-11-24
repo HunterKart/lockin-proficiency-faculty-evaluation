@@ -487,35 +487,53 @@ Frontend:
 Backend:
 
 - [ ] Implement `export_format_version` support across all export formats:
-  - [ ] Embed `export_format_version` in XLSX `Metadata` sheet and ensure importer reads it when present.
-  - [ ] Embed `export_format_version` in CSV metadata key/value section and ensure importer reads it when present.
-  - [ ] Embed `export_format_version` (or equivalent marker) in DOCX custom properties and ensure importer can detect system-generated DOCX files.
-  - [ ] Embed `export_format_version` (or equivalent marker) in PDF metadata and/or a small non-user-facing header/footer and ensure importer uses it to distinguish current system-generated PDFs from legacy/external PDFs.
+  - [x] Embed `export_format_version` in XLSX `Metadata` sheet and ensure importer reads it when present.
+  - [x] Embed `export_format_version` in CSV metadata key/value section and ensure importer reads it when present.
+  - [x] Embed `export_format_version` (or equivalent marker) in DOCX custom properties and ensure importer can detect system-generated DOCX files.
+  - [x] Embed `export_format_version` (or equivalent marker) in PDF metadata and/or a small non-user-facing header/footer and ensure importer uses it to distinguish current system-generated PDFs from legacy/external PDFs.
 - [ ] Adjust PDF export layout and PDF import heuristics:
   - [ ] Keep PDF layout aligned with the canonical DOCX layout (Cluster 3) while making titles, sections, and questions parse-friendly.
-  - [ ] For versioned system-generated PDFs, implement parsing that preserves full title, metadata, and complete questions for typical templates, with no silent truncation or fragmentation.
+  - [x] For versioned system-generated PDFs, implement parsing that preserves full title, metadata, and complete questions for typical templates, with no silent truncation or fragmentation.
   - [ ] For legacy or external PDFs, treat imports as best-effort with explicit structural warnings when structure cannot be reliably reconstructed.
 - [ ] Implement the canonical XLSX workbook schema:
-  - [ ] Export templates as three-sheet workbooks (`Criteria`, `Questions`, `Metadata`) following the schema defined in this plan.
-  - [ ] Update the XLSX importer to prefer this schema when present, binding questions to criteria via `criterion_code` (or `criterion_title`) and avoiding spurious “General” grouping.
-  - [ ] Implement backward-compatible handling of legacy XLSX exports, including recognition of `QuestionType.LIKERT`/`QuestionType.OPEN_ENDED` values and mapping them to canonical `likert`/`open_ended`.
+  - [x] Export templates as three-sheet workbooks (`Criteria`, `Questions`, `Metadata`) following the schema defined in this plan.
+  - [x] Update the XLSX importer to prefer this schema when present, binding questions to criteria via `criterion_code` (or `criterion_title`) and avoiding spurious “General” grouping.
+  - [x] Implement backward-compatible handling of legacy XLSX exports, including recognition of `QuestionType.LIKERT`/`QuestionType.OPEN_ENDED` values and mapping them to canonical `likert`/`open_ended`.
 - [ ] Align CSV exports and imports with the canonical CSV format:
-  - [ ] Export CSV files with a metadata key/value section at the top, followed by a blank row, then the questions header row and question data.
-  - [ ] Update the CSV importer to understand this structure and treat missing metadata or non-matching structures as legacy/external, emitting appropriate warnings.
+  - [x] Export CSV files with a metadata key/value section at the top, followed by a blank row, then the questions header row and question data.
+  - [x] Update the CSV importer to understand this structure and treat missing metadata or non-matching structures as legacy/external, emitting appropriate warnings.
 - [ ] Implement and centralize the unified warning taxonomy:
   - [ ] Ensure all export/import warnings for XLSX/CSV/DOCX/PDF use the shared top-level categories (Structural, Semantic, Normalization/best-effort).
   - [ ] Ensure Structural warnings are used only for issues that risk data loss or serious mis-structure and always trigger the warning modal.
 - [ ] Add/extend backend tests for:
-  - [ ] XLSX round-trip using canonical three-sheet workbooks, asserting `TemplateRead`-level equivalence and preserved question types/section grouping.
-  - [ ] CSV round-trip using canonical metadata+questions format, asserting structural equivalence to the source template.
-  - [ ] PDF round-trip for versioned system-generated exports (canonical layout), asserting complete preservation of title, question counts, and no silent loss, plus appropriate warnings for malformed or external PDFs.
+  - [x] XLSX round-trip using canonical three-sheet workbooks, asserting `TemplateRead`-level equivalence and preserved question types/section grouping.
+  - [x] CSV round-trip using canonical metadata+questions format, asserting structural equivalence to the source template.
+  - [x] PDF round-trip for versioned system-generated exports (canonical layout), asserting complete preservation of title, question counts, and no silent loss, plus appropriate warnings for malformed or external PDFs.
   - [ ] Legacy exports (XLSX/CSV/PDF) to ensure they remain importable, with explicit warnings where formats deviate from canonical structures.
+
+- Notes (2025-11-23):
+  - CSV and XLSX exports (including example downloads) now share the canonical schema: metadata key/value section with `export_format_version`=`v2`, plus Questions/Criteria sheets for XLSX.
+  - Importer recognizes legacy `QuestionType.*` string encodings and metadata key/value rows even when the metadata header is missing, reducing spurious “unknown type” warnings.
+  - Template Wizard now surfaces format guidance (XLSX/DOCX preferred; CSV advanced; PDF best-effort) and shows PDF-specific best-effort copy + grouped structural vs other warnings in the import modal.
+  - DOCX exports write `export_format_version=v2` to core properties; PDF exports embed `export_format_version: v2` in a non-intrusive footer line. Importer reads these markers for both DOCX and PDF and records them in parsed metadata.
+  - PDF importer now groups bullet/numbered lines and versioned line wraps (including wrapped text lines without explicit bullets) into single questions; regression test added for long prompts to ensure no sentence fragmentation.
+- Notes (2025-11-24):
+  - PDF importer now finalizes multi-line template titles before metadata, strips `(Required)/(Optional)` markers as it builds question rows (instead of only during wrapped-row merging), and reuses those markers to keep `is_required` flags accurate for versioned exports.
+  - Added focused backend tests covering the wrapped-title scenario (stubbed PDF reader) plus the real export path to ensure the preview title matches the exported template name and prompts no longer contain `(Required)` artifacts.
+  - XLSX importer regression test now covers workbooks where admins remove the metadata sheet or reshuffle/add tabs; canonical bindings stay intact and no structural warnings are emitted when core sheets still follow the schema.
+  - `_extract_question_prompt` now treats any trailing parenthetical with “Optional” or “Required” (including those with additional context like “Optional for pilot cohorts”) as authoritative for `is_required`, so manual edits inside PDFs/DOCX reliably propagate into parsed data.
+  - New importer tests cover: (a) direct parsing helper behavior for complex markers to prevent regressions that could silently hide real-world failures, and (b) a PDF stub scenario where optional markers span multiple lines/different punctuation, matching the acceptance criteria from manual QA.
+  - PDF importer now detects bullet lines that are purely status markers (e.g., a wrapped “• (Optional)” line) and retrofits the preceding question’s `is_required` flag; wrapped-line merging also treats leading parentheses/quotes as continuations, preventing accidental splits when long prompts span multiple lines.
+  - Optional/Required markers are recognized even when hyphenated or broken across multiple lines (e.g., “(Option-\nal — …)”), thanks to normalized token matching in `_extract_question_prompt` and new regression tests for hyphenated words.
+  - DOCX/PDF exports now emit explicit `(Required)`/`(Optional)` markers for every question so system-generated files always carry the source of truth for `is_required`; corresponding PDF/DOCX round-trip tests assert these markers survive manual edits and that no optional question disappears on re-import.
+  - DOCX/PDF exports now prefer ordered/numbered lists for criteria and open-ended questions while the importer accepts both numbered and bulleted formats; user-authored files that only have numbered items (with or without version markers) now round-trip cleanly.
+  - DOCX importer backfills template names from the first one or two paragraphs even when authors omit headings, then falls back to grouping every paragraph under “General” with a structural warning so human-authored templates without strict sections still parse.
 
 Frontend:
 
-- [ ] Update Template Wizard upload step to provide format guidance and highlight preferred round-trip formats.
-- [ ] Ensure PDF-specific warnings and best-effort notes are surfaced when importing PDFs.
-- [ ] Improve warning modal grouping/severity and messaging for round-trip scenarios.
+- [x] Update Template Wizard upload step to provide format guidance and highlight preferred round-trip formats.
+- [x] Ensure PDF-specific warnings and best-effort notes are surfaced when importing PDFs.
+- [x] Improve warning modal grouping/severity and messaging for round-trip scenarios.
 
 Docs & QA:
 
