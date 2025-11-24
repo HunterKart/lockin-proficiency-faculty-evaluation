@@ -341,6 +341,36 @@ describe('TemplateWizard import mode', () => {
     expect(nextButton).toBeEnabled()
   })
 
+  it('shows format guidance and PDF best-effort note', async () => {
+    const { user } = renderWizard({
+      mode: 'import',
+    })
+
+    expect(screen.getByText(/Format guidance/i)).toBeVisible()
+    const preferredCopy = screen.getAllByText((_, node) =>
+      node?.textContent?.includes('Prefer XLSX or DOCX'),
+    )
+    expect(preferredCopy.length).toBeGreaterThan(0)
+    const csvCopy = screen.getAllByText((_, node) =>
+      node?.textContent?.includes('CSV is supported'),
+    )
+    expect(csvCopy.length).toBeGreaterThan(0)
+    const pdfCopy = screen.getAllByText((_, node) =>
+      node?.textContent?.includes('PDF imports are best-effort'),
+    )
+    expect(pdfCopy.length).toBeGreaterThan(0)
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['pdf-bytes'], 'example.pdf', { type: 'application/pdf' }),
+    )
+
+    expect(
+      screen.getByText(/You selected a PDF. For the safest round-trip/i),
+    ).toBeVisible()
+  })
+
   it('sends column mappings when requesting an import preview', async () => {
     const previewResponse = {
       data: {

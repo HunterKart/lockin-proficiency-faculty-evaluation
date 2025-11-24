@@ -20,6 +20,11 @@ from app.schemas.evaluations.templates import (
     TemplateImportPreviewData,
     TemplateQuestionInput,
 )
+from app.services.evaluations.template_formats import (
+    XLSX_SHEET_CRITERIA,
+    XLSX_SHEET_METADATA,
+    XLSX_SHEET_QUESTIONS,
+)
 
 
 class TemplateImportError(Exception):
@@ -69,6 +74,9 @@ HEADER_SYNONYMS = {
     'questionnaire items': 'question_text',
     'item': 'question_text',
     'question_type': 'type',
+    'criterion_title': 'criterion_label',
+    'criterion name': 'criterion_label',
+    'criterion_name': 'criterion_label',
     'required': 'is_required',
     'order': 'order_index',
 }
@@ -106,6 +114,17 @@ class _MetadataHints:
     likert_scale: LikertScale | None = None
 
 
+METADATA_KEYS = {
+    'template_name',
+    'name',
+    'intended_evaluator',
+    'likert_scale',
+    'export_format_version',
+    'exported_at',
+    'export_timestamp',
+}
+
+
 class TemplateImporter:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -122,7 +141,10 @@ class TemplateImporter:
         suggested_name: str | None = None,
     ) -> TemplateImportPreviewData:
         _ = (intended_evaluator, likert_scale)  # Reserved for future metadata enrichment
-        raw = await file.read()
+        if hasattr(file, 'file') and isinstance(getattr(file, 'file', None), io.BytesIO):
+            raw = file.file.getvalue()
+        else:
+            raw = await file.read()
         if not raw:
             raise TemplateImportParseError('Uploaded file is empty.')
         if len(raw) > self.max_bytes:
@@ -230,6 +252,13 @@ class TemplateImporter:
             ):
                 metadata.update(self._consume_csv_metadata(reader))
                 continue
+            if header_row is None and len(normalized_row) >= 2:
+                if self._looks_like_metadata_pair(normalized_row):
+                    key = normalized_row[0].strip().lower()
+                    value = normalized_row[1].strip()
+                    if key:
+                        metadata[key] = value
+                    continue
             if header_row is None:
                 header_map = self._build_header_map(normalized_row, column_mapping)
                 if header_map:
@@ -264,6 +293,8 @@ class TemplateImporter:
 
     def _parse_xlsx(self, raw: bytes, column_mapping: dict[str, str]) -> _ParsedContent:
         workbook = load_workbook(io.BytesIO(raw), data_only=True, read_only=True)
+        if self._looks_like_canonical_workbook(workbook):
+            return self._parse_canonical_workbook(workbook, column_mapping)
         metadata: dict[str, str] = {}
         warnings: list[str] = []
         structural_warnings: list[str] = []
@@ -322,10 +353,19 @@ class TemplateImporter:
             ) from exc
 
         document = Document(io.BytesIO(raw))
+        version_subject = (document.core_properties.subject or '').strip()
         warnings: list[str] = []
         structural_warnings: list[str] = []
         rows: list[_ParsedRow] = []
         metadata: dict[str, str] = {}
+        versioned = False
+        name_buffer: list[str] = []
+        template_name_candidate: str | None = None
+        if version_subject:
+            parsed_version = self._extract_version_token(version_subject)
+            if parsed_version:
+                metadata['export_format_version'] = parsed_version
+                versioned = True
         current_section: str | None = None
         current_label: str | None = None
         current_weight: float | None = None
@@ -336,16 +376,38 @@ class TemplateImporter:
             if not text:
                 continue
             style_name = (para.style.name if para.style else '').lower()
+            if template_name_candidate is None and not metadata.get('template_name'):
+                template_name_candidate = text
             metadata_pair = self._parse_metadata_line(text)
             if metadata_pair:
                 metadata[metadata_pair[0]] = metadata_pair[1]
+                if metadata_pair[0] == 'export_format_version':
+                    versioned = True
+                if not metadata.get('template_name'):
+                    if name_buffer:
+                        metadata['template_name'] = ' '.join(name_buffer)
+                        name_buffer.clear()
+                    elif template_name_candidate:
+                        metadata['template_name'] = template_name_candidate
                 continue
             if style_name == 'title' and 'template_name' not in metadata:
                 metadata['template_name'] = text
                 continue
-
-            heading = self._interpret_heading(text, style_name)
+            allow_plain_heading = bool(metadata.get('template_name'))
+            heading = self._interpret_heading(
+                text,
+                style_name,
+                allow_plain=allow_plain_heading,
+            )
             if heading is not None:
+                if not metadata.get('template_name'):
+                    if name_buffer and name_buffer[-1] == text:
+                        name_buffer.pop()
+                    if name_buffer:
+                        metadata['template_name'] = ' '.join(name_buffer)
+                        name_buffer.clear()
+                    elif template_name_candidate:
+                        metadata['template_name'] = template_name_candidate
                 label, weight, is_open = heading
                 if is_open:
                     current_section = 'open'
@@ -357,11 +419,17 @@ class TemplateImporter:
                     current_weight = weight
                 continue
 
+            if not metadata.get('template_name'):
+                name_buffer.append(text)
+                if len(name_buffer) >= 2:
+                    metadata['template_name'] = ' '.join(name_buffer)
+                continue
+
             if not self._looks_like_question_paragraph(style_name):
                 continue
 
             default_required = current_section != 'open'
-            prompt, is_required = self._extract_question_prompt(
+            prompt, is_required, _ = self._extract_question_prompt(
                 text, default_required=default_required
             )
             if not prompt:
@@ -383,12 +451,44 @@ class TemplateImporter:
             )
 
         if not rows:
-            self._add_warning(
-                warnings,
-                structural_warnings,
-                'No headings or questions were detected in the DOCX document.',
-                structural=True,
-            )
+            fallback_rows: list[_ParsedRow] = []
+            for para in document.paragraphs:
+                text = (para.text or '').strip()
+                if not text:
+                    continue
+                prompt, is_required, _ = self._extract_question_prompt(
+                    text, default_required=True
+                )
+                if not prompt:
+                    continue
+                fallback_rows.append(
+                    _ParsedRow(
+                        criterion_label=None,
+                        weight_pct=None,
+                        question_text=prompt,
+                        type='likert',
+                        is_required=is_required,
+                        placeholder=None,
+                    )
+                )
+            if fallback_rows:
+                rows.extend(fallback_rows)
+                self._add_warning(
+                    warnings,
+                    structural_warnings,
+                    (
+                        'No headings were detected, so questions were grouped under "General". '
+                        'Add headings to retain section structure.'
+                    ),
+                    structural=True,
+                )
+            else:
+                self._add_warning(
+                    warnings,
+                    structural_warnings,
+                    'No headings or questions were detected in the DOCX document.',
+                    structural=True,
+                )
         if orphan_question_detected:
             self._add_warning(
                 warnings,
@@ -399,6 +499,166 @@ class TemplateImporter:
                 ),
                 structural=True,
             )
+        if not metadata.get('template_name'):
+            if name_buffer:
+                metadata['template_name'] = ' '.join(name_buffer)
+            elif template_name_candidate:
+                metadata['template_name'] = template_name_candidate
+        merged_rows = self._merge_wrapped_rows(rows, versioned=versioned)
+        return _ParsedContent(
+            rows=merged_rows,
+            warnings=warnings,
+            structural_warnings=structural_warnings,
+            metadata=metadata,
+        )
+
+    def _looks_like_canonical_workbook(self, workbook) -> bool:
+        sheet_names = {sheet.title.strip().lower() for sheet in workbook.worksheets}
+        return (
+            XLSX_SHEET_CRITERIA.lower() in sheet_names
+            and XLSX_SHEET_QUESTIONS.lower() in sheet_names
+        )
+
+    def _parse_canonical_workbook(
+        self, workbook, column_mapping: dict[str, str]
+    ) -> _ParsedContent:
+        metadata: dict[str, str] = {}
+        warnings: list[str] = []
+        structural_warnings: list[str] = []
+        rows: list[_ParsedRow] = []
+
+        criteria_sheet = self._find_sheet(workbook, XLSX_SHEET_CRITERIA)
+        criteria_by_code: dict[str, tuple[str, float | None]] = {}
+        criteria_by_label: dict[str, tuple[str, float | None]] = {}
+        if criteria_sheet is not None:
+            criteria_iter = criteria_sheet.iter_rows(values_only=True)
+            try:
+                criteria_headers = next(criteria_iter)
+            except StopIteration:
+                criteria_headers = ()
+            header_values = [str(value or '').strip() for value in criteria_headers]
+            header_map = self._build_header_map(header_values, column_mapping)
+            if header_map:
+                for row_values in criteria_iter:
+                    row_dict: dict[str, str | None] = {}
+                    for idx, value in enumerate(row_values):
+                        canon_key = header_map.get(idx)
+                        if not canon_key:
+                            continue
+                        row_dict[canon_key] = '' if value is None else str(value)
+                    code_raw = (row_dict.get('criterion_code') or '').strip()
+                    label_raw = (row_dict.get('criterion_label') or '').strip()
+                    weight = self._parse_float(row_dict.get('weight_pct'))
+                    label = label_raw or code_raw
+                    code = code_raw or None
+                    if not label and not code:
+                        continue
+                    normalized_label = (label or '').strip()
+                    if normalized_label:
+                        criteria_by_label.setdefault(normalized_label.lower(), (normalized_label, weight))
+                    if code:
+                        criteria_by_code.setdefault(code.lower(), (normalized_label or code, weight))
+            else:
+                self._add_warning(
+                    warnings,
+                    structural_warnings,
+                    'The Criteria sheet is missing canonical headers.',
+                    structural=True,
+                )
+        else:
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                'The workbook is missing the Criteria sheet.',
+                structural=True,
+            )
+
+        questions_sheet = self._find_sheet(workbook, XLSX_SHEET_QUESTIONS)
+        if questions_sheet is not None:
+            question_iter = questions_sheet.iter_rows(values_only=True)
+            try:
+                question_headers = next(question_iter)
+            except StopIteration:
+                question_headers = ()
+            header_values = [str(value or '').strip() for value in question_headers]
+            header_map = self._build_header_map(header_values, column_mapping)
+            if not header_map:
+                self._add_warning(
+                    warnings,
+                    structural_warnings,
+                    'The Questions sheet is missing canonical headers.',
+                    structural=True,
+                )
+            else:
+                unknown_criterion_warning_added = False
+                skipped_row_warning_added = False
+                for row_values in question_iter:
+                    row_dict: dict[str, str | None] = {}
+                    for idx, value in enumerate(row_values):
+                        canon_key = header_map.get(idx)
+                        if not canon_key:
+                            continue
+                        row_dict[canon_key] = '' if value is None else str(value)
+                    raw_prompt = (row_dict.get('question_text') or '').strip()
+                    if not raw_prompt:
+                        if not skipped_row_warning_added:
+                            self._add_warning(
+                                warnings,
+                                structural_warnings,
+                                'Skipped one or more rows without a question prompt.',
+                            )
+                            skipped_row_warning_added = True
+                        continue
+                    criterion_code = (row_dict.get('criterion_code') or '').strip()
+                    criterion_label_raw = (row_dict.get('criterion_label') or '').strip()
+                    label: str | None = None
+                    weight: float | None = None
+                    if criterion_code:
+                        match = criteria_by_code.get(criterion_code.lower())
+                        if match:
+                            label, weight = match
+                        elif not unknown_criterion_warning_added:
+                            self._add_warning(
+                                warnings,
+                                structural_warnings,
+                                (
+                                    'One or more questions referenced an unknown criterion_code. '
+                                    'They were grouped under "General".'
+                                ),
+                                structural=True,
+                            )
+                            unknown_criterion_warning_added = True
+                    if label is None and criterion_label_raw:
+                        label = criterion_label_raw
+                        match = criteria_by_label.get(criterion_label_raw.lower())
+                        if match:
+                            label, weight_from_map = match
+                            weight = weight or weight_from_map
+                    if weight is None:
+                        weight = self._parse_float(row_dict.get('weight_pct'))
+                    is_required = self._parse_bool(row_dict.get('is_required'), default=True)
+                    rows.append(
+                        _ParsedRow(
+                            criterion_label=label or None,
+                            weight_pct=weight,
+                            question_text=raw_prompt,
+                            type=row_dict.get('type'),
+                            is_required=is_required,
+                            placeholder=row_dict.get('placeholder') or None,
+                        )
+                    )
+        else:
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                'The workbook is missing the Questions sheet.',
+                structural=True,
+            )
+
+        metadata_sheet = self._find_sheet(workbook, XLSX_SHEET_METADATA)
+        if metadata_sheet is not None:
+            metadata.update(self._extract_metadata_sheet(metadata_sheet))
+
         return _ParsedContent(
             rows=rows,
             warnings=warnings,
@@ -412,29 +672,107 @@ class TemplateImporter:
         structural_warnings: list[str] = []
         rows: list[_ParsedRow] = []
         metadata: dict[str, str] = {}
+        version_subject = ''
+        if reader.metadata:
+            subject_value = reader.metadata.get('/Subject') or reader.metadata.get('Subject')
+            if subject_value:
+                version_subject = str(subject_value)
+        if version_subject:
+            parsed_version = self._extract_version_token(version_subject)
+            if parsed_version:
+                metadata['export_format_version'] = parsed_version
         template_name_recorded = False
+        template_name_buffer: list[str] = []
+        template_name_candidate: str | None = None
         current_section: str | None = None
         current_label: str | None = None
         current_weight: float | None = None
         orphan_question_detected = False
+        current_question_parts: list[str] = []
+        current_question_required: bool | None = None
+        versioned = metadata.get('export_format_version') is not None
+        header_parsed = False
+
+        def finalize_template_name() -> None:
+            nonlocal template_name_recorded, header_parsed
+            if template_name_recorded:
+                return
+            combined = ' '.join(template_name_buffer).strip()
+            if combined:
+                metadata['template_name'] = combined
+                template_name_buffer.clear()
+            elif template_name_candidate:
+                metadata['template_name'] = template_name_candidate
+            template_name_recorded = bool(metadata.get('template_name'))
+            if template_name_recorded:
+                header_parsed = True
+
+        def flush_question():
+            nonlocal current_question_parts, current_question_required
+            if not current_question_parts:
+                return
+            prompt_text = ' '.join(current_question_parts).strip()
+            if not prompt_text:
+                current_question_parts = []
+                return
+            section_type = current_section or 'likert'
+            default_required = (
+                current_question_required
+                if current_question_required is not None
+                else section_type != 'open'
+            )
+            prompt, inferred_required, _ = self._extract_question_prompt(
+                prompt_text,
+                default_required=default_required,
+            )
+            rows.append(
+                _ParsedRow(
+                    criterion_label=current_label if section_type == 'likert' else None,
+                    weight_pct=current_weight if section_type == 'likert' else None,
+                    question_text=prompt,
+                    type='open_ended' if section_type == 'open' else 'likert',
+                    is_required=inferred_required,
+                    placeholder=None,
+                )
+            )
+            current_question_parts = []
+            current_question_required = None
         for page in reader.pages:
             text = page.extract_text() or ''
             for line in text.splitlines():
                 cleaned = line.strip()
                 if not cleaned:
                     continue
+                if not template_name_recorded and template_name_candidate is None:
+                    template_name_candidate = cleaned
                 if cleaned in {'•', '•.'}:
                     continue
                 metadata_pair = self._parse_metadata_line(cleaned)
                 if metadata_pair:
                     metadata[metadata_pair[0]] = metadata_pair[1]
+                    if metadata_pair[0] == 'export_format_version':
+                        versioned = True
+                    finalize_template_name()
+                    header_parsed = True
                     continue
-                if not template_name_recorded:
-                    metadata['template_name'] = cleaned
-                    template_name_recorded = True
+                version_token = self._extract_version_token(cleaned)
+                if version_token:
+                    metadata['export_format_version'] = version_token
+                    versioned = True
+                    finalize_template_name()
+                    header_parsed = True
                     continue
-                heading = self._interpret_heading(cleaned, '')
+                allow_plain_heading = header_parsed or template_name_recorded
+                heading = self._interpret_heading(
+                    cleaned,
+                    '',
+                    allow_plain=allow_plain_heading,
+                )
                 if heading is not None:
+                    if not template_name_recorded:
+                        finalize_template_name()
+                    header_parsed = True
+                    flush_question()
                     label, weight, is_open = heading
                     if is_open:
                         current_section = 'open'
@@ -445,11 +783,61 @@ class TemplateImporter:
                         current_label = label or cleaned
                         current_weight = weight
                     continue
+                if not header_parsed:
+                    template_name_buffer.append(cleaned)
+                    continue
                 section_type = current_section or 'likert'
-                prompt, is_required = self._extract_question_prompt(
+                is_bullet = bool(
+                    re.match(
+                        r'^(\d+[\.\)]\s+|[A-Za-z][\.\)]\s+|[\u2022\u2023\u25E6\u2043\-\*]\s+)',
+                        cleaned,
+                    )
+                )
+                if is_bullet:
+                    stripped = self._strip_question_prefix(cleaned)
+                    prompt, is_required, status_found = self._extract_question_prompt(
+                        stripped, default_required=section_type != 'open'
+                    )
+                    if not prompt and current_question_parts:
+                        if status_found:
+                            current_question_required = is_required
+                        continue
+                    flush_question()
+                    if prompt:
+                        current_question_parts = [prompt]
+                        current_question_required = is_required
+                        if status_found:
+                            current_question_required = is_required
+                    elif current_question_parts and status_found:
+                        # A bullet line containing only a status marker (e.g., "(Optional)")
+                        # should update the current question's required flag instead of
+                        # starting a new question.
+                        current_question_required = is_required
+                    continue
+                if versioned:
+                    prompt, is_required, status_found = self._extract_question_prompt(
+                        cleaned, default_required=section_type != 'open'
+                    )
+                    if prompt:
+                        current_question_parts.append(prompt)
+                        if status_found or current_question_required is None:
+                            current_question_required = is_required
+                    if self._line_marks_question_end(cleaned) and current_question_parts:
+                        if not prompt and status_found:
+                            current_question_required = is_required
+                        flush_question()
+                    continue
+                prompt, is_required, status_found = self._extract_question_prompt(
                     cleaned, default_required=section_type != 'open'
                 )
                 if not prompt:
+                    if current_question_parts and status_found:
+                        current_question_required = is_required
+                    continue
+                if current_question_parts:
+                    current_question_parts.append(prompt)
+                    if status_found or current_question_required is None:
+                        current_question_required = is_required
                     continue
                 rows.append(
                     _ParsedRow(
@@ -463,6 +851,10 @@ class TemplateImporter:
                 )
                 if current_section is None:
                     orphan_question_detected = True
+        flush_question()
+        finalize_template_name()
+        versioned = versioned or ('export_format_version' in metadata)
+        merged_rows = self._merge_wrapped_rows(rows, versioned=versioned)
         if not rows:
             self._add_warning(
                 warnings,
@@ -481,11 +873,18 @@ class TemplateImporter:
                 structural=True,
             )
         return _ParsedContent(
-            rows=rows,
+            rows=merged_rows,
             warnings=warnings,
             structural_warnings=structural_warnings,
             metadata=metadata,
         )
+
+    def _find_sheet(self, workbook, title: str):
+        target = title.strip().lower()
+        for sheet in workbook.worksheets:
+            if sheet.title.strip().lower() == target:
+                return sheet
+        return None
 
     def _build_header_map(
         self, headers: Iterable[str | None], column_mapping: dict[str, str]
@@ -703,7 +1102,13 @@ class TemplateImporter:
         if not raw:
             return QuestionType.LIKERT
         value = raw.strip().lower()
-        likert_aliases = {'likert', 'scale', 'rating', 'score'}
+        likert_aliases = {
+            'likert',
+            'scale',
+            'rating',
+            'score',
+            'questiontype.likert',
+        }
         open_aliases = {
             'open',
             'open_ended',
@@ -716,6 +1121,9 @@ class TemplateImporter:
             'essay',
             'comment',
             'comments',
+            'questiontype.open_ended',
+            'questiontype.open-ended',
+            'questiontype.open ended',
         }
         if value in likert_aliases:
             return QuestionType.LIKERT
@@ -763,6 +1171,12 @@ class TemplateImporter:
         right = header[1].strip().lower()
         return left in {'metadata_key', 'key'} and right in {'metadata_value', 'value'}
 
+    def _looks_like_metadata_pair(self, row: list[str]) -> bool:
+        if len(row) < 2:
+            return False
+        key = row[0].strip().lower()
+        return key in METADATA_KEYS
+
     def _consume_csv_metadata(self, reader: csv.reader) -> dict[str, str]:
         metadata: dict[str, str] = {}
         for row in reader:
@@ -784,7 +1198,7 @@ class TemplateImporter:
         return metadata
 
     def _interpret_heading(
-        self, text: str, style_name: str | None
+        self, text: str, style_name: str | None, *, allow_plain: bool = True
     ) -> tuple[str | None, float | None, bool] | None:
         normalized_text = text.strip()
         if not normalized_text:
@@ -797,9 +1211,11 @@ class TemplateImporter:
         weight_hint = bool(re.search(r'\(\s*-?\d+(?:\.\d+)?\s*%?\s*\)\s*$', normalized_text))
         colon_trimmed = normalized_text.rstrip(':').strip()
         colon_hint = normalized_text.endswith(':') and self._looks_like_plain_heading(colon_trimmed)
-        plain_hint = self._looks_like_plain_heading(
-            colon_trimmed if colon_hint else normalized_text
-        )
+        plain_hint = False
+        if allow_plain:
+            plain_hint = self._looks_like_plain_heading(
+                colon_trimmed if colon_hint else normalized_text
+            )
         open_marker = 'open-ended' in lower_text or 'open ended' in lower_text
         open_heading = open_marker and (
             'question' in lower_text or style_hint or colon_hint or plain_hint
@@ -830,21 +1246,47 @@ class TemplateImporter:
             return True
         return any(token in lowered for token in {'bullet', 'list', 'number'})
 
-    def _extract_question_prompt(self, text: str, *, default_required: bool) -> tuple[str, bool]:
+    def _extract_question_prompt(
+        self, text: str, *, default_required: bool
+    ) -> tuple[str, bool, bool]:
         cleaned = text.strip()
         if not cleaned:
-            return '', default_required
+            return '', default_required, False
         cleaned = self._strip_question_prefix(cleaned)
         normalized = cleaned.lower()
         required = default_required
-        if '(optional' in normalized:
-            cleaned = re.sub(r'\s*\(optional\)', '', cleaned, flags=re.IGNORECASE).strip()
-            required = False
-        if '(required' in normalized:
-            cleaned = re.sub(r'\s*\(required\)', '', cleaned, flags=re.IGNORECASE).strip()
-            required = True
+        punctuation_tail = ' .,!?:;-–—…'
+        status_found = False
+
+        def _strip_status(keyword: str, *, mark_required: bool) -> bool:
+            nonlocal cleaned, required, status_found
+            pattern = re.compile(r'\([^)]*\)')
+            removed = False
+            matches = list(pattern.finditer(cleaned))
+            for match in reversed(matches):
+                trailing = cleaned[match.end():]
+                if trailing.strip(punctuation_tail):
+                    continue
+                contents = match.group(0)[1:-1]
+                normalized_contents = re.sub(r'[^a-z]', '', contents.lower())
+                if keyword not in normalized_contents:
+                    continue
+                cleaned = cleaned[: match.start()].rstrip()
+                required = mark_required
+                status_found = True
+                removed = True
+            return removed
+
+        _strip_status('optional', mark_required=False)
+        _strip_status('required', mark_required=True)
         cleaned = ' '.join(cleaned.split())
-        return cleaned, required
+        return cleaned, required, status_found
+
+    def _line_marks_question_end(self, text: str) -> bool:
+        lowered = text.lower()
+        if '(required' in lowered or '(optional' in lowered:
+            return True
+        return False
 
     def _add_warning(
         self,
@@ -879,15 +1321,59 @@ class TemplateImporter:
         cleaned = re.sub(r'^\d+\s*[-–]\s+', '', cleaned)
         return cleaned
 
+    def _merge_wrapped_rows(self, rows: list[_ParsedRow], *, versioned: bool) -> list[_ParsedRow]:
+        if not versioned or not rows:
+            return rows
+        merged: list[_ParsedRow] = []
+        idx = 0
+        while idx < len(rows):
+            current = rows[idx]
+            parts = [current.question_text]
+            j = idx + 1
+            while (
+                j < len(rows)
+                and rows[j].criterion_label == current.criterion_label
+                and rows[j].type == current.type
+                and rows[j].question_text
+                and (
+                    rows[j].question_text[0].islower()
+                    or rows[j].question_text[0] in {'(', '[', '{', '"', "'"}
+                    or '(optional' in rows[j].question_text.lower()
+                    or '(required' in rows[j].question_text.lower()
+                )
+            ):
+                parts.append(rows[j].question_text)
+                j += 1
+            joined_text = ' '.join(parts)
+            prompt, required, _ = self._extract_question_prompt(
+                joined_text,
+                default_required=current.is_required if current.is_required is not None else True,
+            )
+            merged.append(
+                _ParsedRow(
+                    criterion_label=current.criterion_label,
+                    weight_pct=current.weight_pct,
+                    question_text=prompt,
+                    type=current.type,
+                    is_required=required,
+                    placeholder=current.placeholder,
+                )
+            )
+            idx = j
+        return merged
+
     def _parse_metadata_line(self, text: str) -> tuple[str, str] | None:
         normalized = text.strip()
-        lower = normalized.lower()
-        if lower.startswith('intended evaluator'):
+        normalized_key = normalized.lower().replace('-', ' ').replace('–', ' ')
+        if normalized_key.startswith('intended evaluator'):
             value = normalized.split(':', 1)[1].strip() if ':' in normalized else ''
             return 'intended_evaluator', value
-        if lower.startswith('likert scale'):
+        if normalized_key.startswith('likert scale'):
             value = normalized.split(':', 1)[1].strip() if ':' in normalized else ''
             return 'likert_scale', value
+        if normalized_key.startswith('export_format_version'):
+            value = normalized.split(':', 1)[1].strip() if ':' in normalized else ''
+            return 'export_format_version', value
         return None
 
     def _normalize_metadata(self, metadata: dict[str, str]) -> tuple[_MetadataHints, list[str]]:
@@ -917,6 +1403,19 @@ class TemplateImporter:
                     'Please review the details step.'
                 )
         return hints, warnings
+
+    def _extract_version_token(self, text: str) -> str | None:
+        normalized = text.strip()
+        if not normalized:
+            return None
+        if '=' in normalized:
+            left, right = normalized.split('=', 1)
+            if left.strip().lower() in {'export_format_version', 'version'}:
+                return right.strip()
+        # fallback: accept raw version string when subject is only the value
+        if normalized.lower().startswith('v'):
+            return normalized
+        return None
 
     def _match_intended_evaluator(self, value: str) -> IntendedEvaluator | None:
         normalized = ' '.join(value.strip().lower().replace('_', ' ').split())
