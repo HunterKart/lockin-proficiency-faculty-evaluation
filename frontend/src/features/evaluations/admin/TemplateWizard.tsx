@@ -1568,8 +1568,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     Provide at least three rating questions per criterion (maximum of{' '}
-                    {MAX_LIKERT_QUESTIONS}
-                    each). Templates may also include up to {MAX_OPEN_ENDED} open-ended prompts.
+                    {MAX_LIKERT_QUESTIONS} each). Templates may also include up to {MAX_OPEN_ENDED}{' '}
+                    open-ended prompts.
                   </p>
                 )}
                 {criteria.map((criterion) => {
