@@ -21,6 +21,7 @@ from app.schemas.evaluations.templates import (
     TemplateQuestionInput,
 )
 from app.services.evaluations.template_formats import (
+    EXPORT_FORMAT_VERSION,
     XLSX_SHEET_CRITERIA,
     XLSX_SHEET_METADATA,
     XLSX_SHEET_QUESTIONS,
@@ -368,14 +369,12 @@ class TemplateImporter:
         structural_warnings: list[str] = []
         rows: list[_ParsedRow] = []
         metadata: dict[str, str] = {}
-        versioned = False
         name_buffer: list[str] = []
         template_name_candidate: str | None = None
         if version_subject:
             parsed_version = self._extract_version_token(version_subject)
             if parsed_version:
                 metadata['export_format_version'] = parsed_version
-                versioned = True
         current_section: str | None = None
         current_label: str | None = None
         current_weight: float | None = None
@@ -391,8 +390,6 @@ class TemplateImporter:
             metadata_pair = self._parse_metadata_line(text)
             if metadata_pair:
                 metadata[metadata_pair[0]] = metadata_pair[1]
-                if metadata_pair[0] == 'export_format_version':
-                    versioned = True
                 if not metadata.get('template_name'):
                     if name_buffer:
                         metadata['template_name'] = ' '.join(name_buffer)
@@ -512,7 +509,7 @@ class TemplateImporter:
                 metadata['template_name'] = ' '.join(name_buffer)
             elif template_name_candidate:
                 metadata['template_name'] = template_name_candidate
-        merged_rows = self._merge_wrapped_rows(rows, versioned=versioned)
+        merged_rows = self._merge_wrapped_rows(rows)
         return _ParsedContent(
             rows=merged_rows,
             warnings=warnings,
@@ -701,7 +698,13 @@ class TemplateImporter:
         current_question_parts: list[str] = []
         current_question_required: bool | None = None
         versioned = metadata.get('export_format_version') is not None
+        canonical_pdf_layout = False
         header_parsed = False
+
+        def _mark_canonical_if_current(version_value: str | None) -> None:
+            nonlocal canonical_pdf_layout
+            if version_value and version_value.strip().lower() == EXPORT_FORMAT_VERSION.lower():
+                canonical_pdf_layout = True
 
         def finalize_template_name() -> None:
             nonlocal template_name_recorded, header_parsed
@@ -763,6 +766,7 @@ class TemplateImporter:
                     metadata[metadata_pair[0]] = metadata_pair[1]
                     if metadata_pair[0] == 'export_format_version':
                         versioned = True
+                        _mark_canonical_if_current(metadata_pair[1])
                     finalize_template_name()
                     header_parsed = True
                     continue
@@ -770,6 +774,7 @@ class TemplateImporter:
                 if version_token:
                     metadata['export_format_version'] = version_token
                     versioned = True
+                    _mark_canonical_if_current(version_token)
                     finalize_template_name()
                     header_parsed = True
                     continue
@@ -806,6 +811,8 @@ class TemplateImporter:
                 )
                 if is_bullet:
                     stripped = self._strip_question_prefix(cleaned)
+                    if canonical_pdf_layout:
+                        stripped = self._strip_canonical_pdf_number_prefix(stripped)
                     prompt, is_required, status_found = self._extract_question_prompt(
                         stripped, default_required=section_type != 'open'
                     )
@@ -826,8 +833,14 @@ class TemplateImporter:
                         current_question_required = is_required
                     continue
                 if versioned:
+                    normalized_line = (
+                        self._strip_canonical_pdf_number_prefix(cleaned)
+                        if canonical_pdf_layout
+                        else cleaned
+                    )
                     prompt, is_required, status_found = self._extract_question_prompt(
-                        cleaned, default_required=section_type != 'open'
+                        normalized_line,
+                        default_required=section_type != 'open',
                     )
                     if prompt:
                         current_question_parts.append(prompt)
@@ -865,7 +878,9 @@ class TemplateImporter:
         flush_question()
         finalize_template_name()
         effective_versioned = versioned or ('export_format_version' in metadata)
-        merged_rows = self._merge_wrapped_rows(rows, versioned=effective_versioned)
+        if effective_versioned and not canonical_pdf_layout:
+            _mark_canonical_if_current(metadata.get('export_format_version'))
+        merged_rows = self._merge_wrapped_rows(rows)
         if not rows:
             self._add_warning(
                 warnings,
@@ -1057,30 +1072,78 @@ class TemplateImporter:
                 structural=True,
             )
 
-        # Weight normalization
-        provided_weights = [c.weight_pct for c in criteria_list if c.weight_pct is not None]
-        if not provided_weights or sum(provided_weights) <= 0:
-            default_weight = round(100 / len(criteria_list), 2)
-            for crit in criteria_list:
-                crit.weight_pct = default_weight
-            self._add_warning(
-                warnings,
-                structural_warnings,
-                'Criterion weights were missing, so the importer split 100% evenly.',
-            )
-        else:
-            total = sum(provided_weights)
-            if abs(total - 100.0) > 0.01:
+        general_policy_applied = False
+        general_acc = criteria_map.get('General')
+        recognized_criteria = [crit for crit in criteria_list if crit is not general_acc]
+        recognized_have_weights = (
+            general_acc is not None
+            and recognized_criteria
+            and all(crit.weight_pct is not None for crit in recognized_criteria)
+        )
+        if general_acc is not None:
+            if recognized_have_weights:
+                general_policy_applied = True
+                recognized_total = sum(float(crit.weight_pct or 0) for crit in recognized_criteria)
+                if recognized_total < 100 - 0.01:
+                    remainder = round(max(0.0, 100 - recognized_total), 2)
+                    general_acc.weight_pct = remainder
+                    self._add_warning(
+                        warnings,
+                        structural_warnings,
+                        (
+                            'General criterion auto-created to group orphaned questions; assigned '
+                            f'weight {remainder:.2f}% based on the remaining budget. Please review.'
+                        ),
+                    )
+                elif abs(recognized_total - 100) <= 0.01:
+                    general_acc.weight_pct = 0.0
+                    self._add_warning(
+                        warnings,
+                        structural_warnings,
+                        (
+                            'General criterion added for orphaned questions with 0% weight because '
+                            'existing weights already sum to 100%. Please review and adjust if '
+                            'needed.'
+                        ),
+                    )
+                else:
+                    general_acc.weight_pct = 0.0
+                    self._add_warning(
+                        warnings,
+                        structural_warnings,
+                        (
+                            'Criterion weights from the source sum to more than 100% '
+                            f'({recognized_total:.2f}%). A General criterion was added for '
+                            'orphaned questions with 0% weight. Please adjust weights manually.'
+                        ),
+                    )
+            elif general_acc.weight_pct is None:
+                general_acc.weight_pct = fallback_weight
+
+        if not general_policy_applied:
+            provided_weights = [c.weight_pct for c in criteria_list if c.weight_pct is not None]
+            if not provided_weights or sum(provided_weights) <= 0:
+                default_weight = round(100 / len(criteria_list), 2)
+                for crit in criteria_list:
+                    crit.weight_pct = default_weight
                 self._add_warning(
                     warnings,
                     structural_warnings,
-                    f'Criterion weights totaled {total:.2f}%, so they were normalized to 100%.',
+                    'Criterion weights were missing, so the importer split 100% evenly.',
                 )
-                for crit in criteria_list:
-                    if crit.weight_pct is None:
-                        crit.weight_pct = round(100 / len(criteria_list), 2)
-                    else:
-                        crit.weight_pct = round((crit.weight_pct / total) * 100, 2)
+            else:
+                total = sum(provided_weights)
+                if abs(total - 100.0) > 0.01:
+                    self._add_warning(
+                        warnings,
+                        structural_warnings,
+                        f'Criterion weights totaled {total:.2f}%, so they were normalized to 100%.',
+                    )
+                    for crit in criteria_list:
+                        if crit.weight_pct is None:
+                            crit.weight_pct = round(100 / len(criteria_list), 2)
+                        else:
+                            crit.weight_pct = round((crit.weight_pct / total) * 100, 2)
 
         criteria_inputs: list[TemplateCriterionInput] = []
         criterion_ids: dict[str, int] = {}
@@ -1149,6 +1212,21 @@ class TemplateImporter:
         if value in likert_aliases:
             return QuestionType.LIKERT
         if value in open_aliases:
+            return QuestionType.OPEN_ENDED
+        normalized = re.sub(r'[\s\-]+', '_', value)
+        if 'likert' in normalized:
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                f'question_type "{raw}" auto-healed to "likert".',
+            )
+            return QuestionType.LIKERT
+        if 'open_ended' in normalized or 'openended' in normalized.replace('_', ''):
+            self._add_warning(
+                warnings,
+                structural_warnings,
+                f'question_type "{raw}" auto-healed to "open_ended".',
+            )
             return QuestionType.OPEN_ENDED
         self._add_warning(
             warnings,
@@ -1341,8 +1419,31 @@ class TemplateImporter:
         cleaned = re.sub(r'^\d+\s*[-–]\s+', '', cleaned)
         return cleaned
 
-    def _merge_wrapped_rows(self, rows: list[_ParsedRow], *, versioned: bool) -> list[_ParsedRow]:
-        if not versioned or not rows:
+    def _strip_canonical_pdf_number_prefix(self, text: str) -> str:
+        tokens = text.split()
+        if not tokens:
+            return text
+        idx = 0
+        removed = False
+        while idx < len(tokens):
+            token = tokens[idx].strip()
+            stripped_token = token.strip('.)')
+            if not stripped_token or not stripped_token.isdigit():
+                break
+            if len(stripped_token) > 2:
+                break
+            idx += 1
+            removed = True
+        if not removed:
+            return text
+        remainder_tokens = tokens[idx:]
+        if not remainder_tokens:
+            return text
+        remainder = ' '.join(remainder_tokens).lstrip('.) ')
+        return remainder or text
+
+    def _merge_wrapped_rows(self, rows: list[_ParsedRow]) -> list[_ParsedRow]:
+        if not rows:
             return rows
         merged: list[_ParsedRow] = []
         idx = 0

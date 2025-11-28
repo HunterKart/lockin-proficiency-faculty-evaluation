@@ -115,6 +115,18 @@ type TemplateImportPreviewParams = {
   template_name?: string | null
 }
 
+type WarningSeverity = 'info' | 'medium' | 'high'
+
+type ImportWarningEntry = {
+  message: string
+  severity: WarningSeverity
+}
+
+type ImportErrorState = {
+  message: string
+  showModal: boolean
+}
+
 const CANONICAL_MAPPING_FIELDS: { key: string; label: string }[] = [
   { key: 'criterion_label', label: 'Criterion label' },
   { key: 'weight_pct', label: 'Weight %' },
@@ -196,6 +208,74 @@ function createDefaultQuestions(criteria: DraftCriterion[]): DraftQuestion[] {
     isRequired: false,
   })
   return questions
+}
+
+const WARNING_SEVERITY_RULES: Array<{ severity: WarningSeverity; pattern: RegExp }> = [
+  { severity: 'high', pattern: /does not match the current system-generated export format/i },
+  { severity: 'high', pattern: /no readable text was found/i },
+  { severity: 'high', pattern: /no headings or questions were detected/i },
+  { severity: 'high', pattern: /no section titles were found/i },
+  { severity: 'high', pattern: /weights? from the source sum to more than 100%/i },
+  { severity: 'high', pattern: /grouped under "general"/i },
+  { severity: 'medium', pattern: /export_format_version/i },
+  { severity: 'medium', pattern: /best-effort heuristics/i },
+  { severity: 'medium', pattern: /general criterion/i },
+  { severity: 'medium', pattern: /auto-created to group orphaned questions/i },
+]
+
+function classifyWarningSeverity(message: string): WarningSeverity {
+  for (const rule of WARNING_SEVERITY_RULES) {
+    if (rule.pattern.test(message)) {
+      return rule.severity
+    }
+  }
+  return 'info'
+}
+
+function mapWarningEntries(messages: string[] | undefined): ImportWarningEntry[] {
+  if (!messages || messages.length === 0) {
+    return []
+  }
+  const entries = messages.map((message) => ({
+    message,
+    severity: classifyWarningSeverity(message),
+  }))
+  return sortWarningEntries(entries)
+}
+
+function warningSeverityLabel(severity: WarningSeverity): string {
+  if (severity === 'high') {
+    return 'High'
+  }
+  if (severity === 'medium') {
+    return 'Warning'
+  }
+  return 'Info'
+}
+
+function warningSeverityClass(severity: WarningSeverity): string {
+  if (severity === 'high') {
+    return 'text-destructive'
+  }
+  if (severity === 'medium') {
+    return 'text-amber-900'
+  }
+  return 'text-muted-foreground'
+}
+
+function sortWarningEntries(entries: ImportWarningEntry[]): ImportWarningEntry[] {
+  if (entries.length === 0) {
+    return entries
+  }
+  const buckets: Record<WarningSeverity, ImportWarningEntry[]> = {
+    high: [],
+    medium: [],
+    info: [],
+  }
+  entries.forEach((entry) => {
+    buckets[entry.severity].push(entry)
+  })
+  return [...buckets.high, ...buckets.medium, ...buckets.info]
 }
 
 function createLikertQuestionDraft(criterionKey: string, seed: string | number): DraftQuestion {
@@ -319,13 +399,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [importFile, setImportFile] = useState<File | null>(null)
     const [importFileExtension, setImportFileExtension] = useState<string | null>(null)
     const [columnMapping, setColumnMapping] = useState<Record<string, string>>({})
-    const [importWarnings, setImportWarnings] = useState<string[]>([])
+    const [importWarnings, setImportWarnings] = useState<ImportWarningEntry[]>([])
     const [structuralWarnings, setStructuralWarnings] = useState<string[]>([])
-    const [importWarningDialogOpen, setImportWarningDialogOpen] = useState(false)
-    const [hasPendingStructuralWarnings, setHasPendingStructuralWarnings] = useState(false)
+    const [warningDialogOpen, setWarningDialogOpen] = useState(false)
+    const [hasPendingWarningGate, setHasPendingWarningGate] = useState(false)
     const [hasGeneratedPreview, setHasGeneratedPreview] = useState(false)
     const [acknowledgeWarnings, setAcknowledgeWarnings] = useState(false)
-    const [importError, setImportError] = useState<string | null>(null)
+    const [importError, setImportError] = useState<ImportErrorState | null>(null)
     const [isPreviewing, setIsPreviewing] = useState(false)
     const [formError, setFormError] = useState<string | null>(null)
     const [criterionRemovalTarget, setCriterionRemovalTarget] =
@@ -350,6 +430,31 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const importErrorId = useId()
     const importWarningListId = useId()
     const reviewWarningListId = useId()
+
+    const setInlineImportError = useCallback((message: string | null) => {
+      if (!message) {
+        setImportError(null)
+        return
+      }
+      setImportError({ message, showModal: false })
+    }, [])
+
+    const showFatalImportError = useCallback((message: string) => {
+      setImportError({ message, showModal: true })
+    }, [])
+
+    const dismissImportErrorModal = useCallback(() => {
+      setImportError((prev) => (prev ? { ...prev, showModal: false } : prev))
+    }, [])
+
+    const markPreviewStale = useCallback(() => {
+      setHasGeneratedPreview(false)
+      setImportWarnings([])
+      setStructuralWarnings([])
+      setWarningDialogOpen(false)
+      setHasPendingWarningGate(false)
+      setAcknowledgeWarnings(false)
+    }, [])
 
     useEffect(() => {
       if (initialTemplate) {
@@ -386,7 +491,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setColumnMapping({})
         setHasGeneratedPreview(false)
         setAcknowledgeWarnings(false)
-        setImportError(null)
+        setInlineImportError(null)
         baselineSnapshotRef.current = serializeWizardState({
           name: '',
           intendedEvaluator: 'student',
@@ -417,7 +522,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         })
         setHasUnsavedChanges(false)
       }
-    }, [initialTemplate, mode])
+    }, [initialTemplate, mode, setInlineImportError])
 
     const criterionIdMap = useMemo(() => {
       const map = new Map<string, number>()
@@ -568,15 +673,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }
     }, [examplePreview, onFetchExamplePreview])
 
-    const markPreviewStale = useCallback(() => {
-      setHasGeneratedPreview(false)
-      setImportWarnings([])
-      setStructuralWarnings([])
-      setImportWarningDialogOpen(false)
-      setHasPendingStructuralWarnings(false)
-      setAcknowledgeWarnings(false)
-    }, [])
-
     const handleImportFileSelection = useCallback(
       (files: File[]) => {
         if (!files.length) return
@@ -585,21 +681,21 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         if (!['csv', 'xlsx', 'docx', 'pdf'].includes(extension)) {
           setImportFile(null)
           setImportFileExtension(null)
-          setImportError('Unsupported file type. Upload XLSX, CSV, DOCX, or PDF files.')
+          setInlineImportError('Unsupported file type. Upload XLSX, CSV, DOCX, or PDF files.')
           return
         }
         if (file.size > MAX_IMPORT_FILE_BYTES) {
           setImportFile(null)
           setImportFileExtension(null)
-          setImportError('File too large. Maximum allowed size is 5 MB.')
+          setInlineImportError('File too large. Maximum allowed size is 5 MB.')
           return
         }
         setImportFile(file)
         setImportFileExtension(extension)
-        setImportError(null)
+        setInlineImportError(null)
         markPreviewStale()
       },
-      [markPreviewStale],
+      [markPreviewStale, setInlineImportError],
     )
 
     useEffect(() => {
@@ -847,14 +943,14 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     async function handleGeneratePreview() {
       if (!onImportPreview) {
-        setImportError('Import preview is unavailable right now.')
+        setInlineImportError('Import preview is unavailable right now.')
         return
       }
       if (!importFile) {
-        setImportError('Choose a file to import before generating a preview.')
+        setInlineImportError('Choose a file to import before generating a preview.')
         return
       }
-      setImportError(null)
+      setInlineImportError(null)
       setFormError(null)
       setServerCriteriaErrors([])
       setServerQuestionErrors([])
@@ -882,13 +978,18 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setName(resolvedName)
         setCriteria(mappedCriteria)
         setQuestions(mappedQuestions)
-        setImportWarnings(preview.warnings ?? [])
+        const warningEntries = mapWarningEntries(preview.warnings)
+        setImportWarnings(warningEntries)
         setStructuralWarnings(structuralWarningsFromPreview)
         setHasGeneratedPreview(true)
-        setHasPendingStructuralWarnings(hasStructuralWarnings)
-        setImportWarningDialogOpen(hasStructuralWarnings)
+        const hasModalSemanticWarnings = warningEntries.some(
+          (warning) => warning.severity !== 'info',
+        )
+        const requiresWarningGate = hasStructuralWarnings || hasModalSemanticWarnings
+        setHasPendingWarningGate(requiresWarningGate)
+        setWarningDialogOpen(requiresWarningGate)
         setAcknowledgeWarnings(false)
-        setStepIndex(hasStructuralWarnings ? 0 : 1)
+        setStepIndex(requiresWarningGate ? 0 : 1)
         baselineSnapshotRef.current = serializeWizardState({
           name: resolvedName,
           intendedEvaluator: nextIntendedEvaluator,
@@ -901,19 +1002,19 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         if (isAxiosError<ApiErrorResponse>(error)) {
           const apiError = error.response?.data?.error
           if (apiError?.message) {
-            setImportError(apiError.message)
+            showFatalImportError(apiError.message)
             return
           }
         }
-        setImportError('Failed to generate a preview. Please check the file and try again.')
+        showFatalImportError('Failed to generate a preview. Please check the file and try again.')
       } finally {
         setIsPreviewing(false)
       }
     }
 
-    function handleStructuralWarningsContinue() {
-      setImportWarningDialogOpen(false)
-      setHasPendingStructuralWarnings(false)
+    function handleWarningDialogContinue() {
+      setWarningDialogOpen(false)
+      setHasPendingWarningGate(false)
       setStepIndex(1)
     }
 
@@ -953,7 +1054,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const canProceedFromDetails = Boolean(name.trim())
     const canProceedFromFirstStep = isImportMode
-      ? hasGeneratedPreview && !hasPendingStructuralWarnings
+      ? hasGeneratedPreview && !hasPendingWarningGate
       : canProceedFromDetails
     const canProceedFromCriteria = criteriaStepErrors.length === 0
     const hasDanglingLikertRefs = questions.some(
@@ -1189,7 +1290,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           className="text-xs text-destructive"
                           aria-live="assertive"
                         >
-                          {importError}
+                          {importError.message}
                         </p>
                       ) : null}
                       <div className="flex gap-3 rounded-md border border-border/70 bg-muted/40 p-3">
@@ -1345,9 +1446,24 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
                       >
                         <p className="font-medium">Warnings detected in the preview</p>
-                        <ul className="mt-2 list-disc space-y-1 pl-5">
+                        <ul className="mt-2 space-y-2">
                           {importWarnings.map((warning) => (
-                            <li key={warning}>{warning}</li>
+                            <li
+                              key={`${warning.severity}-${warning.message}`}
+                              className="flex gap-2"
+                            >
+                              <span
+                                className={cn(
+                                  'text-xs font-semibold uppercase tracking-wide',
+                                  warningSeverityClass(warning.severity),
+                                )}
+                              >
+                                {warningSeverityLabel(warning.severity)}
+                              </span>
+                              <span className="flex-1 text-sm text-foreground">
+                                {warning.message}
+                              </span>
+                            </li>
                           ))}
                         </ul>
                       </div>
@@ -1760,43 +1876,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     </ul>
                   </div>
                 ) : null}
-                {isImportMode && importWarnings.length > 0 ? (
-                  <div
-                    role="group"
-                    aria-labelledby="import-warnings-heading"
-                    aria-describedby={reviewWarningListId}
-                    className="space-y-3 rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-900"
-                  >
-                    <div>
-                      <p id="import-warnings-heading" className="font-medium">
-                        Import warnings
-                      </p>
-                      <ul
-                        id={reviewWarningListId}
-                        className="mt-2 list-disc space-y-1 pl-5"
-                        aria-live="polite"
-                      >
-                        {importWarnings.map((warning) => (
-                          <li key={warning}>{warning}</li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="acknowledge-warnings"
-                        checked={acknowledgeWarnings}
-                        onChange={(event) => setAcknowledgeWarnings(event.target.checked)}
-                        aria-describedby={reviewWarningListId}
-                      />
-                      <Label
-                        htmlFor="acknowledge-warnings"
-                        className="text-xs font-medium text-amber-900"
-                      >
-                        I have reviewed these warnings and accept the imported structure.
-                      </Label>
-                    </div>
-                  </div>
-                ) : null}
                 <div className="rounded-lg border p-4">
                   <h4 className="text-base font-semibold">Template summary</h4>
                   <dl className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -1880,6 +1959,54 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     )}
                   </div>
                 </div>
+                {isImportMode && importWarnings.length > 0 ? (
+                  <div
+                    role="group"
+                    aria-labelledby="import-warnings-heading"
+                    aria-describedby={reviewWarningListId}
+                    className="space-y-3 rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-900"
+                  >
+                    <div>
+                      <p id="import-warnings-heading" className="font-medium">
+                        Import warnings
+                      </p>
+                      <ul id={reviewWarningListId} className="mt-2 space-y-2" aria-live="polite">
+                        {importWarnings.map((warning) => (
+                          <li
+                            key={`review-${warning.severity}-${warning.message}`}
+                            className="flex gap-2"
+                          >
+                            <span
+                              className={cn(
+                                'text-xs font-semibold uppercase tracking-wide',
+                                warningSeverityClass(warning.severity),
+                              )}
+                            >
+                              {warningSeverityLabel(warning.severity)}
+                            </span>
+                            <span className="flex-1 text-sm text-foreground">
+                              {warning.message}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id="acknowledge-warnings"
+                        checked={acknowledgeWarnings}
+                        onChange={(event) => setAcknowledgeWarnings(event.target.checked)}
+                        aria-describedby={reviewWarningListId}
+                      />
+                      <Label
+                        htmlFor="acknowledge-warnings"
+                        className="text-xs font-medium text-amber-900"
+                      >
+                        I have reviewed these warnings and accept the imported structure.
+                      </Label>
+                    </div>
+                  </div>
+                ) : null}
               </section>
             )}
           </div>
@@ -2231,10 +2358,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           </DialogContent>
         </Dialog>
         <Dialog
-          open={importWarningDialogOpen}
+          open={warningDialogOpen}
           onOpenChange={(open) => {
             if (!open) {
-              setImportWarningDialogOpen(false)
+              setWarningDialogOpen(false)
             }
           }}
         >
@@ -2242,8 +2369,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             <DialogHeader>
               <DialogTitle>Import warnings detected</DialogTitle>
               <DialogDescription>
-                Structural issues need review before continuing. Fix them in your file or continue
-                to inspect the parsed preview.
+                Structural issues or best-effort parsing warnings need review before continuing. Fix
+                them in your file or continue to inspect the parsed preview.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -2258,9 +2385,22 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               {importWarnings.length > 0 ? (
                 <div className="rounded-md border border-border/70 bg-muted/40 p-3">
                   <p className="text-sm font-semibold text-foreground">Other notes</p>
-                  <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+                  <ul className="mt-2 space-y-2">
                     {importWarnings.map((warning) => (
-                      <li key={`warning-${warning}`}>{warning}</li>
+                      <li
+                        key={`warning-${warning.severity}-${warning.message}`}
+                        className="flex gap-2 text-xs text-muted-foreground"
+                      >
+                        <span
+                          className={cn(
+                            'text-[11px] font-semibold uppercase tracking-wide',
+                            warningSeverityClass(warning.severity),
+                          )}
+                        >
+                          {warningSeverityLabel(warning.severity)}
+                        </span>
+                        <span className="flex-1 text-foreground">{warning.message}</span>
+                      </li>
                     ))}
                   </ul>
                 </div>
@@ -2279,15 +2419,39 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               </div>
             </div>
             <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setImportWarningDialogOpen(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => setWarningDialogOpen(false)}>
                 Cancel
               </Button>
-              <Button type="button" onClick={handleStructuralWarningsContinue}>
+              <Button type="button" onClick={handleWarningDialogContinue}>
                 Continue to preview
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <Dialog
+          open={Boolean(importError?.showModal)}
+          onOpenChange={(open) => {
+            if (!open) {
+              dismissImportErrorModal()
+            }
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Unable to generate preview</DialogTitle>
+              <DialogDescription>
+                We couldn’t read this file. Review the error below, adjust the document, and try
+                again.
+              </DialogDescription>
+            </DialogHeader>
+            {importError?.message ? (
+              <p className="rounded-md border border-border/60 bg-muted/50 p-3 text-sm text-foreground">
+                {importError.message}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" onClick={dismissImportErrorModal}>
+                Close
               </Button>
             </DialogFooter>
           </DialogContent>

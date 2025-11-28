@@ -27,6 +27,23 @@ function renderWizard(overrides: Partial<TemplateWizardProps> = {}) {
   return { onSubmit, onCancel, user }
 }
 
+async function advanceImportWizardToReview(user: ReturnType<(typeof userEvent)['setup']>) {
+  await user.click(screen.getByRole('button', { name: /^next$/i }))
+  await user.click(screen.getByRole('button', { name: /^next$/i }))
+  const addButtons = screen.getAllByRole('button', { name: /^add question$/i })
+  const primaryAddButton = addButtons[0]
+  await user.click(primaryAddButton)
+  await user.click(primaryAddButton)
+  const likertPrompts = screen.getAllByLabelText(/Likert question/i)
+  for (const prompt of likertPrompts) {
+    const element = prompt as HTMLTextAreaElement
+    if (!element.value.trim()) {
+      await user.type(element, 'Auto prompt')
+    }
+  }
+  await user.click(screen.getByRole('button', { name: /^next$/i }))
+}
+
 function createValidationAxiosError(message: string) {
   const response: AxiosResponse = {
     status: 422,
@@ -128,10 +145,28 @@ describe('TemplateWizard draft behaviour', () => {
             id: -11,
             criterion_id: -1,
             type: 'likert',
-            prompt: 'Imported rating question',
+            prompt: 'Imported rating question 1',
             placeholder: null,
             is_required: true,
             order_index: 0,
+          },
+          {
+            id: -12,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 2',
+            placeholder: null,
+            is_required: true,
+            order_index: 1,
+          },
+          {
+            id: -13,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 3',
+            placeholder: null,
+            is_required: true,
+            order_index: 2,
           },
         ],
         warnings: [],
@@ -230,10 +265,28 @@ describe('TemplateWizard import mode', () => {
             id: -11,
             criterion_id: -1,
             type: 'likert',
-            prompt: 'Imported rating question',
+            prompt: 'Imported rating question 1',
             placeholder: null,
             is_required: true,
             order_index: 0,
+          },
+          {
+            id: -12,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 2',
+            placeholder: null,
+            is_required: true,
+            order_index: 1,
+          },
+          {
+            id: -13,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 3',
+            placeholder: null,
+            is_required: true,
+            order_index: 2,
           },
         ],
         warnings: ['Weights normalized to 100%.'],
@@ -339,6 +392,253 @@ describe('TemplateWizard import mode', () => {
       ).not.toBeInTheDocument(),
     )
     expect(nextButton).toBeEnabled()
+  })
+
+  it('opens the warning dialog for high-severity non-structural warnings', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: [
+          'This file does not include an export_format_version marker. It may come from an older export or external source, so parsing used best-effort heuristics.',
+        ],
+        structural_warnings: [],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['question_text'], 'import.csv', {
+        type: 'text/csv',
+      }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
+    expect(dialog).toBeVisible()
+    const nextButton = screen.getByRole('button', { name: /^next$/i, hidden: true })
+    expect(nextButton).toBeDisabled()
+
+    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(nextButton).toBeEnabled()
+  })
+
+  it('keeps the review warnings block at the bottom when warnings exist', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: [
+          'This file does not include an export_format_version marker. It may come from an older export or external source, so parsing used best-effort heuristics.',
+        ],
+        structural_warnings: [],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['data'], 'example.xlsx', { type: 'application/vnd.ms-excel' }),
+    )
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
+    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
+
+    await advanceImportWizardToReview(user)
+    const summaryHeading = await screen.findByRole('heading', { name: /Template summary/i })
+    const warningsHeading = await screen.findByText(/Import warnings/i)
+    const warningsBlock = screen.getByRole('group', { name: /Import warnings/i })
+    const relation = summaryHeading.compareDocumentPosition(warningsHeading)
+    expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const severityLabel = within(warningsBlock).getByText(/^Warning$/i)
+    expect(severityLabel).toBeVisible()
+  })
+
+  it('hides the review warnings block when the preview is clean', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: [],
+        structural_warnings: [],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['data'], 'example.xlsx', { type: 'application/vnd.ms-excel' }),
+    )
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    await advanceImportWizardToReview(user)
+    expect(screen.getByRole('heading', { name: /Template summary/i })).toBeVisible()
+    expect(screen.queryByText(/Import warnings/i)).not.toBeInTheDocument()
+  })
+
+  it('orders warnings by severity across metadata, modal, and review surfaces', async () => {
+    const highWarning = 'Weights from the source sum to more than 100% so General was set to 0%.'
+    const mediumWarning =
+      'This file does not include an export_format_version marker. Legacy heuristics applied.'
+    const infoWarning = 'Weights normalized to 100% for import consistency.'
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 1',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+          {
+            id: -12,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 2',
+            placeholder: null,
+            is_required: true,
+            order_index: 1,
+          },
+          {
+            id: -13,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 3',
+            placeholder: null,
+            is_required: true,
+            order_index: 2,
+          },
+        ],
+        warnings: [infoWarning, highWarning, mediumWarning],
+        structural_warnings: [],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['pdf-bytes'], 'ordered.pdf', { type: 'application/pdf' }),
+    )
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    const metadataHeading = await screen.findByText(/Warnings detected in the preview/i)
+    const metadataSection = metadataHeading.closest('div') as HTMLElement
+    const metadataItems = within(metadataSection).getAllByRole('listitem')
+    expect(metadataItems).toHaveLength(3)
+    expect(metadataItems[0]).toHaveTextContent(highWarning)
+    expect(metadataItems[1]).toHaveTextContent(mediumWarning)
+    expect(metadataItems[2]).toHaveTextContent(infoWarning)
+
+    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
+    const modalItems = within(dialog).getAllByRole('listitem')
+    expect(modalItems[0]).toHaveTextContent(highWarning)
+    expect(modalItems[1]).toHaveTextContent(mediumWarning)
+    expect(modalItems[2]).toHaveTextContent(infoWarning)
+    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
+
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    const reviewGroup = screen.getByRole('group', { name: /Import warnings/i })
+    const reviewItems = within(reviewGroup).getAllByRole('listitem')
+    expect(reviewItems[0]).toHaveTextContent(highWarning)
+    expect(reviewItems[1]).toHaveTextContent(mediumWarning)
+    expect(reviewItems[2]).toHaveTextContent(infoWarning)
   })
 
   it('shows format guidance and PDF best-effort note', async () => {
@@ -501,7 +801,7 @@ describe('TemplateWizard import mode', () => {
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
   })
 
-  it('shows parse errors from import preview failures', async () => {
+  it('shows parse errors from import preview failures and surfaces a modal', async () => {
     const error = new AxiosError('Parse failed', 'ERR_BAD_REQUEST', {}, {}, {
       status: 400,
       statusText: 'Bad Request',
@@ -519,7 +819,14 @@ describe('TemplateWizard import mode', () => {
     await user.upload(fileInput, new File(['bad'], 'bad.pdf', { type: 'application/pdf' }))
     await user.click(screen.getByRole('button', { name: /generate preview/i }))
 
-    expect(await screen.findByText(/could not read file/i)).toBeVisible()
+    const inlineErrors = await screen.findAllByText(/could not read file/i)
+    expect(inlineErrors[0]).toBeVisible()
+    const errorDialog = await screen.findByRole('dialog', { name: /Unable to generate preview/i })
+    expect(within(errorDialog).getByText(/could not read file/i)).toBeVisible()
+    const closeButtons = within(errorDialog).getAllByRole('button', { name: /close/i })
+    const primaryClose =
+      closeButtons.find((button) => button.textContent?.trim() === 'Close') ?? closeButtons[0]
+    await user.click(primaryClose)
     const nextButton = screen.getByRole('button', { name: /^next$/i })
     expect(nextButton).toBeDisabled()
   })

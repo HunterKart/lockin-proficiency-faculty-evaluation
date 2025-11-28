@@ -75,6 +75,9 @@ def test_example_csv_includes_metadata_and_canonical_headers() -> None:
     assert metadata['intended_evaluator'] == 'Student'
     assert metadata['likert_scale'] == '5-Point'
     assert metadata['export_format_version']
+    assert 'exported_at' in metadata
+    assert metadata['exported_at'].endswith('+08:00')
+    assert metadata['exported_at_human'].endswith('(Asia/Manila)')
     assert data_start < len(rows)
     assert rows[data_start] == QUESTION_HEADERS
 
@@ -100,15 +103,16 @@ def test_example_xlsx_applies_human_styles() -> None:
     assert questions_sheet['A2'].font.size == 12
     assert questions_sheet['C2'].alignment.horizontal == 'center'  # weight_pct
     assert questions_sheet['D2'].alignment.horizontal == 'left'  # question_text
-    assert questions_sheet['D2'].alignment.wrap_text in (False, None)
+    assert questions_sheet['D2'].alignment.wrap_text is True
+    assert questions_sheet['G2'].alignment.wrap_text is True
     assert questions_sheet['F2'].alignment.horizontal == 'center'  # is_required
 
     # Column widths should be widened for readability on first open.
     question_width = questions_sheet.column_dimensions['D'].width
     placeholder_width = questions_sheet.column_dimensions['G'].width
     weight_width = questions_sheet.column_dimensions['C'].width
-    assert question_width is not None and 28 <= question_width <= 52
-    assert placeholder_width is not None and 24 <= placeholder_width <= 48
+    assert question_width is not None and 32 <= question_width <= 64
+    assert placeholder_width is not None and 26 <= placeholder_width <= 54
     assert weight_width is not None and 12 <= weight_width <= 18
     assert questions_sheet.column_dimensions['D'].bestFit is True
 
@@ -126,6 +130,8 @@ def test_example_xlsx_applies_human_styles() -> None:
     assert metadata_values['intended_evaluator'] == 'Student'
     assert metadata_values['likert_scale'] == '5-Point'
     assert metadata_values['export_format_version']
+    assert metadata_values['exported_at'].endswith('+08:00')
+    assert metadata_values['exported_at_human'].endswith('(Asia/Manila)')
     assert metadata_sheet.column_dimensions['A'].bestFit is True
     assert metadata_sheet.column_dimensions['B'].bestFit is True
 
@@ -158,6 +164,15 @@ def test_example_docx_has_human_metadata_and_styles() -> None:
     assert heading.font.name == 'Times New Roman'
     assert heading.font.size == Pt(14)
 
+    # All question paragraphs (Likert + open-ended) should use numbered lists so
+    # the order is explicit when editing the export.
+    prompts = {question.prompt for question in example.questions}
+    for prompt in prompts:
+        paragraph = next((para for para in document.paragraphs if prompt in para.text), None)
+        assert paragraph is not None, f'Missing paragraph for prompt: {prompt}'
+        style_name = paragraph.style.name if paragraph.style is not None else ''
+        assert style_name.startswith('List Number'), f'{prompt} not numbered (style={style_name})'
+
 
 def test_example_pdf_contains_human_metadata() -> None:
     factory = TemplateExampleFactory()
@@ -182,9 +197,10 @@ def test_pdf_html_uses_docx_structure_and_spacing() -> None:
 
     html = exporter._build_pdf_html(example)
     assert '@page { margin: 1in; }' in html
-    assert 'ul { margin: 0 0 0.10in 0.25in; padding: 0; }' in html
+    assert 'ol { margin: 0 0 0.10in 0.3in; padding: 0; list-style-type: decimal; }' in html
     assert '#2F5597' in html
     assert '<h1>Evaluation Template Example</h1>' in html
+    assert html.count('<ol>') >= 4  # three criteria + open-ended section
 
     sequence_markers = [
         'Intended evaluator: Student',
