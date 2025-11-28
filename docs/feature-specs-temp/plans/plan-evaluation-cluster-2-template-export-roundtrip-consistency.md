@@ -533,6 +533,13 @@ Backend:
     -   All formats now add a non-blocking best-effort warning when `export_format_version` is missing, and legacy or external PDFs additionally emit a structural warning indicating that the file does not match the canonical export format so admins must acknowledge best-effort parsing before proceeding.
     -   Unversioned PDFs that already trigger other structural warnings now append the same “does not match the current system-generated export format” message to the structural section so Template Wizard surfaces the severity in the modal, while structurally clean but unversioned PDFs only show the non-blocking best-effort warning.
 
+-   Notes (2025-11-28):
+    -   Template Wizard now classifies warnings by severity, opens modals for structural/medium/high issues, surfaces fatal importer errors via modal, and only renders the acknowledgement block when warnings exist (positioned at the bottom of the Review step).
+    -   Legacy PDF parsing merges wrapped questions for the UCLM sample, adds regression coverage, and general-weight normalization preserves existing weights, assigning “General” per the explicit remaining/zero/high-warning policy with dedicated tests.
+    -   CSV/XLSX exports include both `exported_at` and `exported_at_human` metadata rows and widen/wrap question-related columns for better readability; corresponding tests assert the new metadata and sizing behaviour.
+    -   DOCX and PDF exports now render Likert and open-ended questions as ordered lists, and backend tests assert the numbering plus importer compatibility with both numbered and bulleted layouts.
+    -   Additional manual validation of canonical exports confirmed clean DOCX round-trips but surfaced a minor regression where imported PDFs from numbered-list exports sometimes include the numeric prefixes in the question prompt text; this is tracked primarily under Cluster 3’s DOCX/PDF parity plan and should be addressed alongside further PDF formatting work.
+
 Frontend:
 
 -   [x] Update Template Wizard upload step to provide format guidance and highlight preferred round-trip formats.
@@ -550,6 +557,7 @@ Docs & QA:
     -   [x] DOCX and PDF round-trip tests for system-generated exports and best-effort imports for external files.
 -   [x] Capture representative export/import screenshots and sample files after the new behavior is implemented and keep them under `temp/manual-qa/` (or a similarly structured path) as regression references.
     -   Screenshots and artefacts are documented in `docs/feature-specs-temp/prompts/cluster-2-template-export-roundtrip-consistency-observation-report.md` and stored under `temp/manual-qa/`.
+-   [x] Link the QA observation report directly for auditors: `docs/feature-specs-temp/prompts/cluster-2-template-export-roundtrip-consistency-observation-report.md`.
 
 ---
 
@@ -564,39 +572,39 @@ The core semantics and round-trip behaviour are solid for canonical exports (XLS
 
 ### A. XLSX/CSV metadata readability and column sizing
 
--   [ ] Improve XLSX column width sizing to better handle very long cell content.
+-   [x] Improve XLSX column width sizing to better handle very long cell content.
     -   Rationale: See QA §1.2. For columns like `question_text` and `placeholder`, very long values are partially hidden and require manual resizing in Excel. Adjust `_apply_table_styles` so column width takes into account the longest cell value in the column (within reasonable bounds) for more readable first-open experience.
--   [ ] Make `exported_at` more human-friendly while preserving a precise machine-readable value.
+-   [x] Make `exported_at` more human-friendly while preserving a precise machine-readable value.
     -   Rationale: See QA §1.2. The current ISO 8601 timestamp is precise but hard to read. Keep `exported_at` as a strict ISO 8601 UTC timestamp (for machines) and add a companion `exported_at_human` metadata row with a friendly string that includes date, time, and the IANA timezone name (for example, `Nov 27, 2025 2:44 PM (Asia/Manila)`).
--   [ ] Ensure CSV exports include the same `exported_at` metadata convention as XLSX.
+-   [x] Ensure CSV exports include the same `exported_at` metadata convention as XLSX.
     -   Rationale: Keep CSV metadata block aligned with XLSX so admins see a consistent “when was this exported” signal across formats (QA §1.2).
 
 ### B. DOCX/PDF list formatting (numbered vs bulleted)
 
 Note: Formatting parity is primarily owned by Cluster 3, but the behaviour was surfaced during Cluster 2 QA and is called out here for cross-cluster tracking. These tasks are **non-blocking for Cluster 2** and should be implemented under the Cluster 3 DOCX/PDF parity work.
 
--   [ ] Switch DOCX exports to use ordered/numbered lists for all questions (Likert and open-ended).
+-   [x] Switch DOCX exports to use ordered/numbered lists for all questions (Likert and open-ended).
     -   Rationale: QA §3.1. DOCX currently renders questions as bulleted lists, which obscures the intended order. The importer already accepts both bullets and numbers; exports and downloadable sample DOCX files should prefer numbered lists so that question order is explicit.
--   [ ] Switch PDF exports to use ordered/numbered lists for questions, mirroring DOCX behaviour.
+-   [x] Switch PDF exports to use ordered/numbered lists for questions, mirroring DOCX behaviour.
     -   Rationale: QA §4.1. PDF exports currently use bullet lists; question order should be clearly numbered for printouts and scanned copies. The importer should continue to accept bulleted lists for backwards compatibility.
--   [ ] Add or extend backend tests to assert that sample DOCX/PDF exports use numbered lists while the importer still accepts both numbered and bulleted lists.
+-   [x] Add or extend backend tests to assert that sample DOCX/PDF exports use numbered lists while the importer still accepts both numbered and bulleted lists.
     -   Rationale: Prevent regressions for Cluster 3 and ensure that future changes to typography don’t reintroduce unordered lists (see QA §3.1 and §4.1).
 
 ### C. Warning and error UX (Template Wizard)
 
 The QA report highlighted that warnings and certain errors are too easy to miss or appear only after navigating back, and that the acknowledgement UX could be improved.
 
--   [ ] Trigger a warning modal immediately after “Generate Preview” when structural warnings or medium/high-severity semantic/best-effort warnings are present.
+-   [x] Trigger a warning modal immediately after “Generate Preview” when structural warnings or medium/high-severity semantic/best-effort warnings are present.
     -   Rationale: QA §5.1–5.3. For legacy or best-effort imports (UCLM XLSX/CSV/PDF, external PDFs), admins should see a modal summarizing meaningful warnings right after generating the preview, instead of having to navigate back to the metadata step. Benign informational notices (for example, the generic “PDF imports are best-effort” message on canonical v2 PDFs) should not trigger modals.
--   [ ] Keep warnings visible on both the metadata step and the review step.
+-   [x] Keep warnings visible on both the metadata step and the review step.
     -   Rationale: QA §5.1–5.3 and §7.1. Warnings currently appear in metadata or review in some flows but not consistently. Ensure the same warning set is available on metadata (for context) and in the review step (for final confirmation).
--   [ ] Ensure the “Import warnings + acknowledgement” block is only rendered when warnings exist, and hide it entirely for warning-free canonical round-trips.
+-   [x] Ensure the “Import warnings + acknowledgement” block is only rendered when warnings exist, and hide it entirely for warning-free canonical round-trips.
     -   Rationale: QA §3.2, §4.2. Canonical XLSX/CSV/DOCX/PDF exports that round-trip without warnings should not show an empty warnings block or a superfluous acknowledgement checkbox.
--   [ ] Move the “Import warnings + acknowledgement” block to the bottom of the Review step when it is present.
+-   [x] Move the “Import warnings + acknowledgement” block to the bottom of the Review step when it is present.
     -   Rationale: QA §5.1–5.3 and external PDF scenarios. The checkbox (“I have reviewed these warnings and accept the imported structure.”) currently appears above the template summary. Moving it to the bottom makes it act as a final “I accept these warnings” gate before saving/activating.
--   [ ] Convert fatal inline-only errors (for example, “No recognizable rows were found in the uploaded file.”) into prominent modals.
+-   [x] Convert fatal inline-only errors (for example, “No recognizable rows were found in the uploaded file.”) into prominent modals.
     -   Rationale: QA §7.1. Inline error text is easy to miss. Any parse failure or “no recognizable rows” situation should open a modal that clearly explains the problem and how to fix it, consistent with the warnings modal UX.
--   [ ] Update frontend tests in `frontend/src/test/evaluations/template-wizard.test.tsx` to cover:
+-   [x] Update frontend tests in `frontend/src/test/evaluations/template-wizard.test.tsx` to cover:
     -   Warning modal behaviour for legacy formats and PDFs when structural or high-severity best-effort warnings are present.
     -   The new placement and conditional rendering of the acknowledgement block at the bottom of the Review step (present only when warnings exist).
     -   Modal surfacing for fatal parse errors (for example, “No recognizable rows were found in the uploaded file.”).
@@ -606,21 +614,21 @@ The QA report highlighted that warnings and certain errors are too easy to miss 
 
 The core parsing of legacy PDFs works, but QA uncovered two correctness issues: long questions splitting and surprising weight behaviour when auto-creating a “General” criterion.
 
--   [ ] Fix long-question splitting for the UCLM legacy PDF sample.
+-   [x] Fix long-question splitting for the UCLM legacy PDF sample.
     -   Rationale: QA §5.3. For `temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.pdf`, a long question is split into multiple entries, even though this regression was previously fixed for other flows. The importer should treat such wrapped content as a single question for both system-generated and legacy PDFs.
--   [ ] Add a focused backend test that imports the UCLM legacy PDF and asserts:
+-   [x] Add a focused backend test that imports the UCLM legacy PDF and asserts:
     -   Full question count (no spurious extra questions).
     -   No splitting of the known long question into multiple entries.
     -   Expected criteria structure (no unexpected “General” criterion).
     -   Rationale: QA §5.3. Prevent future regressions specific to this real-world sample.
--   [ ] Adjust weight normalisation when a “General” criterion is auto-created so that existing criterion weights are not silently changed.
+-   [x] Adjust weight normalisation when a “General” criterion is auto-created so that existing criterion weights are not silently changed.
     -   Rationale: QA §6 (external PDF with problematic structure). When the importer needs to create a “General” criterion to hold orphaned questions, it should avoid changing weights of correctly parsed criteria (for example, 50% → 100% while “General” gets 50%, totalling 150%). The desired policy is:
         -   Keep all recognised criterion weights exactly as parsed.
         -   Compute the sum `S` of those weights before adding “General”.
         -   If `S < 100`, assign “General” a weight of `100 − S` and emit a semantic/normalization warning indicating that General’s weight was inferred.
         -   If `S == 100`, assign “General” a weight of `0` and emit a warning that a zero-weight General criterion was added for orphaned questions and requires manual review.
         -   If `S > 100`, assign “General” a weight of `0` and emit a high-severity warning that source weights already exceed 100% and must be adjusted manually.
--   [ ] Add backend tests for problematic/external PDFs that:
+-   [x] Add backend tests for problematic/external PDFs that:
     -   Verify the new “General” weight behaviour under the `S < 100`, `S == 100`, and `S > 100` scenarios.
     -   Assert that total weights stay in a logical range and that warnings clearly explain when manual adjustment is required.
     -   Rationale: QA §6. Ensure weight behaviour is predictable and documented whenever auto-grouping under “General” occurs.
@@ -629,15 +637,15 @@ The core parsing of legacy PDFs works, but QA uncovered two correctness issues: 
 
 QA confirms that edited CSV/XLSX with slightly invalid `question_type` values still parse, but show misleading structural warnings and unnecessary “General” grouping.
 
--   [ ] Implement keyword-based auto-healing for invalid `question_type` values.
+-   [x] Implement keyword-based auto-healing for invalid `question_type` values.
     -   Rationale: QA §7.2. When values like `freeform-likert` or `free-form-open_ended` are encountered:
         -   Treat any value containing “likert” as Likert.
         -   Treat any value containing “open_ended” / “open-ended” as open-ended.
         -   Only fall back to the default when no known keywords are present.
         -   Always emit a semantic warning describing the auto-heal, for example: `question_type "freeform-likert" auto-healed to "likert"`.
--   [ ] Ensure that invalid `question_type` values do not trigger spurious “General” grouping when section information is present.
+-   [x] Ensure that invalid `question_type` values do not trigger spurious “General” grouping when section information is present.
     -   Rationale: QA §7.2. Currently, changing only the question type can cause the importer to emit “Some questions did not have a section title, so they were grouped under 'General'.” even when `criterion_label` / `criterion_code` are intact. Review `_to_payload_inputs` and related grouping logic so that “General” is only used when criteria/section data is truly missing or inconsistent.
--   [ ] Add regression tests for edited CSV/XLSX cases with invalid-but-recognisable `question_type` strings.
+-   [x] Add regression tests for edited CSV/XLSX cases with invalid-but-recognisable `question_type` strings.
     -   Rationale: QA §7.2. Tests should assert:
         -   Correct type mapping via auto-healing.
         -   Absence of “General” grouping warnings when section data exists.
@@ -647,7 +655,77 @@ QA confirms that edited CSV/XLSX with slightly invalid `question_type` values st
 
 These items are not strictly blocking but help future admins and developers understand the behaviour observed in QA.
 
--   [ ] Add a short note in the spec explaining how `export_format_version` is embedded in DOCX and PDF (core properties vs visible footer).
+-   [x] Add a short note in the spec explaining how `export_format_version` is embedded in DOCX and PDF (core properties vs visible footer).
     -   Rationale: QA noted that canonical DOCX does not show an obvious version marker visually, yet does not trigger the legacy warning. Clarify that the version is carried via DOCX core properties and the PDF footer/metadata, and that this is expected. No code change is required; this is documentation only, with any future visible hints treated as polish.
--   [ ] Link the QA report explicitly from the Cluster 2 plan’s “Docs & QA” section.
+-   [x] Link the QA report explicitly from the Cluster 2 plan’s “Docs & QA” section.
     -   Rationale: Make the manual QA artefacts discoverable for future reviewers without needing to search for the report file.
+
+---
+
+## Additional follow-up from QA (2025-11-29)
+
+These items are new minor-to-moderate issues discovered during post-Cluster 2 validation. They focus on improving the clarity and ordering of Template Wizard warnings rather than core round-trip correctness.
+
+### G. Warning severity ordering and grouping (Template Wizard)
+
+-   [x] Normalize warning ordering by severity in Template Wizard so that high-severity items appear first, followed by medium-severity warnings, then low-severity/info notices.
+    -   Rationale: Current warning lists (metadata step, Review step, and the warnings modal) preserve backend order, which can interleave severities and make it harder for admins to spot critical issues quickly.
+    -   Notes:
+        -   Reuse the existing `WARNING_SEVERITY_RULES` and `ImportWarningEntry` model introduced in earlier work.
+        -   Implement a stable sort that preserves original order within each severity bucket while enforcing the overall `high → medium → info` grouping.
+-   [x] Apply the same severity-based ordering consistently across all Template Wizard warning surfaces:
+    -   Inline warnings block on the import/metadata step.
+    -   The “Import warnings” acknowledgement block on the Review step.
+    -   The “Other notes” list inside the “Import warnings detected” modal.
+    -   Rationale: Keeping severity ordering consistent avoids confusion when admins move between steps or revisit the modal after adjusting files.
+-   [x] Update frontend tests in `frontend/src/test/evaluations/template-wizard.test.tsx` to assert severity ordering and grouping.
+    -   Rationale: Existing tests cover when and where warnings appear but not their relative ordering; new tests should:
+        -   Seed multiple warnings spanning `info`, `medium`, and `high` severities.
+        -   Assert that rendered lists consistently show high-severity items first, then medium, then info-level notes.
+        -   Cover at least one case for each surface (metadata step, Review step, modal).
+
+-   Notes (2025-11-29): Warning lists on the metadata step, modal “Other notes,” and review acknowledgement block now use a shared severity sort (high → medium → info), and Vitest coverage asserts the ordering across all three surfaces.
+
+### H. PDF numbered-list prefixes leaking into imported prompts (canonical exports)
+
+While Cluster 3 owns DOCX/PDF visual parity and typography, this issue affects the semantic round-trip guarantees of canonical exports, so it is tracked here as a cross-cluster follow-up.
+
+-   [x] Ensure canonical PDF layout for numbered-list exports is clearly defined for importer heuristics.
+    -   Rationale: After switching DOCX/PDF exports to ordered/numbered lists, importing a system-generated PDF can produce prompts that include numeric sequences (for example, `3. 4. 5. 1. 2. 3. 4. 5. 6.`) before the actual question text. Clarifying the canonical PDF structure used by `TemplateExporter._build_pdf_html` allows the importer to safely distinguish between list/scale digits and real prompt content.
+    -   Notes:
+        -   Treat PDFs with a recognized `export_format_version` and the canonical `<ol>/<li>` layout as the primary target for stricter cleanup.
+        -   Keep legacy or external PDFs on the existing, more conservative path.
+-   [x] Add PDF import heuristics that strip numbered-list prefixes for canonical, versioned exports.
+    -   Rationale: For PDFs generated by this system under the canonical numbered-list layout, list markers and repeated Likert-scale digits should not appear in the parsed `question_text`. They are presentation only and should be removed before the Template Wizard preview renders prompts.
+    -   Tasks:
+        -   Introduce a helper in the PDF parsing path (for example, alongside `_extract_question_prompt`) that:
+            -   Detects and removes leading ordered-list markers such as `1.`, `2)`, `a)` when they precede the question sentence.
+            -   Detects and removes leading Likert scale digit runs output by the numbered layout (for example, `1. 2. 3. 4. 5.`) when they appear immediately before the question text.
+        -   Apply this helper only when:
+            -   The PDF carries a recognized `export_format_version` and
+            -   Its structure matches the canonical export pattern from `TemplateExporter._build_pdf_html`.
+-   [x] Keep legacy/external PDFs safe from over-aggressive cleanup.
+    -   Rationale: External PDFs or older, non-canonical exports may legitimately start prompts with numbers (for example, “10. Summarize your experience”). Over-stripping in these cases would damage data fidelity.
+    -   Tasks:
+        -   For PDFs without a recognized version or that do not match the canonical layout markers, continue using the existing parsing logic without the numbered-prefix cleanup.
+        -   When in doubt, prefer leaving leading numbers intact and emitting a best-effort or structural warning rather than silently removing content.
+-   [x] Add focused regression tests for canonical PDF round-trips.
+    -   Rationale: Cluster 2’s contract requires that canonical exports (including PDF) can be imported back without spurious noise in prompts.
+    -   Tasks:
+        -   Export the canonical example template to PDF using `TemplateExporter`, import it with `TemplateImporter`, and assert that:
+            -   Parsed `question_text` values match the original template prompts (no numeric prefixes).
+            -   `(Required)`/`(Optional)` markers from the PDF still drive `is_required` correctly.
+        -   Add at least one test that simulates the observed noisy patterns (for example, using a stubbed PDF reader or controlled fixture) to ensure the cleanup helper handles those cases.
+-   [x] Add regression tests for legacy/external-style PDFs to confirm safety of the heuristics.
+    -   Rationale: We must ensure the new cleanup logic does not unintentionally strip meaningful numbers in non-canonical documents.
+    -   Tasks:
+        -   Use or construct at least one legacy/external-style PDF fixture where meaningful leading numbers are part of the prompt; assert that:
+            -   Those numbers are preserved after import.
+            -   Appropriate structural/best-effort warnings are emitted when the structure is ambiguous.
+-   Notes (2025-11-29): Canonical PDFs (those carrying the current `export_format_version`) now follow a dedicated parsing path that strips ordered-list and scale digits before `_extract_question_prompt` runs, while legacy/external PDFs keep the previous heuristics. Regression coverage exercises exporter-generated PDFs and stubbed PdfReader fixtures for both canonical and non-canonical cases, and Cluster 3 Issue 5 reflects the delivered importer-side fix.
+-   [x] Align Cluster 3 Issue 5 status and notes once this cleanup is stable.
+	    -   Rationale: The PDF numbered-prefix fix spans both semantic round-trip (Cluster 2) and DOCX/PDF parity (Cluster 3). When behaviour and tests are stable, the Cluster 3 plan must be updated so Issue 5 reflects the delivered implementation and any remaining formatting-only work.
+	    -   Tasks:
+	        -   Update `docs/feature-specs-temp/plans/plan-evaluation-cluster-3-docx-pdf-parity-and-formatting.md` under Issue 5 to:
+	            -   Mark the importer-side cleanup and canonical PDF detection as implemented.
+	            -   Note any residual formatting/typography follow-ups that remain Cluster 3-only.

@@ -31,7 +31,7 @@ Canonical export/import schemas:
 - CSV: templates are exported with:
   - A metadata key/value section at the top using a header row `metadata_key,metadata_value`, followed by rows such as `template_name,<value>`, `intended_evaluator,<value>`, Likert scale description fields, and `export_format_version,<value>`, then a blank row.
   - A questions table with the same canonical headers as the XLSX `Questions` sheet.
-- DOCX/PDF: exports embed a small `export_format_version` marker in document metadata or a non-intrusive footer, emit `(Required)`/`(Optional)` markers for every question, and follow the same logical structure as the XLSX criteria/questions so that system-generated files can be round-tripped with minimal warnings.
+- DOCX/PDF: exports embed the `export_format_version` marker via DOCX core properties (Subject) and a subtle PDF footer/metadata token, emit `(Required)`/`(Optional)` markers for every question, and follow the same logical structure as the XLSX criteria/questions so that system-generated files can be round-tripped with minimal warnings.
 
 Legacy/external files:
 

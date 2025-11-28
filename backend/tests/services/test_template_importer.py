@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import io
 from pathlib import Path
 
@@ -12,6 +13,49 @@ from app.services.evaluations.template_exporter import TemplateExporter
 from app.services.evaluations.template_formats import EXPORT_FORMAT_VERSION
 from app.services.evaluations.template_importer import TemplateImporter
 from fastapi import UploadFile
+
+
+async def import_preview_from_csv(rows: list[dict[str, str]]):
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(['metadata_key', 'metadata_value'])
+    writer.writerow(['template_name', 'Sample Legacy Template'])
+    writer.writerow(['intended_evaluator', 'Student'])
+    writer.writerow(['likert_scale', '5-Point'])
+    writer.writerow(['export_format_version', 'v2'])
+    writer.writerow([])
+    writer.writerow(
+        [
+            'criterion_code',
+            'criterion_label',
+            'weight_pct',
+            'question_text',
+            'type',
+            'is_required',
+            'placeholder',
+            'order_index',
+        ]
+    )
+    for index, row in enumerate(rows):
+        writer.writerow(
+            [
+                row.get('criterion_code', ''),
+                row.get('criterion_label', ''),
+                row.get('weight_pct', ''),
+                row['question_text'],
+                row.get('type', 'likert'),
+                row.get('is_required', 'TRUE'),
+                row.get('placeholder', ''),
+                row.get('order_index', str(index)),
+            ]
+        )
+    upload = UploadFile(filename='general-policy.csv', file=io.BytesIO(buffer.getvalue().encode()))
+    importer = TemplateImporter(settings=settings)
+    return await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
 
 
 @pytest.mark.asyncio
@@ -320,6 +364,62 @@ async def test_importer_parses_docx_sections_and_types() -> None:
     assert len(likert_questions) == 9
     assert len(open_questions) == 2
     assert all(not question.is_required for question in open_questions)
+
+
+@pytest.mark.asyncio
+async def test_importer_accepts_bulleted_lists_even_with_numbered_exports() -> None:
+    try:
+        from docx import Document  # type: ignore
+    except ImportError:  # pragma: no cover - dependency missing
+        pytest.skip('python-docx dependency is unavailable.')
+
+    doc = Document()
+    doc.add_heading('Instruction Clarity (40%)', level=1)
+    clarity_prompts = [
+        'Explains course objectives clearly.',
+        'Provides organized slides.',
+        'Connects lessons to real examples.',
+    ]
+    for prompt in clarity_prompts:
+        para = doc.add_paragraph(style='List Bullet')
+        para.add_run(prompt)
+        para.add_run(' (Required)').italic = True
+
+    doc.add_heading('Engagement (35%)', level=1)
+    engagement_prompts = [
+        'Encourages class participation.',
+        'Uses activities that keep me focused.',
+        'Shares timely announcements.',
+    ]
+    for prompt in engagement_prompts:
+        para = doc.add_paragraph(style='List Bullet')
+        para.add_run(prompt)
+        para.add_run(' (Required)').italic = True
+
+    doc.add_heading('Open-ended questions', level=1)
+    para = doc.add_paragraph(style='List Bullet')
+    para.add_run('What helped you learn the most?')
+    para.add_run(' (Optional)').italic = True
+
+    buffer = io.BytesIO()
+    doc.save(buffer)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='bulleted-example.docx', file=io.BytesIO(buffer.getvalue()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    titles = {c.title for c in preview.criteria}
+    assert {'Instruction Clarity', 'Engagement'} <= titles
+    likert_questions = [q for q in preview.questions if q.type == QuestionType.LIKERT]
+    assert len(likert_questions) == len(clarity_prompts) + len(engagement_prompts)
+    assert any(q.type == QuestionType.OPEN_ENDED for q in preview.questions)
+    assert preview.structural_warnings == []
 
 
 @pytest.mark.asyncio
@@ -848,6 +948,102 @@ async def test_pdf_round_trip_preserves_optional_flags() -> None:
     assert preview.questions[1].is_required is True
 
 
+@pytest.mark.asyncio
+async def test_canonical_pdf_strips_repeated_number_prefixes(monkeypatch) -> None:
+    class _FakePage:
+        def __init__(self, lines: list[str]):
+            self._lines = lines
+
+        def extract_text(self) -> str:
+            return '\n'.join(self._lines)
+
+    class _FakeReader:
+        def __init__(self, payload: bytes):  # pragma: no cover - test stub
+            self.metadata = {'/Subject': 'export_format_version=v2'}
+            self.pages = [
+                _FakePage(
+                    [
+                        'Evaluation Template Example',
+                        'Intended evaluator: Student',
+                        'Likert Scale Range/Scale Used: 5-Point',
+                        'export_format_version: v2',
+                        'Instruction Clarity (40.00%)',
+                        (
+                            '3. 4. 5. 1. 2. 3. 4. 5. 6. Ensures that learning activities '
+                            'align with outcomes. (Required)'
+                        ),
+                    ]
+                )
+            ]
+
+    monkeypatch.setattr(
+        'app.services.evaluations.template_importer.PdfReader',
+        _FakeReader,
+    )
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='canonical.pdf', file=io.BytesIO(b'%PDF-FAKE'))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert preview.questions
+    first_prompt = preview.questions[0].prompt
+    assert first_prompt.startswith('Ensures that learning activities align with outcomes')
+    assert not first_prompt.split()[0].rstrip('.)').isdigit()
+
+
+@pytest.mark.asyncio
+async def test_non_canonical_pdf_retains_leading_numbers(monkeypatch) -> None:
+    class _FakePage:
+        def __init__(self, lines: list[str]):
+            self._lines = lines
+
+        def extract_text(self) -> str:
+            return '\n'.join(self._lines)
+
+    class _FakeReader:
+        metadata: dict[str, str] = {}
+
+        def __init__(self, payload: bytes):  # pragma: no cover - test stub
+            self.pages = [
+                _FakePage(
+                    [
+                        'External Template',
+                        'Instruction Clarity (40.00%)',
+                        (
+                            '3. 4. 5. 1. 2. 3. 4. 5. 6. Ensure documentation is complete '
+                            'before submission.'
+                        ),
+                    ]
+                )
+            ]
+
+    monkeypatch.setattr(
+        'app.services.evaluations.template_importer.PdfReader',
+        _FakeReader,
+    )
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='external.pdf', file=io.BytesIO(b'%PDF-FAKE'))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    prompt = preview.questions[0].prompt
+    assert prompt[0].isdigit(), (
+        'Non-canonical PDFs should retain numeric prefixes when heuristics are not applied.'
+    )
+
+
 def test_importer_reads_export_format_version_from_pdf() -> None:
     factory = TemplateExampleFactory()
     exporter = TemplateExporter()
@@ -974,3 +1170,130 @@ async def test_docx_without_headings_creates_general_warning() -> None:
     titles = {c.title for c in preview.criteria}
     assert titles == {'General'}
     assert any('grouped under "General"' in warning for warning in preview.structural_warnings)
+
+
+@pytest.mark.asyncio
+async def test_legacy_pdf_long_questions_not_split() -> None:
+    path = Path('temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.pdf')
+    upload = UploadFile(filename=path.name, file=io.BytesIO(path.read_bytes()))
+    importer = TemplateImporter(settings=settings)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert len(preview.criteria) == 5
+    assert all(criterion.title != 'General' for criterion in preview.criteria)
+    assert len(preview.questions) == 50
+    prompts = [question.prompt for question in preview.questions]
+    merged_prompt = (
+        'Provides a copy of the syllabus/course guide/lesson guide and relevant '
+        'instructional materials beforehand for the students to prepare and study in advance'
+    )
+    assert merged_prompt in prompts
+    assert 'Provides a copy of the syllabus/course guide/lesson guide and relevant' not in prompts
+
+
+@pytest.mark.asyncio
+async def test_general_weight_policy_fills_remaining_weight() -> None:
+    preview = await import_preview_from_csv(
+        [
+            {'criterion_label': 'Instruction Clarity', 'weight_pct': '40', 'question_text': 'Q1'},
+            {'criterion_label': 'Engagement', 'weight_pct': '30', 'question_text': 'Q2'},
+            {'criterion_label': '', 'weight_pct': '', 'question_text': 'General item'},
+        ]
+    )
+
+    weights = {criterion.title: criterion.weight_pct for criterion in preview.criteria}
+    assert weights['Instruction Clarity'] == pytest.approx(40)
+    assert weights['Engagement'] == pytest.approx(30)
+    assert weights['General'] == pytest.approx(30)
+    assert any(
+        'General criterion auto-created to group orphaned questions' in warning
+        for warning in preview.warnings
+    )
+
+
+@pytest.mark.asyncio
+async def test_general_weight_policy_sets_zero_when_sum_is_hundred() -> None:
+    preview = await import_preview_from_csv(
+        [
+            {'criterion_label': 'Instruction Clarity', 'weight_pct': '60', 'question_text': 'Q1'},
+            {'criterion_label': 'Engagement', 'weight_pct': '40', 'question_text': 'Q2'},
+            {'criterion_label': '', 'weight_pct': '', 'question_text': 'General item'},
+        ]
+    )
+
+    weights = {criterion.title: criterion.weight_pct for criterion in preview.criteria}
+    assert weights['Instruction Clarity'] == pytest.approx(60)
+    assert weights['Engagement'] == pytest.approx(40)
+    assert weights['General'] == pytest.approx(0)
+    assert any(
+        'General criterion added for orphaned questions with 0% weight' in warning
+        for warning in preview.warnings
+    )
+
+
+@pytest.mark.asyncio
+async def test_general_weight_policy_warns_when_sum_exceeds_hundred() -> None:
+    preview = await import_preview_from_csv(
+        [
+            {'criterion_label': 'Instruction Clarity', 'weight_pct': '80', 'question_text': 'Q1'},
+            {'criterion_label': 'Engagement', 'weight_pct': '30', 'question_text': 'Q2'},
+            {'criterion_label': '', 'weight_pct': '', 'question_text': 'General item'},
+        ]
+    )
+
+    weights = {criterion.title: criterion.weight_pct for criterion in preview.criteria}
+    assert weights['Instruction Clarity'] == pytest.approx(80)
+    assert weights['Engagement'] == pytest.approx(30)
+    assert weights['General'] == pytest.approx(0)
+    assert any('sum to more than 100%' in warning for warning in preview.warnings)
+
+
+@pytest.mark.asyncio
+async def test_question_type_auto_heal_for_likert_keywords() -> None:
+    preview = await import_preview_from_csv(
+        [
+            {
+                'criterion_label': 'Instruction Clarity',
+                'weight_pct': '100',
+                'question_text': 'Primary question',
+                'type': 'freeform-likert',
+            },
+        ]
+    )
+
+    assert preview.questions[0].type == QuestionType.LIKERT
+    assert all(criterion.title != 'General' for criterion in preview.criteria)
+    assert any('auto-healed to "likert"' in warning for warning in preview.warnings)
+
+
+@pytest.mark.asyncio
+async def test_question_type_auto_heal_for_open_ended_keywords() -> None:
+    preview = await import_preview_from_csv(
+        [
+            {
+                'criterion_label': 'Instruction Clarity',
+                'weight_pct': '100',
+                'question_text': 'Likert question',
+                'type': 'likert',
+            },
+            {
+                'criterion_label': '',
+                'weight_pct': '',
+                'question_text': 'Open feedback',
+                'type': 'free-form-open_ended',
+                'is_required': 'FALSE',
+            },
+        ]
+    )
+
+    open_questions = [
+        question for question in preview.questions if question.type == QuestionType.OPEN_ENDED
+    ]
+    assert len(open_questions) == 1
+    assert all(criterion.title != 'General' for criterion in preview.criteria)
+    assert any('auto-healed to "open_ended"' in warning for warning in preview.warnings)

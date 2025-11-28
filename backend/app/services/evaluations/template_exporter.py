@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 from dataclasses import dataclass
+from datetime import datetime
 from html import escape
 
 from openpyxl import Workbook
@@ -150,8 +151,8 @@ class TemplateExporter:
             long_text_columns={'question_text', 'placeholder'},
             center_columns={'weight_pct', 'type', 'is_required', 'order_index', 'criterion_code'},
             column_width_bounds={
-                'question_text': (28, 52),
-                'placeholder': (24, 48),
+                'question_text': (32, 64),
+                'placeholder': (26, 54),
                 'criterion_code': (14, 18),
                 'criterion_label': (18, 36),
                 'weight_pct': (12, 18),
@@ -228,7 +229,7 @@ class TemplateExporter:
         for criterion, questions in likert_sections:
             document.add_heading(f'{criterion.title} ({criterion.weight_pct:.2f}%)', level=1)
             for question in questions:
-                para = document.add_paragraph(style='List Bullet')
+                para = document.add_paragraph(style='List Number')
                 para.add_run(question.prompt)
                 status = ' (Required)' if question.is_required else ' (Optional)'
                 para.add_run(status).italic = True
@@ -241,7 +242,7 @@ class TemplateExporter:
         if open_ended:
             document.add_heading('Open-ended questions', level=1)
             for question in open_ended:
-                para = document.add_paragraph(style='List Bullet')
+                para = document.add_paragraph(style='List Number')
                 para.add_run(question.prompt)
                 status = ' (Required)' if question.is_required else ' (Optional)'
                 para.add_run(status).italic = True
@@ -290,12 +291,14 @@ class TemplateExporter:
 
     def _metadata_pairs(self, template: EvaluationTemplate) -> list[tuple[str, str]]:
         metadata = self._build_human_metadata(template)
+        timestamp = now()
         return [
             ('template_name', template.name),
             ('intended_evaluator', metadata.evaluator),
             ('likert_scale', metadata.likert_scale),
             ('export_format_version', EXPORT_FORMAT_VERSION),
-            ('exported_at', now().isoformat()),
+            ('exported_at', timestamp.isoformat()),
+            ('exported_at_human', self._format_human_timestamp(timestamp)),
         ]
 
     def _apply_docx_styles(self, document) -> None:  # pragma: no cover - style only
@@ -346,9 +349,8 @@ class TemplateExporter:
                 column = headers[idx]
                 horizontal = 'center' if column in center_columns else 'left'
                 cell.font = body_font
-                cell.alignment = Alignment(
-                    horizontal=horizontal, vertical='center', wrap_text=False
-                )
+                wrap = column in long_text_columns
+                cell.alignment = Alignment(horizontal=horizontal, vertical='center', wrap_text=wrap)
 
         for idx, header in enumerate(headers, start=1):
             column_letter = get_column_letter(idx)
@@ -393,7 +395,7 @@ class TemplateExporter:
                 'h2 { font-size: 14pt; margin: 0.2in 0 0.1in 0; color: #2F5597; }',
                 'section { margin: 0 0 0.2in 0; }',
                 'p { margin: 0 0 0.10in 0; }',
-                'ul { margin: 0 0 0.10in 0.25in; padding: 0; }',
+                'ol { margin: 0 0 0.10in 0.3in; padding: 0; list-style-type: decimal; }',
                 'li { margin: 0.03in 0; }',
                 '.export-meta { font-size: 6pt; color: #f5f5f5; margin-top: 0.05in; }',
                 '</style>',
@@ -419,11 +421,11 @@ class TemplateExporter:
             html_parts.append('<section class="criterion">')
             title = escape(criterion.title)
             html_parts.append(f'<h2>{title} ({criterion.weight_pct:.2f}%)</h2>')
-            html_parts.append('<ul>')
+            html_parts.append('<ol>')
             for question in questions:
                 status = ' <em>(Required)</em>' if question.is_required else ' <em>(Optional)</em>'
                 html_parts.append(f'<li>{escape(question.prompt)}{status}</li>')
-            html_parts.append('</ul></section>')
+            html_parts.append('</ol></section>')
 
         open_ended = [
             question
@@ -433,10 +435,17 @@ class TemplateExporter:
         if open_ended:
             html_parts.append('<section class="open-ended">')
             html_parts.append('<h2>Open-ended questions</h2>')
-            html_parts.append('<ul>')
+            html_parts.append('<ol>')
             for question in open_ended:
                 status = ' <em>(Required)</em>' if question.is_required else ' <em>(Optional)</em>'
                 html_parts.append(f'<li>{escape(question.prompt)}{status}</li>')
-            html_parts.append('</ul></section>')
+            html_parts.append('</ol></section>')
 
         return ''.join(html_parts)
+
+    def _format_human_timestamp(self, dt: datetime) -> str:
+        hour = dt.hour % 12 or 12
+        meridiem = 'AM' if dt.hour < 12 else 'PM'
+        tz_name = getattr(dt.tzinfo, 'key', None) or dt.tzname()
+        month = dt.strftime('%b')
+        return f'{month} {dt.day}, {dt.year} {hour}:{dt.minute:02d} {meridiem} ({tz_name})'
