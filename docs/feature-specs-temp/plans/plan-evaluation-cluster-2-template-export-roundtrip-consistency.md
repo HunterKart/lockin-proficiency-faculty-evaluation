@@ -527,7 +527,7 @@ Backend:
     -   PDF importer now detects bullet lines that are purely status markers (e.g., a wrapped “• (Optional)” line) and retrofits the preceding question’s `is_required` flag; wrapped-line merging also treats leading parentheses/quotes as continuations, preventing accidental splits when long prompts span multiple lines.
     -   Optional/Required markers are recognized even when hyphenated or broken across multiple lines (e.g., “(Option-\nal — …)”), thanks to normalized token matching in `_extract_question_prompt` and new regression tests for hyphenated words.
     -   DOCX/PDF exports now emit explicit `(Required)`/`(Optional)` markers for every question so system-generated files always carry the source of truth for `is_required`; corresponding PDF/DOCX round-trip tests assert these markers survive manual edits and that no optional question disappears on re-import.
-    -   DOCX/PDF exports now prefer ordered/numbered lists for criteria and open-ended questions while the importer accepts both numbered and bulleted formats; user-authored files that only have numbered items (with or without version markers) now round-trip cleanly.
+    -   DOCX/PDF exports are expected to prefer ordered/numbered lists for criteria and open-ended questions while the importer accepts both numbered and bulleted formats; user-authored files that only have numbered items (with or without version markers) now round-trip cleanly. (See Follow-up §B for remaining work to fully implement numbered lists in DOCX/PDF exports.)
     -   DOCX importer backfills template names from the first one or two paragraphs even when authors omit headings, then falls back to grouping every paragraph under “General” with a structural warning so human-authored templates without strict sections still parse.
     -   Weight normalization warnings (missing or non-100% totals) are now treated as normalization/best-effort notices instead of structural issues, so they appear in the Review step and “Other notes” section without blocking progression; structural warnings are reserved for conditions that risk data loss or serious mis-structure (for example, missing headings that force questions under “General”).
     -   All formats now add a non-blocking best-effort warning when `export_format_version` is missing, and legacy or external PDFs additionally emit a structural warning indicating that the file does not match the canonical export format so admins must acknowledge best-effort parsing before proceeding.
@@ -548,4 +548,106 @@ Docs & QA:
     -   [x] XLSX round-trip using the canonical three-sheet format.
     -   [x] CSV round-trip using the metadata+questions format.
     -   [x] DOCX and PDF round-trip tests for system-generated exports and best-effort imports for external files.
--   [ ] Capture representative export/import screenshots and sample files after the new behavior is implemented and keep them under `temp/manual-qa/` (or a similarly structured path) as regression references.
+-   [x] Capture representative export/import screenshots and sample files after the new behavior is implemented and keep them under `temp/manual-qa/` (or a similarly structured path) as regression references.
+    -   Screenshots and artefacts are documented in `docs/feature-specs-temp/prompts/cluster-2-template-export-roundtrip-consistency-observation-report.md` and stored under `temp/manual-qa/`.
+
+---
+
+## Follow-up from QA (2025-11-27)
+
+This section captures additional observations and follow-up work from the manual QA report:
+
+-   QA report: `docs/feature-specs-temp/prompts/cluster-2-template-export-roundtrip-consistency-observation-report.md`
+-   Manual QA checklist: `temp/cluster-2-export-roundtrip-manual-qa-checklist.md`
+
+The core semantics and round-trip behaviour are solid for canonical exports (XLSX/CSV/DOCX/PDF) and for the UCLM legacy sample files. The remaining items focus on UX, readability, and edge-case robustness.
+
+### A. XLSX/CSV metadata readability and column sizing
+
+-   [ ] Improve XLSX column width sizing to better handle very long cell content.
+    -   Rationale: See QA §1.2. For columns like `question_text` and `placeholder`, very long values are partially hidden and require manual resizing in Excel. Adjust `_apply_table_styles` so column width takes into account the longest cell value in the column (within reasonable bounds) for more readable first-open experience.
+-   [ ] Make `exported_at` more human-friendly while preserving a precise machine-readable value.
+    -   Rationale: See QA §1.2. The current ISO 8601 timestamp is precise but hard to read. Keep `exported_at` as a strict ISO 8601 UTC timestamp (for machines) and add a companion `exported_at_human` metadata row with a friendly string that includes date, time, and the IANA timezone name (for example, `Nov 27, 2025 2:44 PM (Asia/Manila)`).
+-   [ ] Ensure CSV exports include the same `exported_at` metadata convention as XLSX.
+    -   Rationale: Keep CSV metadata block aligned with XLSX so admins see a consistent “when was this exported” signal across formats (QA §1.2).
+
+### B. DOCX/PDF list formatting (numbered vs bulleted)
+
+Note: Formatting parity is primarily owned by Cluster 3, but the behaviour was surfaced during Cluster 2 QA and is called out here for cross-cluster tracking. These tasks are **non-blocking for Cluster 2** and should be implemented under the Cluster 3 DOCX/PDF parity work.
+
+-   [ ] Switch DOCX exports to use ordered/numbered lists for all questions (Likert and open-ended).
+    -   Rationale: QA §3.1. DOCX currently renders questions as bulleted lists, which obscures the intended order. The importer already accepts both bullets and numbers; exports and downloadable sample DOCX files should prefer numbered lists so that question order is explicit.
+-   [ ] Switch PDF exports to use ordered/numbered lists for questions, mirroring DOCX behaviour.
+    -   Rationale: QA §4.1. PDF exports currently use bullet lists; question order should be clearly numbered for printouts and scanned copies. The importer should continue to accept bulleted lists for backwards compatibility.
+-   [ ] Add or extend backend tests to assert that sample DOCX/PDF exports use numbered lists while the importer still accepts both numbered and bulleted lists.
+    -   Rationale: Prevent regressions for Cluster 3 and ensure that future changes to typography don’t reintroduce unordered lists (see QA §3.1 and §4.1).
+
+### C. Warning and error UX (Template Wizard)
+
+The QA report highlighted that warnings and certain errors are too easy to miss or appear only after navigating back, and that the acknowledgement UX could be improved.
+
+-   [ ] Trigger a warning modal immediately after “Generate Preview” when structural warnings or medium/high-severity semantic/best-effort warnings are present.
+    -   Rationale: QA §5.1–5.3. For legacy or best-effort imports (UCLM XLSX/CSV/PDF, external PDFs), admins should see a modal summarizing meaningful warnings right after generating the preview, instead of having to navigate back to the metadata step. Benign informational notices (for example, the generic “PDF imports are best-effort” message on canonical v2 PDFs) should not trigger modals.
+-   [ ] Keep warnings visible on both the metadata step and the review step.
+    -   Rationale: QA §5.1–5.3 and §7.1. Warnings currently appear in metadata or review in some flows but not consistently. Ensure the same warning set is available on metadata (for context) and in the review step (for final confirmation).
+-   [ ] Ensure the “Import warnings + acknowledgement” block is only rendered when warnings exist, and hide it entirely for warning-free canonical round-trips.
+    -   Rationale: QA §3.2, §4.2. Canonical XLSX/CSV/DOCX/PDF exports that round-trip without warnings should not show an empty warnings block or a superfluous acknowledgement checkbox.
+-   [ ] Move the “Import warnings + acknowledgement” block to the bottom of the Review step when it is present.
+    -   Rationale: QA §5.1–5.3 and external PDF scenarios. The checkbox (“I have reviewed these warnings and accept the imported structure.”) currently appears above the template summary. Moving it to the bottom makes it act as a final “I accept these warnings” gate before saving/activating.
+-   [ ] Convert fatal inline-only errors (for example, “No recognizable rows were found in the uploaded file.”) into prominent modals.
+    -   Rationale: QA §7.1. Inline error text is easy to miss. Any parse failure or “no recognizable rows” situation should open a modal that clearly explains the problem and how to fix it, consistent with the warnings modal UX.
+-   [ ] Update frontend tests in `frontend/src/test/evaluations/template-wizard.test.tsx` to cover:
+    -   Warning modal behaviour for legacy formats and PDFs when structural or high-severity best-effort warnings are present.
+    -   The new placement and conditional rendering of the acknowledgement block at the bottom of the Review step (present only when warnings exist).
+    -   Modal surfacing for fatal parse errors (for example, “No recognizable rows were found in the uploaded file.”).
+    -   Rationale: Keep Template Wizard UX tests aligned with the updated warning/error behaviour and severity model (QA §§5–7).
+
+### D. Legacy and external PDF handling (long questions, weights)
+
+The core parsing of legacy PDFs works, but QA uncovered two correctness issues: long questions splitting and surprising weight behaviour when auto-creating a “General” criterion.
+
+-   [ ] Fix long-question splitting for the UCLM legacy PDF sample.
+    -   Rationale: QA §5.3. For `temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.pdf`, a long question is split into multiple entries, even though this regression was previously fixed for other flows. The importer should treat such wrapped content as a single question for both system-generated and legacy PDFs.
+-   [ ] Add a focused backend test that imports the UCLM legacy PDF and asserts:
+    -   Full question count (no spurious extra questions).
+    -   No splitting of the known long question into multiple entries.
+    -   Expected criteria structure (no unexpected “General” criterion).
+    -   Rationale: QA §5.3. Prevent future regressions specific to this real-world sample.
+-   [ ] Adjust weight normalisation when a “General” criterion is auto-created so that existing criterion weights are not silently changed.
+    -   Rationale: QA §6 (external PDF with problematic structure). When the importer needs to create a “General” criterion to hold orphaned questions, it should avoid changing weights of correctly parsed criteria (for example, 50% → 100% while “General” gets 50%, totalling 150%). The desired policy is:
+        -   Keep all recognised criterion weights exactly as parsed.
+        -   Compute the sum `S` of those weights before adding “General”.
+        -   If `S < 100`, assign “General” a weight of `100 − S` and emit a semantic/normalization warning indicating that General’s weight was inferred.
+        -   If `S == 100`, assign “General” a weight of `0` and emit a warning that a zero-weight General criterion was added for orphaned questions and requires manual review.
+        -   If `S > 100`, assign “General” a weight of `0` and emit a high-severity warning that source weights already exceed 100% and must be adjusted manually.
+-   [ ] Add backend tests for problematic/external PDFs that:
+    -   Verify the new “General” weight behaviour under the `S < 100`, `S == 100`, and `S > 100` scenarios.
+    -   Assert that total weights stay in a logical range and that warnings clearly explain when manual adjustment is required.
+    -   Rationale: QA §6. Ensure weight behaviour is predictable and documented whenever auto-grouping under “General” occurs.
+
+### E. Invalid question types and “auto-healing”
+
+QA confirms that edited CSV/XLSX with slightly invalid `question_type` values still parse, but show misleading structural warnings and unnecessary “General” grouping.
+
+-   [ ] Implement keyword-based auto-healing for invalid `question_type` values.
+    -   Rationale: QA §7.2. When values like `freeform-likert` or `free-form-open_ended` are encountered:
+        -   Treat any value containing “likert” as Likert.
+        -   Treat any value containing “open_ended” / “open-ended” as open-ended.
+        -   Only fall back to the default when no known keywords are present.
+        -   Always emit a semantic warning describing the auto-heal, for example: `question_type "freeform-likert" auto-healed to "likert"`.
+-   [ ] Ensure that invalid `question_type` values do not trigger spurious “General” grouping when section information is present.
+    -   Rationale: QA §7.2. Currently, changing only the question type can cause the importer to emit “Some questions did not have a section title, so they were grouped under 'General'.” even when `criterion_label` / `criterion_code` are intact. Review `_to_payload_inputs` and related grouping logic so that “General” is only used when criteria/section data is truly missing or inconsistent.
+-   [ ] Add regression tests for edited CSV/XLSX cases with invalid-but-recognisable `question_type` strings.
+    -   Rationale: QA §7.2. Tests should assert:
+        -   Correct type mapping via auto-healing.
+        -   Absence of “General” grouping warnings when section data exists.
+        -   Presence of clear semantic warnings when auto-healing had to be applied.
+
+### F. Miscellaneous documentation and discoverability improvements
+
+These items are not strictly blocking but help future admins and developers understand the behaviour observed in QA.
+
+-   [ ] Add a short note in the spec explaining how `export_format_version` is embedded in DOCX and PDF (core properties vs visible footer).
+    -   Rationale: QA noted that canonical DOCX does not show an obvious version marker visually, yet does not trigger the legacy warning. Clarify that the version is carried via DOCX core properties and the PDF footer/metadata, and that this is expected. No code change is required; this is documentation only, with any future visible hints treated as polish.
+-   [ ] Link the QA report explicitly from the Cluster 2 plan’s “Docs & QA” section.
+    -   Rationale: Make the manual QA artefacts discoverable for future reviewers without needing to search for the report file.
