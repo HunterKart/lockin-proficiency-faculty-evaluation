@@ -122,6 +122,16 @@ type ImportWarningEntry = {
   severity: WarningSeverity
 }
 
+type WarningListProps = {
+  warnings: ImportWarningEntry[]
+  itemKeyPrefix?: string
+  listId?: string
+  className?: string
+  labelClassName?: string
+  messageClassName?: string
+  ariaLive?: 'off' | 'polite' | 'assertive'
+}
+
 type ImportErrorState = {
   message: string
   showModal: boolean
@@ -261,6 +271,43 @@ function warningSeverityClass(severity: WarningSeverity): string {
     return 'text-amber-900'
   }
   return 'text-muted-foreground'
+}
+
+function ImportWarningList({
+  warnings,
+  itemKeyPrefix = 'warning',
+  listId,
+  className,
+  labelClassName,
+  messageClassName,
+  ariaLive,
+}: WarningListProps) {
+  if (warnings.length === 0) {
+    return null
+  }
+  return (
+    <ul id={listId} aria-live={ariaLive} className={cn('mt-2 space-y-2', className)}>
+      {warnings.map((warning) => (
+        <li
+          key={`${itemKeyPrefix}-${warning.severity}-${warning.message}`}
+          className="flex items-start gap-3"
+        >
+          <span
+            className={cn(
+              'w-16 shrink-0 text-left text-[11px] font-semibold uppercase tracking-wide',
+              warningSeverityClass(warning.severity),
+              labelClassName,
+            )}
+          >
+            {warningSeverityLabel(warning.severity)}
+          </span>
+          <span className={cn('min-w-0 flex-1 text-sm text-foreground', messageClassName)}>
+            {warning.message}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 function sortWarningEntries(entries: ImportWarningEntry[]): ImportWarningEntry[] {
@@ -1446,26 +1493,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
                       >
                         <p className="font-medium">Warnings detected in the preview</p>
-                        <ul className="mt-2 space-y-2">
-                          {importWarnings.map((warning) => (
-                            <li
-                              key={`${warning.severity}-${warning.message}`}
-                              className="flex gap-2"
-                            >
-                              <span
-                                className={cn(
-                                  'text-xs font-semibold uppercase tracking-wide',
-                                  warningSeverityClass(warning.severity),
-                                )}
-                              >
-                                {warningSeverityLabel(warning.severity)}
-                              </span>
-                              <span className="flex-1 text-sm text-foreground">
-                                {warning.message}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
+                        <ImportWarningList
+                          warnings={importWarnings}
+                          itemKeyPrefix="metadata-warning"
+                        />
                       </div>
                     ) : null}
                     <div className="rounded-lg border border-dashed border-border/70 p-4">
@@ -1970,26 +2001,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       <p id="import-warnings-heading" className="font-medium">
                         Import warnings
                       </p>
-                      <ul id={reviewWarningListId} className="mt-2 space-y-2" aria-live="polite">
-                        {importWarnings.map((warning) => (
-                          <li
-                            key={`review-${warning.severity}-${warning.message}`}
-                            className="flex gap-2"
-                          >
-                            <span
-                              className={cn(
-                                'text-xs font-semibold uppercase tracking-wide',
-                                warningSeverityClass(warning.severity),
-                              )}
-                            >
-                              {warningSeverityLabel(warning.severity)}
-                            </span>
-                            <span className="flex-1 text-sm text-foreground">
-                              {warning.message}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
+                      <ImportWarningList
+                        warnings={importWarnings}
+                        itemKeyPrefix="review-warning"
+                        listId={reviewWarningListId}
+                        ariaLive="polite"
+                      />
                     </div>
                     <div className="flex items-center gap-2">
                       <Checkbox
@@ -2385,24 +2402,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               {importWarnings.length > 0 ? (
                 <div className="rounded-md border border-border/70 bg-muted/40 p-3">
                   <p className="text-sm font-semibold text-foreground">Other notes</p>
-                  <ul className="mt-2 space-y-2">
-                    {importWarnings.map((warning) => (
-                      <li
-                        key={`warning-${warning.severity}-${warning.message}`}
-                        className="flex gap-2 text-xs text-muted-foreground"
-                      >
-                        <span
-                          className={cn(
-                            'text-[11px] font-semibold uppercase tracking-wide',
-                            warningSeverityClass(warning.severity),
-                          )}
-                        >
-                          {warningSeverityLabel(warning.severity)}
-                        </span>
-                        <span className="flex-1 text-foreground">{warning.message}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <ImportWarningList
+                    warnings={importWarnings}
+                    itemKeyPrefix="modal-warning"
+                    messageClassName="text-xs text-muted-foreground"
+                  />
                 </div>
               ) : null}
               <div className="space-y-1 text-xs text-muted-foreground">

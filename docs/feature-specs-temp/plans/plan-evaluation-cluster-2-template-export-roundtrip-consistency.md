@@ -92,6 +92,11 @@ To support safe evolution of export formats over time:
 -   When all four clusters (1–4) are complete:
     -   `plan-evaluation-template-imports.md` can be marked as fully complete for the evaluation templates import/export and assignment hardening scope.
 
+## Status and next steps
+
+-   [x] **2025-12-01 — Cluster 2 complete.** All checklist items and acceptance criteria in this plan are now satisfied, and the latest QA pass validated the Template Wizard warning layouts plus the canonical PDF round-trip semantics.
+-   [ ] **Cluster 3 kickoff.** The next implementation session should shift to `docs/feature-specs-temp/plans/plan-evaluation-cluster-3-docx-pdf-parity-and-formatting.md`, ensuring the visual parity/typography work (including Issue 5 follow-ups) inherits the finalized Cluster 2 behaviour.
+
 ---
 
 ## Issue 1 — PDF Round-trip Import: Parsing Failures, Silent Degradation, and Versioned Behavior
@@ -519,6 +524,7 @@ Backend:
     -   DOCX exports write `export_format_version=v2` to core properties; PDF exports embed `export_format_version: v2` in a non-intrusive footer line. Importer reads these markers for both DOCX and PDF and records them in parsed metadata.
     -   PDF importer now groups bullet/numbered lines and versioned line wraps (including wrapped text lines without explicit bullets) into single questions; regression test added for long prompts to ensure no sentence fragmentation.
 -   Notes (2025-11-24):
+
     -   PDF importer now finalizes multi-line template titles before metadata, strips `(Required)/(Optional)` markers as it builds question rows (instead of only during wrapped-row merging), and reuses those markers to keep `is_required` flags accurate for versioned exports.
     -   Added focused backend tests covering the wrapped-title scenario (stubbed PDF reader) plus the real export path to ensure the preview title matches the exported template name and prompts no longer contain `(Required)` artifacts.
     -   XLSX importer regression test now covers workbooks where admins remove the metadata sheet or reshuffle/add tabs; canonical bindings stay intact and no structural warnings are emitted when core sheets still follow the schema.
@@ -679,6 +685,7 @@ These items are new minor-to-moderate issues discovered during post-Cluster 2 va
     -   The “Other notes” list inside the “Import warnings detected” modal.
     -   Rationale: Keeping severity ordering consistent avoids confusion when admins move between steps or revisit the modal after adjusting files.
 -   [x] Update frontend tests in `frontend/src/test/evaluations/template-wizard.test.tsx` to assert severity ordering and grouping.
+
     -   Rationale: Existing tests cover when and where warnings appear but not their relative ordering; new tests should:
         -   Seed multiple warnings spanning `info`, `medium`, and `high` severities.
         -   Assert that rendered lists consistently show high-severity items first, then medium, then info-level notes.
@@ -723,61 +730,61 @@ While Cluster 3 owns DOCX/PDF visual parity and typography, this issue affects t
             -   Those numbers are preserved after import.
             -   Appropriate structural/best-effort warnings are emitted when the structure is ambiguous.
 -   Notes (2025-11-29): Canonical PDFs (those carrying the current `export_format_version`) now follow a dedicated parsing path that strips ordered-list and scale digits before `_extract_question_prompt` runs, while legacy/external PDFs keep the previous heuristics. Regression coverage exercises exporter-generated PDFs and stubbed PdfReader fixtures for both canonical and non-canonical cases, and Cluster 3 Issue 5 reflects the delivered importer-side fix.
--   [x] Align Cluster 3 Issue 5 status and notes once this cleanup is stable.
-	    -   Rationale: The PDF numbered-prefix fix spans both semantic round-trip (Cluster 2) and DOCX/PDF parity (Cluster 3). When behaviour and tests are stable, the Cluster 3 plan must be updated so Issue 5 reflects the delivered implementation and any remaining formatting-only work.
-	    -   Tasks:
-	        -   Update `docs/feature-specs-temp/plans/plan-evaluation-cluster-3-docx-pdf-parity-and-formatting.md` under Issue 5 to:
-	            -   Mark the importer-side cleanup and canonical PDF detection as implemented.
-	            -   Note any residual formatting/typography follow-ups that remain Cluster 3-only.
+-   [x] Align Cluster 3 Issue 5 status and notes once this cleanup is stable. - Rationale: The PDF numbered-prefix fix spans both semantic round-trip (Cluster 2) and DOCX/PDF parity (Cluster 3). When behaviour and tests are stable, the Cluster 3 plan must be updated so Issue 5 reflects the delivered implementation and any remaining formatting-only work. - Tasks: - Update `docs/feature-specs-temp/plans/plan-evaluation-cluster-3-docx-pdf-parity-and-formatting.md` under Issue 5 to: - Mark the importer-side cleanup and canonical PDF detection as implemented. - Note any residual formatting/typography follow-ups that remain Cluster 3-only.
 
 ### I. Warning severity layout and alignment (Template Wizard)
 
 QA confirms that ordering and grouping by severity now behave correctly, but highlights visual alignment issues that make the warnings harder to scan.
 
--   [ ] Align warning rows in the metadata step “Warnings detected in the preview” box.
+-   [x] Align warning rows in the metadata step “Warnings detected in the preview” box.
     -   Rationale: In the current implementation, the descriptive text after the severity label (for example, `HIGH`, `WARNING`, `INFO`) is not perfectly aligned across rows, especially for multi-line messages. This makes the list feel uneven and harder to read.
     -   Tasks:
         -   Update the warning list item markup to use a consistent flex/grid layout where the severity label occupies a fixed-width column and the warning text always starts at the same horizontal position.
         -   Verify that long messages wrap under the text column, not under the label, and that labels remain readable at common breakpoints (mobile and desktop).
--   [ ] Align warning rows in the “Import warnings detected” modal’s “Other notes” section.
+-   [x] Align warning rows in the “Import warnings detected” modal’s “Other notes” section.
     -   Rationale: The modal is the first place admins see grouped warnings; misaligned labels/text here make it harder to quickly scan the highest-impact issues.
     -   Tasks:
         -   Reuse the same layout pattern as the metadata step (shared component or shared utility classes) so label and text alignment are visually identical.
         -   Confirm that severity labels remain visually distinct and that spacing between rows stays consistent.
--   [ ] Align warning rows in the Review step “Import warnings” + acknowledgement block.
+-   [x] Align warning rows in the Review step “Import warnings” + acknowledgement block.
     -   Rationale: The Review step acts as the final gate; admins should see a neat, aligned list of warnings above the acknowledgement checkbox.
     -   Tasks:
         -   Apply the same layout treatment as the metadata and modal surfaces so severity labels and messages align.
         -   Ensure the acknowledgement checkbox remains at the bottom of the block and that its text does not misalign relative to the warning rows.
--   [ ] Perform focused UI/UX regression checks for warning lists.
+-   [x] Perform focused UI/UX regression checks for warning lists.
+
     -   Rationale: Alignment changes are mostly visual but can impact readability and accessibility.
     -   Tasks:
         -   Re-run the manual scenarios captured in `temp/manual-qa/warning-severity-ordering-and-grouping-*.png` and confirm that warning lists look visually tidy and aligned on metadata, modal, and review steps.
         -   Spot-check keyboard navigation and screen-reader output to ensure roles/labels for the severity and description text are unchanged.
 
+-   Notes (2025-12-01): Implemented a shared `ImportWarningList` layout (fixed-width severity label column + `min-w-0` text region) across metadata, review, and modal surfaces, covered by the Template Wizard Vitest suite; manual visual regression against the screenshot set remains outstanding once the next QA session runs.
+-   Notes (2025-12-01, follow-up): Severity badges now left-align within the fixed-width column (per manual QA feedback) while message text retains the existing alignment/wrapping, keeping all three warning surfaces visually consistent.
+
 ### J. Canonical PDF numbered prefixes — second pass
 
 Post-fix validation shows that while the initial canonical cleanup greatly improved behaviour, some system-generated canonical PDFs still produce prompts with leading number sequences (often visible around the seventh question) after a PDF round-trip.
 
--   [ ] Reproduce and instrument the remaining canonical PDF numbering issue.
+-   [x] Reproduce and instrument the remaining canonical PDF numbering issue.
     -   Rationale: The residual issue appears only on system-generated canonical PDFs and seems to manifest on specific questions (for example, the seventh), suggesting a nuanced interaction between export layout, page breaks, and PDF text extraction.
     -   Tasks:
         -   Construct or reuse a canonical template with at least 8–10 Likert questions (and a mix of short and long/wrapped prompts), export to PDF, and import back into the system.
         -   Capture the raw text returned by `PdfReader` for pages containing the affected question(s) to understand how ordered-list numbers and scale digits are emitted (for example, on separate lines vs inline with the prompt).
         -   Document any consistent patterns (such as digits appearing on a separate line right before question 7 or being duplicated across wraps) in this plan.
--   [ ] Refine canonical PDF scale/number stripping heuristics.
+-   [x] Refine canonical PDF scale/number stripping heuristics.
     -   Rationale: The current `_strip_canonical_pdf_number_prefix` helper targets a broad class of numeric prefixes but may miss certain layouts or continuation lines (for example, where scale digits are emitted separately from the question sentence).
     -   Tasks:
         -   Extend canonical handling to treat “scale-only” lines (for example, lines that are entirely composed of `1 2 3 4 5` style digits and punctuation) as non-question content that should be skipped entirely when building question prompts.
         -   For lines that contain both number sequences and words, refine the token-based stripping rules to remove numeric chains while preserving the beginning of the natural-language sentence (for example, ensure stripping stops once the first alphabetic word is encountered).
         -   Guard against over-stripping by limiting aggressive cleanup to cases where the remainder clearly resembles a sentence (for example, starts with an uppercase letter and contains spaces/punctuation typical of prompts).
--   [ ] Add targeted regression tests for “deep” canonical PDFs.
+-   [x] Add targeted regression tests for “deep” canonical PDFs.
     -   Rationale: Existing canonical tests focus on the example template; additional tests should cover longer templates and multi-page scenarios where the bug has been observed.
     -   Tasks:
         -   Add a backend test that builds a canonical template with 8–10 Likert questions (including long/wrapped ones), exports to PDF via `TemplateExporter`, imports via `TemplateImporter`, and asserts that **none** of the imported prompts start with the known noisy patterns (for example, repeated `1. 2. 3. 4. 5.` chains).
         -   Assert that question counts per criterion match the source template and that `is_required` flags still mirror the original template.
--   [ ] Reconfirm behaviour for legacy UCLM and external PDFs.
+-   [x] Reconfirm behaviour for legacy UCLM and external PDFs.
     -   Rationale: Any second-pass cleanup must not regress previously fixed flows (UCLM bullet PDFs) or over-strip meaningful numbers in external documents.
     -   Tasks:
         -   Re-run manual QA with `temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.pdf` and confirm that prompts remain clean (no duplicated digits) and all questions are reconstructed as before.
         -   Import self-made and third-party PDFs used in earlier QA; verify that leading numbers that are part of the real question (for example, “10. Summarize your experience…”) are still present and that any structural/best-effort warnings remain sensible.
+-   Notes (2025-12-01): Exporting a 17-question canonical template and inspecting the resulting `PdfReader` text confirmed that scale digits appear as separate trailing lines (for example, repeated `1.`–`6.` blocks) after each `<ol>`; `_strip_canonical_pdf_number_prefix` now skips those scale-only lines, only removes numeric prefixes when the remainder starts with readable prose, and leaves legacy/external inputs untouched. Regression coverage now includes the extended canonical round-trip, the scale-only fixture, and the existing UCLM/external tests, all of which pass under `pytest backend/tests/services/test_template_importer.py -k pdf`.

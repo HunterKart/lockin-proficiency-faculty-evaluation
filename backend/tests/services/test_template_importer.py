@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import csv
 import io
+from collections import Counter
 from pathlib import Path
 
 import pytest
 from app.core.config import settings
 from app.models.evaluations import IntendedEvaluator, LikertScale, QuestionType
 from app.services.evaluations.exceptions import TemplateExportError
-from app.services.evaluations.template_examples import TemplateExampleFactory
+from app.services.evaluations.template_examples import ExampleQuestion, TemplateExampleFactory
 from app.services.evaluations.template_exporter import TemplateExporter
 from app.services.evaluations.template_formats import EXPORT_FORMAT_VERSION
 from app.services.evaluations.template_importer import TemplateImporter
@@ -56,6 +57,14 @@ async def import_preview_from_csv(rows: list[dict[str, str]]):
         intended_evaluator=IntendedEvaluator.STUDENT,
         likert_scale=LikertScale.FIVE_POINT,
     )
+
+
+def _has_numeric_prefix(value: str) -> bool:
+    stripped = value.strip()
+    if not stripped:
+        return False
+    first = stripped.split()[0]
+    return first.rstrip('.)').isdigit()
 
 
 @pytest.mark.asyncio
@@ -998,6 +1007,58 @@ async def test_canonical_pdf_strips_repeated_number_prefixes(monkeypatch) -> Non
 
 
 @pytest.mark.asyncio
+async def test_canonical_pdf_skips_scale_only_lines(monkeypatch) -> None:
+    class _FakePage:
+        def __init__(self, lines: list[str]):
+            self._lines = lines
+
+        def extract_text(self) -> str:
+            return '\n'.join(self._lines)
+
+    class _FakeReader:
+        def __init__(self, payload: bytes):  # pragma: no cover - test stub
+            self.metadata = {'/Subject': 'export_format_version=v2'}
+            self.pages = [
+                _FakePage(
+                    [
+                        'Evaluation Template Example',
+                        'Intended evaluator: Student',
+                        'Likert Scale Range/Scale Used: 5-Point',
+                        'export_format_version: v2',
+                        'Instruction Clarity (40.00%)',
+                        '1. 2. 3. 4. 5. 6.',
+                        '1. 2. 3. 4. 5. 6.',
+                        'Ensures labs are ready before class. (Required)',
+                        '1. 2. 3. 4. 5.',
+                        'Engagement (35.00%)',
+                        '1. 2. 3. 4. 5. 6.',
+                        'Invites guest speakers for masterclasses. (Optional)',
+                        '1. 2. 3. 4. 5.',
+                    ]
+                )
+            ]
+
+    monkeypatch.setattr(
+        'app.services.evaluations.template_importer.PdfReader',
+        _FakeReader,
+    )
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='canonical-scale.pdf', file=io.BytesIO(b'%PDF-FAKE'))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    likert_prompts = [q.prompt for q in preview.questions if q.type == QuestionType.LIKERT]
+    assert len(likert_prompts) == 2
+    assert all(not _has_numeric_prefix(prompt) for prompt in likert_prompts)
+
+
+@pytest.mark.asyncio
 async def test_non_canonical_pdf_retains_leading_numbers(monkeypatch) -> None:
     class _FakePage:
         def __init__(self, lines: list[str]):
@@ -1042,6 +1103,80 @@ async def test_non_canonical_pdf_retains_leading_numbers(monkeypatch) -> None:
     assert prompt[0].isdigit(), (
         'Non-canonical PDFs should retain numeric prefixes when heuristics are not applied.'
     )
+
+
+@pytest.mark.asyncio
+async def test_canonical_pdf_round_trip_handles_extended_question_sets() -> None:
+    factory = TemplateExampleFactory()
+    example = factory.build_student_example()
+    next_id = max(question.id for question in example.questions) + 1
+    next_order = max(question.order_index for question in example.questions) + 1
+    additional_prompts = 8
+    for offset in range(additional_prompts):
+        example.questions.append(
+            ExampleQuestion(
+                id=next_id + offset,
+                criterion_id=example.criteria[offset % len(example.criteria)].id,
+                type=QuestionType.LIKERT,
+                prompt=(
+                    f'Extended canonical Likert prompt {offset + 1}: '
+                    'Describe how the instructor coordinates multi-week labs and assessments '
+                    'even when sessions span multiple pages of the export.'
+                ),
+                placeholder=None,
+                is_required=(offset % 2 == 0),
+                order_index=next_order + offset,
+            )
+        )
+
+    exporter = TemplateExporter()
+    importer = TemplateImporter(settings=settings)
+    try:
+        export_result = exporter.export_template(example, fmt='pdf', example_layout=True)
+    except TemplateExportError as exc:  # pragma: no cover - dependency missing
+        pytest.skip(f'pdf export unavailable: {exc}')
+
+    upload = UploadFile(filename='deep-canonical.pdf', file=io.BytesIO(export_result.payload))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    likert_prompts = [q.prompt for q in preview.questions if q.type == QuestionType.LIKERT]
+    expected_likert = len([q for q in example.questions if q.type == QuestionType.LIKERT])
+    assert len(likert_prompts) == expected_likert
+    assert all(not _has_numeric_prefix(prompt) for prompt in likert_prompts)
+
+    source_required_map = {
+        question.prompt: question.is_required
+        for question in example.questions
+        if question.type == QuestionType.LIKERT
+    }
+    parsed_required_map = {
+        question.prompt: question.is_required
+        for question in preview.questions
+        if question.type == QuestionType.LIKERT
+    }
+    assert parsed_required_map == source_required_map
+
+    parsed_counts: Counter[str] = Counter()
+    criterion_lookup = {criterion.id: criterion.title for criterion in preview.criteria}
+    for question in preview.questions:
+        if question.type != QuestionType.LIKERT:
+            continue
+        parsed_counts[criterion_lookup.get(question.criterion_id, 'General')] += 1
+
+    source_counts: Counter[str] = Counter()
+    example_lookup = {criterion.id: criterion.title for criterion in example.criteria}
+    for question in example.questions:
+        if question.type != QuestionType.LIKERT or question.criterion_id is None:
+            continue
+        source_counts[example_lookup[question.criterion_id]] += 1
+
+    assert parsed_counts == source_counts
 
 
 def test_importer_reads_export_format_version_from_pdf() -> None:
