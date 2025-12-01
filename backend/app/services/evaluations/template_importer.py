@@ -1420,27 +1420,43 @@ class TemplateImporter:
         return cleaned
 
     def _strip_canonical_pdf_number_prefix(self, text: str) -> str:
-        tokens = text.split()
+        cleaned = text.strip()
+        if not cleaned:
+            return ''
+        tokens = cleaned.split()
         if not tokens:
-            return text
+            return ''
         idx = 0
         removed = False
+
+        def _token_has_letters(token: str) -> bool:
+            return any(char.isalpha() for char in token)
+
         while idx < len(tokens):
-            token = tokens[idx].strip()
-            stripped_token = token.strip('.)')
-            if not stripped_token or not stripped_token.isdigit():
+            token = tokens[idx]
+            if _token_has_letters(token):
                 break
-            if len(stripped_token) > 2:
-                break
-            idx += 1
-            removed = True
+            digits_only = re.sub(r'[^0-9]', '', token)
+            if not digits_only:
+                removed = True
+                idx += 1
+                continue
+            if len(digits_only) <= 2:
+                removed = True
+                idx += 1
+                continue
+            break
         if not removed:
-            return text
+            return cleaned
         remainder_tokens = tokens[idx:]
         if not remainder_tokens:
-            return text
+            return ''
         remainder = ' '.join(remainder_tokens).lstrip('.) ')
-        return remainder or text
+        if not remainder:
+            return ''
+        if not any(char.isalpha() for char in remainder):
+            return ''
+        return remainder
 
     def _merge_wrapped_rows(self, rows: list[_ParsedRow]) -> list[_ParsedRow]:
         if not rows:
