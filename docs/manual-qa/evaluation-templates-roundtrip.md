@@ -32,9 +32,21 @@ This document outlines manual QA scenarios for verifying template import/export 
   - Embed `export_format_version` marker.
   - Include `(Required)` / `(Optional)` markers for every question.
   - Use headings for criteria and a separate “Open-ended questions” section.
+  - Enforce the canonical formatting profile: Times New Roman for all text (title 26 pt, headings 14 pt, body 12 pt), 1.5 line spacing, 1" margins, title border in `#2F5597`, and `keep_with_next`/`keep_together` rules to avoid orphaned headings/questions.
 - PDF imports:
   - System-generated v2 PDFs: expect clean round-trip with no structural warnings for typical templates.
   - External/legacy PDFs: best-effort parsing with explicit structural warnings when structure cannot be reliably reconstructed.
+
+### DOCX/PDF Parity Checklist (manual)
+
+1. Export DOCX and PDF for the same template (sample or production).
+2. Verify both files share:
+   - Identical title text and metadata block copy.
+   - Criterion headings in the same order with matching weight strings.
+   - `(Required)`/`(Optional)` markers per question.
+   - Total counts per section (Likert + “Open-ended questions”).
+   - Times New Roman typography, 1.5 spacing, and title rule color `#2F5597`.
+3. For multi-page templates, confirm headings stay with their list items and ordered numbering does not restart unexpectedly between pages.
 
 ## Scenario 1 — XLSX Round-Trip (Canonical)
 
@@ -119,3 +131,12 @@ This document outlines manual QA scenarios for verifying template import/export 
    - Structural warnings appear only for genuine structural issues (for example, missing headings leading to “General” grouping).
    - Semantic and normalization warnings are clear and actionable (for example, unknown `question_type` values and weight normalization).
 
+## Scenario 8 — DOCX/PDF Parity (Multi-Page Template)
+
+1. Create or export a template with at least ~25 questions so DOCX/PDF outputs span multiple pages (for example, duplicate the canonical example’s Likert prompts or use the extended factory fixture).
+2. Export both DOCX and PDF.
+3. Verify manually:
+   - Title, metadata lines, criterion headings (with weight strings), and the “Open-ended questions” section appear in the same order.
+   - Ordered lists continue numbering across page breaks without restarting, and headings stay attached to their corresponding list items (no orphan headings at the bottom of a page).
+   - Typography matches the canonical profile (Times New Roman, title 26 pt with blue rule, headings 14 pt, body 12 pt, 1.5 line spacing, 1" margins, title/heading color `#2F5597`).
+4. Re-import the DOCX and PDF to confirm Template Wizard shows identical section/question counts and no structural warnings for the canonical exports.

@@ -30,6 +30,31 @@ class ExportResult:
     payload: bytes
 
 
+@dataclass(frozen=True)
+class CanonicalStyleProfile:
+    """Shared typography + layout defaults for DOCX and PDF exports."""
+
+    font_family: str = 'Times New Roman'
+    body_size_pt: int = 12
+    heading_size_pt: int = 14
+    title_size_pt: int = 26
+    heading_color_hex: str = '2F5597'
+    body_color_hex: str = '1F1F1F'
+    line_spacing: float = 1.5
+    margin_inches: float = 1.0
+    title_rule_thickness_pt: float = 0.75
+
+
+CANONICAL_STYLE_PROFILE = CanonicalStyleProfile()
+
+
+def _hex_to_rgb_components(value: str) -> tuple[int, int, int]:
+    digits = value.lstrip('#')
+    if len(digits) != 6:
+        raise ValueError('colors must be provided as 6-digit hex strings')
+    return tuple(int(digits[idx : idx + 2], 16) for idx in (0, 2, 4))
+
+
 CRITERIA_HEADERS = [
     'criterion_code',
     'criterion_label',
@@ -62,7 +87,7 @@ class _HumanMetadata(BaseModel):
 
 class TemplateExporter:
     def __init__(self) -> None:
-        pass
+        self._style_profile = CANONICAL_STYLE_PROFILE
 
     def export_template(
         self, template: EvaluationTemplate, *, fmt: str, example_layout: bool = False
@@ -210,18 +235,25 @@ class TemplateExporter:
     def _export_docx(self, template: EvaluationTemplate) -> ExportResult:
         try:
             from docx import Document  # type: ignore
-            from docx.shared import Pt  # type: ignore
+            from docx.shared import Inches, Pt  # type: ignore
         except ImportError as exc:  # pragma: no cover - dependency missing
             # DOCX export relies on optional system/extra Python dependencies. Raising a
             # TemplateExportError here ensures callers can surface a clear “DOCX unavailable”
             # message and fall back to other formats like CSV/XLSX.
             raise TemplateExportError('DOCX export is unavailable. Contact support.') from exc
         document = Document()
-        self._apply_docx_styles(document)
+        profile = self._style_profile
+        for section in document.sections:
+            section.top_margin = Inches(profile.margin_inches)
+            section.bottom_margin = Inches(profile.margin_inches)
+            section.left_margin = Inches(profile.margin_inches)
+            section.right_margin = Inches(profile.margin_inches)
+        self._apply_docx_styles(document, profile)
         metadata = self._build_human_metadata(template)
         # Embed version marker in DOCX core properties (visible via file info).
         document.core_properties.subject = f'{DOCX_CORE_SUBJECT_KEY}={EXPORT_FORMAT_VERSION}'
-        document.add_heading(template.name, 0)
+        title_paragraph = document.add_heading(template.name, 0)
+        self._add_docx_title_rule(title_paragraph)
         document.add_paragraph(f'Intended evaluator: {metadata.evaluator}')
         document.add_paragraph(f'Likert Scale Range/Scale Used: {metadata.likert_scale}')
 
@@ -234,9 +266,10 @@ class TemplateExporter:
                 status = ' (Required)' if question.is_required else ' (Optional)'
                 para.add_run(status).italic = True
                 if para.paragraph_format:
-                    para.paragraph_format.line_spacing = 1.5
+                    para.paragraph_format.line_spacing = profile.line_spacing
                     para.paragraph_format.space_before = Pt(0)
                     para.paragraph_format.space_after = Pt(0)
+                    para.paragraph_format.keep_together = True
 
         open_ended = [q for q in template.questions if q.type == QuestionType.OPEN_ENDED]
         if open_ended:
@@ -247,9 +280,10 @@ class TemplateExporter:
                 status = ' (Required)' if question.is_required else ' (Optional)'
                 para.add_run(status).italic = True
                 if para.paragraph_format:
-                    para.paragraph_format.line_spacing = 1.5
+                    para.paragraph_format.line_spacing = profile.line_spacing
                     para.paragraph_format.space_before = Pt(0)
                     para.paragraph_format.space_after = Pt(0)
+                    para.paragraph_format.keep_together = True
 
         buffer = io.BytesIO()
         document.save(buffer)
@@ -301,27 +335,90 @@ class TemplateExporter:
             ('exported_at_human', self._format_human_timestamp(timestamp)),
         ]
 
-    def _apply_docx_styles(self, document) -> None:  # pragma: no cover - style only
-        from docx.shared import Pt  # type: ignore
+    def _apply_docx_styles(
+        self,
+        document,
+        profile: CanonicalStyleProfile | None = None,
+    ) -> None:  # pragma: no cover - style only
+        from docx.shared import Pt, RGBColor  # type: ignore
+
+        profile = profile or self._style_profile
+        heading_rgb = RGBColor(*_hex_to_rgb_components(profile.heading_color_hex))
+        body_rgb = RGBColor(*_hex_to_rgb_components(profile.body_color_hex))
 
         normal = document.styles['Normal']
-        normal.font.name = 'Times New Roman'
-        normal.font.size = Pt(12)
+        normal.font.name = profile.font_family
+        normal.font.size = Pt(profile.body_size_pt)
+        normal.font.color.rgb = body_rgb
         if normal.paragraph_format:
-            normal.paragraph_format.line_spacing = 1.5
+            normal.paragraph_format.line_spacing = profile.line_spacing
             normal.paragraph_format.space_before = Pt(0)
             normal.paragraph_format.space_after = Pt(0)
 
-        for style_name, size in (('Title', 26), ('Heading 1', 14)):
-            if style_name not in document.styles:
-                continue
-            style = document.styles[style_name]
-            style.font.name = 'Times New Roman'
-            style.font.size = Pt(size)
-            if style.paragraph_format:
-                style.paragraph_format.line_spacing = 1.5
-                style.paragraph_format.space_before = Pt(0)
-                style.paragraph_format.space_after = Pt(0)
+        if 'Title' in document.styles:
+            title_style = document.styles['Title']
+            title_style.font.name = profile.font_family
+            title_style.font.size = Pt(profile.title_size_pt)
+            title_style.font.color.rgb = heading_rgb
+            paragraph_format = title_style.paragraph_format
+            if paragraph_format:
+                paragraph_format.line_spacing = profile.line_spacing
+                paragraph_format.space_before = Pt(0)
+                paragraph_format.space_after = Pt(6)
+                paragraph_format.keep_with_next = True
+
+        if 'Heading 1' in document.styles:
+            heading_style = document.styles['Heading 1']
+            heading_style.font.name = profile.font_family
+            heading_style.font.size = Pt(profile.heading_size_pt)
+            heading_style.font.color.rgb = heading_rgb
+            paragraph_format = heading_style.paragraph_format
+            if paragraph_format:
+                paragraph_format.line_spacing = profile.line_spacing
+                paragraph_format.space_before = Pt(12)
+                paragraph_format.space_after = Pt(4)
+                paragraph_format.keep_with_next = True
+
+        try:
+            list_style = document.styles['List Number']
+        except KeyError:  # pragma: no cover - optional style in docx template
+            list_style = None
+        if list_style is not None:
+            list_style.font.name = profile.font_family
+            list_style.font.size = Pt(profile.body_size_pt)
+            if list_style.paragraph_format:
+                list_style.paragraph_format.line_spacing = profile.line_spacing
+                list_style.paragraph_format.space_before = Pt(0)
+                list_style.paragraph_format.space_after = Pt(0)
+                list_style.paragraph_format.keep_together = True
+
+    def _add_docx_title_rule(self, paragraph) -> None:  # pragma: no cover - style only
+        try:
+            from docx.oxml import OxmlElement  # type: ignore
+            from docx.oxml.ns import qn  # type: ignore
+        except ImportError:  # pragma: no cover - dependency missing
+            return
+
+        border_color = self._style_profile.heading_color_hex.lstrip('#').upper()
+        border_size = max(1, int(self._style_profile.title_rule_thickness_pt * 8))
+
+        p_element = paragraph._p  # type: ignore[attr-defined]
+        paragraph_properties = p_element.get_or_add_pPr()
+        paragraph_border = paragraph_properties.find(qn('w:pBdr'))
+        if paragraph_border is None:
+            paragraph_border = OxmlElement('w:pBdr')
+            paragraph_properties.append(paragraph_border)
+
+        for child in list(paragraph_border):
+            if child.tag == qn('w:bottom'):
+                paragraph_border.remove(child)
+
+        bottom_border = OxmlElement('w:bottom')
+        bottom_border.set(qn('w:val'), 'single')
+        bottom_border.set(qn('w:sz'), str(border_size))
+        bottom_border.set(qn('w:space'), '1')
+        bottom_border.set(qn('w:color'), border_color)
+        paragraph_border.append(bottom_border)
 
     def _apply_table_styles(
         self,
@@ -384,15 +481,32 @@ class TemplateExporter:
         title_text = escape(template.name)
         metadata_evaluator = escape(metadata.evaluator)
         metadata_likert = escape(metadata.likert_scale)
+        profile = self._style_profile
+        heading_hex = f'#{profile.heading_color_hex.upper()}'
+        body_hex = f'#{profile.body_color_hex.upper()}'
+        margin_css = f'{profile.margin_inches}in'
+        title_rule_pt = max(profile.title_rule_thickness_pt, 0.25)
         styles = ''.join(
             (
                 '<style>',
-                '@page { margin: 1in; }',
-                'body { font-family: "Times New Roman", serif; font-size: 12pt; '
-                'line-height: 1.5; margin: 0; color: #1f1f1f; }',
-                'h1 { font-size: 26pt; margin: 0 0 0.25in 0; color: #2F5597; '
-                'border-bottom: 1px solid #2F5597; padding-bottom: 0.05in; }',
-                'h2 { font-size: 14pt; margin: 0.2in 0 0.1in 0; color: #2F5597; }',
+                f'@page {{ margin: {margin_css}; }}',
+                'body { '
+                f'font-family: "{profile.font_family}", serif; '
+                f'font-size: {profile.body_size_pt}pt; '
+                f'line-height: {profile.line_spacing}; margin: 0; color: {body_hex}; '
+                '}',
+                'h1 { '
+                f'font-size: {profile.title_size_pt}pt; '
+                'margin: 0 0 0.25in 0; '
+                f'color: {heading_hex}; '
+                f'border-bottom: {title_rule_pt}pt solid {heading_hex}; '
+                'padding-bottom: 0.05in; '
+                '}',
+                'h2 { '
+                f'font-size: {profile.heading_size_pt}pt; '
+                'margin: 0.2in 0 0.1in 0; '
+                f'color: {heading_hex}; '
+                '}',
                 'section { margin: 0 0 0.2in 0; }',
                 'p { margin: 0 0 0.10in 0; }',
                 'ol { margin: 0 0 0.10in 0.3in; padding: 0; list-style-type: decimal; }',
