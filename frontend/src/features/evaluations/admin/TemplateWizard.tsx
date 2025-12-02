@@ -1510,6 +1510,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             Imports remain flexible—use column mapping and the preview editor to
                             adapt your own documents.
                           </p>
+                          <p className="text-xs text-muted-foreground">
+                            Samples and exports share the same canonical formatting: Times New Roman
+                            typography, 1.5 line spacing, consistent sections (including "Open-ended
+                            questions"), and standardized metadata at the top.
+                          </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <DropdownMenu>

@@ -32,6 +32,16 @@ Canonical export/import schemas:
   - A metadata key/value section at the top using a header row `metadata_key,metadata_value`, followed by rows such as `template_name,<value>`, `intended_evaluator,<value>`, Likert scale description fields, and `export_format_version,<value>`, then a blank row.
   - A questions table with the same canonical headers as the XLSX `Questions` sheet.
 - DOCX/PDF: exports embed the `export_format_version` marker via DOCX core properties (Subject) and a subtle PDF footer/metadata token, emit `(Required)`/`(Optional)` markers for every question, and follow the same logical structure as the XLSX criteria/questions so that system-generated files can be round-tripped with minimal warnings.
+- DOCX/PDF: exports embed the `export_format_version` marker via DOCX core properties (Subject) and a subtle PDF footer/metadata token, emit `(Required)`/`(Optional)` markers for every question, and follow the same logical structure as the XLSX criteria/questions so that system-generated files can be round-tripped with minimal warnings.
+
+### DOCX/PDF Canonical Formatting Rules
+
+- **Typography**: All text uses Times New Roman. Body content (metadata lines, question text, optional required markers) renders at 12 pt; criterion headings and the “Open-ended questions” heading render at 14 pt; the template title renders at 26 pt.
+- **Line spacing & paragraphs**: 1.5 line spacing is enforced globally. Body/list paragraphs have zero additional space before/after. Heading paragraphs use minimal spacing for hierarchy and `keep_with_next` so headings do not orphan from their lists.
+- **Color & title rule**: Title and heading text use the canonical blue `#2F5597`. The title paragraph includes a thin rule (≈0.75 pt) in the same color.
+- **Sections**: Title → metadata block (Intended evaluator / Likert scale) → criterion sections ordered by `order_index` with the heading format “{title} ({weight_pct}%)” → an “Open-ended questions” section when those prompts exist.
+- **Lists**: Likert and open-ended prompts are emitted as ordered lists with `(Required)`/`(Optional)` markers appended per question to keep importer heuristics aligned. List paragraphs use `keep_together` so prompts do not split awkwardly across pages.
+- **Margins & pagination**: Exports use 1″ margins on all sides. Multi-page templates must retain the same hierarchy without floating headings or duplicated numbering; automated regression tests cover this structure using canonical fixtures.
 
 Legacy/external files:
 
