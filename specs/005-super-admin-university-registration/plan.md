@@ -17,7 +17,7 @@ Deliver a production-ready Super Admin workspace and public university intake fl
   the iteration process.
 -->
 
-**Language/Version**: Backend Python 3.12.10 (async FastAPI); Frontend TypeScript (React 19) under Node 22.20+.  
+**Language/Version**: Backend Python 3.12.10 (async FastAPI); Frontend TypeScript (React 19) under Node 24.11.1+.  
 **Primary Dependencies**: FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, fastapi-users, Pydantic v2, fastapi-mail; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router & Query, Axios, Zod, React Hook Form, date-fns.  
 **Storage**: MySQL 8 for core data; Redis for transient state/notifications; existing file storage for attachments.  
 **Testing**: Backend `pytest`, `pytest-asyncio`, `httpx`, `respx`; Frontend `vitest`, Testing Library, MSW; gated by `make ci`.  
