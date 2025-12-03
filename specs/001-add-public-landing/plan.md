@@ -9,7 +9,7 @@ Deliver a minimal, trustworthy public experience: a landing page with a hero (he
 
 ## Technical Context
 
-**Language/Version**: Python 3.12.10 (backend), Node.js 22.20+ / TypeScript (frontend)  
+**Language/Version**: Python 3.12.10 (backend), Node.js 24.11.1+ / TypeScript (frontend)  
 **Primary Dependencies**: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod  
 **Storage**: MySQL 8 for Contact Inquiry persistence  
 **Testing**: Backend: pytest + pytest-asyncio; Frontend: Vitest + Testing Library + MSW  

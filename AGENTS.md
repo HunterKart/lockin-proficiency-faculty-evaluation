@@ -165,13 +165,13 @@ Don’t
 
 ## Recent Changes
 
--   006-faculty-evaluation-flow: Added Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 22.20 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod
+-   006-faculty-evaluation-flow: Added Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.11.1 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod
 
--   005-super-admin-university-registration: Added Backend Python 3.12.10 (async FastAPI); Frontend TypeScript (React 19) under Node 22.20+. + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, fastapi-users, Pydantic v2, fastapi-mail; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router & Query, Axios, Zod, React Hook Form, date-fns.
+-   005-super-admin-university-registration: Added Backend Python 3.12.10 (async FastAPI); Frontend TypeScript (React 19) under Node 24.11.1+. + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, fastapi-users, Pydantic v2, fastapi-mail; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router & Query, Axios, Zod, React Hook Form, date-fns.
 
--   004-auth-shell-foundation: Added Backend: Python 3.12.10; Frontend: Node 22.20+ with TypeScript (React 19) + Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic, Redis, RQ, slowapi, fastapi-users 14.0.1, Pydantic v2, fastapi-mail, email-validator; Frontend: React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod
+-   004-auth-shell-foundation: Added Backend: Python 3.12.10; Frontend: Node 24.11.1+ with TypeScript (React 19) + Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic, Redis, RQ, slowapi, fastapi-users 14.0.1, Pydantic v2, fastapi-mail, email-validator; Frontend: React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod
 
 ## Active Technologies
 
--   Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 22.20 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod (006-faculty-evaluation-flow)
+-   Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.11.1 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod (006-faculty-evaluation-flow)
 -   MySQL 8 for relational data (templates, criteria, assignments, submissions, flags); Redis for rate limits and RQ jobs. Registration uploads and similar attachments currently persist under backend static uploads (configurable via the `REGISTRATION_UPLOAD_DIR` environment variable); production deployments may front this with external object storage managed at the infrastructure level.
