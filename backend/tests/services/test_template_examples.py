@@ -257,21 +257,35 @@ def test_example_docx_has_human_metadata_and_styles() -> None:
     assert document.core_properties.subject == f'export_format_version={EXPORT_FORMAT_VERSION}'
 
     expected_heading_rgb = RGBColor(0x2F, 0x55, 0x97)
+
+    def _assert_no_theme_fonts(style):
+        rfonts = style.font._element.rPr.rFonts  # type: ignore[attr-defined]
+        attrs = rfonts.attrib
+        for attr in ('w:asciiTheme', 'w:hAnsiTheme', 'w:eastAsiaTheme', 'w:cstheme'):
+            assert qn(attr) not in attrs
+
     normal = document.styles['Normal']
     assert normal.font.name == 'Times New Roman'
     assert normal.font.size == Pt(12)
     assert normal.font.color.rgb == RGBColor(0x1F, 0x1F, 0x1F)
+    _assert_no_theme_fonts(normal)
+
     heading = document.styles['Heading 1']
     assert heading.font.name == 'Times New Roman'
     assert heading.font.size == Pt(14)
     assert heading.font.color.rgb == expected_heading_rgb
+    _assert_no_theme_fonts(heading)
+
     title_style = document.styles['Title']
     assert title_style.font.name == 'Times New Roman'
     assert title_style.font.size == Pt(26)
     assert title_style.font.color.rgb == expected_heading_rgb
+    _assert_no_theme_fonts(title_style)
+
     list_style = document.styles['List Number']
     assert list_style.font.name == 'Times New Roman'
     assert list_style.font.size == Pt(12)
+    _assert_no_theme_fonts(list_style)
 
     heading_format = heading.paragraph_format
     assert heading_format is not None
