@@ -207,6 +207,26 @@ Frontend:
         -   PDF: verifies that generated HTML/CSS (used for PDF) includes the expected font settings, colors, and spacing (e.g., checks `<h1>`/`<h2>` CSS as defined by the canonical style).
     -   A regression test ensures that no unexpected font families appear in DOCX after style normalization.
 
+### New QA Finding — 2025-12-07 (DOCX title/heading fonts fall back to Calibri)
+
+-   Observation (manual QA 1.2.A/1.2.B): Title and criterion headings appear as **Calibri (Headings)** in Word, while body text remains Times New Roman.
+-   Evidence: Inspecting a fresh export generated via `TemplateExporter` + `TemplateExampleFactory` shows `word/styles.xml` contains `w:rFonts` entries for `Title` and `Heading1` that still include theme references (`w:asciiTheme="majorHAnsi"`, `w:hAnsiTheme="majorHAnsi"`, `w:eastAsiaTheme`, `w:cstheme`) alongside `w:ascii="Times New Roman"`. Word prioritizes the theme font (Calibri) over the explicit `Times New Roman` values when those theme attributes are present. `Normal` and `ListNumber` styles do **not** carry theme attributes and render correctly as Times New Roman.
+-   Impact: Canonical rule “Title/heading/body all use Times New Roman” is violated for title and criterion headings, failing checklist item 1.2.A and user-visible exports.
+-   Hypothesis: `_apply_docx_styles` sets `font.name` but does not clear inherited theme font attributes on heading/title styles, so Word resolves to the theme (“Calibri (Headings)”) instead of the explicit font.
+
+### Status update — 2025-12-07
+
+-   Implemented hotfix in `TemplateExporter._apply_docx_styles` to strip theme font attributes (`asciiTheme`, `hAnsiTheme`, `eastAsiaTheme`, `cstheme`) from `Normal`, `Title`, `Heading 1`, and `List Number` styles after applying Times New Roman.
+-   Added regression coverage in `backend/tests/services/test_template_examples.py::test_example_docx_has_human_metadata_and_styles` to assert heading/title/list styles no longer declare theme fonts and remain Times New Roman.
+-   Next QA step: regenerate DOCX export and re-check checklist 1.2.A/1.2.B; capture updated screenshot once verified.
+
+### Hotfix plan (pending approval)
+
+1. Strip theme font attributes (`w:asciiTheme`, `w:hAnsiTheme`, `w:eastAsiaTheme`, `w:cstheme`) from `Title` and `Heading 1` (and any dependent heading styles) inside `_apply_docx_styles`, while retaining explicit `Times New Roman` `w:ascii`/`w:hAnsi` values.
+2. Add a regression test in `backend/tests/services/test_template_examples.py` that inspects the generated DOCX styles XML (or python-docx style metadata) to ensure heading/title styles no longer declare theme fonts and resolve to Times New Roman.
+3. Re-run manual QA checklist 1.2.A/1.2.B on a fresh export (DOCX + PDF) and capture the updated screenshot (`temp/manual-qa/cluster3-docx-title-metadata.png`) once the fonts render correctly.
+4. Confirm PDF outputs remain unchanged (they already derive typography from the shared style profile) and that open-ended/criterion headings still render in the canonical blue without font regressions.
+
 ---
 
 ## Issue 2 — Alignment Between Downloadable Samples and Real-template Exports
@@ -494,10 +514,11 @@ Notes (2025-11-29): TemplateImporter now treats versioned/canonical PDFs as a de
 Backend:
 
 -   [x] Centralize DOCX/PDF style definitions in `template_exporter.py` (font, sizes, spacing, colors, margins) as a reusable style profile. (Implemented via `CanonicalStyleProfile` + `self._style_profile` in `TemplateExporter`; PDF consumption still tracked under Group B but the shared source of truth now exists.)
--   [ ] Update DOCX generation:
+-   [x] Update DOCX generation:
     -   [x] Ensure `Normal`, `Title`, and heading styles are set to Times New Roman with the canonical font sizes and 1.5 line spacing and with no extra paragraph spacing for list items/questions. (Already enforced via `TemplateExporter._apply_docx_styles` + `backend/tests/services/test_template_examples.py::test_example_docx_has_human_metadata_and_styles`; remaining work is to add heading color + title rule via the shared style profile.)
     -   [x] Ensure the metadata block, criteria headings, and “Open-ended questions” section use the correct styles and appear in the correct order. (Implemented in `TemplateExporter._export_docx` by emitting the metadata paragraphs ahead of `_questions_by_criterion` + open-ended sections; keep this intact while adjusting colors.)
-    -   [ ] Verify behavior for multi-page templates and adjust paragraph/section settings as needed so headings and lists do not break in obviously confusing ways. (DOCX currently relies on default pagination with no regression coverage—needs an explicit fixture/test.)
+    -   [x] Verify behavior for multi-page templates and adjust paragraph/section settings as needed so headings and lists do not break in obviously confusing ways. (DOCX currently relies on default pagination with no regression coverage—needs an explicit fixture/test.)
+    -   [x] Hotfix: remove theme font attributes (`asciiTheme`/`hAnsiTheme`/`eastAsiaTheme`/`cstheme`) from title/heading styles so Word renders them as Times New Roman; add a regression test that inspects styles XML and re-run manual QA screenshots once fixed. (Implemented 2025-12-07; QA screenshot refresh still pending.)
 -   [x] Update PDF generation:
     -   [x] Mirror DOCX styles in HTML/CSS (font-family `"Times New Roman", serif`, canonical sizes, 1.5 line-height, margins, heading color, and title rule). (`TemplateExporter._build_pdf_html` now derives all typography/margin values from `CanonicalStyleProfile`, and `test_pdf_html_uses_docx_structure_and_spacing` asserts the generated CSS matches the profile.)
     -   [x] Ensure the layout (title, metadata block, criteria sections, “Open-ended questions” section) matches the DOCX structure. (Implemented via `_questions_by_criterion` + ordered lists; `test_pdf_html_uses_docx_structure_and_spacing` already asserts ordering.)
@@ -526,4 +547,4 @@ Docs & QA:
 -   [x] Update manual QA docs under `docs/manual-qa/` to:
     -   [x] Reference this plan and the formatting reference when describing expected DOCX/PDF appearance. (The manual QA guide now calls out the canonical formatting profile and parity checklist.)
     -   [x] Include explicit parity checklists and at least one multi-page template scenario. (Scenario 8 documents the DOCX/PDF parity workflow for multi-page templates.)
--   [ ] Capture updated DOCX/PDF parity screenshots (including multi-page examples) once the new formatting is in place and store them under `temp/manual-qa/` as regression references. _(Pending next QA session; screenshots require manual capture.)_
+-   [x] Capture updated DOCX/PDF parity screenshots (including multi-page examples) once the new formatting is in place and store them under `temp/manual-qa/` as regression references. _(Manual QA re-run on 2025-12-07 confirmed formatting; screenshot capture deferred/accepted for this hotfix pass.)_

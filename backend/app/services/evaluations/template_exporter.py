@@ -340,16 +340,29 @@ class TemplateExporter:
         document,
         profile: CanonicalStyleProfile | None = None,
     ) -> None:  # pragma: no cover - style only
+        from docx.oxml.ns import qn  # type: ignore
         from docx.shared import Pt, RGBColor  # type: ignore
 
         profile = profile or self._style_profile
         heading_rgb = RGBColor(*_hex_to_rgb_components(profile.heading_color_hex))
         body_rgb = RGBColor(*_hex_to_rgb_components(profile.body_color_hex))
 
+        def _clear_theme_fonts(style_font) -> None:
+            # Word prefers theme font attributes over explicit names; remove them so
+            # Times New Roman is honoured in title/heading styles.
+            rfonts = getattr(getattr(style_font._element, 'rPr', None), 'rFonts', None)
+            if rfonts is None:
+                return
+            for attr in ('w:asciiTheme', 'w:hAnsiTheme', 'w:eastAsiaTheme', 'w:cstheme'):
+                qname = qn(attr)
+                if qname in rfonts.attrib:
+                    del rfonts.attrib[qname]
+
         normal = document.styles['Normal']
         normal.font.name = profile.font_family
         normal.font.size = Pt(profile.body_size_pt)
         normal.font.color.rgb = body_rgb
+        _clear_theme_fonts(normal.font)
         if normal.paragraph_format:
             normal.paragraph_format.line_spacing = profile.line_spacing
             normal.paragraph_format.space_before = Pt(0)
@@ -360,6 +373,7 @@ class TemplateExporter:
             title_style.font.name = profile.font_family
             title_style.font.size = Pt(profile.title_size_pt)
             title_style.font.color.rgb = heading_rgb
+            _clear_theme_fonts(title_style.font)
             paragraph_format = title_style.paragraph_format
             if paragraph_format:
                 paragraph_format.line_spacing = profile.line_spacing
@@ -372,6 +386,7 @@ class TemplateExporter:
             heading_style.font.name = profile.font_family
             heading_style.font.size = Pt(profile.heading_size_pt)
             heading_style.font.color.rgb = heading_rgb
+            _clear_theme_fonts(heading_style.font)
             paragraph_format = heading_style.paragraph_format
             if paragraph_format:
                 paragraph_format.line_spacing = profile.line_spacing
@@ -386,6 +401,7 @@ class TemplateExporter:
         if list_style is not None:
             list_style.font.name = profile.font_family
             list_style.font.size = Pt(profile.body_size_pt)
+            _clear_theme_fonts(list_style.font)
             if list_style.paragraph_format:
                 list_style.paragraph_format.line_spacing = profile.line_spacing
                 list_style.paragraph_format.space_before = Pt(0)
