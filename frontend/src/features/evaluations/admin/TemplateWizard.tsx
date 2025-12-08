@@ -68,6 +68,7 @@ const MAX_LIKERT_QUESTIONS = 20
 const MAX_OPEN_ENDED = 3
 const EXAMPLE_LIKERT_SCALE: LikertScale = '5_point'
 const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
+const OPEN_ENDED_WARNING_PATTERN = /(open[- ]ended|comments?|remarks?|suggestions?)/i
 const EXAMPLE_FORMATS: Array<{ value: TemplateExportFormat; label: string }> = [
   { value: 'xlsx', label: 'Download XLSX sample' },
   { value: 'csv', label: 'Download CSV sample' },
@@ -477,6 +478,22 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const importErrorId = useId()
     const importWarningListId = useId()
     const reviewWarningListId = useId()
+    const hasGeneralGroupingWarning = useMemo(
+      () =>
+        structuralWarnings.some((warning) => {
+          const normalized = warning.toLowerCase()
+          return normalized.includes('general') || normalized.includes('heading')
+        }),
+      [structuralWarnings],
+    )
+    const hasOpenEndedWarning = useMemo(
+      () => importWarnings.some((warning) => OPEN_ENDED_WARNING_PATTERN.test(warning.message)),
+      [importWarnings],
+    )
+    const shouldShowReviewWarningBlock =
+      isImportMode &&
+      (importWarnings.length > 0 || hasOpenEndedWarning || hasGeneralGroupingWarning)
+    const reviewWarningAriaDescribedBy = importWarnings.length > 0 ? reviewWarningListId : undefined
 
     const setInlineImportError = useCallback((message: string | null) => {
       if (!message) {
@@ -798,6 +815,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       [questions],
     )
     const isPdfImport = importFileExtension === 'pdf'
+    const isDocxImport = importFileExtension === 'docx'
+    const isDocLikeImport = Boolean(importFile) && (isDocxImport || isPdfImport)
     const currentSnapshot = useMemo(
       () =>
         serializeWizardState({
@@ -1029,14 +1048,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setImportWarnings(warningEntries)
         setStructuralWarnings(structuralWarningsFromPreview)
         setHasGeneratedPreview(true)
-        const hasModalSemanticWarnings = warningEntries.some(
-          (warning) => warning.severity !== 'info',
-        )
-        const requiresWarningGate = hasStructuralWarnings || hasModalSemanticWarnings
-        setHasPendingWarningGate(requiresWarningGate)
-        setWarningDialogOpen(requiresWarningGate)
+        setHasPendingWarningGate(hasStructuralWarnings)
+        setWarningDialogOpen(hasStructuralWarnings)
         setAcknowledgeWarnings(false)
-        setStepIndex(requiresWarningGate ? 0 : 1)
+        setStepIndex(hasStructuralWarnings ? 0 : 1)
         baselineSnapshotRef.current = serializeWizardState({
           name: resolvedName,
           intendedEvaluator: nextIntendedEvaluator,
@@ -1062,7 +1077,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     function handleWarningDialogContinue() {
       setWarningDialogOpen(false)
       setHasPendingWarningGate(false)
-      setStepIndex(1)
     }
 
     function goToNextStep() {
@@ -1177,12 +1191,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         if (intent !== 'activate') {
           setActivationBlockers([])
         }
-        if (
-          isImportMode &&
-          intent === 'activate' &&
-          importWarnings.length > 0 &&
-          !acknowledgeWarnings
-        ) {
+        if (intent === 'activate' && shouldShowReviewWarningBlock && !acknowledgeWarnings) {
           setFormError('Review and acknowledge the import warnings before activating.')
           setStepIndex(3)
           return false
@@ -1320,7 +1329,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         disabled={isImporting || isPreviewing}
                         onFiles={handleImportFileSelection}
                         label="Upload a form file"
-                        description="XLSX/CSV/DOCX/PDF up to 5 MB; map columns when needed."
+                        description="XLSX/CSV/DOCX/PDF up to 5 MB. Column mapping is available for CSV/XLSX uploads."
                         headline="Drag your template file here or click to browse"
                         formatsHint="XLSX, CSV, DOCX, PDF"
                       />
@@ -1362,6 +1371,31 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           </ul>
                         </div>
                       </div>
+                      {isDocLikeImport ? (
+                        <div className="flex gap-3 rounded-md border border-border/70 bg-muted/30 p-3">
+                          <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                          <div className="space-y-1 text-xs text-muted-foreground">
+                            <p className="font-medium text-foreground">DOCX/PDF parsing tips</p>
+                            <ul className="list-disc space-y-1 pl-4">
+                              <li>
+                                Column mapping is only available for CSV/XLSX files. DOCX/PDF
+                                imports rely on headings and layout to detect criteria and
+                                open-ended sections.
+                              </li>
+                              <li>
+                                Keep each criterion title and an "Open-ended questions" or
+                                "Comments" heading so prompts stay grouped; ambiguous prompts shift
+                                into the General ("Unassigned") section with a warning.
+                              </li>
+                              <li>
+                                Match the downloadable DOCX/PDF sample—short prompts without a
+                                question mark are detected when they sit under the open-ended
+                                heading.
+                              </li>
+                            </ul>
+                          </div>
+                        </div>
+                      ) : null}
                       {isPdfImport ? (
                         <p className="text-xs text-amber-700">
                           You selected a PDF. For the safest round-trip, re-export or edit in XLSX
@@ -1995,30 +2029,50 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     )}
                   </div>
                 </div>
-                {isImportMode && importWarnings.length > 0 ? (
+                {shouldShowReviewWarningBlock ? (
                   <div
                     role="group"
                     aria-labelledby="import-warnings-heading"
-                    aria-describedby={reviewWarningListId}
+                    aria-describedby={reviewWarningAriaDescribedBy}
                     className="space-y-3 rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-900"
                   >
                     <div>
                       <p id="import-warnings-heading" className="font-medium">
                         Import warnings
                       </p>
-                      <ImportWarningList
-                        warnings={importWarnings}
-                        itemKeyPrefix="review-warning"
-                        listId={reviewWarningListId}
-                        ariaLive="polite"
-                      />
+                      {importWarnings.length > 0 ? (
+                        <ImportWarningList
+                          warnings={importWarnings}
+                          itemKeyPrefix="review-warning"
+                          listId={reviewWarningAriaDescribedBy}
+                          ariaLive="polite"
+                        />
+                      ) : null}
+                      {hasOpenEndedWarning ? (
+                        <p
+                          className="mt-2 text-xs font-medium text-amber-900"
+                          data-testid="open-ended-warning-helper"
+                        >
+                          Some warnings mention open-ended prompts. Review the "Open-ended
+                          questions" section above to adjust those responses before continuing.
+                        </p>
+                      ) : null}
+                      {hasGeneralGroupingWarning ? (
+                        <p
+                          className="mt-2 text-xs font-medium text-amber-900"
+                          data-testid="general-warning-helper-review"
+                        >
+                          Structural warnings mention questions grouped under "General". Review that
+                          section in the criteria step before activating the template.
+                        </p>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id="acknowledge-warnings"
                         checked={acknowledgeWarnings}
                         onChange={(event) => setAcknowledgeWarnings(event.target.checked)}
-                        aria-describedby={reviewWarningListId}
+                        aria-describedby={reviewWarningAriaDescribedBy}
                       />
                       <Label
                         htmlFor="acknowledge-warnings"
@@ -2079,7 +2133,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     isSubmitting ||
                     isImporting ||
                     isSavingDraftToExit ||
-                    (isImportMode && importWarnings.length > 0 && !acknowledgeWarnings)
+                    (shouldShowReviewWarningBlock && !acknowledgeWarnings)
                   }
                 >
                   {isSubmitting
@@ -2403,6 +2457,15 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     <li key={`structural-${warning}`}>{warning}</li>
                   ))}
                 </ul>
+                {hasGeneralGroupingWarning ? (
+                  <p
+                    className="mt-2 text-xs font-medium text-amber-900"
+                    data-testid="general-warning-helper-modal"
+                  >
+                    Some sections could not be matched to a heading, so their questions were grouped
+                    under "General". Rename headings or adjust the preview before continuing.
+                  </p>
+                ) : null}
               </div>
               {importWarnings.length > 0 ? (
                 <div className="rounded-md border border-border/70 bg-muted/40 p-3">

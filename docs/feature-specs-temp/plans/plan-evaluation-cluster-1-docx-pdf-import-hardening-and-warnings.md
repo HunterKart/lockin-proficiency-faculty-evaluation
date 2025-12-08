@@ -246,12 +246,12 @@ Warning behavior:
 
 ### Implementation Tasks (Checklist)
 
--   [ ] Add tests for lazy or minimally formatted open-ended prompts in DOCX/PDF, including:
-    -   [ ] Descriptive lines without a trailing `?` (for example `Open-ended question sample 1`).
-    -   [ ] Single-word prompts like `What`, `When`, or `Where` with and without a trailing `?` when they appear as standalone bullets or lines near the end of the document or within an open-ended section.
--   [ ] Refine the question-prompt extraction logic to handle lazy authoring styles, including:
-    -   [ ] Treating lines that clearly read as open-ended prompts as open-ended questions even if they do not end with `?`.
-    -   [ ] Treating standalone short interrogative words as open-ended questions when they appear as isolated bullets or paragraphs, regardless of whether a trailing `?` is present.
+-   [x] Add tests for lazy or minimally formatted open-ended prompts in DOCX/PDF, including:
+    -   [x] Descriptive lines without a trailing `?` (for example `Open-ended question sample 1`) — covered by `test_docx_comments_heading_detects_open_ended_without_question_mark` and the PDF equivalent, both now passing under the updated heuristics.
+    -   [x] Single-word prompts like `What`, `When`, or `Where` with and without a trailing `?` when they appear as standalone bullets or lines near the end of the document or within an open-ended section — exercised by the DOCX/PDF single-word tests.
+-   [x] Refine the question-prompt extraction logic to handle lazy authoring styles, including:
+    -   [x] Treating lines that clearly read as open-ended prompts as open-ended questions even if they do not end with `?` — `_is_open_heading_label` now requires an exact/synonym match so prompts such as `Open-ended question sample 1` remain questions instead of being swallowed as headings.
+    -   [x] Treating standalone short interrogative words as open-ended questions when they appear as isolated bullets or paragraphs, regardless of whether a trailing `?` is present — the existing short-word detection remains intact once open sections are respected; regression tests confirm DOCX/PDF single-word prompts are classified as `open_ended`.
 
 ---
 
@@ -536,25 +536,25 @@ _(mostly verification/hardening on top of Cluster 2 & 3)_
 
 Backend:
 
--   [ ] (verify) Confirm how `export_format_version` and canonical layout currently drive DOCX/PDF import behavior:
-    -   [ ] (verify) Check that TemplateImporter correctly identifies system-generated DOCX/PDF exports (via `export_format_version` and/or canonical layout from Cluster 3) and routes them through the strict, versioned path.
-    -   [ ] (verify) Ensure importer branches for legacy/external DOCX/PDF still fall back to the heuristic pipeline with warnings instead of failing silently.
--   [ ] (verify→extend) Audit structured warning codes/categories (`STRUCTURAL`, `SEMANTIC`, `NORMALIZATION`) for DOCX/PDF imports:
-    -   [ ] (verify) Reuse the unified warning taxonomy introduced in Cluster 2; do not create a parallel system.
-    -   [ ] (extend) Ensure STRUCTURAL warnings explicitly cover missing sections, unrecognized documents, dropped/unclassified questions, and questions placed into the General/“Unassigned” group.
-    -   [ ] (extend) Ensure NORMALIZATION warnings are treated as non-blocking notices and appear in the Review step (not as modal blockers).
--   [ ] (verify) Reuse canonical sample fixtures and tests from Clusters 2 and 3 when exercising DOCX/PDF import behavior:
-    -   [ ] (verify) Ensure DOCX/PDF import-hardening tests in this cluster rely on existing exporter fixtures/canonical layouts (no separate sample set).
-    -   [ ] (extend) Add assertions that versioned DOCX/PDF samples do not produce unexpected STRUCTURAL warnings when imported.
+-   [x] (verify) Confirm how `export_format_version` and canonical layout currently drive DOCX/PDF import behavior — 2025-12-08 audit covered TemplateImporter `_parse_docx`/`_parse_pdf` version fences plus canonical PDF layout detection used in existing round-trip fixtures.
+    -   [x] (verify) Check that TemplateImporter correctly identifies system-generated DOCX/PDF exports (via `export_format_version` and/or canonical layout from Cluster 3) and routes them through the strict, versioned path — confirmed via `backend/tests/services/test_template_importer.py::{test_importer_parses_docx_sections_and_types,test_importer_parses_pdf_sections_and_types}` and the `*_reads_export_format_version_*` cases.
+    -   [x] (verify) Ensure importer branches for legacy/external DOCX/PDF still fall back to the heuristic pipeline with warnings instead of failing silently — validated against the UCLM legacy fixtures (`test_legacy_sample_*.{docx,pdf}`) and the external PDF regression suite.
+-   [x] (verify→extend) Audit structured warning codes/categories (`STRUCTURAL`, `SEMANTIC`, `NORMALIZATION`) for DOCX/PDF imports — TemplateImporter now flags General/“Unassigned” weight adjustments as structural, keeping normalization-only messages non-blocking.
+    -   [x] (verify) Reuse the unified warning taxonomy introduced in Cluster 2; do not create a parallel system.
+    -   [x] (extend) Ensure STRUCTURAL warnings explicitly cover missing sections, unrecognized documents, dropped/unclassified questions, and questions placed into the General/“Unassigned” group — enforced by marking the General weight policy warnings as structural with regression coverage (`test_general_weight_policy_*`).
+    -   [x] (extend) Ensure NORMALIZATION warnings are treated as non-blocking notices and appear in the Review step (not as modal blockers).
+-   [x] (verify) Reuse canonical sample fixtures and tests from Clusters 2 and 3 when exercising DOCX/PDF import behavior — importer tests continue to rely on TemplateExampleFactory outputs.
+    -   [x] (verify) Ensure DOCX/PDF import-hardening tests in this cluster rely on existing exporter fixtures/canonical layouts (no separate sample set).
+    -   [x] (extend) Add assertions that versioned DOCX/PDF samples do not produce unexpected STRUCTURAL warnings when imported — DOCX round-trip test now asserts an empty `structural_warnings` list alongside the existing PDF checks.
 
 Frontend:
 
--   [ ] (verify→extend) Ensure structural DOCX/PDF warnings always trigger the “Import warnings detected” modal and are visible again in the Review step.
--   [ ] (verify→extend) Adjust the warning modal so that clicking “Continue to preview” closes the modal but **keeps the wizard on the metadata step** until the user explicitly advances to criteria.
+-   [x] (verify→extend) Ensure structural DOCX/PDF warnings always trigger the “Import warnings detected” modal and are visible again in the Review step — TemplateWizard now gates solely on backend `structural_warnings`, and the Vitest suite asserts the modal → Review pathway for DOCX/PDF payloads.
+-   [x] (verify→extend) Adjust the warning modal so that clicking “Continue to preview” closes the modal but **keeps the wizard on the metadata step** until the user explicitly advances to criteria — implemented together with tests that confirm Next remains disabled until the modal acknowledgment.
 
 Docs & QA:
 
--   [ ] (extend) Update QA checklists to treat Cluster 2/3 round-trip behavior as the baseline for DOCX/PDF imports and to validate that warning taxonomy and modal behavior match this plan.
+-   [x] (extend) Update QA checklists to treat Cluster 2/3 round-trip behavior as the baseline for DOCX/PDF imports and to validate that warning taxonomy and modal behavior match this plan — `docs/manual-qa/evaluation-templates-roundtrip.md` now calls out the DOCX/PDF parsing tips, CSV-only column mapping, and the structural-warning modal gate for DOCX/PDF uploads.
 
 ---
 
@@ -562,25 +562,25 @@ Docs & QA:
 
 Backend:
 
--   [ ] (extend) Refine DOCX/PDF import heuristics for open-ended questions:
-    -   [ ] (verify) For canonical system-generated documents, continue to treat the “Open-ended questions” section as authoritative for open-ended questions.
-    -   [ ] (extend) For legacy/external documents, support synonyms (“Comments”, “Remarks”, etc.) and trailing comments questions using text patterns and list structure.
-    -   [ ] (extend) Refine question-prompt extraction so that in open-ended contexts:
+-   [x] (extend) Refine DOCX/PDF import heuristics for open-ended questions:
+    -   [x] (verify) For canonical system-generated documents, continue to treat the “Open-ended questions” section as authoritative for open-ended questions — exporter round-trip tests (`test_importer_parses_docx_sections_and_types`, `test_importer_parses_pdf_sections_and_types`) still pass after the heading filter change.
+    -   [x] (extend) For legacy/external documents, support synonyms (“Comments”, “Remarks”, etc.) and trailing comments questions using text patterns and list structure — `_is_open_heading_label` now requires exact/synonym matches (allowing combinations like “Comments & Suggestions”) so headings stay recognized while prompts such as `Open-ended question sample 1` remain eligible for classification.
+    -   [x] (extend) Refine question-prompt extraction so that in open-ended contexts:
         -   Lines with phrases like `open-ended question` or `comments` are treated as open-ended even without `?`.
-        -   Standalone short interrogatives like `What`, `When`, `Where`, `Why`, or `How` are treated as open-ended prompts whether or not they end with `?`, when they appear as isolated bullets/paragraphs.
--   [ ] (extend) Add focused DOCX/PDF import tests for open-ended detection:
-    -   [ ] (extend) Canonical “Open-ended questions” sections that should always be detected.
-    -   [ ] (extend) Lazy or minimally formatted prompts in DOCX/PDF, including:
-        -   [ ] Descriptive lines without a trailing `?` (for example `Open-ended question sample 1`).
-        -   [ ] Single-word prompts like `What`, `When`, or `Where` with and without a trailing `?` when they appear as standalone bullets or lines near the end of the document or within an open-ended section.
+        -   Standalone short interrogatives like `What`, `When`, `Where`, `Why`, or `How` are treated as open-ended prompts whether or not they end with `?`, when they appear as isolated bullets/paragraphs — regression coverage via the DOCX/PDF single-word tests confirms the behavior.
+-   [x] (extend) Add focused DOCX/PDF import tests for open-ended detection:
+    -   [x] (extend) Canonical “Open-ended questions” sections that should always be detected — retained via the exporter fixture round-trip tests.
+    -   [x] (extend) Lazy or minimally formatted prompts in DOCX/PDF, including:
+        -   [x] Descriptive lines without a trailing `?` (for example `Open-ended question sample 1`).
+        -   [x] Single-word prompts like `What`, `When`, or `Where` with and without a trailing `?` when they appear as standalone bullets or lines near the end of the document or within an open-ended section.
 
 Frontend:
 
--   [ ] (extend) Ensure the Review step clearly surfaces any open-ended-related SEMANTIC/STRUCTURAL warnings with language that points admins back to the “Open-ended questions” section.
+-   [x] (extend) Ensure the Review step clearly surfaces any open-ended-related SEMANTIC/STRUCTURAL warnings with language that points admins back to the “Open-ended questions” section — TemplateWizard now highlights such warnings with a dedicated reminder under the Review-step warning block (`open-ended warning helper`) so admins know to adjust that section before continuing.
 
 Docs & QA:
 
--   [ ] (extend) Add explicit QA scripts for lazy-authored DOCX/PDF open-ended questions based on the patterns described in Issue 2 and your manual tests.
+-   [x] (extend) Add explicit QA scripts for lazy-authored DOCX/PDF open-ended questions based on the patterns described in Issue 2 and your manual tests — Scenario 9 in `docs/manual-qa/evaluation-templates-roundtrip.md` now covers descriptive (no `?`) and single-word prompts for both DOCX and PDF imports, plus expectations for warning helpers and modal behavior.
 
 ---
 
@@ -588,24 +588,24 @@ Docs & QA:
 
 Backend:
 
--   [ ] (verify→extend) Confirm current behavior for style-light DOCX/PDF (no Heading styles, but visually similar structure):
-    -   [ ] (verify) Document how TemplateImporter currently identifies headings from ALL CAPS, Title Case, bullets, and indentation.
-    -   [ ] (extend) Introduce confidence scoring (high/medium/low) for heading/section detection on top of existing grouping logic.
--   [ ] (extend) Apply confidence scoring outcomes:
-    -   [ ] (extend) High confidence: auto-classify without warnings (or with only NORMALIZATION warnings).
-    -   [ ] (extend) Medium confidence: auto-classify but emit SEMANTIC warnings indicating inference and recommending review.
-    -   [ ] (extend) Low confidence: keep questions in the existing fallback criterion currently labeled “General” (logical “Unassigned” group) and emit STRUCTURAL warnings.
--   [ ] (extend) Add tests for style-light documents and General/“Unassigned” behavior:
-    -   [ ] Style-light DOCX/PDF where headings are implied by capitalization and bullets.
-    -   [ ] Cases where low-confidence sections result in General/“Unassigned” grouping with STRUCTURAL warnings instead of silent misclassification.
+-   [x] (verify→extend) Confirm current behavior for style-light DOCX/PDF (no Heading styles, but visually similar structure):
+    -   [x] (verify) Document how TemplateImporter currently identifies headings from ALL CAPS, Title Case, bullets, and indentation — reviewed `_interpret_heading` heuristics and added scoring notes inline (`HeadingConfidence`).
+    -   [x] (extend) Introduce confidence scoring (high/medium/low) for heading/section detection on top of existing grouping logic — TemplateImporter now assigns confidence per heading candidate and tracks inferred/low-confidence warnings.
+-   [x] (extend) Apply confidence scoring outcomes:
+    -   [x] (extend) High confidence: auto-classify without warnings (or with only NORMALIZATION warnings).
+    -   [x] (extend) Medium confidence: auto-classify but emit SEMANTIC warnings indicating inference and recommending review — medium-level warnings now appear once per inferred heading (for example, `DOCX import: Heading "INSTRUCTION CLARITY" was inferred...`).
+    -   [x] (extend) Low confidence: keep questions in the existing fallback criterion currently labeled “General” (logical “Unassigned” group) and emit STRUCTURAL warnings — ambiguous headings now trigger existing General-grouping structural warnings without silently attaching misclassified questions.
+-   [x] (extend) Add tests for style-light documents and General/“Unassigned” behavior:
+    -   [x] Style-light DOCX/PDF where headings are implied by capitalization and bullets — see `test_docx_style_light_heading_emits_medium_confidence_warning` and `test_pdf_style_light_heading_emits_medium_confidence_warning`.
+    -   [x] Cases where low-confidence sections result in General/“Unassigned” grouping with STRUCTURAL warnings instead of silent misclassification — `test_docx_low_confidence_heading_routes_questions_to_general` covers the fallback behavior.
 
 Frontend:
 
--   [ ] (extend) In the Template Wizard, clarify (tooltip or help text) that some questions may be grouped under “General”/“Unassigned” when headings are ambiguous, and that STRUCTURAL warnings will call this out.
+-   [x] (extend) In the Template Wizard, clarify (tooltip or help text) that some questions may be grouped under “General”/“Unassigned” when headings are ambiguous, and that STRUCTURAL warnings will call this out — Review-step warning block now renders whenever structural warnings exist (even if no non-structural warnings), surfaces the helper copy, and keeps the acknowledge gate active; covered by `TemplateWizard import mode > reminds admins to review General grouping after structural warnings`.
 
 Docs & QA:
 
--   [ ] (extend) Update QA scripts to include style-light DOCX/PDF samples and verify expected grouping and warnings.
+-   [x] (extend) Update QA scripts to include style-light DOCX/PDF samples and verify expected grouping and warnings — Scenario 10 in `docs/manual-qa/evaluation-templates-roundtrip.md` now walks through style-light vs ambiguous heading variants, expected inference/structural warnings, and how the Template Wizard helpers should surface them.
 
 ---
 
@@ -613,20 +613,21 @@ Docs & QA:
 
 Frontend:
 
--   [ ] (verify→extend) Update the metadata step to display DOCX/PDF-specific guidance and hide column mapping for these formats (only adding missing UX on top of current behavior).
--   [ ] (extend) Add a short “How to structure DOCX/PDF” help entry in the Template Wizard, referencing:
+-   [x] (verify→extend) Update the metadata step to display DOCX/PDF-specific guidance and hide column mapping for these formats (only adding missing UX on top of current behavior) — TemplateWizard now renders a DOCX/PDF parsing tip callout whenever those formats are uploaded and clarifies that column mapping is reserved for CSV/XLSX.
+-   [x] (extend) Add a short “How to structure DOCX/PDF” help entry in the Template Wizard, referencing:
     -   Canonical samples.
     -   Best-effort semantics for external/legacy documents.
     -   How General/“Unassigned” grouping and warnings behave.
--   [ ] (extend) Extend front-end tests to cover DOCX/PDF import preview flows and warning modal behavior, including that:
+-   [x] (extend) Extend front-end tests to cover DOCX/PDF import preview flows and warning modal behavior, including that:
     -   Structural warnings always open the modal.
-    -   Clicking “Continue to preview” closes the modal but does not auto-advance to the criteria step.
+    -   Clicking “Continue to preview” closes the modal but does not auto-advance to the criteria step — new Vitest cases assert DOCX and PDF structural warnings both keep the wizard on the “Upload” step after acknowledgement (`prompts admins to review open-ended...` block now supplemented by DOCX/PDF gating tests).
 
 Docs & QA:
 
--   [ ] (extend) Add or update a brief “Preparing DOCX/PDF templates for import” section in `specs/006-faculty-evaluation-flow/spec.md` or a nearby doc.
--   [ ] (extend) Update `docs/manual-qa/` notes to reflect:
+-   [x] (extend) Add or update a brief “Preparing DOCX/PDF templates for import” section in `specs/006-faculty-evaluation-flow/spec.md` or a nearby doc — new “Preparing DOCX/PDF Templates for Import” guidance now clarifies column-mapping expectations, heading heuristics, open-ended handling, and the modal acknowledgement flow.
+-   [x] (extend) Update `docs/manual-qa/` notes to reflect:
     -   The DOCX/PDF import hardening behaviors in this cluster.
     -   The warning taxonomy.
     -   General/“Unassigned” grouping semantics.
--   [ ] (verify→extend) Re-run and document QA checklists for canonical samples and a set of lazy/style-light documents to ensure all Milestones 1–4 hold together without regressions.
+    -   Covered via the new “DOCX/PDF Import Guidance & Warning Taxonomy” preface plus Scenario 10 additions in `docs/manual-qa/evaluation-templates-roundtrip.md`.
+-   [x] (verify→extend) Re-run and document QA checklists for canonical samples and a set of lazy/style-light documents to ensure all Milestones 1–4 hold together without regressions — `PYTHONPATH=backend python scripts/manual_qa/run_docx_pdf_checks.py` now exercises canonical DOCX/PDF, UCLM legacy files, and generated style-light/ambiguous DOCX cases with results captured in `docs/manual-qa/logs/cluster-1-docx-pdf-import-run-2025-12-08.json` and summarized under “QA Run Log — 2025-12-08”.

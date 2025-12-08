@@ -381,9 +381,12 @@ describe('TemplateWizard import mode', () => {
 
     const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
     expect(dialog).toBeVisible()
+    expect(within(dialog).getByTestId('general-warning-helper-modal')).toBeVisible()
 
     const nextButton = screen.getByRole('button', { name: /^next$/i, hidden: true })
     expect(nextButton).toBeDisabled()
+    const templateNameInput = screen.getByLabelText(/template name/i)
+    expect(templateNameInput).toBeVisible()
 
     await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
     await waitFor(() =>
@@ -391,10 +394,182 @@ describe('TemplateWizard import mode', () => {
         screen.queryByRole('dialog', { name: /Import warnings detected/i }),
       ).not.toBeInTheDocument(),
     )
+    const stepHeading = screen.getByRole('heading', { name: /Import evaluation template/i })
+    expect(stepHeading).toHaveTextContent(/Upload$/i)
     expect(nextButton).toBeEnabled()
+    expect(templateNameInput).toBeVisible()
   })
 
-  it('opens the warning dialog for high-severity non-structural warnings', async () => {
+  it('keeps the import wizard on the upload step after acknowledging DOCX structural warnings', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: [],
+        structural_warnings: ['DOCX import: Sections were missing, review General grouping.'],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['question_text'], 'import.docx', {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
+    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+      ).not.toBeInTheDocument(),
+    )
+    const stepHeading = screen.getByRole('heading', { name: /Import evaluation template/i })
+    expect(stepHeading).toHaveTextContent(/Upload$/i)
+  })
+
+  it('keeps the import wizard on the upload step after acknowledging PDF structural warnings', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: [],
+        structural_warnings: [
+          'This PDF does not match the current system-generated export format. Parsing used best-effort heuristics; review sections and questions carefully.',
+        ],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['%PDF-1.5'], 'import.pdf', {
+        type: 'application/pdf',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
+    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+      ).not.toBeInTheDocument(),
+    )
+    const stepHeading = screen.getByRole('heading', { name: /Import evaluation template/i })
+    expect(stepHeading).toHaveTextContent(/Upload$/i)
+  })
+
+  it('reminds admins to review General grouping after structural warnings', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: [],
+        structural_warnings: [
+          'Some questions were not under a section heading, so they were grouped under "General".',
+        ],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['question_text'], 'import.docx', {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
+    expect(within(dialog).getByTestId('general-warning-helper-modal')).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+      ).not.toBeInTheDocument(),
+    )
+
+    await advanceImportWizardToReview(user)
+    const helper = await screen.findByTestId('general-warning-helper-review')
+    expect(helper).toHaveTextContent(/questions grouped under "General"/i)
+  })
+
+  it('keeps the warning dialog closed when only non-structural warnings exist', async () => {
     const previewResponse = {
       data: {
         criteria: [
@@ -439,19 +614,10 @@ describe('TemplateWizard import mode', () => {
 
     await user.click(screen.getByRole('button', { name: /generate preview/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
-
-    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
-    expect(dialog).toBeVisible()
-    const nextButton = screen.getByRole('button', { name: /^next$/i, hidden: true })
-    expect(nextButton).toBeDisabled()
-
-    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: /Import warnings detected/i }),
-      ).not.toBeInTheDocument(),
-    )
-    expect(nextButton).toBeEnabled()
+    expect(
+      screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText(/criteria \(1\)/i)).toBeVisible()
   })
 
   it('keeps the review warnings block at the bottom when warnings exist', async () => {
@@ -495,8 +661,7 @@ describe('TemplateWizard import mode', () => {
       new File(['data'], 'example.xlsx', { type: 'application/vnd.ms-excel' }),
     )
     await user.click(screen.getByRole('button', { name: /generate preview/i }))
-    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
-    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
     await advanceImportWizardToReview(user)
     const summaryHeading = await screen.findByRole('heading', { name: /Template summary/i })
@@ -506,6 +671,54 @@ describe('TemplateWizard import mode', () => {
     expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const severityLabel = within(warningsBlock).getByText(/^Warning$/i)
     expect(severityLabel).toBeVisible()
+  })
+
+  it('prompts admins to review open-ended questions when warnings mention them', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: ['Some potential open-ended questions could not be classified.'],
+        structural_warnings: [],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['data'], 'example.docx', {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    await advanceImportWizardToReview(user)
+    const helper = await screen.findByTestId('open-ended-warning-helper')
+    expect(helper).toHaveTextContent(/Review the "Open-ended questions" section/i)
   })
 
   it('hides the review warnings block when the preview is clean', async () => {
@@ -600,7 +813,7 @@ describe('TemplateWizard import mode', () => {
           },
         ],
         warnings: [infoWarning, highWarning, mediumWarning],
-        structural_warnings: [],
+        structural_warnings: [highWarning],
       },
     }
     const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
@@ -621,24 +834,28 @@ describe('TemplateWizard import mode', () => {
     const metadataSection = metadataHeading.closest('div') as HTMLElement
     const metadataItems = within(metadataSection).getAllByRole('listitem')
     expect(metadataItems).toHaveLength(3)
-    expect(metadataItems[0]).toHaveTextContent(highWarning)
-    expect(metadataItems[1]).toHaveTextContent(mediumWarning)
-    expect(metadataItems[2]).toHaveTextContent(infoWarning)
+    expect(metadataItems[0].textContent).toContain(highWarning)
+    expect(metadataItems[1].textContent).toContain(mediumWarning)
+    expect(metadataItems[2].textContent).toContain(infoWarning)
 
     const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
-    const modalItems = within(dialog).getAllByRole('listitem')
-    expect(modalItems[0]).toHaveTextContent(highWarning)
-    expect(modalItems[1]).toHaveTextContent(mediumWarning)
-    expect(modalItems[2]).toHaveTextContent(infoWarning)
+    const otherNotesSection = within(dialog)
+      .getByText(/Other notes/i)
+      .closest('div') as HTMLElement
+    const modalItems = within(otherNotesSection).getAllByRole('listitem')
+    expect(modalItems[0].textContent).toContain(highWarning)
+    expect(modalItems[1].textContent).toContain(mediumWarning)
+    expect(modalItems[2].textContent).toContain(infoWarning)
     await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
 
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
     const reviewGroup = screen.getByRole('group', { name: /Import warnings/i })
     const reviewItems = within(reviewGroup).getAllByRole('listitem')
-    expect(reviewItems[0]).toHaveTextContent(highWarning)
-    expect(reviewItems[1]).toHaveTextContent(mediumWarning)
-    expect(reviewItems[2]).toHaveTextContent(infoWarning)
+    expect(reviewItems[0].textContent).toContain(highWarning)
+    expect(reviewItems[1].textContent).toContain(mediumWarning)
+    expect(reviewItems[2].textContent).toContain(infoWarning)
   })
 
   it('shows format guidance and PDF best-effort note', async () => {
@@ -667,6 +884,28 @@ describe('TemplateWizard import mode', () => {
     )
 
     expect(screen.getByText(/You selected a PDF. For the safest round-trip/i)).toBeVisible()
+  })
+
+  it('clarifies DOCX/PDF parsing expectations instead of column mapping help', async () => {
+    const { user } = renderWizard({
+      mode: 'import',
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['docx-bytes'], 'structure.docx', {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      }),
+    )
+
+    expect(screen.getByText(/DOCX\/PDF parsing tips/i)).toBeVisible()
+    expect(screen.getByText(/Column mapping is only available for CSV\/XLSX files/i)).toBeVisible()
+    expect(screen.queryByText(/Column mapping \(optional\)/i)).not.toBeInTheDocument()
+
+    await user.upload(fileInput, new File(['csv-bytes'], 'structure.csv', { type: 'text/csv' }))
+    expect(screen.queryByText(/DOCX\/PDF parsing tips/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/Column mapping \(optional\)/i)).toBeVisible()
   })
 
   it('sends column mappings when requesting an import preview', async () => {

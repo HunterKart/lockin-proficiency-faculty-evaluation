@@ -7,6 +7,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from fastapi import UploadFile
 from openpyxl import load_workbook
@@ -80,6 +81,44 @@ HEADER_SYNONYMS = {
     'required': 'is_required',
     'order': 'order_index',
 }
+
+OPEN_HEADING_LABELS = {
+    'open-ended questions',
+    'open ended questions',
+    'open-ended question',
+    'open ended question',
+    'comments',
+    'general comments',
+    'open comments',
+    'remarks',
+    'suggestions',
+    'additional feedback',
+    'other feedback',
+}
+
+OPEN_HEADING_CONNECTOR_PATTERN = re.compile(r'(?:\s*(?:/|&|\+)\s*|\band\b|\s+-\s+)')
+
+OPEN_PROMPT_KEYWORDS = {
+    'open-ended question',
+    'open ended question',
+    'open-ended questions',
+    'open ended questions',
+    'open comments',
+    'general comments',
+    'comments',
+    'comment',
+    'remarks',
+    'suggestions',
+    'additional comments',
+    'other comments',
+    'additional feedback',
+    'other feedback',
+}
+
+SHORT_OPEN_PROMPT_WORDS = {'what', 'when', 'where', 'why', 'how', 'who'}
+
+
+HeadingConfidence = Literal['high', 'medium', 'low']
 
 
 @dataclass(slots=True)
@@ -379,6 +418,8 @@ class TemplateImporter:
         current_label: str | None = None
         current_weight: float | None = None
         orphan_question_detected = False
+        medium_confidence_headings: set[str] = set()
+        low_confidence_headings: set[str] = set()
 
         for para in document.paragraphs:
             text = (para.text or '').strip()
@@ -400,11 +441,14 @@ class TemplateImporter:
             if style_name == 'title' and 'template_name' not in metadata:
                 metadata['template_name'] = text
                 continue
-            allow_plain_heading = bool(metadata.get('template_name'))
+            allow_plain_heading = bool(metadata.get('template_name')) and current_section != 'open'
+            if style_name and any(token in style_name for token in {'list', 'bullet'}):
+                allow_plain_heading = False
             heading = self._interpret_heading(
                 text,
                 style_name,
                 allow_plain=allow_plain_heading,
+                suppress_open_marker=current_section == 'open',
             )
             if heading is not None:
                 if not metadata.get('template_name'):
@@ -415,7 +459,35 @@ class TemplateImporter:
                         name_buffer.clear()
                     elif template_name_candidate:
                         metadata['template_name'] = template_name_candidate
-                label, weight, is_open = heading
+                label, weight, is_open, confidence = heading
+                heading_key = (label or text).strip().lower()
+                if confidence == 'low':
+                    if heading_key not in low_confidence_headings:
+                        self._add_warning(
+                            warnings,
+                            structural_warnings,
+                            (
+                                f'DOCX import: Could not confidently detect the heading '
+                                f'"{label or text}". Questions under it were grouped under '
+                                '"General".'
+                            ),
+                            structural=True,
+                        )
+                        low_confidence_headings.add(heading_key)
+                    current_section = None
+                    current_label = None
+                    current_weight = None
+                    continue
+                if confidence == 'medium' and heading_key not in medium_confidence_headings:
+                    self._add_warning(
+                        warnings,
+                        structural_warnings,
+                        (
+                            f'DOCX import: Heading "{label or text}" was inferred from formatting. '
+                            'Review the questions under this section before continuing.'
+                        ),
+                    )
+                    medium_confidence_headings.add(heading_key)
                 if is_open:
                     current_section = 'open'
                     current_label = None
@@ -436,7 +508,7 @@ class TemplateImporter:
                 continue
 
             default_required = current_section != 'open'
-            prompt, is_required, _ = self._extract_question_prompt(
+            prompt, is_required, status_found = self._extract_question_prompt(
                 text, default_required=default_required
             )
             if not prompt:
@@ -446,6 +518,19 @@ class TemplateImporter:
                 orphan_question_detected = True
 
             section_type = current_section or 'likert'
+            open_prompt_reason = self._classify_open_prompt(
+                prompt,
+                allow_short=section_type == 'open',
+            )
+            forced_open = open_prompt_reason == 'keyword' and section_type != 'open'
+            if forced_open:
+                current_section = 'open'
+                current_label = None
+                current_weight = None
+                section_type = 'open'
+            if forced_open and not status_found:
+                is_required = False
+
             rows.append(
                 _ParsedRow(
                     criterion_label=current_label if section_type == 'likert' else None,
@@ -463,15 +548,21 @@ class TemplateImporter:
                 text = (para.text or '').strip()
                 if not text:
                     continue
-                prompt, is_required, _ = self._extract_question_prompt(text, default_required=True)
+                prompt, is_required, status_found = self._extract_question_prompt(
+                    text, default_required=True
+                )
                 if not prompt:
                     continue
+                fallback_classification = self._classify_open_prompt(prompt, allow_short=False)
+                inferred_type = 'open_ended' if fallback_classification == 'keyword' else 'likert'
+                if fallback_classification == 'keyword' and not status_found:
+                    is_required = False
                 fallback_rows.append(
                     _ParsedRow(
                         criterion_label=None,
                         weight_pct=None,
                         question_text=prompt,
-                        type='likert',
+                        type=inferred_type,
                         is_required=is_required,
                         placeholder=None,
                     )
@@ -700,6 +791,8 @@ class TemplateImporter:
         versioned = metadata.get('export_format_version') is not None
         canonical_pdf_layout = False
         header_parsed = False
+        medium_confidence_headings: set[str] = set()
+        low_confidence_headings: set[str] = set()
 
         def _mark_canonical_if_current(version_value: str | None) -> None:
             nonlocal canonical_pdf_layout
@@ -722,6 +815,7 @@ class TemplateImporter:
 
         def flush_question():
             nonlocal current_question_parts, current_question_required
+            nonlocal current_section, current_label, current_weight
             if not current_question_parts:
                 return
             prompt_text = ' '.join(current_question_parts).strip()
@@ -734,10 +828,22 @@ class TemplateImporter:
                 if current_question_required is not None
                 else section_type != 'open'
             )
-            prompt, inferred_required, _ = self._extract_question_prompt(
+            prompt, inferred_required, status_found = self._extract_question_prompt(
                 prompt_text,
                 default_required=default_required,
             )
+            open_prompt_reason = self._classify_open_prompt(
+                prompt,
+                allow_short=section_type == 'open',
+            )
+            forced_open = open_prompt_reason == 'keyword' and section_type != 'open'
+            if forced_open:
+                current_section = 'open'
+                current_label = None
+                current_weight = None
+                section_type = 'open'
+            if forced_open and not status_found:
+                inferred_required = False
             rows.append(
                 _ParsedRow(
                     criterion_label=current_label if section_type == 'likert' else None,
@@ -778,18 +884,50 @@ class TemplateImporter:
                     finalize_template_name()
                     header_parsed = True
                     continue
-                allow_plain_heading = header_parsed or template_name_recorded
+                allow_plain_heading = (
+                    header_parsed or template_name_recorded
+                ) and current_section != 'open'
                 heading = self._interpret_heading(
                     cleaned,
                     '',
                     allow_plain=allow_plain_heading,
+                    suppress_open_marker=current_section == 'open',
                 )
                 if heading is not None:
                     if not template_name_recorded:
                         finalize_template_name()
                     header_parsed = True
+                    label, weight, is_open, confidence = heading
+                    heading_key = (label or cleaned).strip().lower()
+                    if confidence == 'low':
+                        if heading_key not in low_confidence_headings:
+                            self._add_warning(
+                                warnings,
+                                structural_warnings,
+                                (
+                                    f'PDF import: Could not confidently detect the heading '
+                                    f'"{label or cleaned}". Questions under it were grouped '
+                                    'under "General".'
+                                ),
+                                structural=True,
+                            )
+                            low_confidence_headings.add(heading_key)
+                        current_section = None
+                        current_label = None
+                        current_weight = None
+                        continue
+                    if confidence == 'medium' and heading_key not in medium_confidence_headings:
+                        self._add_warning(
+                            warnings,
+                            structural_warnings,
+                            (
+                                f'PDF import: Heading "{label or cleaned}" was inferred from '
+                                'formatting. Review the questions under this section before '
+                                'continuing.'
+                            ),
+                        )
+                        medium_confidence_headings.add(heading_key)
                     flush_question()
-                    label, weight, is_open = heading
                     if is_open:
                         current_section = 'open'
                         current_label = None
@@ -843,6 +981,12 @@ class TemplateImporter:
                         default_required=section_type != 'open',
                     )
                     if prompt:
+                        if section_type == 'open':
+                            current_question_parts = [prompt]
+                            if status_found or current_question_required is None:
+                                current_question_required = is_required
+                            flush_question()
+                            continue
                         current_question_parts.append(prompt)
                         if status_found or current_question_required is None:
                             current_question_required = is_required
@@ -1094,6 +1238,7 @@ class TemplateImporter:
                             'General criterion auto-created to group orphaned questions; assigned '
                             f'weight {remainder:.2f}% based on the remaining budget. Please review.'
                         ),
+                        structural=True,
                     )
                 elif abs(recognized_total - 100) <= 0.01:
                     general_acc.weight_pct = 0.0
@@ -1105,6 +1250,7 @@ class TemplateImporter:
                             'existing weights already sum to 100%. Please review and adjust if '
                             'needed.'
                         ),
+                        structural=True,
                     )
                 else:
                     general_acc.weight_pct = 0.0
@@ -1116,6 +1262,7 @@ class TemplateImporter:
                             f'({recognized_total:.2f}%). A General criterion was added for '
                             'orphaned questions with 0% weight. Please adjust weights manually.'
                         ),
+                        structural=True,
                     )
             elif general_acc.weight_pct is None:
                 general_acc.weight_pct = fallback_weight
@@ -1276,6 +1423,50 @@ class TemplateImporter:
         key = row[0].strip().lower()
         return key in METADATA_KEYS
 
+    def _normalize_heading_label(self, text: str) -> str:
+        normalized = text.strip().lower().rstrip(':')
+        return re.sub(r'\s+', ' ', normalized)
+
+    def _is_open_heading_label(self, text: str) -> bool:
+        normalized = self._normalize_heading_label(text)
+        if not normalized:
+            return False
+        normalized = re.sub(r'\([^)]*\)\s*$', '', normalized).strip()
+        if not normalized:
+            return False
+        if normalized in OPEN_HEADING_LABELS:
+            return True
+        normalized = re.sub(r'[\-–—]+\s*$', '', normalized).strip()
+        if normalized in OPEN_HEADING_LABELS:
+            return True
+        parts = [
+            segment.strip()
+            for segment in OPEN_HEADING_CONNECTOR_PATTERN.split(normalized)
+            if segment.strip()
+        ]
+        if len(parts) > 1 and all(part in OPEN_HEADING_LABELS for part in parts):
+            return True
+        return False
+
+    def _classify_open_prompt(
+        self, text: str, *, allow_short: bool
+    ) -> Literal['keyword', 'short'] | None:
+        normalized = text.strip().lower()
+        if not normalized:
+            return None
+        cleaned = re.sub(r'[^a-z0-9\s]', ' ', normalized)
+        cleaned = re.sub(r'\s+', ' ', cleaned).strip()
+        if not cleaned:
+            return None
+        for keyword in OPEN_PROMPT_KEYWORDS:
+            if cleaned.startswith(keyword):
+                return 'keyword'
+        if allow_short:
+            candidate = cleaned.rstrip('?').strip()
+            if candidate in SHORT_OPEN_PROMPT_WORDS:
+                return 'short'
+        return None
+
     def _consume_csv_metadata(self, reader: csv.reader) -> dict[str, str]:
         metadata: dict[str, str] = {}
         for row in reader:
@@ -1297,33 +1488,65 @@ class TemplateImporter:
         return metadata
 
     def _interpret_heading(
-        self, text: str, style_name: str | None, *, allow_plain: bool = True
-    ) -> tuple[str | None, float | None, bool] | None:
+        self,
+        text: str,
+        style_name: str | None,
+        *,
+        allow_plain: bool = True,
+        suppress_open_marker: bool = False,
+    ) -> tuple[str | None, float | None, bool, HeadingConfidence] | None:
         normalized_text = text.strip()
         if not normalized_text:
             return None
         lower_text = normalized_text.lower()
         style_hint = False
+        list_style = False
         if style_name:
             lowered_style = style_name.lower()
             style_hint = 'heading' in lowered_style
+            list_style = any(token in lowered_style for token in {'list', 'bullet'})
         weight_hint = bool(re.search(r'\(\s*-?\d+(?:\.\d+)?\s*%?\s*\)\s*$', normalized_text))
         colon_trimmed = normalized_text.rstrip(':').strip()
         colon_hint = normalized_text.endswith(':') and self._looks_like_plain_heading(colon_trimmed)
         plain_hint = False
-        if allow_plain:
+        if allow_plain and not list_style:
             plain_hint = self._looks_like_plain_heading(
                 colon_trimmed if colon_hint else normalized_text
             )
         open_marker = 'open-ended' in lower_text or 'open ended' in lower_text
-        open_heading = open_marker and (
-            'question' in lower_text or style_hint or colon_hint or plain_hint
-        )
+        open_heading = False
+        label_candidate = colon_trimmed if colon_hint else normalized_text
+        if not list_style:
+            if self._is_open_heading_label(label_candidate):
+                open_heading = True
+            elif not suppress_open_marker and (
+                open_marker and ('question' in lower_text or style_hint or colon_hint or plain_hint)
+            ):
+                open_heading = True
+
+        score = 0
+        if style_hint:
+            score += 2
+        if weight_hint:
+            score += 1
+        if colon_hint:
+            score += 1
+        if plain_hint:
+            score += 2
+        if open_heading:
+            score += 2
+        confidence: HeadingConfidence
+        if score >= 4:
+            confidence = 'high'
+        elif score >= 1:
+            confidence = 'medium'
+        else:
+            confidence = 'low'
 
         if style_hint or weight_hint or colon_hint or plain_hint or open_heading:
             label_source = colon_trimmed if colon_hint else normalized_text
             label, weight = self._split_heading_parts(label_source)
-            return label or label_source, weight, open_heading
+            return label or label_source, weight, open_heading, confidence
         return None
 
     def _split_heading_parts(self, text: str) -> tuple[str | None, float | None]:
