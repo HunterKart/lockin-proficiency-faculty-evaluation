@@ -373,6 +373,144 @@ async def test_importer_parses_docx_sections_and_types() -> None:
     assert len(likert_questions) == 9
     assert len(open_questions) == 2
     assert all(not question.is_required for question in open_questions)
+    assert preview.structural_warnings == []
+
+
+@pytest.mark.asyncio
+async def test_docx_comments_heading_detects_open_ended_without_question_mark() -> None:
+    try:
+        from docx import Document  # type: ignore
+    except ImportError:  # pragma: no cover - dependency missing
+        pytest.skip('python-docx dependency is unavailable.')
+
+    doc = Document()
+    doc.add_paragraph('Evaluation Template Example', style='Title')
+    doc.add_heading('Instruction Clarity (40%)', level=1)
+    rating_para = doc.add_paragraph(style='List Bullet')
+    rating_para.add_run('Explains objectives clearly.')
+    doc.add_heading('Comments', level=1)
+    comment_para = doc.add_paragraph(style='List Bullet')
+    comment_para.add_run('Open-ended question sample 1')
+
+    buffer = io.BytesIO()
+    doc.save(buffer)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='comments.docx', file=io.BytesIO(buffer.getvalue()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    open_prompts = [q.prompt for q in preview.questions if q.type == QuestionType.OPEN_ENDED]
+    assert 'Open-ended question sample 1' in open_prompts
+    assert preview.structural_warnings == []
+
+
+@pytest.mark.asyncio
+async def test_docx_open_section_detects_single_word_prompt() -> None:
+    try:
+        from docx import Document  # type: ignore
+    except ImportError:  # pragma: no cover - dependency missing
+        pytest.skip('python-docx dependency is unavailable.')
+
+    doc = Document()
+    doc.add_paragraph('Evaluation Template Example', style='Title')
+    doc.add_heading('Instruction Clarity (40%)', level=1)
+    rating_para = doc.add_paragraph(style='List Bullet')
+    rating_para.add_run('Explains objectives clearly.')
+    doc.add_heading('Open-ended questions', level=1)
+    open_para = doc.add_paragraph(style='List Bullet')
+    open_para.add_run('What')
+
+    buffer = io.BytesIO()
+    doc.save(buffer)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='open-single.docx', file=io.BytesIO(buffer.getvalue()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    open_questions = [q for q in preview.questions if q.type == QuestionType.OPEN_ENDED]
+    assert open_questions
+    assert any(question.prompt == 'What' for question in open_questions)
+    assert all(not question.is_required for question in open_questions)
+
+
+@pytest.mark.asyncio
+async def test_docx_style_light_heading_emits_medium_confidence_warning() -> None:
+    try:
+        from docx import Document  # type: ignore
+    except ImportError:  # pragma: no cover - dependency missing
+        pytest.skip('python-docx dependency is unavailable.')
+
+    doc = Document()
+    doc.add_paragraph('Evaluation Template Example', style='Title')
+    doc.add_paragraph('INSTRUCTION CLARITY')
+    rating_para = doc.add_paragraph(style='List Bullet')
+    rating_para.add_run('Explains objectives clearly.')
+    doc.add_paragraph('COMMENTS')
+    comment_para = doc.add_paragraph(style='List Bullet')
+    comment_para.add_run('Open-ended question sample 1')
+
+    buffer = io.BytesIO()
+    doc.save(buffer)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='style-light.docx', file=io.BytesIO(buffer.getvalue()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert any('Heading "INSTRUCTION CLARITY"' in warning for warning in preview.warnings)
+    assert preview.structural_warnings == []
+    assert any(criterion.title == 'INSTRUCTION CLARITY' for criterion in preview.criteria)
+
+
+@pytest.mark.asyncio
+async def test_docx_low_confidence_heading_routes_questions_to_general() -> None:
+    try:
+        from docx import Document  # type: ignore
+    except ImportError:  # pragma: no cover - dependency missing
+        pytest.skip('python-docx dependency is unavailable.')
+
+    doc = Document()
+    doc.add_paragraph('Evaluation Template Example', style='Title')
+    doc.add_paragraph('notes on teaching')
+    rating_para = doc.add_paragraph(style='List Bullet')
+    rating_para.add_run('Explains objectives clearly.')
+
+    buffer = io.BytesIO()
+    doc.save(buffer)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='low-confidence.docx', file=io.BytesIO(buffer.getvalue()))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert any(
+        'Some questions were not under a section heading' in warning
+        for warning in preview.structural_warnings
+    )
+    titles = {criterion.title for criterion in preview.criteria}
+    assert 'General' in titles
 
 
 @pytest.mark.asyncio
@@ -958,6 +1096,139 @@ async def test_pdf_round_trip_preserves_optional_flags() -> None:
 
 
 @pytest.mark.asyncio
+async def test_pdf_comments_heading_detects_open_ended_without_question_mark(monkeypatch) -> None:
+    class _FakePage:
+        def __init__(self, lines: list[str]):
+            self._lines = lines
+
+        def extract_text(self) -> str:
+            return '\n'.join(self._lines)
+
+    class _FakeReader:
+        def __init__(self, payload: bytes):  # pragma: no cover - stub
+            self.metadata = {'/Subject': 'export_format_version=v2'}
+            self.pages = [
+                _FakePage(
+                    [
+                        'Evaluation Template Example',
+                        'Intended evaluator: Student',
+                        'Likert Scale Range/Scale Used: 5-Point',
+                        'export_format_version: v2',
+                        'Instruction Clarity (40.00%)',
+                        '1. Shares learning goals. (Required)',
+                        'Comments',
+                        'Open-ended question sample 1',
+                    ]
+                )
+            ]
+
+    monkeypatch.setattr('app.services.evaluations.template_importer.PdfReader', _FakeReader)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='comments.pdf', file=io.BytesIO(b'%PDF-FAKE'))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    open_prompts = [q.prompt for q in preview.questions if q.type == QuestionType.OPEN_ENDED]
+    assert 'Open-ended question sample 1' in open_prompts
+
+
+@pytest.mark.asyncio
+async def test_pdf_open_section_detects_single_word_prompt(monkeypatch) -> None:
+    class _FakePage:
+        def __init__(self, lines: list[str]):
+            self._lines = lines
+
+        def extract_text(self) -> str:
+            return '\n'.join(self._lines)
+
+    class _FakeReader:
+        def __init__(self, payload: bytes):  # pragma: no cover - stub
+            self.metadata = {'/Subject': 'export_format_version=v2'}
+            self.pages = [
+                _FakePage(
+                    [
+                        'Evaluation Template Example',
+                        'Intended evaluator: Student',
+                        'Likert Scale Range/Scale Used: 5-Point',
+                        'export_format_version: v2',
+                        'Instruction Clarity (40.00%)',
+                        '1. Shares learning goals. (Required)',
+                        'Open-ended questions',
+                        'What',
+                    ]
+                )
+            ]
+
+    monkeypatch.setattr('app.services.evaluations.template_importer.PdfReader', _FakeReader)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='open-single.pdf', file=io.BytesIO(b'%PDF-FAKE'))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    open_questions = [q for q in preview.questions if q.type == QuestionType.OPEN_ENDED]
+    assert open_questions
+    assert any(question.prompt == 'What' for question in open_questions)
+    assert all(not question.is_required for question in open_questions)
+
+
+@pytest.mark.asyncio
+async def test_pdf_style_light_heading_emits_medium_confidence_warning(monkeypatch) -> None:
+    class _FakePage:
+        def __init__(self, lines: list[str]):
+            self._lines = lines
+
+        def extract_text(self) -> str:
+            return '\n'.join(self._lines)
+
+    class _FakeReader:
+        def __init__(self, payload: bytes):  # pragma: no cover - stub
+            self.metadata = {'/Subject': 'export_format_version=v2'}
+            self.pages = [
+                _FakePage(
+                    [
+                        'Evaluation Template Example',
+                        'Intended evaluator: Student',
+                        'Likert Scale Range/Scale Used: 5-Point',
+                        'export_format_version: v2',
+                        'INSTRUCTION CLARITY (40.00%)',
+                        '1. Explains objectives clearly. (Required)',
+                        'COMMENTS',
+                        'Open-ended question sample 1',
+                    ]
+                )
+            ]
+
+    monkeypatch.setattr('app.services.evaluations.template_importer.PdfReader', _FakeReader)
+
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='style-light.pdf', file=io.BytesIO(b'%PDF-FAKE'))
+    upload.file.seek(0)
+
+    preview = await importer.build_preview(
+        file=upload,
+        intended_evaluator=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+    )
+
+    assert any(
+        'PDF import: Heading "INSTRUCTION CLARITY' in warning for warning in preview.warnings
+    )
+    assert preview.structural_warnings == []
+
+
+@pytest.mark.asyncio
 async def test_canonical_pdf_strips_repeated_number_prefixes(monkeypatch) -> None:
     class _FakePage:
         def __init__(self, lines: list[str]):
@@ -1347,7 +1618,7 @@ async def test_general_weight_policy_fills_remaining_weight() -> None:
     assert weights['General'] == pytest.approx(30)
     assert any(
         'General criterion auto-created to group orphaned questions' in warning
-        for warning in preview.warnings
+        for warning in preview.structural_warnings
     )
 
 
@@ -1367,7 +1638,7 @@ async def test_general_weight_policy_sets_zero_when_sum_is_hundred() -> None:
     assert weights['General'] == pytest.approx(0)
     assert any(
         'General criterion added for orphaned questions with 0% weight' in warning
-        for warning in preview.warnings
+        for warning in preview.structural_warnings
     )
 
 
@@ -1385,7 +1656,7 @@ async def test_general_weight_policy_warns_when_sum_exceeds_hundred() -> None:
     assert weights['Instruction Clarity'] == pytest.approx(80)
     assert weights['Engagement'] == pytest.approx(30)
     assert weights['General'] == pytest.approx(0)
-    assert any('sum to more than 100%' in warning for warning in preview.warnings)
+    assert any('sum to more than 100%' in warning for warning in preview.structural_warnings)
 
 
 @pytest.mark.asyncio

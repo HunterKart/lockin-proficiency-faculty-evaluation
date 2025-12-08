@@ -1,0 +1,94 @@
+{
+  "timestamp": "2025-12-08T17:05:22.966482+00:00",
+  "cases": [
+    {
+      "label": "canonical-docx",
+      "filename": "canonical-template-v2.docx",
+      "criteria": 5,
+      "questions": 50,
+      "structural_warnings": [],
+      "warnings": [
+        "DOCX import: Heading \"Preparation\" was inferred from formatting. Review the questions under this section before continuing.",
+        "DOCX import: Heading \"Teaching and Learning Process\" was inferred from formatting. Review the questions under this section before continuing.",
+        "DOCX import: Heading \"Assessment\" was inferred from formatting. Review the questions under this section before continuing.",
+        "DOCX import: Heading \"Learning Environment\" was inferred from formatting. Review the questions under this section before continuing.",
+        "DOCX import: Heading \"Teacher\u2019s Professionalism\" was inferred from formatting. Review the questions under this section before continuing."
+      ]
+    },
+    {
+      "label": "canonical-pdf",
+      "filename": "canonical-template-v2.pdf",
+      "criteria": 5,
+      "questions": 50,
+      "structural_warnings": [],
+      "warnings": [
+        "PDF import: Heading \"Preparation\" was inferred from formatting. Review the questions under this section before continuing.",
+        "PDF import: Heading \"Teaching and Learning Process\" was inferred from formatting. Review the questions under this section before continuing.",
+        "PDF import: Heading \"Assessment\" was inferred from formatting. Review the questions under this section before continuing.",
+        "PDF import: Heading \"Learning Environment\" was inferred from formatting. Review the questions under this section before continuing.",
+        "PDF import: Heading \"Teacher\u2019s Professionalism\" was inferred from formatting. Review the questions under this section before continuing.",
+        "PDF import: Heading \"Open-ended questions\" was inferred from formatting. Review the questions under this section before continuing."
+      ]
+    },
+    {
+      "label": "legacy-docx",
+      "filename": "University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.docx",
+      "criteria": 5,
+      "questions": 50,
+      "structural_warnings": [],
+      "warnings": [
+        "DOCX import: Heading \"Preparation\" was inferred from formatting. Review the questions under this section before continuing.",
+        "DOCX import: Heading \"Teaching and Learning Process\" was inferred from formatting. Review the questions under this section before continuing.",
+        "DOCX import: Heading \"Assessment\" was inferred from formatting. Review the questions under this section before continuing.",
+        "DOCX import: Heading \"Learning Environment\" was inferred from formatting. Review the questions under this section before continuing.",
+        "DOCX import: Heading \"Teacher\u2019s Professionalism\" was inferred from formatting. Review the questions under this section before continuing.",
+        "This file does not include an export_format_version marker. It may come from an older export or external source, so parsing used best-effort heuristics."
+      ]
+    },
+    {
+      "label": "legacy-pdf",
+      "filename": "University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.pdf",
+      "criteria": 5,
+      "questions": 50,
+      "structural_warnings": [],
+      "warnings": [
+        "PDF import: Heading \"Preparation\" was inferred from formatting. Review the questions under this section before continuing.",
+        "PDF import: Heading \"Teaching and Learning Process\" was inferred from formatting. Review the questions under this section before continuing.",
+        "PDF import: Heading \"Assessment\" was inferred from formatting. Review the questions under this section before continuing.",
+        "PDF import: Heading \"Learning Environment\" was inferred from formatting. Review the questions under this section before continuing.",
+        "PDF import: Heading \"Teacher\u2019s Professionalism\" was inferred from formatting. Review the questions under this section before continuing.",
+        "PDF import: Heading \"Open-ended questions\" was inferred from formatting. Review the questions under this section before continuing.",
+        "This file does not include an export_format_version marker. It may come from an older export or external source, so parsing used best-effort heuristics.",
+        "This PDF does not match the current system-generated export format. Parsing used best-effort heuristics; review sections and questions carefully."
+      ]
+    },
+    {
+      "label": "style-light-docx",
+      "filename": "generated:style-light.docx",
+      "criteria": 1,
+      "questions": 2,
+      "structural_warnings": [],
+      "warnings": [
+        "DOCX import: Heading \"INSTRUCTION CLARITY\" was inferred from formatting. Review the questions under this section before continuing.",
+        "This file does not include an export_format_version marker. It may come from an older export or external source, so parsing used best-effort heuristics.",
+        "Criterion weights were missing, so the importer split 100% evenly."
+      ]
+    },
+    {
+      "label": "ambiguous-docx",
+      "filename": "generated:ambiguous.docx",
+      "criteria": 1,
+      "questions": 2,
+      "structural_warnings": [
+        "Some questions were not under a section heading, so they were grouped under \"General\". Add headings to keep sections organized.",
+        "No section titles were found, so all questions were grouped under \"General\". Add headings to keep sections separate."
+      ],
+      "warnings": [
+        "Some questions were not under a section heading, so they were grouped under \"General\". Add headings to keep sections organized.",
+        "This file does not include an export_format_version marker. It may come from an older export or external source, so parsing used best-effort heuristics.",
+        "No section titles were found, so all questions were grouped under \"General\". Add headings to keep sections separate.",
+        "Criterion weights were missing, so the importer split 100% evenly."
+      ]
+    }
+  ]
+}
