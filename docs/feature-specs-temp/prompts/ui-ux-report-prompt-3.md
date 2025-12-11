@@ -4,7 +4,9 @@
 
 The current interface (Step 1) suffers from a logical disconnect between the **Data Source** (the File) and the **Data Output** (the Metadata). Additionally, the visual hierarchy is cluttered with instructional text that overshadows critical verification elements like the filename.
 
-**Core Recommendation:** The interface must be refactored to follow a **"File-First / Verify-Second"** logic. Metadata inputs (Template Name, Evaluator) must be visually subordinate to the upload zone and should only become active _after_ the file analysis is complete.
+This disconnect is not purely visual; it affects how users understand which element is "in control." Right now, the file, metadata, guidance, and navigation controls all compete for attention, and the interface does not clearly communicate that the file is the primary source of truth.
+
+**Core Recommendation:** The interface must be refactored to follow a **"File-First / Verify-Second"** logic. Metadata inputs (Template Name, Evaluator) must be visually subordinate to the upload zone and should only become active _after_ the file analysis is complete. Step 1 should tell a single, obvious story: pick the right file, analyze it, then verify what was extracted.
 
 ## 2. Deep Analysis of Current Behavior & Issues
 
@@ -50,6 +52,7 @@ We must restructure the page to force a linear data flow: **Upload → Analyze �
 -   **Logical Integrity:** The UI now matches the system's data flow. The File dictates the Metadata, so the File UI comes first.
 -   **Error Prevention:** Hiding the footer navigation prevents the user from accidentally skipping the parsing step.
 -   **Clarity:** Increasing the filename visibility reduces the chance of uploading the wrong document.
+-   **Reduced Cognitive Load:** Separating Step 1 into clearly defined zones (Upload, Verify, Navigate) reduces the sense of “everything at once” and gives users a straightforward mental model for what to do next.
 
 ---
 
@@ -65,3 +68,35 @@ Before generating any code or applying changes based on this report, you are ins
 4.  **Planning Documentation:** Create a UI Refactor Specification. This document must detail the new component hierarchy, the CSS/Tailwind classes for the "Bold File Card," and the state logic for enabling/disabling inputs.
 
 Only after this deep analysis and planning phase is approved should you proceed to code execution.
+
+---
+
+## 6. Implementation Notes & Affected Areas
+
+This layout refactor is mostly a matter of restructuring existing pieces, not inventing new ones. The main work sits in the import-mode Step 1 UI and its supporting state:
+
+-   **Frontend – Step 1 Layout**
+    -   `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+        -   Step selection and headings (`stepIndex`, `steps`, and the "Step X of Y" header).
+        -   Import Mode Step 1 block (`stepIndex === 0 && isImportMode`), which currently renders:
+            -   The `Dropzone` for file upload and the “Selected file” text.
+            -   Format guidance and parsing tips boxes.
+            -   Metadata inputs (Template name, Intended evaluator, Likert scale).
+            -   Column mapping fields.
+            -   The preview trigger button and helper text.
+        -   Auto metadata extraction behavior: effect that calls `onImportMetadata` when `importFile` changes and updates `name`, `intendedEvaluator`, `likertScale`, plus `metadataStatus` and `metadataMessage`.
+        -   Navigation gating logic: `canProceedFromFirstStep` and its use in the footer "Next" button.
+
+-   **Frontend – Shared Components**
+    -   `frontend/src/components/form/Dropzone.tsx`
+        -   Used by Step 1 as the visual and interactive entry point for file selection. May be reused or wrapped to present a more “file card” style once a single file is chosen.
+
+-   **Frontend – API & Defaults**
+    -   `frontend/src/api/evaluations/templates.ts`
+        -   `TemplateImportMetadata` and `TemplateImportPreview` types, which may suggest `suggested_name`, `detected_intended_evaluator`, and `detected_likert_scale`.
+        -   Ensure defaults (e.g., filename-based template names, “Student” evaluator) are applied consistently when the parser provides no explicit metadata.
+
+**Assumptions & Risks to Confirm**
+
+-   Import Mode’s primary goal is file-driven configuration (not manual-only setup). Fully manual creation remains the responsibility of the “Create” mode.
+-   Disabling metadata fields until after analysis is acceptable for all current import use cases. If certain universities expect to pre-fill metadata before uploading, that behavior should be validated and, if necessary, supported via a clearly labeled override rather than the default path.

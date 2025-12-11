@@ -4,7 +4,9 @@
 
 During the review of the import functionality, a proposal was evaluated to remove the "Generate preview" button entirely and trigger the parsing logic immediately upon a file drop (Auto-Parsing). After a deep analysis of the data complexity (PDF/DOCX) and user personas, this report concludes that **Auto-Parsing is detrimental** to the user experience.
 
-**Core Recommendation:** We must **retain the manual button trigger**, but we must rename it to reflect the system's actual behavior.
+This conclusion is based not only on theoretical UX principles, but also on how the current import mode behaves in practice: parsing is heavy, error-prone for malformed inputs, and closely tied to warnings that can be surprising if surfaced prematurely.
+
+**Core Recommendation:** We must **retain the manual button trigger**, but we must rename it to reflect the system's actual behavior and expectations.
 
 ## 2. Deep Analysis of Current Behavior & Issues
 
@@ -41,7 +43,8 @@ We need a label that implies _work_ is being done and that _results_ (warnings/e
 ## 4. Implementation Rationale
 
 -   **Agency:** Non-technical users (Persona 3) often feel anxiety when systems act "magically." Letting them explicitly click a button gives them a sense of control and readiness.
--   **Resource Efficiency:** We ensures backend parsing logic is only executed on files the user is actually committed to testing.
+-   **Resource Efficiency:** We ensure backend parsing logic is only executed on files the user is actually committed to testing.
+-   **Expectation Setting:** Strong, action-oriented labels ("Analyze file") prime users to expect work and possible warnings, which reduces surprise when the system flags ambiguous layouts or partial matches.
 
 ---
 
@@ -57,3 +60,33 @@ Before generating any code or applying changes based on this report, you are ins
 4.  **Planning Documentation:** Create a technical task list. This should include updating the button label strings, verifying the event binding logic, and ensuring the loading states are robust.
 
 Only after this deep analysis and planning phase is approved should you proceed to code execution.
+
+---
+
+## 6. Implementation Notes & Affected Areas
+
+The intent of this report is to shape behavior and language without over-complicating the current implementation. The following areas are especially relevant:
+
+-   **Frontend – Interaction Wiring**
+    -   `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+        -   Step 1 import-mode section (`stepIndex === 0 && isImportMode`), where the file upload, metadata, and preview button are rendered together.
+        -   Button for triggering parsing (`handleGeneratePreview`), currently labeled "Generate preview". This is the primary candidate for renaming to **Analyze file** (or similar).
+        -   Loading / disabled state logic: `isPreviewing`, `isImporting`, and checks for the presence of `importFile` that govern whether the button is clickable.
+        -   Helper text that references the button label (e.g., "Use Generate preview to parse criteria and questions.") should be updated to keep terminology consistent.
+    -   `frontend/src/components/form/Dropzone.tsx`
+        -   Confirm that `onFiles` only selects files and does **not** call any parsing APIs directly. The Dropzone should remain a low-stakes selection mechanism.
+
+-   **Frontend – API Integration**
+    -   `frontend/src/api/evaluations/templates.ts`
+        -   `importTemplatePreview` is the heavy parsing call; ensure it is used only from the explicit trigger path and not accidentally from file-drop handlers.
+
+-   **Behavioral Edge Cases to Check**
+    -   What happens if:
+        -   The user clicks the trigger while a previous request is still in flight?
+        -   The user changes or clears the file after clicking the trigger but before the response returns?
+    -   These should be covered by UI disable states (`isPreviewing`) and clear error messaging if a request fails.
+
+**Assumptions & Risks to Confirm**
+
+-   Import Mode is the primary place where deep parsing is expected; other flows (e.g., “Create” mode) do not depend on this trigger and should not be modified.
+-   Renaming the button to "Analyze file" or "Process template" is acceptable within the broader design system and does not conflict with other terminology used in the app.
