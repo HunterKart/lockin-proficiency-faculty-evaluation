@@ -1,4 +1,4 @@
-import type { DragEvent, JSX } from 'react'
+import type { ChangeEvent, DragEvent, JSX } from 'react'
 import { useCallback, useRef, useState } from 'react'
 
 import { cn } from '@/lib/utils'
@@ -11,6 +11,8 @@ export type DropzoneProps = {
   onFiles: (files: File[]) => void
   label?: string
   description?: string
+  headline?: string
+  formatsHint?: string
 }
 
 export function Dropzone({
@@ -21,6 +23,8 @@ export function Dropzone({
   onFiles,
   label,
   description,
+  headline = 'Drag files here or click to upload',
+  formatsHint = 'PDF, PNG, JPG, JPEG, DOCX',
 }: DropzoneProps): JSX.Element {
   const [isActive, setIsActive] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -63,7 +67,7 @@ export function Dropzone({
     handleFiles(event.dataTransfer.files)
   }
 
-  const handleInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     handleFiles(event.target.files)
     event.target.value = ''
   }
@@ -133,8 +137,8 @@ export function Dropzone({
             </svg>
           </div>
           <div>
-            <p className="text-base font-semibold">Drag files here or click to upload</p>
-            <p className="text-sm text-muted-foreground">PDF, PNG, JPG, JPEG, DOCX</p>
+            <p className="text-base font-semibold">{headline}</p>
+            <p className="text-sm text-muted-foreground">{formatsHint}</p>
           </div>
         </div>
         <input

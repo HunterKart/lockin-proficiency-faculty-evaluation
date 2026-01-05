@@ -17,7 +17,7 @@ Deliver the evaluation lifecycle described in the spec by extending the FastAPI 
   the iteration process.
 -->
 
-**Language/Version**: Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 22.20 (React 19)  
+**Language/Version**: Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.12.0 (React 19)  
 **Primary Dependencies**: FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod  
 **Storage**: MySQL 8 for relational data (templates, criteria, assignments, submissions, flags); Redis for rate limits and RQ jobs; existing object storage for optional attachments  
 **Testing**: Backend `pytest`, `pytest-asyncio`, `httpx.ASGITransport`, `respx`; Frontend `Vitest`, Testing Library, MSW; contract tests via generated OpenAPI schemas  

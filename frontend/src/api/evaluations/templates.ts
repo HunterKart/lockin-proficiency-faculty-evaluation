@@ -85,6 +85,55 @@ export type TemplateUpsertPayload = {
   intent?: 'activate' | 'save_draft'
 }
 
+export type TemplateImportPreview = {
+  criteria: TemplateCriterionInput[]
+  questions: TemplateQuestionInput[]
+  warnings: string[]
+  structural_warnings?: string[]
+  suggested_name?: string | null
+  detected_intended_evaluator?: IntendedEvaluator | null
+  detected_likert_scale?: LikertScale | null
+}
+
+export type TemplateImportPreviewResponse = {
+  data: TemplateImportPreview
+}
+
+export type TemplateImportMetadata = {
+  suggested_name?: string | null
+  detected_intended_evaluator?: IntendedEvaluator | null
+  detected_likert_scale?: LikertScale | null
+  warnings: string[]
+}
+
+export type TemplateImportMetadataResponse = {
+  data: TemplateImportMetadata
+}
+
+export type TemplateImportConfirmPayload = TemplateUpsertPayload & {
+  source?: 'import'
+}
+
+export type TemplateExportFormat = 'csv' | 'xlsx' | 'docx' | 'pdf'
+export type TemplateExampleDownloadResult = {
+  blob: Blob
+  filename: string
+}
+
+export type TemplateBatchArchiveResponse = {
+  archived: number[]
+  failed: { id: number; reason: string }[]
+}
+
+export type TemplateBatchUnarchiveResponse = {
+  unarchived: number[]
+  failed: { id: number; reason: string }[]
+}
+
+export type TemplateBatchArchivePhraseResponse = {
+  phrase: string
+}
+
 export type TemplateStatusFilter = 'all' | TemplateStatus
 
 export type TemplateListParams = {
@@ -141,3 +190,182 @@ export async function archiveTemplate(
 export async function unarchiveTemplate(templateId: number): Promise<void> {
   await apiClient.post(`/api/v1/evaluations/templates/${templateId}/unarchive`)
 }
+
+export async function importTemplatePreview(params: {
+  file: File
+  intended_evaluator: IntendedEvaluator
+  likert_scale: LikertScale
+  column_mapping?: Record<string, string>
+  template_name?: string | null
+}): Promise<TemplateImportPreviewResponse> {
+  const formData = new FormData()
+  formData.append('file', params.file)
+  formData.append('intended_evaluator', params.intended_evaluator)
+  formData.append('likert_scale', params.likert_scale)
+  if (params.column_mapping) {
+    formData.append('column_mapping', JSON.stringify(params.column_mapping))
+  }
+  if (params.template_name) {
+    formData.append('template_name', params.template_name)
+  }
+  const response = await apiClient.post<TemplateImportPreviewResponse>(
+    '/api/v1/evaluations/templates/import/preview',
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    },
+  )
+  return response.data
+}
+
+export async function importTemplateMetadata(params: {
+  file: File
+}): Promise<TemplateImportMetadataResponse> {
+  const formData = new FormData()
+  formData.append('file', params.file)
+  const response = await apiClient.post<TemplateImportMetadataResponse>(
+    '/api/v1/evaluations/templates/import/metadata',
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    },
+  )
+  return response.data
+}
+
+export async function importTemplateConfirm(
+  payload: TemplateImportConfirmPayload,
+): Promise<TemplateDetail> {
+  const response = await apiClient.post<TemplateDetail>(
+    '/api/v1/evaluations/templates/import/confirm',
+    {
+      ...payload,
+      source: 'import',
+    },
+  )
+  return response.data
+}
+
+function resolveFilename(disposition: string | undefined, fallback: string): string {
+  if (!disposition) return fallback
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  return match?.[1] ?? fallback
+}
+
+export async function downloadTemplateExample(
+  fmt: TemplateExportFormat = 'xlsx',
+): Promise<TemplateExampleDownloadResult> {
+  const response = await apiClient.get(`/api/v1/evaluations/templates/import/example`, {
+    params: { fmt },
+    responseType: 'blob',
+  })
+  const fallback = `evaluation-template-example.${fmt}`
+  const filename = resolveFilename(response.headers['content-disposition'], fallback)
+  return { blob: response.data, filename }
+}
+
+export async function fetchTemplateExamplePreview(): Promise<TemplateImportPreview> {
+  const response = await apiClient.get<TemplateImportPreviewResponse>(
+    '/api/v1/evaluations/templates/import/example/preview',
+  )
+  return response.data.data
+}
+
+export async function exportTemplatesBatch(params: {
+  template_ids: number[]
+  format: TemplateExportFormat
+}): Promise<TemplateExampleDownloadResult> {
+  const response = await apiClient.post('/api/v1/evaluations/templates/export/batch', params, {
+    responseType: 'blob',
+  })
+  const fallback = 'evaluation-templates.zip'
+  const filename = resolveFilename(response.headers['content-disposition'], fallback)
+  return { blob: response.data, filename }
+}
+
+export async function archiveTemplatesBatch(params: {
+  template_ids: number[]
+  confirmation_phrase: string
+}): Promise<TemplateBatchArchiveResponse> {
+  const response = await apiClient.post<TemplateBatchArchiveResponse>(
+    '/api/v1/evaluations/templates/archive/batch',
+    params,
+  )
+  return response.data
+}
+
+export async function fetchBatchArchivePhrase(templateIds: number[]): Promise<string> {
+  const response = await apiClient.post<TemplateBatchArchivePhraseResponse>(
+    '/api/v1/evaluations/templates/archive/batch/phrase',
+    { template_ids: templateIds },
+  )
+  return response.data.phrase
+}
+
+export async function unarchiveTemplatesBatch(params: {
+  template_ids: number[]
+}): Promise<TemplateBatchUnarchiveResponse> {
+  const response = await apiClient.post<TemplateBatchUnarchiveResponse>(
+    '/api/v1/evaluations/templates/unarchive/batch',
+    params,
+  )
+  return response.data
+}
+
+function sanitizeFilenameComponent(value?: string | null): string | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const sanitized = trimmed.replace(/[^A-Za-z0-9\s-_]+/g, '')
+  const collapsed = sanitized.replace(/\s+/g, '-').replace(/-+/g, '-')
+  const normalized = collapsed.replace(/^-|-$/g, '')
+  return normalized ? normalized.slice(0, 60) : null
+}
+
+function buildTemplateExportFilename({
+  name,
+  code,
+  fmt = 'xlsx',
+}: {
+  name?: string | null
+  code?: string | null
+  fmt?: TemplateExportFormat
+}) {
+  const sanitizedName = sanitizeFilenameComponent(name) ?? 'evaluation-template'
+  const sanitizedCode = sanitizeFilenameComponent(code) ?? ''
+  const base =
+    sanitizedCode && !sanitizedName.includes(sanitizedCode)
+      ? `${sanitizedName}-${sanitizedCode}`
+      : sanitizedName
+  // Guard against overly long filenames once the extension is added.
+  const extension = fmt || 'xlsx'
+  const maxBaseLength = Math.max(10, 80 - (extension.length + 1))
+  const truncatedBase = base.slice(0, maxBaseLength).replace(/-+$/g, '')
+  return `${truncatedBase}.${extension}`
+}
+
+export async function exportTemplate({
+  templateId,
+  fmt = 'xlsx',
+  templateName,
+  templateCode,
+}: {
+  templateId: number
+  fmt?: TemplateExportFormat
+  templateName?: string
+  templateCode?: string
+}): Promise<{ blob: Blob; filename: string }> {
+  const response = await apiClient.get(`/api/v1/evaluations/templates/${templateId}/export`, {
+    params: { fmt },
+    responseType: 'blob',
+  })
+  const fallback = buildTemplateExportFilename({
+    name: templateName,
+    code: templateCode,
+    fmt,
+  })
+  const filename = resolveFilename(response.headers['content-disposition'], fallback)
+  return { blob: response.data, filename }
+}
+
+export { buildTemplateExportFilename }

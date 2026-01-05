@@ -24,7 +24,7 @@ Repository: /home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluati
 ## Tech Stack
 
 -   Backend: Python 3.12.10, FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic, Redis, RQ, fastapi-users 14.0.1, Pydantic v2
--   Frontend: Node 22.20+, React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod
+-   Frontend: Node 24.11.1+, React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod
 
 ## Progress Log — 2025-10-28
 

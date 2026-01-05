@@ -35,7 +35,7 @@ description: Applies general coding rules across all file types to maintain qual
   - Backend: pytest with async patterns and httpx; Frontend: Vitest + Testing Library.
   - Avoid network and external services in unit tests; mock them.
 - Configuration & dependencies
-  - Respect toolchain versions (Python 3.12, Node >= 22.20). Use `Makefile` tasks for setup and checks.
+  - Respect toolchain versions (Python 3.12, Node >= 24.12.0). Use `Makefile` tasks for setup and checks.
   - Pin and sync backend deps via `backend/requirements-*.txt`; manage frontend deps via `npm ci`.
 - UX & accessibility
   - Favor clarity and consistency in UI; follow `helpful-standards/ui-ux-principles.md`.

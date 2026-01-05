@@ -1,4 +1,4 @@
-FROM node:22.20.0 AS build
+FROM node:24.12.0 AS build
 WORKDIR /app
 ARG VITE_API_BASE_URL
 ARG VITE_APP_NAME

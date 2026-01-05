@@ -20,6 +20,7 @@ from app.schemas.evaluations.assignments import (
     PeriodSummarySnapshot,
     PeriodTemplateAssignmentRead,
     PeriodUpdateRequest,
+    PeriodWindowMeta,
     TemplateUsage,
     TemplateUsagePeriod,
 )
@@ -27,6 +28,7 @@ from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
 from app.services.evaluations import AssignmentsService, build_evaluation_services
 from app.services.evaluations.assignments import (
+    PeriodError,
     PeriodNotFoundError,
     PeriodOverlapError,
     PeriodStateError,
@@ -159,6 +161,23 @@ def _to_usage_response(result: TemplateUsageResult) -> TemplateUsage:
     )
 
 
+@periods_router.get('/meta', response_model=PeriodWindowMeta)
+async def get_period_meta(
+    request: Request,
+    user: SessionUser,
+    service: AssignmentsService = Depends(get_assignments_service),  # noqa: B008
+) -> PeriodWindowMeta | Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+
+    return PeriodWindowMeta(
+        min_window_days=service.settings.evaluation_min_window_days,
+        max_window_days=service.settings.evaluation_max_window_days,
+        max_start_lead_days=service.settings.evaluation_max_start_lead_days,
+    )
+
+
 @periods_router.get('', response_model=PeriodPage)
 async def list_periods(
     request: Request,
@@ -246,6 +265,13 @@ async def create_period(
             message=str(exc),
             request_id=getattr(request.state, 'request_id', None),
         )
+    except PeriodError as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='PERIOD_CONFIGURATION_INVALID',
+            message=str(exc),
+            request_id=getattr(request.state, 'request_id', None),
+        )
 
     return _to_period_read(period)
 
@@ -329,6 +355,13 @@ async def update_period(
         return error_response(
             status_code=status.HTTP_400_BAD_REQUEST,
             code='TEMPLATE_ASSIGNMENT_INVALID',
+            message=str(exc),
+            request_id=getattr(request.state, 'request_id', None),
+        )
+    except PeriodError as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='PERIOD_CONFIGURATION_INVALID',
             message=str(exc),
             request_id=getattr(request.state, 'request_id', None),
         )

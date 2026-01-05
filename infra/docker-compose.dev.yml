@@ -1,118 +1,134 @@
 services:
-  db:
-    build:
-      context: ./db
-    command: ["mysqld", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--default-time-zone=+08:00"]
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-proficiency_database}
-      MYSQL_USER: ${MYSQL_USER:-proficiency}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-proficiency}
-      TZ: Asia/Manila
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "${MYSQL_USER:-proficiency}", "--password=${MYSQL_PASSWORD:-proficiency}"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-    ports:
-      - '3306:3306'
-    volumes:
-      - mysql_data:/var/lib/mysql
+    db:
+        build:
+            context: ./db
+        command:
+            [
+                "mysqld",
+                "--character-set-server=utf8mb4",
+                "--collation-server=utf8mb4_unicode_ci",
+                "--default-time-zone=+08:00",
+            ]
+        environment:
+            MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+            MYSQL_DATABASE: ${MYSQL_DATABASE:-proficiency_database}
+            MYSQL_USER: ${MYSQL_USER:-proficiency}
+            MYSQL_PASSWORD: ${MYSQL_PASSWORD:-proficiency}
+            TZ: Asia/Manila
+        healthcheck:
+            test:
+                [
+                    "CMD",
+                    "mysqladmin",
+                    "ping",
+                    "-h",
+                    "127.0.0.1",
+                    "-u",
+                    "${MYSQL_USER:-proficiency}",
+                    "--password=${MYSQL_PASSWORD:-proficiency}",
+                ]
+            interval: 10s
+            timeout: 5s
+            retries: 10
+        ports:
+            - "3306:3306"
+        volumes:
+            - mysql_data:/var/lib/mysql
 
-  redis:
-    image: redis:7.4.2
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-change-me}
-    env_file:
-      - ./.env
-    command: >-
-      sh -c "redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}"
-    ports:
-      - '6379:6379'
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "$$REDIS_PASSWORD", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
-    restart: unless-stopped
-    volumes:
-      - redis_data:/data
+    redis:
+        image: redis:7.4.2
+        environment:
+            REDIS_PASSWORD: ${REDIS_PASSWORD:-change-me}
+        env_file:
+            - ./.env
+        command: >-
+            sh -c "redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}"
+        ports:
+            - "6379:6379"
+        healthcheck:
+            test: ["CMD", "redis-cli", "-a", "$$REDIS_PASSWORD", "ping"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+            start_period: 5s
+        restart: unless-stopped
+        volumes:
+            - redis_data:/data
 
-  worker:
-    build:
-      context: ../backend
-      dockerfile: Dockerfile
-      network: host
-      args:
-        REQUIREMENTS_FILE: requirements-docker-dev.txt
-    working_dir: /app
-    env_file:
-      - ./.env
-      - ../backend/.env
-      - ../backend/.env.docker
-    environment:
-      REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
-      TZ: Asia/Manila
-    restart: unless-stopped
-    command: >-
-      bash -lc ". /opt/venv/bin/activate &&
-      exec rq worker default"
-    volumes:
-      - ../backend:/app
-    depends_on:
-      redis:
-        condition: service_healthy
+    worker:
+        build:
+            context: ../backend
+            dockerfile: Dockerfile
+            network: host
+            args:
+                REQUIREMENTS_FILE: requirements-docker-dev.txt
+        working_dir: /app
+        env_file:
+            - ./.env
+            - ../backend/.env
+            - ../backend/.env.docker
+        environment:
+            REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
+            TZ: Asia/Manila
+        restart: unless-stopped
+        command: >-
+            bash -lc ". /opt/venv/bin/activate &&
+            exec rq worker default"
+        volumes:
+            - ../backend:/app
+        depends_on:
+            redis:
+                condition: service_healthy
 
-  backend:
-    build:
-      context: ../backend
-      dockerfile: Dockerfile
-      network: host
-      args:
-        REQUIREMENTS_FILE: requirements-docker-dev.txt
-    working_dir: /app
-    env_file:
-      - ./.env
-      - ../backend/.env
-      - ../backend/.env.docker
-    environment:
-      REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
-      TZ: Asia/Manila
-      GEO_DATA_DIR: /app/geo_data
-      GEO_SQL_DIR: /app/geo_sql
-    command: >-
-      bash -lc ". /opt/venv/bin/activate &&
-      exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
-    volumes:
-      - ../backend:/app
-    ports:
-      - '8000:8000'
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    backend:
+        build:
+            context: ../backend
+            dockerfile: Dockerfile
+            network: host
+            args:
+                REQUIREMENTS_FILE: requirements-docker-dev.txt
+        working_dir: /app
+        env_file:
+            - ./.env
+            - ../backend/.env
+            - ../backend/.env.docker
+        environment:
+            REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
+            TZ: Asia/Manila
+            GEO_DATA_DIR: /app/geo_data
+            GEO_SQL_DIR: /app/geo_sql
+        command: >-
+            bash -lc ". /opt/venv/bin/activate &&
+            exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+        volumes:
+            - ../backend:/app
+        ports:
+            - "8000:8000"
+        depends_on:
+            db:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
 
-  frontend:
-    image: node:22.20.0
-    working_dir: /app
-    user: '${UID:-1000}:${GID:-1000}'
-    env_file:
-      - ../frontend/.env
-      - ../frontend/.env.docker
-    command: >-
-      sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 5173"
-    environment:
-      CHOKIDAR_USEPOLLING: 'true'
-    volumes:
-      - ../frontend:/app
-    ports:
-      - '5173:5173'
-    depends_on:
-      backend:
-        condition: service_started
+    frontend:
+        image: node:24.12.0
+        working_dir: /app
+        user: "${UID:-1000}:${GID:-1000}"
+        env_file:
+            - ../frontend/.env
+            - ../frontend/.env.docker
+        command: >-
+            sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 5173"
+        environment:
+            CHOKIDAR_USEPOLLING: "true"
+        volumes:
+            - ../frontend:/app
+        ports:
+            - "5173:5173"
+        depends_on:
+            backend:
+                condition: service_started
 
 volumes:
-  mysql_data:
-  redis_data:
+    mysql_data:
+    redis_data:

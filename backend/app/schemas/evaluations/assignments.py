@@ -96,6 +96,12 @@ class PeriodPage(BaseModel):
     pagination: PaginationMeta
 
 
+class PeriodWindowMeta(BaseModel):
+    min_window_days: int
+    max_window_days: int
+    max_start_lead_days: int
+
+
 class TemplateUsagePeriod(BaseModel):
     period_id: int
     term_label: str

@@ -11,7 +11,7 @@ End-to-end access control for Proficiency: tenant-aware authentication with emai
 
 ## Technical Context
 
-**Language/Version**: Python 3.12.10 (backend), Node 22.20+ (frontend)  
+**Language/Version**: Python 3.12.10 (backend), Node 24.12.0+ (frontend)  
 **Primary Dependencies**: FastAPI, SQLAlchemy[asyncio], Alembic, MySQL 8, Redis, RQ, FastAPI Users 14.0.1 (+ fastapi-users-db-sqlalchemy 7.0.0), email-validator 2.2.0, fastapi-mail 1.5.2  
 **Storage**: MySQL (identities, roles, durable verification tokens, audit logs), Redis (sessions mapping per user, throttling state)  
 **Testing**: Backend pytest + pytest-asyncio + httpx.ASGITransport + respx; Frontend Vitest + Testing Library + MSW  

@@ -21,7 +21,7 @@ Across all operating systems, you’ll need:
 
 - **Git** – for cloning and updating the repository.
 - **Python 3.12.10** – for the backend (via `pyenv` or a system installer).
-- **Node.js 22.20.0** – for the frontend (via `nvm` or a system installer).
+- **Node.js 24.12.0** – for the frontend (via `nvm` or a system installer).
 - **Docker Desktop** – to run MySQL, Redis, backend, frontend, and worker in containers.
 - **A POSIX shell + `make`** – to run the `Makefile` commands.
 
@@ -181,7 +181,7 @@ We’ll use `pyenv` to install and manage Python versions.
    ```
    - It should print `Python 3.12.10`.
 
-### 3.5 Install `nvm` and Node.js 22.20.0 in Ubuntu
+### 3.5 Install `nvm` and Node.js 24.12.0 in Ubuntu
 
 We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
 
@@ -198,10 +198,10 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
      exec "$SHELL"
      ```
 
-3. **Install Node 22.20.0**
+3. **Install Node 24.12.0**
    ```bash
-   nvm install 22.20.0
-   nvm use 22.20.0
+   nvm install 24.12.0
+   nvm use 24.12.0
    ```
 
 4. **Verify Node and npm**
@@ -209,7 +209,7 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
    node -v
    npm -v
    ```
-   - `node -v` should show `v22.20.0`.
+   - `node -v` should show `v24.12.0`.
 
 ### 3.6 Clone and Set Up the Project in Ubuntu
 
@@ -282,7 +282,7 @@ Running the backend Python toolchain **directly** on Windows (outside of Docker)
    ```
    - Both commands should print version information.
 
-### 4.3 Install Node.js 22.20.0 via nvm‑windows
+### 4.3 Install Node.js 24.12.0 via nvm‑windows
 
 1. Go to the nvm‑windows releases page: <https://github.com/coreybutler/nvm-windows/releases>.
 2. Download the latest `nvm-setup.exe` installer.
@@ -290,8 +290,8 @@ Running the backend Python toolchain **directly** on Windows (outside of Docker)
 
 4. Open a **new** PowerShell window and run:
    ```powershell
-   nvm install 22.20.0
-   nvm use 22.20.0
+   nvm install 24.12.0
+   nvm use 24.12.0
    ```
 
 5. Verify:
@@ -299,7 +299,7 @@ Running the backend Python toolchain **directly** on Windows (outside of Docker)
    node -v
    npm -v
    ```
-   - `node -v` should show `v22.20.0`.
+   - `node -v` should show `v24.12.0`.
 
 ### 4.4 (Optional) Install Python 3.12.10 on Windows
 
@@ -445,7 +445,7 @@ This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re co
    ```
    - It should show `Python 3.12.10`.
 
-### 5.5 Install `nvm` and Node.js 22.20.0
+### 5.5 Install `nvm` and Node.js 24.12.0
 
 You can install `nvm` via Homebrew or via the official script. Here we’ll use Homebrew.
 
@@ -468,10 +468,10 @@ You can install `nvm` via Homebrew or via the official script. Here we’ll use 
    exec "$SHELL"
    ```
 
-4. Install Node 22.20.0:
+4. Install Node 24.12.0:
    ```bash
-   nvm install 22.20.0
-   nvm use 22.20.0
+   nvm install 24.12.0
+   nvm use 24.12.0
    ```
 
 5. Verify:

@@ -4,6 +4,11 @@ This file provides concise, project-specific guidance for AI Agentic Coding Tool
 
 Key references in this repo:
 
+-   Governance & high-level docs:
+    -   `.specify/memory/constitution.md` — project constitution (authoritative principles, stack, and workflow).
+    -   `README.md` — main architecture, domain overview, and feature behavior.
+    -   `DEVELOPER-SETUP.md` — end-to-end environment setup guide (Windows, macOS, WSL2).
+    -   `GEMINI.md` — context file for the Gemini CLI that summarizes this AGENTS.md, the constitution, README, and helpful-standards; treat the constitution + AGENTS.md as the primary sources of truth.
 -   Helpful standards (authoritative):
     -   `helpful-standards/general-coding-rules.md`
     -   `helpful-standards/development-guidelines.md`
@@ -42,12 +47,17 @@ Notes:
 -   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
 -   Graph check: `make alembic-check`
 -   DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
+-   Geo helpers: `make geo-import` (print import commands for geo reference SQL dumps), `make geo-verify` (sanity-check geo reference tables via the configured database URL)
 
 ## Tech Stack Snapshot (align work to these)
 
--   Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic (PyMySQL for migrations), Redis, RQ, slowapi, fastapi-users, fastapi-mail, Pydantic v2, pydantic-settings; AI/ML (transformers, sentence-transformers, onnxruntime, keybert, torch). See `backend/requirements-dev.txt` and `backend/requirements-prod.in`.
+-   Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic (PyMySQL for migrations), Redis, RQ (for long-running jobs), slowapi, fastapi-users, fastapi-mail, Pydantic v2, pydantic-settings; AI/ML (transformers, sentence-transformers, onnxruntime, keybert, torch). See `backend/requirements-dev.txt` and `backend/requirements-prod.in`.
 -   Frontend: React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, Axios, Zod, TanStack Router/Query, ECharts & echarts-wordcloud. See `frontend/package.json`.
 -   Infra: Docker Compose, Nginx (frontend runtime), Caddy (reverse proxy), custom MySQL image with timezone tables.
+-   Notes: treat this section as a quick snapshot. The authoritative versions live in:
+    -   Backend: `backend/requirements-prod.in`, `backend/requirements.txt`, and `backend/requirements-dev.txt`.
+    -   Frontend: `frontend/package.json` and `frontend/package-lock.json`.
+    -   CI runtimes: `.github/workflows/ci.yml` (Python, Node, MySQL versions).
 
 ## Do / Don’t (High‑Value Rules)
 
@@ -63,10 +73,11 @@ Do
 -   Use TanStack Query for data fetching/caching and Router for navigation.
 -   Write tests for new code and fixes (pytest on backend; Vitest + Testing Library + MSW on frontend).
 -   Keep placeholder text subtle by applying the muted foreground token defined in `frontend/src/styles/globals.css` (e.g., `placeholder:text-muted-foreground`).
--   Generate and normalize timestamps through `app.core.timezone` so all persisted values follow Philippine Standard Time (Asia/Manila, UTC+08:00); avoid naive datetimes or ad-hoc `datetime.now()` calls.
--   SQLAlchemy engines automatically issue `SET time_zone = '+08:00'` for MySQL connections—do not remove this hook, and prefer `DATETIME(timezone=True)` over `TIMESTAMP` unless a feature demands automatic UTC conversion.
+-   Generate and normalize timestamps through `app.core.timezone` (`now()`, `now_utc()`, and `ensure_timezone()`) so all persisted values follow Philippine Standard Time (Asia/Manila, UTC+08:00); avoid naive datetimes or ad-hoc `datetime.now()` calls in application code.
+-   SQLAlchemy engines automatically issue `SET time_zone = '+08:00'` for MySQL connections via `backend/app/db/session.py`—do not remove or bypass this hook, and prefer `DateTime(timezone=True)` over `TIMESTAMP` unless a feature demands automatic UTC conversion.
 -   When introducing animations or transitions, follow `helpful-standards/ui-ux-principles.md`: limit them to the required elements/properties, respect `prefers-reduced-motion`, and avoid patterns that trigger layout thrash or jank.
--   When touching authentication flows, always clear the `["auth","session"]` query via `clearAuthSessionCache` (login/PIN) or `resetAuthEnvironment` (logout) and refetch `sessionQueryOptions()` before navigating so role redirects reflect the latest session.
+-   When touching authentication flows, use the existing helpers: `clearAuthSessionCache` and `resetAuthEnvironment` from `frontend/src/lib/auth-cache.ts` and `sessionQueryOptions`/`ensureSession` from `frontend/src/api/auth.ts`. Always clear the `["auth","session"]` query via `clearAuthSessionCache` (login/PIN) or `resetAuthEnvironment` (logout/destructive changes) and then refetch `sessionQueryOptions()` before navigating so role redirects reflect the latest `/api/v1/auth/session` state; do not bypass these helpers or hand-roll auth cache invalidation.
+-   For new long-running or heavy jobs (e.g., large AI/ML analysis, bulk imports), prefer enqueuing work to RQ (served by the `worker` service in infra compose files) over in-process FastAPI background tasks; keep job payloads small and serializable.
 
 Don’t
 
@@ -78,9 +89,9 @@ Don’t
 
 ## Testing Expectations (Concise)
 
--   Backend: pytest + pytest‑asyncio; exercise routes with `httpx.ASGITransport`; mock external HTTP with `respx`; prefer isolated test DB and mock Redis/RQ when unit testing.
--   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components.
--   Keep tests deterministic and fast. Add regression tests for bugs. Run `make ci` before pushing.
+-   Backend: pytest + pytest‑asyncio; exercise routes with `httpx.ASGITransport`; mock external HTTP with `respx`; prefer isolated test DB and mock Redis/RQ when unit testing. CI runs Alembic migrations against MySQL before tests, so schemas must stay in sync with migrations.
+-   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components. Shared polyfills and theme cleanup live in `frontend/src/test/setup.ts`; avoid reimplementing them in individual tests. MSW is configured with `onUnhandledRequest: 'error'` so tests must register handlers for every network call they trigger.
+-   Keep tests deterministic and fast. Add regression tests for bugs. Run `make ci` before pushing; this is the required gate (formatting, linting, type-checking, backend pytest, frontend Vitest, Alembic head check). Browser/E2E tests (e.g., Playwright) are optional.
 
 ## UX Expectations (Concise)
 
@@ -97,6 +108,11 @@ Don’t
 -   Enforce rate limiting (`slowapi`) on public endpoints.
 -   Use parameterized DB access via SQLAlchemy; avoid raw SQL strings.
 -   Keep logging simple: log errors with a `requestId`; do not log secrets or PII. No complex tracing required.
+
+## CI & Infra Overview
+
+-   The main CI pipeline is defined in `.github/workflows/ci.yml` and mirrors `make ci` plus Alembic migrations against a temporary MySQL instance. Align local checks with CI when changing tooling or versions.
+-   Deployment, VPS hardening, and staging/production stack details are documented alongside the infra configuration under `infra/` and related deployment docs; consult those when working on deployments. AGENTS focuses on development-time behavior and workflow.
 
 ## Repository Awareness
 
@@ -116,10 +132,11 @@ Don’t
 -   **User profile reads**: `/api/v1/auth/me` and `/api/v1/users/me` may return `email: null` for accounts enrolled via username-only flows. Keep read models and frontend consumers resilient to missing email addresses; only creation/update flows should enforce a required email when business rules demand it.
 -   **Email verification**: `/api/v1/users/me/email/change-confirm` promotes `status` from `unverified`→`active` once the new email is confirmed. Locked/inactive users remain in their existing state.
 -   **Alembic migrations**: Treat migrations as append-only history. Do not edit or rename existing revisions, and ensure every `down_revision` matches an actual revision id on disk. When seeding data inside a migration, embed deterministic payloads (no imports from app modules) and guard for idempotency. Run `make alembic-check` (single-head guard) before pushing new revisions.
+    -   `make fmt` uses Ruff format on the backend and Prettier on the frontend to apply formatting in write mode; `make fmt-check` performs the equivalent checks without modifying files.
 
 ### Frontend Tests & Logging
 
--   Use the headless logger in `frontend/src/lib/logger.ts` for all runtime logging; it automatically no-ops when `import.meta.env.TEST` is true so Vitest output stays clean. Avoid calling `console.*` directly in components, hooks, or API utilities.
+-   Use the headless logger in `frontend/src/lib/logger.ts` for all runtime logging; it automatically no-ops when `import.meta.env.TEST` is true so Vitest output stays clean. Do not call `console.*` directly in components, hooks, or API utilities.
 -   In tests, derive HTTP handler URLs from `getTestApiBase()` in `frontend/src/test/api.ts` instead of hardcoding `http://localhost:8000`. This keeps MSW handlers aligned with `apiClient` baseURL and environment overrides.
 -   MSW is configured with `onUnhandledRequest: 'error'`; add explicit handlers (or mocks) for every network call a test triggers so regressions surface immediately.
 -   Theme transition helpers add temporary DOM attributes—tests don’t need custom cleanup beyond what `frontend/src/test/setup.ts` already handles. If you manipulate theme state manually, clear `document.documentElement.dataset.themeSwitching` and remove overlay styling before assertions.
@@ -147,16 +164,14 @@ Don’t
 -   Ask for clarification via plan updates and keep changes small, reviewed, and tested.
 
 ## Recent Changes
-- 006-faculty-evaluation-flow: Added Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 22.20 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod
 
--   005-super-admin-university-registration: Added Backend Python 3.12.10 (async FastAPI); Frontend TypeScript (React 19) under Node 22.20+. + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, fastapi-users, Pydantic v2, fastapi-mail; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router & Query, Axios, Zod, React Hook Form, date-fns.
+-   006-faculty-evaluation-flow: Added Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.12.0 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod
 
--   004-auth-shell-foundation: Added Backend: Python 3.12.10; Frontend: Node 22.20+ with TypeScript (React 19) + Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic, Redis, RQ, slowapi, fastapi-users 14.0.1, Pydantic v2, fastapi-mail, email-validator; Frontend: React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod
+-   005-super-admin-university-registration: Added Backend Python 3.12.10 (async FastAPI); Frontend TypeScript (React 19) under Node 24.12.0+. + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, fastapi-users, Pydantic v2, fastapi-mail; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router & Query, Axios, Zod, React Hook Form, date-fns.
 
+-   004-auth-shell-foundation: Added Backend: Python 3.12.10; Frontend: Node 24.12.0+ with TypeScript (React 19) + Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic, Redis, RQ, slowapi, fastapi-users 14.0.1, Pydantic v2, fastapi-mail, email-validator; Frontend: React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router/Query, Axios, Zod
 
 ## Active Technologies
-- Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 22.20 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod (006-faculty-evaluation-flow)
-- MySQL 8 for relational data (templates, criteria, assignments, submissions, flags); Redis for rate limits and RQ jobs; existing object storage for optional attachments (006-faculty-evaluation-flow)
 
-
-## Fine-Tuning Notes
+-   Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.12.0 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod (006-faculty-evaluation-flow)
+-   MySQL 8 for relational data (templates, criteria, assignments, submissions, flags); Redis for rate limits and RQ jobs. Registration uploads and similar attachments currently persist under backend static uploads (configurable via the `REGISTRATION_UPLOAD_DIR` environment variable); production deployments may front this with external object storage managed at the infrastructure level.

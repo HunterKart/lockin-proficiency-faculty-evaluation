@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import io
 import math
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import selectinload
@@ -24,9 +26,16 @@ from app.models.evaluations import (
 from app.schemas.evaluations.templates import (
     TemplateArchiveRequest,
     TemplateCreateRequest,
+    TemplatesBatchActionFailure,
+    TemplatesBatchArchiveRequest,
+    TemplatesBatchArchiveResponse,
+    TemplatesBatchExportRequest,
+    TemplatesBatchUnarchiveRequest,
+    TemplatesBatchUnarchiveResponse,
     TemplateUpdateRequest,
 )
 from app.services.evaluations.base import BaseEvaluationService
+from app.services.evaluations.template_exporter import ExportResult, TemplateExporter
 
 ARCHIVE_CONFIRMATION_SUFFIX = 'ARCHIVE TEMPLATE'
 SOFT_DELETE_DAYS = 30
@@ -35,6 +44,7 @@ WEIGHT_TOLERANCE = Decimal('0.01')
 MAX_OPEN_ENDED = 3
 MIN_LIKERT_PER_CRITERION = 3
 MAX_LIKERT_PER_CRITERION = 20
+BATCH_LIMIT = 50
 
 
 class TemplateError(Exception):
@@ -342,6 +352,160 @@ class TemplatesService(BaseEvaluationService):
         self.session.add(template)
         await self.session.commit()
 
+    async def export_templates_batch(
+        self,
+        *,
+        university_id: int,
+        payload: TemplatesBatchExportRequest,
+        exporter: TemplateExporter,
+    ) -> ExportResult:
+        self._validate_batch_ids(payload.template_ids)
+        if len(payload.template_ids) > BATCH_LIMIT:
+            raise TemplateValidationError(
+                f'Cannot export more than {BATCH_LIMIT} templates at once.'
+            )
+
+        query = (
+            select(EvaluationTemplate)
+            .options(
+                selectinload(EvaluationTemplate.criteria),
+                selectinload(EvaluationTemplate.questions),
+            )
+            .where(
+                EvaluationTemplate.university_id == university_id,
+                EvaluationTemplate.id.in_(payload.template_ids),
+            )
+        )
+        result = await self.session.execute(query)
+        templates = result.scalars().all()
+        found_ids = {template.id for template in templates}
+        missing = set(payload.template_ids) - found_ids
+        if missing:
+            raise TemplateNotFoundError
+
+        buffer = io.BytesIO()
+        names: list[str] = []
+        with ZipFile(buffer, mode='w', compression=ZIP_DEFLATED) as archive:
+            for template in templates:
+                export = exporter.export_template(template, fmt=payload.format)
+                archive.writestr(export.filename, export.payload)
+                names.append(export.filename.rsplit('.', 1)[0])
+
+        archive_name = self._build_archive_name(names)
+        return ExportResult(
+            filename=archive_name,
+            content_type='application/zip',
+            payload=buffer.getvalue(),
+        )
+
+    async def archive_templates_batch(
+        self,
+        *,
+        university_id: int,
+        user_id: int,
+        payload: TemplatesBatchArchiveRequest,
+    ) -> TemplatesBatchArchiveResponse:
+        expected_phrase = self.build_batch_archive_phrase(payload.template_ids)
+        if payload.confirmation_phrase.strip() != expected_phrase:
+            raise TemplateArchiveConfirmationError(expected_phrase)
+
+        stmt = (
+            select(EvaluationTemplate)
+            .where(
+                EvaluationTemplate.university_id == university_id,
+                EvaluationTemplate.id.in_(payload.template_ids),
+            )
+            .with_for_update()
+        )
+        rows = await self.session.execute(stmt)
+        templates = rows.scalars().all()
+
+        archived: list[int] = []
+        failed: list[dict[str, str | int]] = []
+        found_ids = {template.id for template in templates}
+        missing = set(payload.template_ids) - found_ids
+        for missing_id in missing:
+            failed.append({'id': missing_id, 'reason': 'Template not found.'})
+
+        for template in templates:
+            if template.status == TemplateStatus.ASSIGNED:
+                failed.append(
+                    {'id': template.id, 'reason': 'Assigned templates cannot be archived.'}
+                )
+                continue
+            if template.status == TemplateStatus.ARCHIVED:
+                archived.append(template.id)
+                continue
+            template.status = TemplateStatus.ARCHIVED
+            template.soft_delete_expires_at = now() + timedelta(days=SOFT_DELETE_DAYS)
+            template.locked_at = None
+            template.updated_by = user_id
+            archived.append(template.id)
+
+        self.session.add_all(templates)
+        await self.session.commit()
+        return TemplatesBatchArchiveResponse(archived=archived, failed=failed)
+
+    async def unarchive_templates_batch(
+        self,
+        *,
+        university_id: int,
+        user_id: int,
+        payload: TemplatesBatchUnarchiveRequest,
+    ) -> TemplatesBatchUnarchiveResponse:
+        self._validate_batch_ids(payload.template_ids)
+        if len(payload.template_ids) > BATCH_LIMIT:
+            raise TemplateValidationError(
+                f'Cannot unarchive more than {BATCH_LIMIT} templates at once.'
+            )
+        stmt = (
+            select(EvaluationTemplate)
+            .where(
+                EvaluationTemplate.university_id == university_id,
+                EvaluationTemplate.id.in_(payload.template_ids),
+            )
+            .with_for_update()
+        )
+        rows = await self.session.execute(stmt)
+        templates = rows.scalars().all()
+
+        unarchived: list[int] = []
+        failed: list[TemplatesBatchActionFailure] = []
+        found_ids = {template.id for template in templates}
+        missing = set(payload.template_ids) - found_ids
+        for missing_id in missing:
+            failed.append(TemplatesBatchActionFailure(id=missing_id, reason='Template not found.'))
+
+        for template in templates:
+            if template.status != TemplateStatus.ARCHIVED:
+                failed.append(
+                    TemplatesBatchActionFailure(id=template.id, reason='Template is not archived.')
+                )
+                continue
+            if template.soft_delete_expires_at is None:
+                failed.append(
+                    TemplatesBatchActionFailure(
+                        id=template.id, reason='This template can no longer be unarchived.'
+                    )
+                )
+                continue
+            expires_at = ensure_timezone(template.soft_delete_expires_at)
+            if expires_at < now():
+                failed.append(
+                    TemplatesBatchActionFailure(
+                        id=template.id, reason='This template can no longer be unarchived.'
+                    )
+                )
+                continue
+            template.status = TemplateStatus.DRAFT
+            template.soft_delete_expires_at = None
+            template.updated_by = user_id
+            unarchived.append(template.id)
+
+        self.session.add_all(templates)
+        await self.session.commit()
+        return TemplatesBatchUnarchiveResponse(unarchived=unarchived, failed=failed)
+
     async def _get_template_for_update(
         self,
         university_id: int,
@@ -533,3 +697,80 @@ class TemplatesService(BaseEvaluationService):
         blockers = self._build_activation_blockers(counts, lookup)
         template.activation_blockers = blockers
         template.activation_ready = len(blockers) == 0
+
+    def _validate_batch_ids(self, template_ids: list[int]) -> None:
+        if not template_ids:
+            raise TemplateValidationError('At least one template id is required.')
+        if any(template_id <= 0 for template_id in template_ids):
+            raise TemplateValidationError('Template ids must be positive integers.')
+
+    def _build_batch_phrase(self, count: int) -> str:
+        words = self._count_to_words(count)
+        return f'Archive-Confirm-{words}-Templates'
+
+    def build_batch_archive_phrase(self, template_ids: list[int]) -> str:
+        self._validate_batch_ids(template_ids)
+        count = len(template_ids)
+        if count > BATCH_LIMIT:
+            raise TemplateValidationError(
+                f'Cannot archive more than {BATCH_LIMIT} templates at once.'
+            )
+        return self._build_batch_phrase(count)
+
+    def _build_archive_name(self, names: list[str]) -> str:
+        base = '-'.join(names[:3]) or 'templates'
+        safe = self._safe_name(base)
+        if len(names) > 3:
+            safe = f'{safe}-and-more'
+        max_len = 80 - len('.zip')
+        trimmed = safe[:max_len].rstrip('-_')
+        return f'{trimmed or "templates"}.zip'
+
+    def _safe_name(self, name: str) -> str:
+        return ''.join(char if char.isalnum() or char in ('-', '_') else '_' for char in name)
+
+    def _count_to_words(self, count: int) -> str:
+        if count <= 0:
+            raise TemplateValidationError('At least one template id is required.')
+        if count > BATCH_LIMIT:
+            raise TemplateValidationError(
+                f'Cannot archive more than {BATCH_LIMIT} templates at once.'
+            )
+        ones = {
+            0: 'Zero',
+            1: 'One',
+            2: 'Two',
+            3: 'Three',
+            4: 'Four',
+            5: 'Five',
+            6: 'Six',
+            7: 'Seven',
+            8: 'Eight',
+            9: 'Nine',
+            10: 'Ten',
+            11: 'Eleven',
+            12: 'Twelve',
+            13: 'Thirteen',
+            14: 'Fourteen',
+            15: 'Fifteen',
+            16: 'Sixteen',
+            17: 'Seventeen',
+            18: 'Eighteen',
+            19: 'Nineteen',
+        }
+        tens = {
+            20: 'Twenty',
+            30: 'Thirty',
+            40: 'Forty',
+            50: 'Fifty',
+        }
+        if count < 20:
+            return ones[count]
+        tens_value = (count // 10) * 10
+        remainder = count % 10
+        tens_word = tens.get(tens_value)
+        if tens_word is None:
+            raise TemplateValidationError('Confirmation phrase is unavailable for this selection.')
+        if remainder == 0:
+            return tens_word
+        return f'{tens_word}-{ones[remainder]}'

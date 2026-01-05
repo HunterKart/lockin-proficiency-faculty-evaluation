@@ -1,0 +1,58 @@
+metadata_key,metadata_value
+template_name,University of Cebu: Lapu-Lapu and Mandaue Standard Evaluation Form
+intended_evaluator,Student
+likert_scale,5-Point
+export_format_version,v2
+exported_at,2025-11-27T15:07:11.812654+08:00
+
+criterion_code,criterion_label,weight_pct,question_text,type,is_required,placeholder,order_index
+1,Preparation,15.0,Provides a copy of the syllabus/course guide/lesson guide and relevant instructional materials beforehand for the students to prepare and study in advance,likert,False,,0
+1,Preparation,15.0,"Organize course contents through modules, chapters and units",likert,False,,1
+1,Preparation,15.0,Provides calendar of activities at the start of the semester or on a monthly or weekly basis to guide on their course activities and requirements,likert,False,,2
+1,Preparation,15.0,Presents expectations and university standard grading system and policies,likert,False,,3
+1,Preparation,15.0,Presents course policies and classroom procedures,likert,False,,4
+2,Teaching and Learning Process,35.0,Checks attendance and punctuality regularly,likert,False,,5
+2,Teaching and Learning Process,35.0,Presents the intended learning outcomes (ILO) before the start of the class,likert,False,,6
+2,Teaching and Learning Process,35.0,Facilities in the review of the previous learning and relates it to the present lesson,likert,False,,7
+2,Teaching and Learning Process,35.0,Demonstrates mastery of the course content,likert,False,,8
+2,Teaching and Learning Process,35.0,Integrates current developments or research findings into the discussions,likert,False,,9
+2,Teaching and Learning Process,35.0,"Explains difficult terms, concepts, or problems in simpler terms",likert,False,,10
+2,Teaching and Learning Process,35.0,Ensures that the teaching and learning activities are aligned with the intended learning outcomes,likert,False,,11
+2,Teaching and Learning Process,35.0,Encourages students to participate through interesting learning activities or thought-provoking questions,likert,False,,12
+2,Teaching and Learning Process,35.0,Exposes to a variety of teaching strategies that are appropriately tailored to individual learning level,likert,False,,13
+2,Teaching and Learning Process,35.0,Utilizes appropriate online and offline applications and/or multimedia resources to enhance the teaching-learning process,likert,False,,14
+2,Teaching and Learning Process,35.0,Adapts to the learning pace of the students,likert,False,,15
+2,Teaching and Learning Process,35.0,Relates the contents and activities of the course to real-life situations,likert,False,,16
+2,Teaching and Learning Process,35.0,Encourages students to collaborate with one another and with the teacher,likert,False,,17
+2,Teaching and Learning Process,35.0,"Provides students opportunities to engage in active learning (i.e., peer review, interactive simulations, web research, problem/project-based learning and multimedia presentations).",likert,False,,18
+2,Teaching and Learning Process,35.0,Entertains questions and gives appropriate responses,likert,False,,19
+2,Teaching and Learning Process,35.0,Handles inappropriate discussions or other unacceptable behaviors,likert,False,,20
+2,Teaching and Learning Process,35.0,Explains assignments and their corresponding due dates,likert,False,,21
+3,Assessment,25.0,"Assessment Assesses students’ understanding through varied assessment methods (i.e., paper and pencil tests, performance tasks, recitations, and etc.)",likert,True,,22
+3,Assessment,25.0,Returns corrected/rated outputs when necessary,likert,True,,23
+3,Assessment,25.0,Provides timely feedback to students’ outputs and performances,likert,True,,24
+3,Assessment,25.0,"Explains to students the scoring rubrics or criteria to be used in rating assignments, projects, performance tasks, recitations, and other activities",likert,True,,25
+3,Assessment,25.0,Gives formative assessments to provide students with opportunities to practice the concepts and skills,likert,True,,26
+3,Assessment,25.0,"Gives summative assessments, such as but not limited to major exams, projects, portfolios, and presentations",likert,True,,27
+3,Assessment,25.0,Keeps track of students’ progress through appropriate record-keeping systems or mechanisms,likert,True,,28
+3,Assessment,25.0,Gives midterm and final grade on time based on the school calendar.,likert,True,,29
+4,Learning Environment,10.0,Ensures that classroom/environment is clean and conductive for learning,likert,True,,30
+4,Learning Environment,10.0,Manages classroom structure to engage students individually and in groups,likert,True,,31
+4,Learning Environment,10.0,"Addresses students’ needs, cultural and gender diversity",likert,True,,32
+4,Learning Environment,10.0,Establishes safe and secure learning environments to enhance learning,likert,True,,33
+4,Learning Environment,10.0,"Maintains learning environments that promote fairness, respect, and care",likert,True,,34
+4,Learning Environment,10.0,Uses LMS for manage learning activities and to supplement learning to ensure continuity in times of face-to-face class disruptions,likert,True,,35
+4,Learning Environment,10.0,Provides consultation bour for students,likert,True,,36
+5,Teacher’s Professionalism,15.0,Starts and ends classes on time,likert,True,,37
+5,Teacher’s Professionalism,15.0,Attends classes regularly,likert,True,,38
+5,Teacher’s Professionalism,15.0,"Appears neat, well-groomed and dresses appropriately for the class",likert,True,,39
+5,Teacher’s Professionalism,15.0,"Has well-modulated and audible voice, proper intonation, appropriate facial expressions and body gestures as seen during classes",likert,True,,40
+5,Teacher’s Professionalism,15.0,Refrains from using foul and vulgar words both spoken and written at all times,likert,True,,41
+5,Teacher’s Professionalism,15.0,Shows respect care and concern for students’ welfare,likert,True,,42
+5,Teacher’s Professionalism,15.0,"Shows passion, enthusiasm and excitement in communicating with students;",likert,True,,43
+5,Teacher’s Professionalism,15.0,Treats class members/learners/students equitably and respectfully,likert,True,,44
+5,Teacher’s Professionalism,15.0,"Responds constructively to the students’ questions, opinions and other inputs",likert,True,,45
+5,Teacher’s Professionalism,15.0,"Upholds confidentiality at all times and refrains from sharing sensitive information (i.e., grades, contact information, address, and etc.) to other members of the class",likert,True,,46
+5,Teacher’s Professionalism,15.0,Respects privacy and observes class schedule or appropriate time for correspondence,likert,True,,47
+5,Teacher’s Professionalism,15.0,Encourages mutual respect among students,likert,True,,48
+,,,What are your general comments to the teacher?,open_ended,False,,49

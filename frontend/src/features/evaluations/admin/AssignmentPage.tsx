@@ -40,10 +40,8 @@ const ASSESSMENT_PERIOD_OPTIONS = [
   { value: 'final', label: 'Finals' },
 ] as const
 
-const MIN_WINDOW_DAYS = 3
-const MAX_WINDOW_DAYS = 45
-const MAX_START_LEAD_DAYS = 365
 const MS_IN_DAY = 24 * 60 * 60 * 1000
+const PST_OFFSET_HOURS = 8
 const SUMMARY_CONFIRM_PHRASE = 'SCHEDULE'
 
 type AssessmentOption = (typeof ASSESSMENT_PERIOD_OPTIONS)[number]['value']
@@ -97,6 +95,24 @@ function formatAssessmentLabel(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
+function parseInputAsPst(dateInput: string): Date | null {
+  if (!dateInput) return null
+  const [datePart, timePart] = dateInput.split('T')
+  if (!datePart || !timePart) return null
+  const [year, month, day] = datePart.split('-').map((segment) => Number(segment))
+  const [hour, minute] = timePart.split(':').map((segment) => Number(segment))
+  if (
+    [year, month, day, hour, minute].some((value) => Number.isNaN(value)) ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return null
+  }
+  return new Date(Date.UTC(year, month - 1, day, hour - PST_OFFSET_HOURS, minute))
+}
+
 export default function AssignmentPage() {
   const [formState, setFormState] = useState(INITIAL_FORM_STATE)
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -124,10 +140,18 @@ export default function AssignmentPage() {
     }
   }, [showSchoolYearManager])
 
-  const { periodsQuery, createPeriod, cancelPeriod, isSaving, isCancelling } =
+  const { periodsQuery, periodMetaQuery, createPeriod, cancelPeriod, isSaving, isCancelling } =
     useEvaluationAssignments({
       state: 'all',
     })
+  const limits = useMemo(() => {
+    const meta = periodMetaQuery.data
+    return {
+      minWindowDays: meta?.min_window_days ?? 3,
+      maxWindowDays: meta?.max_window_days ?? 45,
+      maxStartLeadDays: meta?.max_start_lead_days ?? 365,
+    }
+  }, [periodMetaQuery.data])
   const termsQuery = useAcademicTerms()
   const modalitiesQuery = useAcademicModalities()
   const { templatesQuery } = useEvaluationTemplates({ status: 'active' })
@@ -239,11 +263,13 @@ export default function AssignmentPage() {
     }
     if (!formState.startAt || !formState.endAt)
       return 'Please select both start and end date-times.'
-    const start = new Date(formState.startAt).getTime()
-    const end = new Date(formState.endAt).getTime()
-    if (Number.isNaN(start) || Number.isNaN(end)) {
+    const startDate = parseInputAsPst(formState.startAt)
+    const endDate = parseInputAsPst(formState.endAt)
+    if (!startDate || !endDate) {
       return 'Invalid date values. Please re-enter.'
     }
+    const start = startDate.getTime()
+    const end = endDate.getTime()
     if (end <= start) {
       return 'End date must be later than the start date.'
     }
@@ -252,15 +278,15 @@ export default function AssignmentPage() {
       return 'Start date must be in the future.'
     }
     const durationDays = (end - start) / MS_IN_DAY
-    if (durationDays < MIN_WINDOW_DAYS) {
-      return `Evaluation windows must run for at least ${MIN_WINDOW_DAYS} days.`
+    if (durationDays < limits.minWindowDays) {
+      return `Evaluation windows must run for at least ${limits.minWindowDays} days.`
     }
-    if (durationDays > MAX_WINDOW_DAYS) {
-      return `Evaluation windows cannot exceed ${MAX_WINDOW_DAYS} days.`
+    if (durationDays > limits.maxWindowDays) {
+      return `Evaluation windows cannot exceed ${limits.maxWindowDays} days.`
     }
     const leadDays = (start - nowMs) / MS_IN_DAY
-    if (leadDays > MAX_START_LEAD_DAYS) {
-      return `Evaluation windows cannot start more than ${MAX_START_LEAD_DAYS} days in advance.`
+    if (leadDays > limits.maxStartLeadDays) {
+      return `Evaluation windows cannot start more than ${limits.maxStartLeadDays} days in advance.`
     }
     if (assignments.length === 0) {
       return 'Select at least one template for the evaluation period.'
@@ -332,8 +358,8 @@ export default function AssignmentPage() {
       term_id: Number(formState.termId),
       modality_id: Number(formState.modalityId),
       assessment_period: formState.assessmentPeriod,
-      start_at: new Date(formState.startAt).toISOString(),
-      end_at: new Date(formState.endAt).toISOString(),
+      start_at: parseInputAsPst(formState.startAt)?.toISOString() ?? new Date().toISOString(),
+      end_at: parseInputAsPst(formState.endAt)?.toISOString() ?? new Date().toISOString(),
       template_assignments: payloadTemplates,
       allow_cross_role_templates: allowCrossRoleTemplates,
     }
@@ -552,9 +578,10 @@ export default function AssignmentPage() {
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                Most evaluation windows run for 1–4 weeks. Minimum {MIN_WINDOW_DAYS} days, maximum{' '}
-                {MAX_WINDOW_DAYS} days, and start dates may be at most {MAX_START_LEAD_DAYS} days in
-                advance.
+                Times are interpreted as Philippine Standard Time (UTC+08:00). Most evaluation
+                windows run for 1–4 weeks. Minimum {limits.minWindowDays} days, maximum{' '}
+                {limits.maxWindowDays} days, and start dates may be at most{' '}
+                {limits.maxStartLeadDays} days in advance.
               </p>
               <TemplateSelector
                 label={ROLE_LABELS.student}

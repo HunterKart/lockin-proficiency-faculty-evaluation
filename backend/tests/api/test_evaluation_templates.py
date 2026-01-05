@@ -5,8 +5,13 @@ from typing import Any
 
 import pytest
 from app.models.evaluations import EvaluationTemplate, TemplateStatus
+from app.models.role import RoleName
+from app.models.user import User, UserStatus
+from app.models.user_role import UserRole
 from fastapi import status
+from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import AdminContext, login_admin
@@ -191,6 +196,60 @@ async def test_create_template_enforces_likert_question_ceiling(
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     error_payload = response.json()
     assert error_payload['error']['code'] == 'TEMPLATE_VALIDATION_ERROR'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fmt', ['csv', 'xlsx'])
+async def test_download_import_example_returns_file(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    fmt: str,
+) -> None:
+    await login_admin(api_client, admin_context)
+    response = await api_client.get(
+        '/api/v1/evaluations/templates/import/example',
+        params={'fmt': fmt},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.headers['content-disposition'].endswith(f'.{fmt}"')
+    assert len(response.content) > 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fmt', ['docx', 'pdf'])
+async def test_download_import_example_handles_doc_and_pdf_formats(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    fmt: str,
+) -> None:
+    await login_admin(api_client, admin_context)
+    response = await api_client.get(
+        '/api/v1/evaluations/templates/import/example',
+        params={'fmt': fmt},
+    )
+    if response.status_code == status.HTTP_200_OK:
+        disposition = response.headers.get('content-disposition', '')
+        assert disposition.endswith(f'.{fmt}"')
+        assert len(response.content) > 0
+    else:
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        payload = response.json()
+        assert payload['error']['code'] == 'TEMPLATE_EXPORT_FORMAT_UNAVAILABLE'
+
+
+@pytest.mark.asyncio
+async def test_import_example_preview_returns_structure(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    response = await api_client.get('/api/v1/evaluations/templates/import/example/preview')
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    data = payload['data']
+    assert data['suggested_name']
+    assert len(data['criteria']) >= 1
+    assert len(data['questions']) >= 1
 
 
 @pytest.mark.asyncio
@@ -401,3 +460,323 @@ async def test_unarchive_template_respects_soft_delete_window(
     assert response.status_code == status.HTTP_409_CONFLICT
     body = response.json()
     assert body['error']['code'] == 'TEMPLATE_LOCKED'
+
+
+@pytest.mark.asyncio
+async def test_batch_export_returns_zip(
+    api_client: AsyncClient, admin_context: AdminContext, db_session: AsyncSession
+) -> None:
+    await login_admin(api_client, admin_context)
+    first = await api_client.post(
+        '/api/v1/evaluations/templates', json=build_template_payload(name='Template One')
+    )
+    second = await api_client.post(
+        '/api/v1/evaluations/templates', json=build_template_payload(name='Template Two')
+    )
+    assert first.status_code == status.HTTP_201_CREATED
+    assert second.status_code == status.HTTP_201_CREATED
+
+    templates = await db_session.execute(select(EvaluationTemplate.id))
+    template_ids = [row[0] for row in templates.all()]
+
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/export/batch',
+        json={'template_ids': template_ids, 'format': 'csv'},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.headers['content-type'] == 'application/zip'
+    assert response.headers['content-disposition'].endswith('.zip"')
+    assert len(response.content) > 10
+
+
+@pytest.mark.asyncio
+async def test_batch_archive_phrase_endpoint(
+    api_client: AsyncClient, admin_context: AdminContext
+) -> None:
+    await login_admin(api_client, admin_context)
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/archive/batch/phrase',
+        json={'template_ids': [1, 2, 3]},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['phrase'] == 'Archive-Confirm-Three-Templates'
+
+
+@pytest.mark.asyncio
+async def test_batch_archive_archives_multiple_templates(
+    api_client: AsyncClient, admin_context: AdminContext
+) -> None:
+    await login_admin(api_client, admin_context)
+    first = await api_client.post(
+        '/api/v1/evaluations/templates', json=build_template_payload(name='Archive One')
+    )
+    second = await api_client.post(
+        '/api/v1/evaluations/templates', json=build_template_payload(name='Archive Two')
+    )
+    assert first.status_code == status.HTTP_201_CREATED
+    assert second.status_code == status.HTTP_201_CREATED
+
+    phrase = 'Archive-Confirm-Two-Templates'
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/archive/batch',
+        json={'template_ids': [1, 2], 'confirmation_phrase': phrase},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    assert set(payload['archived']) == {1, 2}
+    assert payload['failed'] == []
+
+
+@pytest.mark.asyncio
+async def test_batch_archive_reports_assigned_templates(
+    api_client: AsyncClient, admin_context: AdminContext, db_session: AsyncSession
+) -> None:
+    await login_admin(api_client, admin_context)
+    created = await api_client.post('/api/v1/evaluations/templates', json=build_template_payload())
+    created_two = await api_client.post(
+        '/api/v1/evaluations/templates', json=build_template_payload(name='Assigned One')
+    )
+    assert created.status_code == status.HTTP_201_CREATED
+    assert created_two.status_code == status.HTTP_201_CREATED
+
+    # Force one template into ASSIGNED state to simulate block.
+    assigned_template_id = created_two.json()['id']
+    record = await db_session.get(EvaluationTemplate, assigned_template_id)
+    assert record is not None
+    record.status = TemplateStatus.ASSIGNED
+    await db_session.commit()
+
+    phrase = 'Archive-Confirm-Two-Templates'
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/archive/batch',
+        json={
+            'template_ids': [created.json()['id'], assigned_template_id],
+            'confirmation_phrase': phrase,
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert created.json()['id'] in data['archived']
+    assert any(item['id'] == assigned_template_id for item in data['failed'])
+
+
+@pytest.mark.asyncio
+async def test_batch_archive_forbidden_for_non_admin(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    user, password = await _create_non_admin_user(
+        db_session=db_session,
+        university=admin_context.university,
+        roles=roles,
+    )
+    await _login_user(api_client, email=user.email, password=password)
+
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/archive/batch',
+        json={'template_ids': [1], 'confirmation_phrase': 'Archive-Confirm-One-Templates'},
+    )
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    body = response.json()
+    assert body['error']['code'] == 'FORBIDDEN'
+
+
+@pytest.mark.asyncio
+async def test_batch_archive_respects_tenant_scope(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    university_factory,
+    evaluation_template_factory,
+) -> None:
+    await login_admin(api_client, admin_context)
+    other_university = await university_factory(name='Other Evaluation University')
+    other_template = await evaluation_template_factory(
+        university=other_university,
+        status=TemplateStatus.DRAFT,
+    )
+
+    phrase_response = await api_client.post(
+        '/api/v1/evaluations/templates/archive/batch/phrase',
+        json={'template_ids': [other_template.id]},
+    )
+    assert phrase_response.status_code == status.HTTP_200_OK
+    phrase = phrase_response.json()['phrase']
+
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/archive/batch',
+        json={'template_ids': [other_template.id], 'confirmation_phrase': phrase},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['archived'] == []
+    assert any(
+        item['id'] == other_template.id and item['reason'] == 'Template not found.'
+        for item in body['failed']
+    )
+
+
+@pytest.mark.asyncio
+async def test_batch_unarchive_restores_archived_templates(
+    api_client: AsyncClient, admin_context: AdminContext
+) -> None:
+    await login_admin(api_client, admin_context)
+    first = await api_client.post(
+        '/api/v1/evaluations/templates', json=build_template_payload(name='Archive One')
+    )
+    second = await api_client.post(
+        '/api/v1/evaluations/templates', json=build_template_payload(name='Archive Two')
+    )
+    assert first.status_code == status.HTTP_201_CREATED
+    assert second.status_code == status.HTTP_201_CREATED
+    for payload in (first.json(), second.json()):
+        phrase = f'{payload["code"]}-Archive-Confirm'
+        archive_response = await api_client.request(
+            'DELETE',
+            f'/api/v1/evaluations/templates/{payload["id"]}',
+            json={'confirmation_phrase': phrase},
+        )
+        assert archive_response.status_code == status.HTTP_204_NO_CONTENT
+
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/unarchive/batch',
+        json={'template_ids': [first.json()['id'], second.json()['id']]},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    assert set(payload['unarchived']) == {first.json()['id'], second.json()['id']}
+    assert payload['failed'] == []
+
+
+@pytest.mark.asyncio
+async def test_batch_unarchive_reports_non_archived_templates(
+    api_client: AsyncClient, admin_context: AdminContext
+) -> None:
+    await login_admin(api_client, admin_context)
+    created = await api_client.post('/api/v1/evaluations/templates', json=build_template_payload())
+    assert created.status_code == status.HTTP_201_CREATED
+
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/unarchive/batch',
+        json={'template_ids': [created.json()['id']]},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert data['unarchived'] == []
+    assert data['failed'][0]['reason'] == 'Template is not archived.'
+
+
+@pytest.mark.asyncio
+async def test_batch_unarchive_forbidden_for_non_admin(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    user, password = await _create_non_admin_user(
+        db_session=db_session,
+        university=admin_context.university,
+        roles=roles,
+    )
+    await _login_user(api_client, email=user.email, password=password)
+
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/unarchive/batch',
+        json={'template_ids': [1]},
+    )
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    body = response.json()
+    assert body['error']['code'] == 'FORBIDDEN'
+
+
+@pytest.mark.asyncio
+async def test_batch_unarchive_respects_tenant_scope(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    university_factory,
+    evaluation_template_factory,
+) -> None:
+    await login_admin(api_client, admin_context)
+    other_university = await university_factory(name='Other Tenant University')
+    other_template = await evaluation_template_factory(
+        university=other_university,
+        status=TemplateStatus.ARCHIVED,
+    )
+
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/unarchive/batch',
+        json={'template_ids': [other_template.id]},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['unarchived'] == []
+    assert any(
+        item['id'] == other_template.id and item['reason'] == 'Template not found.'
+        for item in body['failed']
+    )
+
+
+@pytest.mark.asyncio
+async def test_batch_export_enforces_limit(
+    api_client: AsyncClient, admin_context: AdminContext, monkeypatch
+) -> None:
+    await login_admin(api_client, admin_context)
+    # Lower the limit to keep the test fast.
+    from app.services.evaluations import templates as templates_module
+
+    monkeypatch.setattr(templates_module, 'BATCH_LIMIT', 1)
+    first = await api_client.post('/api/v1/evaluations/templates', json=build_template_payload())
+    second = await api_client.post(
+        '/api/v1/evaluations/templates', json=build_template_payload(name='Second')
+    )
+    assert first.status_code == status.HTTP_201_CREATED
+    assert second.status_code == status.HTTP_201_CREATED
+
+    response = await api_client.post(
+        '/api/v1/evaluations/templates/export/batch',
+        json={'template_ids': [1, 2], 'format': 'csv'},
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+password_helper = PasswordHelper()
+
+
+async def _create_non_admin_user(
+    *,
+    db_session: AsyncSession,
+    university,
+    roles: dict[RoleName, Any],
+) -> tuple[User, str]:
+    password = 'NonAdminPass!2'
+    user = User(
+        university_id=university.id,
+        school_id='S-NONADMIN',
+        first_name='Nina',
+        last_name='Evaluator',
+        username='nina.evaluator',
+        email='nina.evaluator@example.edu',
+        hashed_password=password_helper.hash(password),
+        status=UserStatus.ACTIVE,
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+    )
+    db_session.add(user)
+    await db_session.flush()
+    await db_session.refresh(user)
+    db_session.add(UserRole(user_id=user.id, role_id=roles[RoleName.FACULTY].id))
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user, password
+
+
+async def _login_user(api_client: AsyncClient, *, email: str, password: str) -> None:
+    response = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': email, 'password': password},
+    )
+    assert response.status_code == status.HTTP_200_OK

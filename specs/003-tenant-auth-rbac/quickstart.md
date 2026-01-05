@@ -4,7 +4,7 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 
 ## Prerequisites
 
--   Python 3.12.10, Node 22.20+
+-   Python 3.12.10, Node 24.12.0+
 -   MySQL 8, Redis 7
 -   Env files copied as per README (`backend/.env`, `frontend/.env`, `infra/.env` for Docker)
 

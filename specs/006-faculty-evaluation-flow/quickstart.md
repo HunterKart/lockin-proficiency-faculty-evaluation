@@ -2,7 +2,7 @@
 
 ## 1. Prerequisites
 
-- Python 3.12.10, Node.js ≥ 22.20, pnpm or npm (repo uses npm lockfiles).
+- Python 3.12.10, Node.js ≥ 24.12.0, pnpm or npm (repo uses npm lockfiles).
 - MySQL 8 + Redis (provided via `make up` compose stack).
 - `.env` files for backend/frontend copied from their `.example` variants.
 

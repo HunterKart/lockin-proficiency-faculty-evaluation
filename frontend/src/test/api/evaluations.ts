@@ -5,6 +5,56 @@ import { getTestApiBase } from '@/test/api'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
 
+const COUNT_WORDS: Record<number, string> = {
+  0: 'Zero',
+  1: 'One',
+  2: 'Two',
+  3: 'Three',
+  4: 'Four',
+  5: 'Five',
+  6: 'Six',
+  7: 'Seven',
+  8: 'Eight',
+  9: 'Nine',
+  10: 'Ten',
+  11: 'Eleven',
+  12: 'Twelve',
+  13: 'Thirteen',
+  14: 'Fourteen',
+  15: 'Fifteen',
+  16: 'Sixteen',
+  17: 'Seventeen',
+  18: 'Eighteen',
+  19: 'Nineteen',
+}
+
+const TENS_WORDS: Record<number, string> = {
+  20: 'Twenty',
+  30: 'Thirty',
+  40: 'Forty',
+  50: 'Fifty',
+}
+
+function countToWords(count: number): string {
+  if (count < 20) {
+    return COUNT_WORDS[count]
+  }
+  const tensValue = Math.floor(count / 10) * 10
+  const remainder = count % 10
+  const tensWord = TENS_WORDS[tensValue]
+  if (!tensWord) {
+    return COUNT_WORDS[count] ?? 'Zero'
+  }
+  if (remainder === 0) {
+    return tensWord
+  }
+  return `${tensWord}-${COUNT_WORDS[remainder]}`
+}
+
+function buildArchivePhrase(count: number): string {
+  return `Archive-Confirm-${countToWords(count)}-Templates`
+}
+
 type TermState = {
   id: number
   semester: '1st Semester' | '2nd Semester' | 'Summer'
@@ -169,7 +219,7 @@ type PeriodStub = {
   term_label: string
   modality_id: number
   modality_label: string
-  assessment_period: 'prelim' | 'midterm' | 'final' | 'custom'
+  assessment_period: 'midterm' | 'final'
   state: 'scheduled' | 'active' | 'ended' | 'archived'
   start_at: string
   end_at: string
@@ -420,6 +470,47 @@ const defaultTemplateDetails: TemplateDetailStub[] = [
       },
     ],
   },
+  {
+    id: 3,
+    code: 'ARC-001',
+    name: 'Archived Evaluation',
+    status: 'archived',
+    intended_evaluator: 'student',
+    likert_scale: '5_point',
+    version: 1,
+    created_at: new Date(Date.now() - 86400000 * 20).toISOString(),
+    updated_at: new Date(Date.now() - 86400000 * 5).toISOString(),
+    criteria: [{ id: 31, title: 'General', description: null, weight_pct: 100, order_index: 0 }],
+    questions: [
+      {
+        id: 301,
+        criterion_id: 31,
+        type: 'likert',
+        prompt: 'Provides timely updates',
+        placeholder: null,
+        is_required: true,
+        order_index: 0,
+      },
+      {
+        id: 302,
+        criterion_id: 31,
+        type: 'likert',
+        prompt: 'Shares useful resources',
+        placeholder: null,
+        is_required: true,
+        order_index: 1,
+      },
+      {
+        id: 303,
+        criterion_id: null,
+        type: 'open_ended',
+        prompt: 'Share suggestions for this course',
+        placeholder: 'Optional comments',
+        is_required: false,
+        order_index: 2,
+      },
+    ],
+  },
 ]
 
 type EvaluationState = {
@@ -478,7 +569,7 @@ const defaultEvaluationState: EvaluationState = {
       overall_score: 4.45,
     },
   ],
-  nextTemplateId: 3,
+  nextTemplateId: 4,
   nextCriterionId: 1000,
   nextQuestionId: 2000,
   nextPeriodId: 100,
@@ -541,6 +632,117 @@ function createDetailFromPayload(
 
 export function getEvaluationHandlers(): HttpHandler[] {
   return [
+    http.get(`${API_BASE_URL}/evaluations/periods/meta`, () =>
+      HttpResponse.json(
+        {
+          min_window_days: 3,
+          max_window_days: 45,
+          max_start_lead_days: 365,
+        },
+        { status: 200 },
+      ),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/templates/import/example`, ({ request }) => {
+      const url = new URL(request.url)
+      const format = (url.searchParams.get('fmt') ?? 'xlsx').toLowerCase()
+      const buffer = new TextEncoder().encode('example-template')
+      return HttpResponse.arrayBuffer(buffer.buffer, {
+        status: 200,
+        headers: {
+          'Content-Disposition': `attachment; filename="evaluation-template-example.${format}"`,
+        },
+      })
+    }),
+    http.get(`${API_BASE_URL}/evaluations/templates/import/example/preview`, () =>
+      HttpResponse.json({
+        data: {
+          criteria: [
+            {
+              id: 1,
+              title: 'Example Criterion',
+              description: 'Shows how Likert sections render.',
+              weight_pct: 40,
+              order_index: 0,
+            },
+          ],
+          questions: [
+            {
+              id: 10,
+              criterion_id: 1,
+              type: 'likert',
+              prompt: 'How clear were the lectures?',
+              placeholder: null,
+              is_required: true,
+              order_index: 0,
+            },
+            {
+              id: 11,
+              criterion_id: null,
+              type: 'open_ended',
+              prompt: 'Share improvement ideas',
+              placeholder: 'Optional suggestions',
+              is_required: false,
+              order_index: 1,
+            },
+          ],
+          warnings: [],
+          suggested_name: 'Example evaluation template',
+        },
+      }),
+    ),
+    http.post(`${API_BASE_URL}/evaluations/templates/import/preview`, async ({ request }) => {
+      const formData = await request.formData()
+      const suggestedName = (formData.get('template_name') as string | null) ?? null
+      return HttpResponse.json({
+        data: {
+          criteria: [
+            {
+              id: -1,
+              title: 'Imported Criterion',
+              description: null,
+              weight_pct: 100,
+              order_index: 0,
+            },
+          ],
+          questions: [
+            {
+              id: -11,
+              criterion_id: -1,
+              type: 'likert',
+              prompt: 'Imported rating question',
+              placeholder: null,
+              is_required: true,
+              order_index: 0,
+            },
+          ],
+          warnings: ['Weights normalized to 100%.'],
+          suggested_name: suggestedName || 'Imported Template',
+          detected_intended_evaluator: 'student',
+          detected_likert_scale: '5_point',
+        },
+        requestId: 'mock-import-preview',
+      })
+    }),
+    http.post(`${API_BASE_URL}/evaluations/templates/import/metadata`, async ({ request }) => {
+      const formData = await request.formData()
+      const filename = (formData.get('file') as File | null)?.name ?? 'template'
+      return HttpResponse.json({
+        data: {
+          suggested_name: filename.replace(/\.[^.]+$/, ''),
+          detected_intended_evaluator: 'student',
+          detected_likert_scale: '5_point',
+          warnings: [],
+        },
+      })
+    }),
+    http.post(`${API_BASE_URL}/evaluations/templates/import/confirm`, async ({ request }) => {
+      const payload = (await request.json()) as TemplateUpsertPayload
+      const templateId = evaluationState.nextTemplateId++
+      const detail = createDetailFromPayload(payload, templateId)
+      detail.status = payload.intent === 'activate' ? 'active' : 'draft'
+      evaluationState.templates.unshift(detail)
+      return HttpResponse.json(detail, { status: 201 })
+    }),
     http.get(`${API_BASE_URL}/evaluations/templates`, ({ request }) => {
       const url = new URL(request.url)
       const statusFilter = url.searchParams.get('status')
@@ -601,6 +803,65 @@ export function getEvaluationHandlers(): HttpHandler[] {
         template.id === templateId ? updated : template,
       )
       return HttpResponse.json(updated, { status: 200 })
+    }),
+    http.post(`${API_BASE_URL}/evaluations/templates/export/batch`, async ({ request }) => {
+      const payload = (await request.json()) as { template_ids: number[]; format: string }
+      const buffer = new TextEncoder().encode(
+        `batch-${payload.format}-${payload.template_ids.length}`,
+      )
+      return HttpResponse.arrayBuffer(buffer.buffer, {
+        status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename="evaluation-templates.zip"' },
+      })
+    }),
+    http.post(`${API_BASE_URL}/evaluations/templates/archive/batch/phrase`, async ({ request }) => {
+      const payload = (await request.json()) as { template_ids: number[] }
+      const phrase = buildArchivePhrase(payload.template_ids.length)
+      return HttpResponse.json({ phrase }, { status: 200 })
+    }),
+    http.post(`${API_BASE_URL}/evaluations/templates/archive/batch`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        template_ids: number[]
+        confirmation_phrase: string
+      }
+      const expected = buildArchivePhrase(payload.template_ids.length)
+      if (payload.confirmation_phrase !== expected) {
+        return HttpResponse.json(
+          { error: { code: 'TEMPLATE_ARCHIVE_CONFIRMATION_INVALID', message: 'Invalid phrase' } },
+          { status: 400 },
+        )
+      }
+      const archivedIds: number[] = []
+      const failed: { id: number; reason: string }[] = []
+      evaluationState.templates = evaluationState.templates.map((template) => {
+        if (payload.template_ids.includes(template.id)) {
+          if (template.status === 'assigned') {
+            failed.push({ id: template.id, reason: 'Assigned templates cannot be archived.' })
+            return template
+          }
+          archivedIds.push(template.id)
+          return { ...template, status: 'archived', updated_at: new Date().toISOString() }
+        }
+        return template
+      })
+      return HttpResponse.json({ archived: archivedIds, failed }, { status: 200 })
+    }),
+    http.post(`${API_BASE_URL}/evaluations/templates/unarchive/batch`, async ({ request }) => {
+      const payload = (await request.json()) as { template_ids: number[] }
+      const unarchived: number[] = []
+      const failed: { id: number; reason: string }[] = []
+      evaluationState.templates = evaluationState.templates.map((template) => {
+        if (!payload.template_ids.includes(template.id)) {
+          return template
+        }
+        if (template.status !== 'archived') {
+          failed.push({ id: template.id, reason: 'Template is not archived.' })
+          return template
+        }
+        unarchived.push(template.id)
+        return { ...template, status: 'draft', updated_at: new Date().toISOString() }
+      })
+      return HttpResponse.json({ unarchived, failed }, { status: 200 })
     }),
     http.delete(
       `${API_BASE_URL}/evaluations/templates/:templateId`,

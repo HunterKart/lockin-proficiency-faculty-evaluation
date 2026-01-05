@@ -4,11 +4,21 @@ import {
   archiveTemplate,
   createTemplate,
   fetchTemplateDetail,
+  importTemplateConfirm,
+  importTemplatePreview,
   listTemplates,
   unarchiveTemplate,
   updateTemplate,
+  exportTemplate,
+  downloadTemplateExample,
+  fetchTemplateExamplePreview,
+  exportTemplatesBatch,
+  archiveTemplatesBatch,
+  unarchiveTemplatesBatch,
+  importTemplateMetadata,
 } from '@/api/evaluations/templates'
 import type {
+  TemplateExportFormat,
   TemplateListParams,
   TemplateStatusFilter,
   TemplateUpsertPayload,
@@ -84,13 +94,108 @@ export function useTemplateMutations() {
   }
 }
 
+export function useTemplateBatchMutations() {
+  const queryClient = useQueryClient()
+
+  const exportBatchMutation = useMutation({
+    mutationFn: exportTemplatesBatch,
+  })
+
+  const archiveBatchMutation = useMutation({
+    mutationFn: archiveTemplatesBatch,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+    },
+  })
+
+  const unarchiveBatchMutation = useMutation({
+    mutationFn: unarchiveTemplatesBatch,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+    },
+  })
+
+  return {
+    exportBatch: exportBatchMutation.mutateAsync,
+    archiveBatch: archiveBatchMutation.mutateAsync,
+    unarchiveBatch: unarchiveBatchMutation.mutateAsync,
+    isBatchExporting: exportBatchMutation.isPending,
+    isBatchArchiving: archiveBatchMutation.isPending,
+    isBatchUnarchiving: unarchiveBatchMutation.isPending,
+  }
+}
+
+export function useTemplateImportMutations() {
+  const queryClient = useQueryClient()
+
+  const previewMutation = useMutation({
+    mutationFn: importTemplatePreview,
+  })
+
+  const metadataMutation = useMutation({
+    mutationFn: importTemplateMetadata,
+  })
+
+  const confirmMutation = useMutation({
+    mutationFn: importTemplateConfirm,
+    onSuccess: (detail) => {
+      queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.setQueryData([...TEMPLATE_QUERY_KEY, 'detail', detail.id], detail)
+    },
+  })
+
+  const downloadExampleMutation = useMutation({
+    mutationFn: ({ format }: { format?: TemplateExportFormat }) => downloadTemplateExample(format),
+  })
+
+  const examplePreviewMutation = useMutation({
+    mutationFn: fetchTemplateExamplePreview,
+  })
+
+  return {
+    importPreview: previewMutation.mutateAsync,
+    importMetadata: metadataMutation.mutateAsync,
+    importConfirm: confirmMutation.mutateAsync,
+    isImporting: previewMutation.isPending || confirmMutation.isPending,
+    downloadExample: downloadExampleMutation.mutateAsync,
+    fetchExamplePreview: examplePreviewMutation.mutateAsync,
+    isDownloadingExample: downloadExampleMutation.isPending,
+    isFetchingExamplePreview: examplePreviewMutation.isPending,
+    isFetchingMetadata: metadataMutation.isPending,
+  }
+}
+
+export function useTemplateExportMutation() {
+  return useMutation({
+    mutationFn: ({
+      templateId,
+      format,
+      templateName,
+      templateCode,
+    }: {
+      templateId: number
+      format?: TemplateExportFormat
+      templateName?: string
+      templateCode?: string
+    }) =>
+      exportTemplate({
+        templateId,
+        fmt: format,
+        templateName,
+        templateCode,
+      }),
+  })
+}
+
 export function useEvaluationTemplates(params: TemplateListParams) {
   const templatesQuery = useQuery(templateListQueryOptions(params))
   const mutations = useTemplateMutations()
+  const batchMutations = useTemplateBatchMutations()
 
   return {
     templatesQuery,
     ...mutations,
+    ...batchMutations,
   }
 }
 

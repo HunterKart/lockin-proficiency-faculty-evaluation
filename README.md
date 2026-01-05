@@ -200,6 +200,7 @@ Run `make help` for the full list; the most common shortcuts are:
 | `make dev-backend` / `make dev-frontend`                                | Start FastAPI and Vite dev servers for local development.                                                                                                                               |
 | `make up` / `make down` / `make clean`                                  | Manage the Docker dev stack (clean also drops volumes).                                                                                                                                 |
 | `make migrate` / `make migrate-dc`                                      | Apply Alembic migrations locally or inside the Docker backend. (Re-run `docker compose build backend` whenever `backend/requirements*.txt` changes so the container picks up new deps.) |
+| `make alembic-status`                                                   | Show current/head revisions (runs inside the Docker backend by default; set `USE_LOCAL_ALEMBIC=1` to use the local virtualenv instead).                                                 |
 | `make fmt` / `make fmt-check`                                           | Apply or check formatting (Ruff + Prettier).                                                                                                                                            |
 | `make lint`, `make typecheck`, `make test`, `make ci`                   | Run the quality gates individually or together.                                                                                                                                         |
 | `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services (worker covers RQ jobs).                                                                                                                                 |
@@ -327,7 +328,7 @@ Additional layout or infra clarifications live in `infra/README.md` (Redis auth,
 
 ## Prerequisites
 
--   Node 22.20.0
+-   Node 24.12.0
 -   Python 3.12.10
 -   MySQL 8.4.6 (LTS)
 -   Redis 7.4.2 (latest LTS; Redis 6.4.0 for dependency in requirements.txt)
