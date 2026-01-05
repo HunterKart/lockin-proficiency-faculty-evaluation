@@ -1,7 +1,7 @@
 # Quickstart: Login & Sign‑Up Pages (Placeholder UX)
 
 ## Prerequisites
-- Node.js 24.11.1+
+- Node.js 24.12.0+
 - Make installed
 
 ## Run Frontend

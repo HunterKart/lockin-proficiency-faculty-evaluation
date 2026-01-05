@@ -70,7 +70,7 @@ When you need up-to-date information on a library, use the `Context7` tool (done
 
 ### Local Development (Without Docker)
 
-1.  **Prerequisites:** Python 3.12.10, Node.js 24.11.1, MySQL 8.4.6, Redis 7.4.2.
+1.  **Prerequisites:** Python 3.12.10, Node.js 24.12.0, MySQL 8.4.6, Redis 7.4.2.
 2.  **Setup:** `make setup`.
 3.  **DB Migration:** `make migrate`.
 4.  **Run Servers:** `make dev-backend` and `make dev-frontend`.

@@ -11,7 +11,7 @@
 
 ## Technical Context
 
-**Language/Version**: Frontend: TypeScript (React 19, Node.js 24.11.1+); Backend: Python 3.12.10 (no changes this phase)  
+**Language/Version**: Frontend: TypeScript (React 19, Node.js 24.12.0+); Backend: Python 3.12.10 (no changes this phase)  
 **Primary Dependencies**: Frontend: TanStack Router, shadcn/ui, Tailwind CSS v4, Testing Library + Vitest; Backend stack present but unused here (FastAPI, SQLAlchemy, MySQL, Alembic, Redis, RQ)  
 **Storage**: N/A for this phase (no data persisted)  
 **Testing**: Frontend: Vitest + Testing Library + MSW (MSW likely unused this phase); Backend: pytest available but unused  
