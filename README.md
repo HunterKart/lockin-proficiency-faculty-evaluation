@@ -328,7 +328,7 @@ Additional layout or infra clarifications live in `infra/README.md` (Redis auth,
 
 ## Prerequisites
 
--   Node 24.11.1
+-   Node 24.12.0
 -   Python 3.12.10
 -   MySQL 8.4.6 (LTS)
 -   Redis 7.4.2 (latest LTS; Redis 6.4.0 for dependency in requirements.txt)

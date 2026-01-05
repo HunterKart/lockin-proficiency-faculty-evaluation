@@ -5,7 +5,7 @@
 
 ## 1) Setup
 
--   Install toolchains (see README): Python 3.12.10, Node 24.11.1+
+-   Install toolchains (see README): Python 3.12.10, Node 24.12.0+
 -   Run: `make setup`
 
 ## 2) Dev servers

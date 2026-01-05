@@ -10,7 +10,7 @@ description: Project-specific development guidelines for Proficiency covering ba
 ## Toolchain & Commands
 
 - Python: 3.12.x (image `python:3.12.10-slim`, see `backend/Dockerfile`).
-- Node: `>=24.11.1` (see `frontend/package.json` engines).
+- Node: `>=24.12.0` (see `frontend/package.json` engines).
 - Prefer `Makefile` tasks:
   - Format/lint/test/typecheck: `make fmt-check`, `make lint`, `make test`, `make typecheck`, or `make ci`.
   - Dev servers: `make dev-backend`, `make dev-frontend`.
