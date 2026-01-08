@@ -223,16 +223,18 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
           onClick={() =>
             navigate({ to: `${router.state.location.pathname}?view=home` } as { to: string })
           }
-          className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition hover:bg-sidebar-accent hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
+          className="group/logo-link flex w-full items-center gap-2 rounded-md px-2 py-2 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
         >
-          <img
-            src="/proficiency-logo-white.png"
-            alt="Proficiency"
-            className="h-8 w-8 shrink-0 group-data-[collapsible=icon]:mx-auto"
-          />
-          <span className="text-base font-semibold text-sidebar-foreground md:text-lg group-data-[collapsible=icon]:hidden">
-            Proficiency
-          </span>
+          <div className="flex items-center gap-2 transition-transform duration-200 ease-out group-hover/logo-link:scale-[1.04] group-focus-visible/logo-link:scale-[1.04]">
+            <img
+              src="/proficiency-logo-white.png"
+              alt="Proficiency"
+              className="h-8 w-8 shrink-0 group-data-[collapsible=icon]:mx-auto"
+            />
+            <span className="text-base font-semibold text-sidebar-foreground md:text-lg group-data-[collapsible=icon]:hidden">
+              Proficiency
+            </span>
+          </div>
         </button>
       </SidebarHeader>
       <SidebarContent>
