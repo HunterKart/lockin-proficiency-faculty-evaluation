@@ -270,7 +270,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                 <SidebarMenuButton
                   size="lg"
                   tooltip={profile ? `${profile.first_name} ${profile.last_name}` : 'Account'}
-                  className="justify-start"
+                  className="group/profile justify-start group-data-[collapsible=icon]:hover:bg-transparent group-data-[collapsible=icon]:data-[state=open]:bg-transparent"
                 >
                   <Avatar className="size-9 group-data-[collapsible=icon]:size-8">
                     <AvatarImage
@@ -281,17 +281,19 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                       }
                       alt="Profile image"
                     />
-                    <AvatarFallback>{initials}</AvatarFallback>
+                    <AvatarFallback className="text-sidebar-accent-foreground group-hover/profile:bg-sidebar-primary group-hover/profile:text-sidebar-primary-foreground group-data-[state=open]/profile:bg-sidebar-primary group-data-[state=open]/profile:text-sidebar-primary-foreground">
+                      {initials}
+                    </AvatarFallback>
                   </Avatar>
                   <div className="min-w-0 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:-ml-2 transition-[opacity,margin] duration-200">
-                    <p className="truncate text-sm font-medium text-sidebar-foreground">
+                    <p className="truncate text-sm font-medium">
                       {profile ? `${profile.first_name} ${profile.last_name}` : 'Account'}
                     </p>
-                    <p className="truncate text-xs text-sidebar-foreground/70">
+                    <p className="truncate text-xs opacity-70">
                       {profile?.school_id ? `ID: ${profile.school_id}` : 'ID: —'}
                     </p>
                   </div>
-                  <MoreVertical className="ml-auto size-4 text-sidebar-foreground/60" />
+                  <MoreVertical className="ml-auto size-4 opacity-70 group-hover/profile:opacity-90 group-data-[state=open]/profile:opacity-90" />
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent
