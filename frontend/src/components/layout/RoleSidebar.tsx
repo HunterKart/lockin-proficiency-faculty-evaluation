@@ -223,16 +223,18 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
           onClick={() =>
             navigate({ to: `${router.state.location.pathname}?view=home` } as { to: string })
           }
-          className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition hover:bg-sidebar-accent hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
+          className="group/logo-link flex w-full items-center gap-2 rounded-md px-2 py-2 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
         >
-          <img
-            src="/proficiency-logo-white.png"
-            alt="Proficiency"
-            className="h-8 w-8 shrink-0 group-data-[collapsible=icon]:mx-auto"
-          />
-          <span className="text-base font-semibold text-sidebar-foreground md:text-lg group-data-[collapsible=icon]:hidden">
-            Proficiency
-          </span>
+          <div className="flex items-center gap-2 transition-transform duration-200 ease-out group-hover/logo-link:scale-[1.04] group-focus-visible/logo-link:scale-[1.04]">
+            <img
+              src="/proficiency-logo-white.png"
+              alt="Proficiency"
+              className="h-8 w-8 shrink-0 group-data-[collapsible=icon]:mx-auto"
+            />
+            <span className="text-base font-semibold text-sidebar-foreground md:text-lg group-data-[collapsible=icon]:hidden">
+              Proficiency
+            </span>
+          </div>
         </button>
       </SidebarHeader>
       <SidebarContent>
@@ -270,7 +272,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                 <SidebarMenuButton
                   size="lg"
                   tooltip={profile ? `${profile.first_name} ${profile.last_name}` : 'Account'}
-                  className="justify-start"
+                  className="group/profile justify-start group-data-[collapsible=icon]:hover:bg-transparent group-data-[collapsible=icon]:data-[state=open]:bg-transparent"
                 >
                   <Avatar className="size-9 group-data-[collapsible=icon]:size-8">
                     <AvatarImage
@@ -281,17 +283,19 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                       }
                       alt="Profile image"
                     />
-                    <AvatarFallback>{initials}</AvatarFallback>
+                    <AvatarFallback className="text-sidebar-accent-foreground group-hover/profile:bg-sidebar-primary group-hover/profile:text-sidebar-primary-foreground group-data-[state=open]/profile:bg-sidebar-primary group-data-[state=open]/profile:text-sidebar-primary-foreground">
+                      {initials}
+                    </AvatarFallback>
                   </Avatar>
                   <div className="min-w-0 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:-ml-2 transition-[opacity,margin] duration-200">
-                    <p className="truncate text-sm font-medium text-sidebar-foreground">
+                    <p className="truncate text-sm font-medium">
                       {profile ? `${profile.first_name} ${profile.last_name}` : 'Account'}
                     </p>
-                    <p className="truncate text-xs text-sidebar-foreground/70">
+                    <p className="truncate text-xs opacity-70">
                       {profile?.school_id ? `ID: ${profile.school_id}` : 'ID: —'}
                     </p>
                   </div>
-                  <MoreVertical className="ml-auto size-4 text-sidebar-foreground/60" />
+                  <MoreVertical className="ml-auto size-4 opacity-70 group-hover/profile:opacity-90 group-data-[state=open]/profile:opacity-90" />
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent
