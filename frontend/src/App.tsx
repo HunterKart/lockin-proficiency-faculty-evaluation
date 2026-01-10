@@ -39,7 +39,7 @@ export default function AppShell() {
         ? 'unauthenticated'
         : 'checking'
 
-  const authPrefixes = useMemo(() => ['/login', '/signup', '/forgot-password'], [])
+  const authPrefixes = useMemo(() => ['/login', '/signup', '/forgot-password', '/reset-password'], [])
   const isAuthRoute = authPrefixes.some((prefix) => location.pathname.startsWith(prefix))
   const dashboardPrefixes = useMemo(
     () => ['/dashboard', ...Object.values(ROLE_ROUTE_SEGMENTS).map((seg) => `/${seg}/dashboard`)],
