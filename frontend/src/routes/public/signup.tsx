@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useState } from 'react'
+import { type JSX } from 'react'
 
 import { Link, useNavigate } from '@tanstack/react-router'
 
@@ -33,17 +33,16 @@ export default function SignUpRoute(): JSX.Element {
                 size="lg"
                 onClick={() =>
                   navigate({
-                    to: publicPaths.signupRegisterUniversity,
+                    to: publicPaths.signupVerifyInvitation,
                     state: { from: publicPaths.signup },
                   })
                 }
               >
-                Register a University
+                Create University Account
               </Button>
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                Bring Proficiency to your institution.
-              </p>
             </div>
+
+            <div className="h-px w-full bg-border" aria-hidden="true" />
 
             <div className="space-y-2">
               <Button
@@ -52,16 +51,13 @@ export default function SignUpRoute(): JSX.Element {
                 variant="outline"
                 onClick={() =>
                   navigate({
-                    to: publicPaths.signupUniversity,
+                    to: publicPaths.signupRegisterUniversity,
                     state: { from: publicPaths.signup },
                   })
                 }
               >
-                Sign up with Your University
+                Register my University
               </Button>
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                Your university already uses Proficiency? Create your account here.
-              </p>
             </div>
           </div>
 
@@ -87,68 +83,10 @@ export default function SignUpRoute(): JSX.Element {
               />
               <span aria-hidden="true" className="auth-logo-shadow" />
             </div>
-            <AnimatedTagline />
+            <p className="text-sm font-semibold tracking-[0.28em] text-primary">Proficiency</p>
           </div>
         </div>
       </div>
     </AuthShell>
-  )
-}
-
-const SIGNUP_TAGLINES = ['Proficiency', 'Faculty Evaluations', 'Smarter Assessments'] as const
-
-function AnimatedTagline(): JSX.Element {
-  const [displayText, setDisplayText] = useState('')
-  const [phraseIndex, setPhraseIndex] = useState(0)
-  const [phase, setPhase] = useState<'typing' | 'pausing' | 'deleting'>('typing')
-
-  useEffect(() => {
-    const target = SIGNUP_TAGLINES[phraseIndex]
-    const TYPING_DELAY = 85
-    const DELETING_DELAY = 55
-    const HOLD_DELAY = 1300
-    const TRANSITION_DELAY = 90
-
-    let timeoutId: ReturnType<typeof setTimeout> | undefined
-
-    if (phase === 'typing') {
-      if (displayText.length < target.length) {
-        timeoutId = setTimeout(() => {
-          setDisplayText(target.slice(0, displayText.length + 1))
-        }, TYPING_DELAY)
-      } else {
-        timeoutId = setTimeout(() => setPhase('pausing'), HOLD_DELAY)
-      }
-    } else if (phase === 'deleting') {
-      if (displayText.length > 0) {
-        timeoutId = setTimeout(() => {
-          setDisplayText(target.slice(0, displayText.length - 1))
-        }, DELETING_DELAY)
-      } else {
-        timeoutId = setTimeout(() => {
-          setPhraseIndex((phraseIndex + 1) % SIGNUP_TAGLINES.length)
-          setPhase('typing')
-        }, TRANSITION_DELAY)
-      }
-    } else {
-      timeoutId = setTimeout(() => setPhase('deleting'), HOLD_DELAY)
-    }
-
-    return () => {
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId)
-      }
-    }
-  }, [displayText, phase, phraseIndex])
-
-  return (
-    <p
-      className="auth-typewriter text-base font-semibold text-primary sm:text-lg"
-      aria-live="polite"
-      aria-atomic="true"
-    >
-      <span>{displayText}</span>
-      <span aria-hidden="true" className="auth-typewriter-caret" />
-    </p>
   )
 }

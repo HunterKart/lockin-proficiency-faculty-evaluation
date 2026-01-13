@@ -16,6 +16,11 @@ const PublicHomeRoute = lazy(() => import('./public/home'))
 const ResetPasswordRoute = lazy(() => import('./public/reset-password'))
 const RegisterUniversityRoute = lazy(() => import('./public/signup/register-university'))
 const SignUpRoute = lazy(() => import('./public/signup'))
+const VerifyInvitationRoute = lazy(() => import('./public/signup/verify-invitation'))
+const SignupAccountDetailsRoute = lazy(() => import('./public/signup/account-details'))
+const SignupSetPasswordRoute = lazy(() => import('./public/signup/set-password'))
+const SignupEmailVerificationRoute = lazy(() => import('./public/signup/email-verification'))
+const SignupSuccessRoute = lazy(() => import('./public/signup/success'))
 const SignUpUniversityRoute = lazy(() => import('./public/signup/university'))
 const UniversityMissingRoute = lazy(() => import('./public/signup/university-missing'))
 const UniversityRegisterRoute = lazy(() => import('./public/signup/university-register'))
@@ -65,6 +70,36 @@ const registerUniversityRoute = new Route({
   getParentRoute: () => rootRoute,
   path: publicPaths.signupRegisterUniversity,
   component: RegisterUniversityRoute,
+})
+
+const verifyInvitationRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupVerifyInvitation,
+  component: VerifyInvitationRoute,
+})
+
+const signupAccountDetailsRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupAccountDetails,
+  component: SignupAccountDetailsRoute,
+})
+
+const signupSetPasswordRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupSetPassword,
+  component: SignupSetPasswordRoute,
+})
+
+const signupEmailVerificationRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupEmailVerification,
+  component: SignupEmailVerificationRoute,
+})
+
+const signupSuccessRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupSuccess,
+  component: SignupSuccessRoute,
 })
 
 const signUpUniversityRoute = new Route({
@@ -201,6 +236,11 @@ const routeTree = rootRoute.addChildren([
   contactRoute,
   signUpRoute,
   registerUniversityRoute,
+  verifyInvitationRoute,
+  signupAccountDetailsRoute,
+  signupSetPasswordRoute,
+  signupEmailVerificationRoute,
+  signupSuccessRoute,
   signUpUniversityRoute,
   universityMissingRoute,
   universityRegisterRoute,
