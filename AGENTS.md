@@ -191,6 +191,10 @@ The repository uses Codex skills to enforce consistent, high-quality workflows. 
     -   **Stack alignment:** Implement using the existing frontend stack and patterns (React 19 + Vite + TypeScript, Tailwind CSS v4, shadcn/ui + Radix). Treat `frontend/package.json` as the authoritative dependency list; avoid adding new UI libraries unless explicitly required.
     -   **Design-system alignment:** Prefer composition of existing shadcn/ui components, Tailwind utilities, and the tokens in `frontend/src/styles/globals.css`. Do not change global font tokens or core theme variables unless the prompt explicitly asks for it.
     -   **Repo UX rules still win:** Follow `helpful-standards/ui-ux-principles.md` (mobile-first, pointer cursor/disabled states, loading/empty/error states, `prefers-reduced-motion`, debounced search inputs, etc.).
+-   `$create-plan` — Experimental Codex planning helper. Auto-apply when a user explicitly asks for a plan/roadmap/steps for a coding task; otherwise invoke manually.
+    -   **Output:** A single plan-only response using the skill’s template (`# Plan` + `Scope` + `Action items` + `Open questions`).
+    -   **Constraints:** Read-only; do not edit files. Ask at most 1–2 follow-ups only if blocking.
+    -   **Quality bar:** Checklist items are concrete and ordered (discovery → changes → validation → rollout) and include at least one validation step and a quick risks/edge-cases check.
 
 ## Self-Correction / Recovery Protocol
 
