@@ -51,7 +51,7 @@ describe('Login sign-up eligibility modal', () => {
     await user.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '/signup/university',
+      to: '/signup/university/verify-invitation',
       state: { from: '/login' },
     })
   })

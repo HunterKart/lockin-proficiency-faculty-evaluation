@@ -11,10 +11,21 @@ type DashboardViewSwitchProps = {
   role: RoleName
 }
 
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  return search as Record<string, unknown>
+}
+
 export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps): JSX.Element {
   const location = useRouterState({ select: (s) => s.location })
-  const search = location.search as unknown as { view?: string }
-  const view = (search?.view ?? 'home').toString()
+  const search = searchToObject(location.search) as { view?: unknown }
+  const view = (
+    typeof search.view === 'string' && search.view.length > 0 ? search.view : 'home'
+  ).toString()
 
   if (view === 'home') {
     return (

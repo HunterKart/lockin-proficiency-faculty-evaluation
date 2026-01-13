@@ -47,7 +47,7 @@ describe('Missing university explanation', () => {
     await user.click(screen.getByRole('button', { name: /Contact us/i }))
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/contact',
-      search: { returnTo: '/signup/university' },
+      search: { returnTo: '/signup/university/verify-invitation' },
     })
   })
 
@@ -59,7 +59,7 @@ describe('Missing university explanation', () => {
     await user.click(screen.getByRole('button', { name: /Return to Sign up/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '/signup/university',
+      to: '/signup/university/verify-invitation',
       state: { from: '/login' },
     })
   })

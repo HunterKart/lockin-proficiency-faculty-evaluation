@@ -7,6 +7,7 @@ import AppShell from '@/App'
 import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/auth'
 import { publicPaths } from '@/routes/paths'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
+import { allowedViewsForRole } from '@/routes/role-menu'
 
 const AboutRoute = lazy(() => import('./public/about'))
 const ContactRoute = lazy(() => import('./public/contact'))
@@ -24,7 +25,6 @@ const SignupSuccessRoute = lazy(() => import('./public/signup/success'))
 const UniversityMissingRoute = lazy(() => import('./public/signup/university-missing'))
 const UniversityRegisterRoute = lazy(() => import('./public/signup/university-register'))
 const DashboardLayout = lazy(() => import('./app/dashboard-layout'))
-const DashboardRoleView = lazy(() => import('./app/dashboard-role'))
 
 export type RouterContext = {
   queryClient: QueryClient | null
@@ -162,10 +162,40 @@ const dashboardRoute = new Route({
   path: 'dashboard',
   component: DashboardLayout,
   gcTime: 0,
-  beforeLoad: async ({ context, location }) => {
+  beforeLoad: async ({ context, location, params }) => {
     try {
       const queryClient = requireQueryClient(context)
-      await ensureSession(queryClient)
+      const session = await ensureSession(queryClient)
+      const allowedViews = new Set(allowedViewsForRole(session.role))
+
+      const currentSearch: Record<string, unknown> = (() => {
+        const raw = location.search
+        if (!raw) return {}
+        if (typeof raw === 'string') {
+          const params = new URLSearchParams(raw.startsWith('?') ? raw : `?${raw}`)
+          return Object.fromEntries(params.entries())
+        }
+        return raw as Record<string, unknown>
+      })()
+
+      const view = typeof currentSearch.view === 'string' ? currentSearch.view : undefined
+      if (!view) {
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: { ...currentSearch, view: 'home' },
+          replace: true,
+        })
+      }
+
+      if (!allowedViews.has(view)) {
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: { ...currentSearch, view: 'home', notice: 'invalid_view' },
+          replace: true,
+        })
+      }
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         throw redirect({
@@ -180,13 +210,6 @@ const dashboardRoute = new Route({
     }
   },
   loader: ({ context }) => requireQueryClient(context).ensureQueryData(sessionQueryOptions()),
-})
-
-const dashboardIndexRoute = new Route({
-  getParentRoute: () => dashboardRoute,
-  path: '/',
-  component: DashboardRoleView,
-  gcTime: 0,
 })
 
 // Backward compatibility: redirect old paths to the new structure
@@ -242,7 +265,7 @@ const routeTree = rootRoute.addChildren([
   // Legacy redirects first so they catch old paths
   legacyDashboardRoute.addChildren([legacyDashboardRoleRoute]),
   // New canonical routes
-  roleRoute.addChildren([dashboardRoute.addChildren([dashboardIndexRoute])]),
+  roleRoute.addChildren([dashboardRoute]),
 ])
 
 export function createAppRouter(

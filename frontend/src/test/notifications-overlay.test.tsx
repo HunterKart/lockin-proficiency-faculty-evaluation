@@ -40,6 +40,12 @@ describe('Notifications overlay triggers', () => {
           { status: 200 },
         ),
       ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          { theme_mode: 'system', panel_collapsed: false, admin_group_state: null },
+          { status: 200 },
+        ),
+      ),
       http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
         HttpResponse.json(
           {

@@ -15,6 +15,8 @@ export default function VerifyInvitationRoute(): JSX.Element {
   const origin =
     (routerState.location.state as { from?: string } | undefined)?.from ?? publicPaths.signup
 
+  const backLabel = origin === publicPaths.login ? 'Back to Log in' : 'Back'
+
   const [accessCode, setAccessCode] = useState('')
 
   const handleBack = useCallback(() => {
@@ -37,7 +39,7 @@ export default function VerifyInvitationRoute(): JSX.Element {
   return (
     <UniversitySignupShell
       className="max-w-3xl"
-      backLink={{ label: 'Back', onClick: handleBack }}
+      backLink={{ label: backLabel, onClick: handleBack }}
       stepLabel="Step 1 of 4"
       title="Verify Invitation"
       description="Enter the university-issued access code to verify your eligibility and continue account creation."
