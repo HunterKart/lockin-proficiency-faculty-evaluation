@@ -2,6 +2,28 @@
 
 This document provides instructional context for Gemini, an AI assistant, to effectively collaborate on the **Proficiency** project. It is a comprehensive summary of the project's architecture, conventions, and key artifacts, compiled from `README.md`, `AGENTS.md`, the `helpful-standards/` directory, and the project constitution.
 
+## Quick Index
+
+-   [How to Use This File](#how-to-use-this-file)
+-   [Project Overview](#project-overview)
+-   [Project Constitution](#project-constitution)
+-   [Agentic Coding Guidance](#agentic-coding-guidance)
+-   [Building and Running](#building-and-running)
+-   [Development Conventions](#development-conventions)
+-   [Repository Structure & Quick File Map](#repository-structure--quick-file-map)
+-   [Tech Stack Snapshot](#tech-stack-snapshot)
+-   [Self-Correction / Recovery Protocol](#self-correction--recovery-protocol)
+
+## How to Use This File
+
+> **Note:** `GEMINI.md` summarizes the most critical parts of `AGENTS.md`. You should **only** read `AGENTS.md` directly if you need deeper context on:
+> *   **Context7 Usage:** Specific steps for resolving library IDs and fetching documentation.
+> *   **Advanced Testing:** Detailed frontend/backend testing philosophies, mocking strategies (MSW/respx), and specific test setups.
+> *   **Deployment/Infra:** granular details on VPS hardening, production Docker Compose configurations, or specific infrastructure scripts.
+> *   **Historical Context:** "Recent Changes" logs or older migration notes.
+>
+> For standard feature implementation, this file (`GEMINI.md`) and the `helpful-standards/` directory are sufficient.
+
 ## Project Overview
 
 **Proficiency** is a web-based faculty evaluation system designed for universities. It facilitates the collection, analysis, and reporting of teaching performance through a multi-tenant architecture. The system supports various user roles, including Students, Faculty, Department Heads, Admins, and Super Admins.
@@ -19,14 +41,6 @@ The project's core principles and governance are formally defined in the project
 ## Agentic Coding Guidance
 
 This section, derived from `AGENTS.md`, provides specific instructions for AI agents.
-
-> **Note:** `GEMINI.md` summarizes the most critical parts of `AGENTS.md`. You should **only** read `AGENTS.md` directly if you need deeper context on:
-> *   **Context7 Usage:** Specific steps for resolving library IDs and fetching documentation.
-> *   **Advanced Testing:** Detailed frontend/backend testing philosophies, mocking strategies (MSW/respx), and specific test setups.
-> *   **Deployment/Infra:** granular details on VPS hardening, production Docker Compose configurations, or specific infrastructure scripts.
-> *   **Historical Context:** "Recent Changes" logs or older migration notes.
->
-> For standard feature implementation, this file (`GEMINI.md`) and the `helpful-standards/` directory are sufficient.
 
 ### Golden Commands
 
@@ -179,6 +193,8 @@ root/
 -   **Infra:** Docker Compose, Nginx, Caddy, custom MySQL image with timezone tables.
 
 ## Self-Correction / Recovery Protocol
+
+This protocol is mirrored from `AGENTS.md` (the source of truth) for convenience.
 
 When I detect that I am stuck in a loop or repeatedly failing at a task, I will follow this protocol to recover. A "stuck state" is defined as retrying the same action multiple times with no change in the outcome or encountering persistent, unexpected errors.
 

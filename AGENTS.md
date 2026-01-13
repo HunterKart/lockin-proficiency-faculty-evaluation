@@ -2,7 +2,27 @@
 
 This file provides concise, project-specific guidance for AI Agentic Coding Tools and human developers working in this repository. It is repo‑wide and authoritative for style and workflow, but not exclusive: agents must still explore the repository as needed to complete tasks correctly.
 
-Key references in this repo:
+## Quick Index
+
+-   [Key References](#key-references)
+-   [Golden Commands](#golden-commands)
+-   [Use Context7 for Up-to-Date Library Docs](#use-context7-for-up-to-date-library-docs)
+-   [Tech Stack Snapshot (align work to these)](#tech-stack-snapshot-align-work-to-these)
+-   [Do / Don't (High-Value Rules)](#do--dont-high-value-rules)
+-   [Testing Expectations (Concise)](#testing-expectations-concise)
+-   [UX Expectations (Concise)](#ux-expectations-concise)
+-   [Configuration & Security](#configuration--security)
+-   [Tooling Notes](#tooling-notes)
+-   [CI & Infra Overview](#ci--infra-overview)
+-   [Repository Awareness](#repository-awareness)
+-   [Quick File Map](#quick-file-map)
+-   [When in Doubt](#when-in-doubt)
+-   [Skills (Auto-Apply When Relevant)](#skills-auto-apply-when-relevant)
+-   [Self-Correction / Recovery Protocol](#self-correction--recovery-protocol)
+-   [Recent Changes](#recent-changes)
+-   [Active Technologies](#active-technologies)
+
+## Key References
 
 -   Governance & high-level docs:
     -   `.specify/memory/constitution.md` — project constitution (authoritative principles, stack, and workflow).
@@ -23,7 +43,17 @@ Key references in this repo:
     -   Tooling: `Makefile`, `pyproject.toml`, `frontend/package.json`, `frontend/vite.config.ts`, `frontend/vitest.config.ts`
     -   Infra: `infra/docker-compose.dev.yml`, `infra/docker-compose.yml`, `infra/db/Dockerfile`
 
-## Use Context7 for Up‑to‑Date Library Docs
+## Golden Commands
+
+-   Setup: `make setup`
+-   Dev servers: `make dev-backend`, `make dev-frontend`
+-   Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`
+-   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
+-   Graph check: `make alembic-check`
+-   DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
+-   Geo helpers: `make geo-import` (print import commands for geo reference SQL dumps), `make geo-verify` (sanity-check geo reference tables via the configured database URL)
+
+## Use Context7 for Up-to-Date Library Docs
 
 When adding features or integrating or dealing with libraries/frameworks/components, `use context7` to fetch current documentation for the project’s dependencies.
 
@@ -39,16 +69,6 @@ Notes:
 -   Always cross‑check with repository code and helpful‑standards to keep behavior consistent here.
 -   For shadcn/ui CLI usage, see the official docs: https://ui.shadcn.com/docs/cli
 
-## Golden Commands
-
--   Setup: `make setup`
--   Dev servers: `make dev-backend`, `make dev-frontend`
--   Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`
--   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
--   Graph check: `make alembic-check`
--   DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
--   Geo helpers: `make geo-import` (print import commands for geo reference SQL dumps), `make geo-verify` (sanity-check geo reference tables via the configured database URL)
-
 ## Tech Stack Snapshot (align work to these)
 
 -   Backend: FastAPI (async), SQLAlchemy[asyncio], MySQL 8, Alembic (PyMySQL for migrations), Redis, RQ (for long-running jobs), slowapi, fastapi-users, fastapi-mail, Pydantic v2, pydantic-settings; AI/ML (transformers, sentence-transformers, onnxruntime, keybert, torch). See `backend/requirements-dev.txt` and `backend/requirements-prod.in`.
@@ -59,7 +79,7 @@ Notes:
     -   Frontend: `frontend/package.json` and `frontend/package-lock.json`.
     -   CI runtimes: `.github/workflows/ci.yml` (Python, Node, MySQL versions).
 
-## Do / Don’t (High‑Value Rules)
+## Do / Don't (High-Value Rules)
 
 Do
 
@@ -109,21 +129,9 @@ Don’t
 -   Use parameterized DB access via SQLAlchemy; avoid raw SQL strings.
 -   Keep logging simple: log errors with a `requestId`; do not log secrets or PII. No complex tracing required.
 
-## CI & Infra Overview
-
--   The main CI pipeline is defined in `.github/workflows/ci.yml` and mirrors `make ci` plus Alembic migrations against a temporary MySQL instance. Align local checks with CI when changing tooling or versions.
--   Deployment, VPS hardening, and staging/production stack details are documented alongside the infra configuration under `infra/` and related deployment docs; consult those when working on deployments. AGENTS focuses on development-time behavior and workflow.
-
-## Repository Awareness
-
--   This AGENTS.md is a starting point, not a constraint. Agents should:
-    -   Search the repository as needed (use fast file search and code navigation) and read relevant code before changing it.
-    -   Prefer local patterns already in `backend/app/*` and `frontend/src/*` over introducing new ones.
-    -   Keep changes focused and minimal; run `make ci` locally.
-
 ## Tooling Notes
 
--   **ESLint ignores**: the frontend uses the flat `eslint.config.js`. Maintain ignore patterns via `globalIgnores` in that file; `.eslintignore` is not respected and will trigger warnings.
+-   **ESLint ignores**: the frontend uses the flat `frontend/eslint.config.js`. Maintain ignore patterns via `globalIgnores` in that file; `.eslintignore` is not respected and will trigger warnings.
 -   **TanStack Router tests**: components may rely on `useRouterState` (e.g., login flows). When mocking `@tanstack/react-router` in Vitest, expose both `useNavigate` and `useRouterState` to avoid runtime errors.
 -   **Ruff import order**: back-end files must keep imports grouped `stdlib → third-party → first-party`. Run `ruff check --select I` (or `make lint`) after touching auth services/migrations to stay aligned with the canonical layout.
 -   **pip / pip-tools pin**: local `make setup` and GitHub Actions both install `pip==25.0.1` with `pip-tools==7.5.1`. Keep that combo until a newer `pip-tools` release restores compatibility with pip 25.1+; upgrading only one side breaks `pip-sync`.
@@ -140,6 +148,18 @@ Don’t
 -   In tests, derive HTTP handler URLs from `getTestApiBase()` in `frontend/src/test/api.ts` instead of hardcoding `http://localhost:8000`. This keeps MSW handlers aligned with `apiClient` baseURL and environment overrides.
 -   MSW is configured with `onUnhandledRequest: 'error'`; add explicit handlers (or mocks) for every network call a test triggers so regressions surface immediately.
 -   Theme transition helpers add temporary DOM attributes—tests don’t need custom cleanup beyond what `frontend/src/test/setup.ts` already handles. If you manipulate theme state manually, clear `document.documentElement.dataset.themeSwitching` and remove overlay styling before assertions.
+
+## CI & Infra Overview
+
+-   The main CI pipeline is defined in `.github/workflows/ci.yml` and mirrors `make ci` plus Alembic migrations against a temporary MySQL instance. Align local checks with CI when changing tooling or versions.
+-   Deployment, VPS hardening, and staging/production stack details are documented alongside the infra configuration under `infra/` and related deployment docs; consult those when working on deployments. AGENTS focuses on development-time behavior and workflow.
+
+## Repository Awareness
+
+-   This AGENTS.md is a starting point, not a constraint. Agents should:
+    -   Search the repository as needed (use fast file search and code navigation) and read relevant code before changing it.
+    -   Prefer local patterns already in `backend/app/*` and `frontend/src/*` over introducing new ones.
+    -   Keep changes focused and minimal; run `make ci` locally.
 
 ## Quick File Map
 
@@ -163,6 +183,30 @@ Don’t
 -   Use Context7 (by adding in `use context7` at the end or utilize the context7 mcp) to pull the latest docs for a dependency, then align with our existing patterns and pinned versions.
 -   Ask for clarification via plan updates and keep changes small, reviewed, and tested.
 
+## Skills (Auto-Apply When Relevant)
+
+The repository uses Codex skills to enforce consistent, high-quality workflows. Treat these as **automatic** behaviors: if a prompt matches a skill’s scope, apply it even if the user did not explicitly invoke it.
+
+-   `$frontend-design` — Use for any frontend UI/UX work: creating pages/components/layouts, polishing styles, improving visual hierarchy/typography/color, refining interactions/motion, and general “make it look/feel better” requests.
+    -   **Stack alignment:** Implement using the existing frontend stack and patterns (React 19 + Vite + TypeScript, Tailwind CSS v4, shadcn/ui + Radix). Treat `frontend/package.json` as the authoritative dependency list; avoid adding new UI libraries unless explicitly required.
+    -   **Design-system alignment:** Prefer composition of existing shadcn/ui components, Tailwind utilities, and the tokens in `frontend/src/styles/globals.css`. Do not change global font tokens or core theme variables unless the prompt explicitly asks for it.
+    -   **Repo UX rules still win:** Follow `helpful-standards/ui-ux-principles.md` (mobile-first, pointer cursor/disabled states, loading/empty/error states, `prefers-reduced-motion`, debounced search inputs, etc.).
+
+## Self-Correction / Recovery Protocol
+
+When I detect that I am stuck in a loop or repeatedly failing at a task, I will follow this protocol to recover. A "stuck state" is defined as retrying the same action multiple times with no change in the outcome or encountering persistent, unexpected errors.
+
+1.  **State the Problem:** I will explicitly inform you that I am stuck and describe the action I was trying to perform.
+
+2.  **Simplify and Verify:** I will abandon the complex failing command and attempt a simpler, related one to verify my basic assumptions.
+    -   If a `replace` or `write_file` operation is failing, I will first use `read_file` to get the latest version of the file content.
+    -   If a `run_shell_command` is failing, I will try a simpler command like `ls -l` or `pwd` in the target directory to verify the environment.
+    -   If a test is failing unexpectedly, I will try to list the test files or read the test configuration to ensure my context is correct.
+
+3.  **Re-evaluate Broader Context:** If simplification doesn't resolve the issue, I will take a step back and re-evaluate the project state using broader discovery tools like `glob` or `list_directory` to check for unexpected changes (e.g., moved or deleted files).
+
+4.  **Request Explicit Guidance:** If the above steps fail to resolve the issue, I will stop and explicitly ask you for help. I will summarize what I tried, what failed, and ask for a specific instruction on how to proceed.
+
 ## Recent Changes
 
 -   006-faculty-evaluation-flow: Added Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.12.0 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod
@@ -175,12 +219,3 @@ Don’t
 
 -   Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.12.0 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod (006-faculty-evaluation-flow)
 -   MySQL 8 for relational data (templates, criteria, assignments, submissions, flags); Redis for rate limits and RQ jobs. Registration uploads and similar attachments currently persist under backend static uploads (configurable via the `REGISTRATION_UPLOAD_DIR` environment variable); production deployments may front this with external object storage managed at the infrastructure level.
-
-## Skills (Auto-Apply When Relevant)
-
-The repository uses Codex skills to enforce consistent, high-quality workflows. Treat these as **automatic** behaviors: if a prompt matches a skill’s scope, apply it even if the user did not explicitly invoke it.
-
--   `$frontend-design` — Use for any frontend UI/UX work: creating pages/components/layouts, polishing styles, improving visual hierarchy/typography/color, refining interactions/motion, and general “make it look/feel better” requests.
-    -   **Stack alignment:** Implement using the existing frontend stack and patterns (React 19 + Vite + TypeScript, Tailwind CSS v4, shadcn/ui + Radix). Treat `frontend/package.json` as the authoritative dependency list; avoid adding new UI libraries unless explicitly required.
-    -   **Design-system alignment:** Prefer composition of existing shadcn/ui components, Tailwind utilities, and the tokens in `frontend/src/styles/globals.css`. Do not change global font tokens or core theme variables unless the prompt explicitly asks for it.
-    -   **Repo UX rules still win:** Follow `helpful-standards/ui-ux-principles.md` (mobile-first, pointer cursor/disabled states, loading/empty/error states, `prefers-reduced-motion`, debounced search inputs, etc.).
