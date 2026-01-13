@@ -21,7 +21,6 @@ const SignupAccountDetailsRoute = lazy(() => import('./public/signup/account-det
 const SignupSetPasswordRoute = lazy(() => import('./public/signup/set-password'))
 const SignupEmailVerificationRoute = lazy(() => import('./public/signup/email-verification'))
 const SignupSuccessRoute = lazy(() => import('./public/signup/success'))
-const SignUpUniversityRoute = lazy(() => import('./public/signup/university'))
 const UniversityMissingRoute = lazy(() => import('./public/signup/university-missing'))
 const UniversityRegisterRoute = lazy(() => import('./public/signup/university-register'))
 const DashboardLayout = lazy(() => import('./app/dashboard-layout'))
@@ -100,12 +99,6 @@ const signupSuccessRoute = new Route({
   getParentRoute: () => rootRoute,
   path: publicPaths.signupSuccess,
   component: SignupSuccessRoute,
-})
-
-const signUpUniversityRoute = new Route({
-  getParentRoute: () => rootRoute,
-  path: publicPaths.signupUniversity,
-  component: SignUpUniversityRoute,
 })
 
 const universityMissingRoute = new Route({
@@ -241,7 +234,6 @@ const routeTree = rootRoute.addChildren([
   signupSetPasswordRoute,
   signupEmailVerificationRoute,
   signupSuccessRoute,
-  signUpUniversityRoute,
   universityMissingRoute,
   universityRegisterRoute,
   loginRoute,

@@ -18,7 +18,7 @@ export default function UniversityMissingRoute(): JSX.Element {
       window.history.back()
       return
     }
-    navigate({ to: publicPaths.signupUniversity, state: { from: origin } })
+    navigate({ to: publicPaths.signupVerifyInvitation, state: { from: origin } })
   }, [navigate, origin])
 
   return (
@@ -46,7 +46,7 @@ export default function UniversityMissingRoute(): JSX.Element {
             onClick={() =>
               navigate({
                 to: publicPaths.contact,
-                search: { returnTo: publicPaths.signupUniversity },
+                search: { returnTo: publicPaths.signupVerifyInvitation },
               })
             }
           >
@@ -56,7 +56,9 @@ export default function UniversityMissingRoute(): JSX.Element {
             size="lg"
             variant="outline"
             className="w-full sm:w-auto"
-            onClick={() => navigate({ to: publicPaths.signupUniversity, state: { from: origin } })}
+            onClick={() =>
+              navigate({ to: publicPaths.signupVerifyInvitation, state: { from: origin } })
+            }
           >
             Return to Sign up
           </Button>

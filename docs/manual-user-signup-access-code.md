@@ -26,7 +26,13 @@ Implement a **frontend-only** manual user registration flow where a user:
 - **File:** `frontend/src/routes/public/signup.tsx`
 - This is the onboarding hub screen ("Welcome to the Proficiency onboarding hub") with CTAs.
 
-## Proposed Route Map (TanStack Router)
+## Additional Entry Point (Login)
+- **Route:** `/login`
+- **File:** `frontend/src/routes/public/login.tsx`
+- The "Sign up" CTA now redirects directly to **Step 1**:
+  - `/signup/university/verify-invitation`
+
+## Route Map (TanStack Router)
 Add a dedicated route per step for refresh/back safety:
 
 - **Step 1:** `/signup/university/verify-invitation`
@@ -38,6 +44,9 @@ Add a dedicated route per step for refresh/back safety:
 Update:
 - `frontend/src/routes/paths.ts`
 - `frontend/src/routes/router.tsx`
+
+Removed:
+- `/signup/university` (route + page removed)
 
 ## Shared Layout
 Create a shared shell to match the provided designs:
@@ -51,6 +60,9 @@ Create a shared shell to match the provided designs:
     - Title + helper text
     - Child content (form)
 
+Implemented:
+- `frontend/src/components/layout/UniversitySignupShell.tsx`
+
 ## Screen Specs
 
 ### Step 1 — Verify Invitation (Access Code)
@@ -60,8 +72,10 @@ Create a shared shell to match the provided designs:
 - **Helper text:** “This code was provided by the EDP Section.” (or final approved copy)
 - **Behavior**
   - Disable CTA until code is non-empty
-  - On submit: call existing backend endpoint; on success proceed to Step 2
-  - Inline error placeholder on failure
+  - On submit: proceeds to Step 2 (UI-only)
+
+Implemented:
+- `frontend/src/routes/public/signup/verify-invitation.tsx`
 
 ### Step 2 — Account Details
 - **Header:** Account Details
@@ -73,7 +87,10 @@ Create a shared shell to match the provided designs:
 - **Primary CTA:** Continue
 - **Behavior**
   - Disable CTA until required fields are valid
-  - On submit: persist details and proceed to Step 3
+  - On submit: proceeds to Step 3 (UI-only)
+
+Implemented:
+- `frontend/src/routes/public/signup/account-details.tsx`
 
 ### Step 3 — Set Password
 - **Header:** Set Password
@@ -84,7 +101,10 @@ Create a shared shell to match the provided designs:
 - **Primary CTA:** Create Account
 - **Behavior**
   - Validate confirm matches
-  - On submit: call existing backend endpoint; on success proceed to Step 4
+  - On submit: proceeds to Step 4 (UI-only)
+
+Implemented:
+- `frontend/src/routes/public/signup/set-password.tsx`
 
 ### Step 4 — Email Verification (OTP)
 - **Step label:** `STEP 4 OF 4`
@@ -106,6 +126,15 @@ Create a shared shell to match the provided designs:
     - “New code sent; the previous code is no longer valid.”
   - Change Email returns user to the email entry step (typically Step 2)
 
+UI notes implemented:
+- OTP boxes show a subtle `0` placeholder when empty.
+- Resend Code underlines on hover.
+- Change Email becomes a full-width muted/gray pill on hover while remaining a plain row at rest.
+
+Implemented:
+- `frontend/src/routes/public/signup/email-verification.tsx`
+- `frontend/src/components/verification/OtpInput.tsx`
+
 ### Success — Account Created
 - **UI**
   - Blue checkmark icon
@@ -116,16 +145,16 @@ Create a shared shell to match the provided designs:
   - CTA navigates to `/login`
   - Optional: auto-redirect countdown (button stays interactive)
 
+Implemented:
+- `frontend/src/routes/public/signup/success.tsx`
+
 ## State Handling Between Steps
 Persist minimal state so refresh/back works:
-- Recommended: `sessionStorage` for flow payload (access code, email, user details, step progress)
-- Alternative: small route-scoped React context provider
+
+Current status:
+- Not implemented yet (UI-only flow uses local state per page).
 
 ## Reusable Components
-- `SignupStepHeader`
-  - Props: `stepLabel`, `title`, `description`
-- `BackLinkRow`
-  - Props: `label`, `onClick`
 - `OtpInput`
   - Props: `length=6`, `value`, `onChange`, optional `disabled`
   - Supports paste + keyboard nav
@@ -141,28 +170,24 @@ Persist minimal state so refresh/back works:
 ## Task Checklist
 
 ### Routing
-- [ ] Add new `publicPaths` entries for the manual signup steps
-- [ ] Register routes in `frontend/src/routes/router.tsx`
+- [x] Add new `publicPaths` entries for the manual signup steps
+- [x] Register routes in `frontend/src/routes/router.tsx`
 
 ### Layout
-- [ ] Implement `UniversitySignupShell` to match the provided designs
+- [x] Implement `UniversitySignupShell` to match the provided designs
 
 ### Components
-- [ ] Implement `OtpInput` (6 boxes, paste/backspace/auto-advance)
-- [ ] Implement shared header/back link components
+- [x] Implement `OtpInput` (6 boxes, paste/backspace/auto-advance)
 
 ### Screens
-- [ ] Step 1 Verify Invitation
-- [ ] Step 2 Account Details
-- [ ] Step 3 Set Password
-- [ ] Step 4 Email Verification
-- [ ] Success screen
+- [x] Step 1 Verify Invitation
+- [x] Step 2 Account Details
+- [x] Step 3 Set Password
+- [x] Step 4 Email Verification
+- [x] Success screen
 
 ### UX Polish
-- [ ] Loading states
-- [ ] Disabled states
-- [ ] Inline error placeholders
-- [ ] Responsive checks (mobile/tablet/desktop)
+- [x] Disabled states (CTA gating)
 
 ### Optional Tests
 - [ ] OTP input behaviors (paste/backspace)

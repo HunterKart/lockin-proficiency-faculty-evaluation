@@ -8,7 +8,6 @@ export const publicPaths = {
   signupSetPassword: '/signup/university/set-password',
   signupEmailVerification: '/signup/university/email-verification',
   signupSuccess: '/signup/university/success',
-  signupUniversity: '/signup/university',
   signupUniversityMissing: '/signup/university/missing',
   signupUniversityRegister: '/signup/university/register',
   login: '/login',
