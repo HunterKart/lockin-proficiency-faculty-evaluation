@@ -175,3 +175,12 @@ Don’t
 
 -   Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.12.0 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod (006-faculty-evaluation-flow)
 -   MySQL 8 for relational data (templates, criteria, assignments, submissions, flags); Redis for rate limits and RQ jobs. Registration uploads and similar attachments currently persist under backend static uploads (configurable via the `REGISTRATION_UPLOAD_DIR` environment variable); production deployments may front this with external object storage managed at the infrastructure level.
+
+## Skills (Auto-Apply When Relevant)
+
+The repository uses Codex skills to enforce consistent, high-quality workflows. Treat these as **automatic** behaviors: if a prompt matches a skill’s scope, apply it even if the user did not explicitly invoke it.
+
+-   `$frontend-design` — Use for any frontend UI/UX work: creating pages/components/layouts, polishing styles, improving visual hierarchy/typography/color, refining interactions/motion, and general “make it look/feel better” requests.
+    -   **Stack alignment:** Implement using the existing frontend stack and patterns (React 19 + Vite + TypeScript, Tailwind CSS v4, shadcn/ui + Radix). Treat `frontend/package.json` as the authoritative dependency list; avoid adding new UI libraries unless explicitly required.
+    -   **Design-system alignment:** Prefer composition of existing shadcn/ui components, Tailwind utilities, and the tokens in `frontend/src/styles/globals.css`. Do not change global font tokens or core theme variables unless the prompt explicitly asks for it.
+    -   **Repo UX rules still win:** Follow `helpful-standards/ui-ux-principles.md` (mobile-first, pointer cursor/disabled states, loading/empty/error states, `prefers-reduced-motion`, debounced search inputs, etc.).
