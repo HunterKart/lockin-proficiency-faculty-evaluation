@@ -1,0 +1,148 @@
+# Feature Specification: Manual University User Signup
+
+**Feature Branch**: `007-manual-university-signup`  
+**Created**: 2026-01-16  
+**Status**: Draft  
+**Input**: Product brief: `docs/feature-specs-temp/prompts/feature-brief-prompt-temp.md` (manual signup continuation; frontend flow already implemented)
+
+## User Scenarios & Testing *(mandatory)*
+
+<!--
+  IMPORTANT: User stories should be PRIORITIZED as user journeys ordered by importance.
+  Each user story/journey must be INDEPENDENTLY TESTABLE - meaning if you implement just ONE of them,
+  you should still have a viable MVP (Minimum Viable Product) that delivers value.
+  
+  Assign priorities (P1, P2, P3, etc.) to each story, where P1 is the most critical.
+  Think of each story as a standalone slice of functionality that can be:
+  - Developed independently
+  - Tested independently
+  - Deployed independently
+  - Demonstrated to users independently
+-->
+
+### User Story 1 - Self-register with Access Code + Email Verification (Priority: P1)
+
+A legitimate university end-user (student, faculty/teacher, or department head) can create their own account without waiting for a university admin import, using a university-provided Access Code to bind the signup to the correct university and role.
+
+**Why this priority**: This is the primary path that removes onboarding bottlenecks while maintaining tenant/role safety.
+
+**Independent Test**: A user can start at “Create University Account”, complete the four-step journey, and reach an activated account state with a “Account Created” confirmation and a working path to login.
+
+**Acceptance Scenarios**:
+
+1. **Given** a user has a valid Access Code for an allowed role, **When** they verify the code, complete account details, set a compliant password, and verify their email with the correct 6-digit code within the allowed time, **Then** the system activates the account under the correct university tenant and role and shows the “Account Created” success state followed by redirect to login.
+2. **Given** a user has a valid Access Code for the student role, **When** they complete account details, **Then** department and program are required and must be selectable only from that university’s configured options.
+
+---
+
+### User Story 2 - Safeguards, Conflicts, and Verification Throttles (Priority: P2)
+
+An in-progress signup remains safe and abuse-resistant: invalid Access Codes are handled without leaking tenant details, conflicts are explained clearly, and email verification resends / email changes are throttled to discourage spam and brute-force attempts.
+
+**Why this priority**: The flow involves sensitive steps (eligibility codes and email verification) that are common targets for abuse and user error.
+
+**Independent Test**: A tester can deliberately trigger invalid codes, duplicate emails/IDs, wrong verification codes, and repeated resend/change-email actions and observe correct blocking behavior with clear user-facing outcomes.
+
+**Acceptance Scenarios**:
+
+1. **Given** a user enters an invalid or expired Access Code, **When** they attempt to verify it, **Then** the system blocks progression and provides a clear error without revealing university or role details.
+2. **Given** a user is on email verification, **When** they request resends repeatedly, **Then** the system enforces the escalating cooldown schedule with a real-time countdown and locks resends on the fifth attempt for a fixed wait period.
+3. **Given** a user is on email verification, **When** they attempt to change their email more than three consecutive times in the same signup session, **Then** the system blocks further email changes and enforces an escalating cooldown consistent with resend throttling.
+
+---
+
+### User Story 3 - Backward Navigation Retains In-Progress Inputs (Priority: P3)
+
+During a single signup attempt, a user can navigate back to earlier steps without losing what they already entered, reducing drop-off from accidental mis-entry or second thoughts.
+
+**Why this priority**: The flow is multi-step; users commonly need to correct inputs, and losing progress causes frustration and abandonment.
+
+**Independent Test**: A tester can enter data through Step 3, navigate backward to Step 2 and Step 1, and confirm previously entered values remain intact (without completing the full flow).
+
+**Acceptance Scenarios**:
+
+1. **Given** a user has completed some fields in Steps 1–3, **When** they move back to prior steps, **Then** their previously entered values are still present for the current signup attempt.
+2. **Given** a user refreshes the page mid-flow, **When** the refresh completes, **Then** the signup flow resets and the user is warned that refresh discards in-progress registration.
+
+### Edge Cases
+
+- Access Code is valid format but not eligible (expired, revoked, already used, or for a disallowed role).
+- Access Code verification is attempted repeatedly (abuse / brute force).
+- Department or program selection does not belong to the derived university tenant.
+- Student tries to proceed without selecting a program.
+- University-issued ID already exists for the same university tenant.
+- Email is already associated with an existing account.
+- Email verification code is wrong, expired, or superseded by a newer code.
+- Resend is requested during cooldown windows; user must see time remaining until next allowed action.
+- Email is changed repeatedly; change-email throttling blocks further attempts as specified.
+- User abandons the flow after reaching email verification; pending registration must not become an active account.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: System MUST allow manual signup only for university end-user roles: student, faculty/teacher, and department head.
+- **FR-002**: System MUST prevent manual signup for university admins and platform admins.
+- **FR-003**: System MUST require Access Code verification as the gate to begin signup.
+- **FR-004**: System MUST derive the university tenant and role from the Access Code, and the derived role MUST NOT be editable anywhere in the flow.
+- **FR-005**: System MUST block progression when an Access Code is invalid, expired, revoked, already used, or otherwise ineligible.
+- **FR-006**: When Access Code verification fails, the system MUST NOT disclose internal university/tenant identity or role details.
+- **FR-007**: System MUST require account details before password setup: university-issued ID, first name, last name, email address, and department (plus program for students).
+- **FR-008**: System MUST accept non-university email addresses as long as the email format is valid.
+- **FR-009**: System MUST validate that the selected department belongs to the derived university tenant.
+- **FR-010**: System MUST require program selection only when the derived role is student, and MUST validate that the selected program belongs to the derived university tenant.
+- **FR-011**: System MUST prevent creating a new account when the university-issued ID is already associated with an existing account in the same university tenant.
+- **FR-012**: System MUST prevent creating a new account when the email address is already associated with an existing account.
+- **FR-013**: System MUST include an explicit “confirm details” checkpoint after account details entry and before password setup, allowing the user to review and go back to edit.
+- **FR-014**: System MUST enforce the password policy: 8–25 characters, at least one letter, at least one number, and at least one symbol/special character.
+- **FR-015**: System MUST require confirm-password to match the password exactly before proceeding.
+- **FR-016**: After password setup succeeds, the system MUST initiate email verification by sending a 6-digit verification code to the provided email address.
+- **FR-017**: Verification codes MUST expire 5 minutes after issuance; expired codes MUST be rejected.
+- **FR-018**: When a newer verification code is issued (resend or email change), older codes MUST be rejected.
+- **FR-019**: System MUST activate the account only after successful email verification, then show an “Account Created” success state with a clear path to login and an automatic redirect shortly after.
+- **FR-020**: System MUST allow resending the verification code subject to escalating cooldown rules: 30 seconds, then 1 minute, then 1 minute 30 seconds, then 2 minutes; on the fifth resend attempt, resends MUST be blocked for 5 minutes.
+- **FR-021**: System MUST present a real-time countdown showing time remaining until the next allowed resend attempt.
+- **FR-022**: System MUST allow changing the email address during verification by collecting the old email and the replacement email and issuing a new verification code when allowed.
+- **FR-023**: System MUST allow up to three consecutive email changes per signup session; after the third successful change, additional change-email attempts MUST be blocked for 5 minutes with a visible countdown (attempts during the cooldown restart the 5-minute timer).
+- **FR-024**: System MUST require successful bot-abuse protection challenge completion before accepting requests for Access Code verification and for email verification resend/change-email actions.
+- **FR-025**: During a single signup attempt, users MUST be able to navigate backward within the steps without losing what they already entered.
+- **FR-026**: A full page refresh MUST reset the signup flow and discard in-progress inputs, and the user MUST be warned that refresh discards in-progress registration.
+- **FR-027**: Once a user reaches email verification, the system MUST treat the signup as a pending registration (not an active account) and MUST reliably enforce verification and throttling rules for that pending registration.
+- **FR-028**: System MUST prevent cross-tenant account creation (an Access Code may only create an account within its bound university tenant).
+
+### Key Entities *(include if feature involves data)*
+
+- **University Tenant**: The university context to which the signup will belong.
+- **Access Code**: The eligibility credential that binds a signup to a specific university tenant and a specific role.
+- **Allowed Role**: The end-user role derived from the Access Code (student, faculty/teacher, department head).
+- **Department**: A selectable unit within the derived university tenant required for all allowed roles.
+- **Program**: A selectable unit within the derived university tenant required only for students.
+- **Pending Registration**: The in-progress signup state after email verification begins but before the account becomes active.
+- **Verification Code**: A 6-digit code used to confirm email ownership for the pending registration.
+
+### Assumptions
+
+- Universities (tenants), departments, programs, and the allowed end-user roles already exist and are selectable for signup.
+- Initial Access Codes are pre-seeded per university for the first rollout and remain distinguishable from future admin-issued codes for governance/reporting.
+- Email delivery exists and can deliver 6-digit verification codes within typical email delivery expectations.
+- “Signup session” is the single in-progress attempt started after Access Code verification; consecutive email-change limits apply within that attempt.
+
+### Dependencies
+
+- Universities provide Access Codes to users out-of-band (e.g., via orientation, email, or HR/registrar communication).
+- The platform’s existing bot-protection mechanism is available for reuse on this flow’s sensitive steps.
+
+### Out of Scope
+
+- A university-admin interface for generating, rotating, and managing Access Codes.
+- Any manual-signup path for university admins or platform admins.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: At least 90% of users who start signup with a valid Access Code successfully reach “Account Created” in a single session.
+- **SC-002**: Median time to complete signup (valid Access Code → “Account Created”) is under 6 minutes for first-time users.
+- **SC-003**: At least 95% of users who reach email verification complete verification within 10 minutes (including resends and email changes, if used).
+- **SC-004**: Support requests related to “missing import / can’t access system because account not created” decrease by at least 30% within 30 days of rollout (per university tenant where the feature is enabled).
+- **SC-005**: Zero confirmed incidents of university admin or platform admin self-creating accounts through the manual signup flow.
