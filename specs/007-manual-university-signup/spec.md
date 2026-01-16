@@ -104,7 +104,7 @@ During a single signup attempt, a user can navigate back to earlier steps withou
 - **FR-021**: System MUST present a real-time countdown showing time remaining until the next allowed resend attempt.
 - **FR-022**: System MUST allow changing the email address during verification by collecting the old email and the replacement email and issuing a new verification code when allowed.
 - **FR-023**: System MUST allow up to three consecutive email changes per signup session; after the third successful change, additional change-email attempts MUST be blocked for 5 minutes with a visible countdown (attempts during the cooldown restart the 5-minute timer).
-- **FR-024**: System MUST require successful bot-abuse protection challenge completion before accepting requests for Access Code verification and for email verification resend/change-email actions.
+- **FR-024**: When bot-abuse protection (Turnstile) is enabled/required by configuration, the system MUST require successful challenge completion before accepting requests for Access Code verification and for email verification resend/change-email actions.
 - **FR-025**: During a single signup attempt, users MUST be able to navigate backward within the steps without losing what they already entered.
 - **FR-026**: A full page refresh MUST reset the signup flow and discard in-progress inputs, and the user MUST be warned that refresh discards in-progress registration.
 - **FR-027**: Once a user reaches email verification, the system MUST treat the signup as a pending registration (not an active account) and MUST reliably enforce verification and throttling rules for that pending registration.
@@ -114,8 +114,18 @@ During a single signup attempt, a user can navigate back to earlier steps withou
 - **FR-031**: System MUST prevent users from logging in until their account has successfully completed email verification and is active.
 - **FR-032**: System MUST protect email verification from guessing by temporarily locking OTP verification after repeated wrong codes, using a progressive lockout schedule.
 
+### Non-Functional Requirements
+
+- **NFR-001**: Backend handlers and dependencies MUST remain async (no blocking I/O in request handlers).
+- **NFR-002**: Public manual-signup failures MUST be tenant-safe (no disclosure of derived university/role) and MUST include `requestId` in responses and logs.
+- **NFR-003**: Verification and throttling rules MUST be configuration-driven (env/settings), including Turnstile gating when enabled.
+- **NFR-004**: All persisted and compared datetimes MUST use the project timezone helpers in `app.core.timezone` (Asia/Manila, UTC+08:00).
+- **NFR-005**: The feature MUST ship with backend integration tests per public endpoint and frontend MSW-based tests for the signup flow.
+- **NFR-006**: Countdown and typing UX MUST remain responsive (avoid UI “blink” refresh loops). Any debounced user-input-driven requests (if introduced) SHOULD use a short delay (≈250–300ms). States MUST be accessible (clear loading/error/success states).
+
 ### Key Entities *(include if feature involves data)*
 
+- **Terminology note**: The user-facing term is **Access Code**. Internally, the database may store these in `registration_codes`, but UI and public error messages MUST continue to use “Access Code”.
 - **University Tenant**: The university context to which the signup will belong.
 - **Access Code**: The eligibility credential that binds a signup to a specific university tenant and a specific role.
 - **Allowed Role**: The end-user role derived from the Access Code (student, faculty/teacher, department head).
@@ -130,6 +140,11 @@ During a single signup attempt, a user can navigate back to earlier steps withou
 - Initial Access Codes are pre-seeded per university for the first rollout and remain distinguishable from future admin-issued codes for governance/reporting.
 - Email delivery exists and can deliver 6-digit verification codes within typical email delivery expectations.
 - “Signup session” is the single in-progress attempt started after Access Code verification; consecutive email-change limits apply within that attempt.
+
+### Clarifications
+
+- **FR-026 warning on refresh**: The warning requirement may be satisfied by showing a clear post-refresh banner/toast when the user lands on Step 2/3 without the in-progress draft state.
+- **FR-031 login gating**: The login restriction may be enforced by creating manual-signup accounts in a pending/inactive state until OTP verification completes, then activating the account.
 
 ### Dependencies
 

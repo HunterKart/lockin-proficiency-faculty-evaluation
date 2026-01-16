@@ -78,11 +78,11 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
     reset_password_token_lifetime_seconds = 30 * 60
 
     async def validate_password(self, password: str, user: User | None = None) -> None:
-        """Enforce password complexity: 8–16 chars with letter, number, and symbol."""
+        """Enforce password complexity: 8–25 chars with letter, number, and symbol."""
 
-        if not 8 <= len(password) <= 16:
+        if not 8 <= len(password) <= 25:
             raise InvalidPasswordException(
-                reason='Password must be between 8 and 16 characters long.'
+                reason='Password must be between 8 and 25 characters long.'
             )
 
         if not re.search(r'[A-Za-z]', password):

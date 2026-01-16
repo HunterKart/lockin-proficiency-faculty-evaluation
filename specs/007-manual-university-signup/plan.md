@@ -87,6 +87,8 @@ frontend/src/
 
 ```
 
+**Note**: This tree is illustrative, not exhaustive. The implementation may add small helper modules (e.g., token helpers, OTP helpers, draft-store utilities) while keeping the overall structure and boundaries.
+
 **Structure Decision**: Use the existing `backend/app/*` and `frontend/src/*` layout and add the feature as a thin public API layer over a dedicated backend domain service, plus a small frontend API client wrapper consumed by the existing signup routes.
 
 ## Key Design Updates (based on review)
@@ -101,7 +103,19 @@ frontend/src/
 - **Programs loading**: Do not return all programs on Step 1; load programs for the selected department via a small endpoint/query to avoid large payloads as universities grow.
 - **Programs endpoint**: Add a dedicated Step 2 helper endpoint (example: `GET /api/v1/public/manual-signup/programs?ticket=...&departmentId=...`).
 - **Step 4 refresh safety**: Specify cookie details (name, expiry, and flags) so Step 4 can resume after refresh without leaking sensitive info.
+- **Activation gating (login safety)**: Create the user as pending/inactive at Step 3, and only mark the account active (`status=active`, `is_verified=true`, `is_active=true`) after OTP verification completes to satisfy the “no login before activation” requirement.
 - **OTP wrong-code lockout (final)**: Allow 3 wrong attempts, then lock progressively: 30s, 60s, 5m, 15m, then 60m for attempts 8+; attempts during lock do not increment counts.
+
+## Proposed Defaults (Config-Driven)
+
+These are implementation defaults (all must remain configurable via settings/env):
+
+- **Access Code ticket TTL**: 15 minutes
+- **Pending signup token/cookie TTL**: 2 hours
+- **OTP expiry**: 5 minutes
+- **Resend cooldown schedule**: 30s → 60s → 90s → 120s; on 5th resend attempt, lock resends for 5 minutes
+- **Change-email throttling**: allow 3 consecutive changes per signup session; after 3, lock for 5 minutes (attempts during lock restart the 5-minute timer)
+- **Wrong-OTP lockout**: allow 3 wrong attempts, then lock 30s/60s/5m/15m/60m (attempts during lock do not increment)
 
 ## Complexity Tracking
 

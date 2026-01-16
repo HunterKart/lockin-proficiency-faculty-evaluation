@@ -53,7 +53,7 @@ export default function SetPasswordRoute(): JSX.Element {
             autoComplete="new-password"
           />
           <p className="text-sm leading-relaxed text-muted-foreground">
-            At least 8 characters, 1 capital letter, 1 number
+            8–25 characters, including a letter, a number, and a symbol
           </p>
         </div>
 
