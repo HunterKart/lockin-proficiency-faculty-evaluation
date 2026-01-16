@@ -87,7 +87,7 @@ During a single signup attempt, a user can navigate back to earlier steps withou
 - **FR-004**: System MUST derive the university tenant and role from the Access Code, and the derived role MUST NOT be editable anywhere in the flow.
 - **FR-005**: System MUST block progression when an Access Code is invalid, expired, revoked, already used, or otherwise ineligible.
 - **FR-006**: When Access Code verification fails, the system MUST NOT disclose internal university/tenant identity or role details.
-- **FR-007**: System MUST require account details before password setup: university-issued ID, first name, last name, email address, and department (plus program for students).
+- **FR-007**: System MUST require account details before password setup: university-issued ID, email address, first name, last name, username, and department (plus program for students).
 - **FR-008**: System MUST accept non-university email addresses as long as the email format is valid.
 - **FR-009**: System MUST validate that the selected department belongs to the derived university tenant.
 - **FR-010**: System MUST require program selection only when the derived role is student, and MUST validate that the selected program belongs to the derived university tenant.
@@ -109,6 +109,10 @@ During a single signup attempt, a user can navigate back to earlier steps withou
 - **FR-026**: A full page refresh MUST reset the signup flow and discard in-progress inputs, and the user MUST be warned that refresh discards in-progress registration.
 - **FR-027**: Once a user reaches email verification, the system MUST treat the signup as a pending registration (not an active account) and MUST reliably enforce verification and throttling rules for that pending registration.
 - **FR-028**: System MUST prevent cross-tenant account creation (an Access Code may only create an account within its bound university tenant).
+- **FR-029**: System MUST suggest an auto-filled username based on the university acronym and university-issued ID (e.g., `uclm-23210792`), while allowing the user to edit it.
+- **FR-030**: System MUST enforce username requirements and uniqueness rules so accounts cannot be created with invalid or duplicate usernames within the same university tenant. Usernames MUST be 3–50 characters, use lowercase letters (`a–z`), numbers (`0–9`), dots (`.`), and hyphens (`-`) only, and MUST NOT begin or end with a dot or hyphen.
+- **FR-031**: System MUST prevent users from logging in until their account has successfully completed email verification and is active.
+- **FR-032**: System MUST protect email verification from guessing by temporarily locking OTP verification after repeated wrong codes, using a progressive lockout schedule.
 
 ### Key Entities *(include if feature involves data)*
 
