@@ -15,6 +15,14 @@ vi.mock('@tanstack/react-router', () => ({
       {children}
     </a>
   ),
+  useRouterState: ({
+    select,
+  }: {
+    select?: (state: { location: { pathname: string } }) => unknown
+  }) => {
+    const state = { location: { pathname: '/' } }
+    return select ? select(state) : state
+  },
 }))
 
 describe('Public landing experience', () => {
@@ -43,13 +51,13 @@ describe('Public landing experience', () => {
 
     expect(
       screen.getByRole('heading', {
-        name: /Smarter evaluations that keep campuses ahead of the curve/i,
+        name: /Smarter faculty evaluations—powered by real-time student feedback\./i,
       }),
     ).toBeInTheDocument()
 
     const highlights = screen.getAllByRole('listitem')
     expect(highlights).toHaveLength(3)
-    expect(highlights[0].textContent).toMatch(/student sentiment/i)
+    expect(highlights[0].textContent).toMatch(/collect student feedback/i)
   })
 
   it('shows terms modal content when open', () => {
