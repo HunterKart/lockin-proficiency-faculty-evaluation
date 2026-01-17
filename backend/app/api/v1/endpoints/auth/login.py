@@ -208,7 +208,7 @@ async def login(
             request_id=request_id,
         )
 
-    if user.status != UserStatus.ACTIVE or not user.is_active or not user.is_verified:
+    if not user.is_active or user.status in {UserStatus.INACTIVE, UserStatus.LOCKED}:
         decision = await _apply_login_failure(
             session,
             throttling,

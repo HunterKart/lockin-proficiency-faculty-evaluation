@@ -48,7 +48,8 @@ export function setManualSignupDraftStep1(step: ManualSignupDraftStep1 | null): 
   if (step) {
     draftState = { ...draftState, step1: { ...step } }
   } else {
-    const { step1, ...rest } = draftState
+    const rest = { ...draftState }
+    delete rest.step1
     draftState = rest
   }
   return getManualSignupDraft()
@@ -58,7 +59,8 @@ export function setManualSignupDraftStep2(step: ManualSignupDraftStep2 | null): 
   if (step) {
     draftState = { ...draftState, step2: { ...step } }
   } else {
-    const { step2, ...rest } = draftState
+    const rest = { ...draftState }
+    delete rest.step2
     draftState = rest
   }
   return getManualSignupDraft()
@@ -68,7 +70,8 @@ export function setManualSignupDraftStep3(step: ManualSignupDraftStep3 | null): 
   if (step) {
     draftState = { ...draftState, step3: { ...step } }
   } else {
-    const { step3, ...rest } = draftState
+    const rest = { ...draftState }
+    delete rest.step3
     draftState = rest
   }
   return getManualSignupDraft()

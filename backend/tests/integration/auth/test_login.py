@@ -5,7 +5,6 @@ from http.cookies import SimpleCookie
 import pytest
 from app.api.responses import NEUTRAL_AUTH_ERROR_CODE
 from app.api.v1.endpoints.auth.login import LOGIN_INPUT_ERROR_CODE
-from app.core.config import settings
 from app.models.university import University
 from app.models.user import User
 from fastapi import status

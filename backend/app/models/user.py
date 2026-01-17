@@ -119,7 +119,10 @@ class User(Base):
     )
 
     university: Mapped[University] = relationship(back_populates='users')
-    department: Mapped[Department | None] = relationship(back_populates='users')
+    department: Mapped[Department | None] = relationship(
+        back_populates='users',
+        foreign_keys=[department_id],
+    )
     program: Mapped[Program | None] = relationship(back_populates='users')
     registration_code: Mapped[RegistrationCode | None] = relationship(back_populates='users')
     signup_email_otp: Mapped[SignupEmailOtp | None] = relationship(

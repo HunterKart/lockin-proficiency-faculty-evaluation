@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+import anyio
 from fastapi_users.password import PasswordHelper
-from sqlalchemy import func, or_, select, update
+from sniffio import current_async_library
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.timezone import now
+from app.core.timezone import ensure_timezone, now
 from app.models.department import Department
 from app.models.program import Program
 from app.models.registration_code import RegistrationCode, RegistrationCodeStatus
@@ -19,6 +22,7 @@ from app.models.signup_email_otp import SignupEmailOtp
 from app.models.university import University
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from app.schemas import manual_signup as signup_schemas
 from app.services.auth.email import AuthEmailSender, MailSenderUnavailableError
 from app.services.auth.manual_signup_tokens import (
     InvalidAccessTicket,
@@ -29,8 +33,6 @@ from app.services.auth.manual_signup_tokens import (
 )
 from app.services.auth.otp import generate_otp_code, hash_otp_code, is_expired, verify_otp_code
 
-from app.schemas import manual_signup as signup_schemas
-
 USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{1,48})[a-z0-9]$')
 ELIGIBLE_ROLE_NAMES = {
     RoleName.STUDENT.value,
@@ -38,6 +40,28 @@ ELIGIBLE_ROLE_NAMES = {
     RoleName.DEPARTMENT_HEAD.value,
 }
 PASSWORD_HELPER = PasswordHelper()
+logger = logging.getLogger(__name__)
+
+_manual_signup_locks: dict[str, dict[int, anyio.Lock]] = {}
+
+
+def _get_manual_signup_lock(lock_key: int) -> anyio.Lock:
+    backend = current_async_library()
+    locks_for_backend = _manual_signup_locks.setdefault(backend, {})
+    lock = locks_for_backend.get(lock_key)
+    if lock is None:
+        lock = anyio.Lock()
+        locks_for_backend[lock_key] = lock
+    return lock
+
+
+def _format_integrity_error(exc: IntegrityError) -> str:
+    orig = exc.orig
+    if orig is None:
+        return str(exc)
+    if hasattr(orig, 'args') and orig.args:
+        return ' '.join(str(arg) for arg in orig.args if arg is not None)
+    return str(orig)
 
 
 def normalize_username(raw: str) -> str:
@@ -148,6 +172,20 @@ class ManualSignupService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    def _requires_sqlite_signup_lock(self) -> bool:
+        try:
+            bind = self._session.get_bind()
+        except Exception:  # pragma: no cover - defensive
+            return False
+        return bind.dialect.name == 'sqlite'
+
+    def _requires_mysql_for_update(self) -> bool:
+        try:
+            bind = self._session.get_bind()
+        except Exception:  # pragma: no cover - defensive
+            return False
+        return bind.dialect.name == 'mysql'
+
     @staticmethod
     def _normalize_access_code(value: str) -> str:
         return (value or '').strip().upper()
@@ -250,6 +288,8 @@ class ManualSignupService:
         self,
         payload: signup_schemas.SignupDetailsConfirmRequest
         | signup_schemas.SignupCreateAccountRequest,
+        *,
+        skip_conflict_check: bool = False,
     ) -> ValidatedDetails:
         ticket_payload = self._decode_ticket(payload.ticket)
         role_name = ticket_payload.role
@@ -284,12 +324,13 @@ class ManualSignupService:
                 message='Email is required.',
             )
 
-        await self._check_conflicts(
-            university_id=ticket_payload.university_id,
-            email=normalized_email,
-            school_id=payload.details.school_id,
-            username=normalized_username,
-        )
+        if not skip_conflict_check:
+            await self._check_conflicts(
+                university_id=ticket_payload.university_id,
+                email=normalized_email,
+                school_id=payload.details.school_id,
+                username=normalized_username,
+            )
 
         return ValidatedDetails(
             ticket=payload.ticket,
@@ -330,8 +371,14 @@ class ManualSignupService:
             raise _access_code_error()
         if code_record.status != RegistrationCodeStatus.ACTIVE.value:
             raise _access_code_error()
-        if code_record.expires_at and code_record.expires_at <= now():
-            raise _access_code_error()
+        if code_record.expires_at:
+            current = now()
+            expires_at = code_record.expires_at
+            if expires_at.tzinfo is None:
+                if expires_at <= current.replace(tzinfo=None):
+                    raise _access_code_error()
+            elif ensure_timezone(expires_at) <= current:
+                raise _access_code_error()
         if code_record.current_uses >= code_record.max_uses:
             raise _access_code_error()
 
@@ -400,78 +447,133 @@ class ManualSignupService:
         self, payload: signup_schemas.SignupCreateAccountRequest
     ) -> CreateAccountOutcome:
         _validate_password(payload.password, payload.confirm_password)
-        details = await self._validate_details(payload)
+
+        lock_key: int | None = None
+        if self._requires_sqlite_signup_lock():
+            lock_key = self._decode_ticket(payload.ticket).registration_code_id
 
         otp_code = generate_otp_code()
         otp_hash = hash_otp_code(otp_code)
         issued_at = now()
         resend_schedule = settings.manual_signup_resend_cooldown_schedule_seconds
         first_cooldown = resend_schedule[0] if resend_schedule else 0
+        user: User | None = None
+        otp_record: SignupEmailOtp | None = None
+        details: ValidatedDetails | None = None
 
         try:
-            async with self._session.begin():
-                update_stmt = (
-                    update(RegistrationCode)
-                    .where(
-                        RegistrationCode.id == details.registration_code_id,
-                        RegistrationCode.status == RegistrationCodeStatus.ACTIVE.value,
-                        RegistrationCode.current_uses < RegistrationCode.max_uses,
-                        or_(
-                            RegistrationCode.expires_at.is_(None),
-                            RegistrationCode.expires_at > issued_at,
-                        ),
+
+            async def _run_transaction() -> None:
+                nonlocal user, otp_record, details
+
+                async with self._session.begin():
+                    details = await self._validate_details(payload, skip_conflict_check=True)
+                    if self._requires_mysql_for_update():
+                        stmt = (
+                            select(RegistrationCode)
+                            .where(RegistrationCode.id == details.registration_code_id)
+                            .with_for_update()
+                        )
+                        result = await self._session.execute(stmt)
+                        code_record = result.scalar_one_or_none()
+                    else:
+                        code_record = await self._session.get(
+                            RegistrationCode, details.registration_code_id
+                        )
+                    if code_record is None:
+                        raise _access_code_error()
+                    if code_record.status != RegistrationCodeStatus.ACTIVE.value:
+                        raise _access_code_error()
+                    if code_record.expires_at:
+                        current = now()
+                        expires_at = code_record.expires_at
+                        if expires_at.tzinfo is None:
+                            if expires_at <= current.replace(tzinfo=None):
+                                raise _access_code_error()
+                        elif ensure_timezone(expires_at) <= current:
+                            raise _access_code_error()
+
+                    update_stmt = (
+                        update(RegistrationCode)
+                        .where(
+                            RegistrationCode.id == details.registration_code_id,
+                            RegistrationCode.status == RegistrationCodeStatus.ACTIVE.value,
+                            RegistrationCode.current_uses < RegistrationCode.max_uses,
+                        )
+                        .values(current_uses=RegistrationCode.current_uses + 1)
                     )
-                    .values(current_uses=RegistrationCode.current_uses + 1)
-                )
-                result = await self._session.execute(update_stmt)
-                if result.rowcount == 0:
-                    raise ManualSignupError(
-                        status_code=409,
-                        code='ACCESS_CODE_EXHAUSTED',
-                        message='Access code is no longer available.',
+                    result = await self._session.execute(update_stmt)
+                    if result.rowcount == 0:
+                        raise ManualSignupError(
+                            status_code=409,
+                            code='ACCESS_CODE_EXHAUSTED',
+                            message='Access code is no longer available.',
+                        )
+
+                    user = User(
+                        university_id=details.university_id,
+                        department_id=details.department_id,
+                        program_id=details.program_id,
+                        registration_code_id=details.registration_code_id,
+                        school_id=details.school_id,
+                        first_name=details.first_name,
+                        last_name=details.last_name,
+                        username=details.username,
+                        email=details.email,
+                        hashed_password=PASSWORD_HELPER.hash(payload.password),
+                        status=UserStatus.UNVERIFIED,
+                        is_active=False,
+                        is_verified=False,
+                        token_version=1,
                     )
+                    self._session.add(user)
+                    await self._session.flush()
 
-                user = User(
-                    university_id=details.university_id,
-                    department_id=details.department_id,
-                    program_id=details.program_id,
-                    registration_code_id=details.registration_code_id,
-                    school_id=details.school_id,
-                    first_name=details.first_name,
-                    last_name=details.last_name,
-                    username=details.username,
-                    email=details.email,
-                    hashed_password=PASSWORD_HELPER.hash(payload.password),
-                    status=UserStatus.UNVERIFIED,
-                    is_active=False,
-                    is_verified=False,
-                    token_version=1,
-                )
-                self._session.add(user)
-                await self._session.flush()
+                    role_id = await self._get_role_id(details.role_name)
+                    self._session.add(UserRole(user_id=user.id, role_id=role_id))
 
-                role_id = await self._get_role_id(details.role_name)
-                self._session.add(UserRole(user_id=user.id, role_id=role_id))
+                    otp_record = SignupEmailOtp(
+                        user_id=user.id,
+                        university_id=details.university_id,
+                        email=details.email,
+                        code_hash=otp_hash,
+                        expires_at=issued_at
+                        + timedelta(seconds=settings.manual_signup_otp_ttl_seconds),
+                        verification_attempts=0,
+                        verify_locked_until=None,
+                        last_sent_at=issued_at,
+                        resend_count=0,
+                        resend_available_at=issued_at + timedelta(seconds=first_cooldown),
+                        resend_locked_until=None,
+                        email_change_count=0,
+                        email_change_locked_until=None,
+                    )
+                    self._session.add(otp_record)
 
-                otp_record = SignupEmailOtp(
-                    user_id=user.id,
-                    university_id=details.university_id,
-                    email=details.email,
-                    code_hash=otp_hash,
-                    expires_at=issued_at
-                    + timedelta(seconds=settings.manual_signup_otp_ttl_seconds),
-                    verification_attempts=0,
-                    verify_locked_until=None,
-                    last_sent_at=issued_at,
-                    resend_count=0,
-                    resend_available_at=issued_at + timedelta(seconds=first_cooldown),
-                    resend_locked_until=None,
-                    email_change_count=0,
-                    email_change_locked_until=None,
-                )
-                self._session.add(otp_record)
+            if lock_key is not None:
+                lock = _get_manual_signup_lock(lock_key)
+                async with lock:
+                    await _run_transaction()
+            else:
+                await _run_transaction()
         except IntegrityError as exc:
+            logger.info(
+                'manual_signup.create_account_integrity_error %s',
+                _format_integrity_error(exc),
+            )
+            logger.debug(
+                'manual_signup.create_account_integrity_error_context %s %s',
+                exc.statement,
+                exc.params,
+            )
             raise _details_conflict_error() from exc
+
+        if user is None or otp_record is None or details is None:
+            raise ManualSignupError(
+                status_code=500,
+                code='MANUAL_SIGNUP_INCOMPLETE',
+                message='Unable to complete manual signup creation.',
+            )
 
         sender = AuthEmailSender()
         try:

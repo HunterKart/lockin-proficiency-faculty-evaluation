@@ -245,6 +245,10 @@ Expose status endpoints that return `secondsRemaining` so the frontend can rende
 - Perform a single `UPDATE ... SET current_uses = current_uses + 1 ... WHERE current_uses < max_uses` (and status/expiry eligibility) inside the same DB transaction as user creation.
 - If the update affects 0 rows, treat it as “code exhausted” and return a `409 Conflict` without creating a user.
 
+**Implementation notes (parity + determinism)**:
+- **Production (MySQL)**: lock the `registration_codes` row first (`SELECT ... FOR UPDATE`) inside the same transaction, then perform the atomic `UPDATE` consumption. This reduces race edge cases under load and aligns with the “single-use must not be over-consumed” requirement.
+- **Tests (SQLite in-memory)**: concurrent requests can be non-deterministic due to SQLite/aiosqlite connection/transaction behavior. Use a per-access-code lock for create-account in tests to keep the concurrency regression deterministic while still asserting “exactly one success.”
+
 **Rationale**:
 - Prevents single-use codes from being over-consumed under concurrent requests.
 - Avoids burning codes at Step 1 while still keeping code usage correct.

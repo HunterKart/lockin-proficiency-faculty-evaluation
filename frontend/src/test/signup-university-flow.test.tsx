@@ -2,10 +2,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
 import { publicPaths } from '@/routes/paths'
 import { createAppRouter } from '@/routes/router'
+import { getTestApiBase } from '@/test/api'
+
+import { server } from './msw/server'
+
+const API_BASE_URL = getTestApiBase()
 
 function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
   const history = createMemoryHistory({ initialEntries: [initialEntry] })
@@ -22,12 +28,22 @@ function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
 
 describe('Sign up with your University flow', () => {
   it('completes the happy path from access code to success', async () => {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(
+          { error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' }, requestId: 'test-auth' },
+          { status: 401 },
+        ),
+      ),
+    )
+
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     renderWithRouter(publicPaths.signupVerifyInvitation, queryClient)
 
     const user = userEvent.setup()
 
-    await user.type(screen.getByLabelText(/Access Code/i), 'CODE0000')
+    const accessCodeInput = await screen.findByLabelText(/Access Code/i)
+    await user.type(accessCodeInput, 'CODE0000')
     await user.click(screen.getByRole('button', { name: /Verify Code/i }))
 
     expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
@@ -53,7 +69,9 @@ describe('Sign up with your University flow', () => {
 
     expect(await screen.findByRole('heading', { name: /Email Verification/i })).toBeTruthy()
 
-    await user.type(screen.getByLabelText(/Digit 1 of 6/i), '123456')
+    const otpInput = await screen.findByLabelText(/Digit 1 of 6/i)
+    await waitFor(() => expect(otpInput).not.toBeDisabled())
+    await user.type(otpInput, '123456')
     await user.click(screen.getByRole('button', { name: /Verify Code/i }))
 
     expect(await screen.findByRole('heading', { name: /Account Created/i })).toBeTruthy()

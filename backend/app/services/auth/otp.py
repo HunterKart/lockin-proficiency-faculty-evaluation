@@ -6,7 +6,7 @@ import secrets
 from datetime import datetime
 
 from app.core.config import settings
-from app.core.timezone import now
+from app.core.timezone import ensure_timezone, now
 
 OTP_CODE_LENGTH = 6
 
@@ -42,7 +42,10 @@ def is_expired(expires_at: datetime | None) -> bool:
 
     if expires_at is None:
         return True
-    return now() >= expires_at
+    current = now()
+    if expires_at.tzinfo is None:
+        return current.replace(tzinfo=None) >= expires_at
+    return current >= ensure_timezone(expires_at)
 
 
 def is_locked(locked_until: datetime | None) -> bool:
@@ -50,7 +53,10 @@ def is_locked(locked_until: datetime | None) -> bool:
 
     if locked_until is None:
         return False
-    return now() < locked_until
+    current = now()
+    if locked_until.tzinfo is None:
+        return current.replace(tzinfo=None) < locked_until
+    return current < ensure_timezone(locked_until)
 
 
 __all__ = [

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -55,7 +55,10 @@ class Department(Base):
         back_populates='department',
         cascade='all, delete-orphan',
     )
-    users: Mapped[list[User]] = relationship(back_populates='department')
+    users: Mapped[list[User]] = relationship(
+        back_populates='department',
+        foreign_keys='User.department_id',
+    )
 
 
 __all__ = ['Department']

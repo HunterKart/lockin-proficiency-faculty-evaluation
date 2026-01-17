@@ -108,6 +108,8 @@ frontend/src/
 - **Activation gating (login safety)**: Create the user as pending/inactive at Step 3, and only mark the account active (`status=active`, `is_verified=true`, `is_active=true`) after OTP verification completes to satisfy the “no login before activation” requirement.
 - **Access Code normalization**: Match codes case-insensitively and after trimming whitespace (recommended storage: uppercase).
 - **Access Code consumption concurrency**: Consume codes only at Step 3 and enforce `current_uses < max_uses` via an atomic DB update so single-use codes cannot be over-consumed.
+  - **Production (MySQL)**: additionally lock the `registration_codes` row (`SELECT ... FOR UPDATE`) in the create-account transaction before consuming it to tighten parity under concurrency.
+  - **Tests (SQLite)**: a per-access-code lock may be used to keep the in-memory test database deterministic under concurrent requests.
 - **OTP wrong-code lockout (final)**: Allow 3 wrong attempts, then lock progressively: 30s, 60s, 5m, 15m, then 60m for attempts 8+; attempts during lock do not increment counts.
 
 ## Proposed Defaults (Config-Driven)

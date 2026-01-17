@@ -148,6 +148,7 @@ This document defines the minimal data model needed to implement the manual sign
 - Step 3 account creation success:
   - Increment `registration_codes.current_uses` and link `users.registration_code_id`.
   - The increment MUST be concurrency-safe (atomic) and enforce `current_uses < max_uses` at update time.
+  - **Implementation note**: In MySQL, lock the `registration_codes` row (`SELECT ... FOR UPDATE`) inside the create-account transaction before consuming it. In SQLite-based tests, a per-access-code lock may be used to keep concurrent tests deterministic.
 
 ## Indexing and Constraints (high level)
 

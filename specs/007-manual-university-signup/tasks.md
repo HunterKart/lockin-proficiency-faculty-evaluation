@@ -89,6 +89,7 @@ description: "Atomic task list for implementing 007-manual-university-signup"
 - [X] T034 [US1] Implement pending status resolution in `backend/app/services/auth/manual_signup.py` and `GET /api/v1/public/manual-signup/pending` in `backend/app/api/v1/endpoints/public_manual_signup.py` (401 on missing/invalid cookie; requestId-aware logging)
 - [X] T035 [US1] Implement OTP verify (activate user: `status=active`, `is_verified=true`, `is_active=true`; clear OTP; expire cookie) in `backend/app/services/auth/manual_signup.py`
 - [X] T036 [US1] Implement `POST /api/v1/public/manual-signup/otp/verify` in `backend/app/api/v1/endpoints/public_manual_signup.py` (requestId-aware logging)
+- [ ] T078 [US2] Add explicit constraint-to-error mapping for manual signup conflicts (e.g., email/username/school_id) with tenant-safe codes/messages and internal logging; align with `spec.md`/`research.md` guidance before exposing user-facing distinctions.
 
 #### Lifecycle recovery (zombie-user mitigation)
 
@@ -178,7 +179,7 @@ description: "Atomic task list for implementing 007-manual-university-signup"
 - [ ] T061 Run linters and typechecks in `Makefile` via `make lint` and `make typecheck`
 - [ ] T062 Run backend/frontend tests in `Makefile` via `make test`
 - [ ] T063 Run migration guards in `Makefile` via `make alembic-check` and validate `make migrate-dc`
-- [ ] T064 Validate and update smoke steps in `specs/007-manual-university-signup/quickstart.md`
+- [X] T064 Validate and update smoke steps in `specs/007-manual-university-signup/quickstart.md`
 
 ---
 

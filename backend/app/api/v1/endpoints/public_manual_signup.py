@@ -1,8 +1,8 @@
-from __future__ import annotations
-
 import logging
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Body, Depends, Query, Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,7 +10,15 @@ from app.api.responses import error_response
 from app.core.config import settings
 from app.core.rate_limiter import limiter
 from app.db.session import get_session
-from app.schemas import manual_signup as signup_schemas
+from app.schemas.manual_signup import (
+    AccessCodeVerifyRequest,
+    OtpVerifyRequest,
+    PendingPasswordResetConfirmRequest,
+    PendingPasswordResetRequest,
+    PendingSignupResumeRequest,
+    SignupCreateAccountRequest,
+    SignupDetailsConfirmRequest,
+)
 from app.services.auth.cookie import (
     MANUAL_SIGNUP_COOKIE_NAME,
     expire_manual_signup_cookie,
@@ -30,7 +38,8 @@ logger = logging.getLogger(__name__)
 def _handle_error(request: Request, exc: ManualSignupError) -> JSONResponse:
     request_id = getattr(request.state, 'request_id', None)
     logger.info(
-        'manual_signup.error',
+        'manual_signup.error %s',
+        exc.code,
         extra={'code': exc.code, 'status_code': exc.status_code, 'request_id': request_id},
     )
     return error_response(
@@ -46,7 +55,7 @@ def _handle_error(request: Request, exc: ManualSignupError) -> JSONResponse:
 @limiter.limit(settings.manual_signup_access_code_verify_rate_limit)
 async def verify_access_code(
     request: Request,
-    payload: signup_schemas.AccessCodeVerifyRequest,
+    payload: Annotated[AccessCodeVerifyRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
     service = ManualSignupService(session)
@@ -56,7 +65,7 @@ async def verify_access_code(
         return _handle_error(request, exc)
     return JSONResponse(
         status_code=status.HTTP_200_OK,
-        content=response.model_dump(by_alias=True),
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
     )
 
 
@@ -75,7 +84,9 @@ async def list_programs(
         return _handle_error(request, exc)
     return JSONResponse(
         status_code=status.HTTP_200_OK,
-        content={'programs': [program.model_dump(by_alias=True) for program in programs]},
+        content=jsonable_encoder(
+            {'programs': [program.model_dump(by_alias=True) for program in programs]}
+        ),
     )
 
 
@@ -83,7 +94,7 @@ async def list_programs(
 @limiter.limit(settings.manual_signup_details_confirm_rate_limit)
 async def confirm_details(
     request: Request,
-    payload: signup_schemas.SignupDetailsConfirmRequest,
+    payload: Annotated[SignupDetailsConfirmRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
     service = ManualSignupService(session)
@@ -93,7 +104,7 @@ async def confirm_details(
         return _handle_error(request, exc)
     return JSONResponse(
         status_code=status.HTTP_200_OK,
-        content=response.model_dump(by_alias=True),
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
     )
 
 
@@ -101,7 +112,7 @@ async def confirm_details(
 @limiter.limit(settings.manual_signup_create_account_rate_limit)
 async def create_account(
     request: Request,
-    payload: signup_schemas.SignupCreateAccountRequest,
+    payload: Annotated[SignupCreateAccountRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
     service = ManualSignupService(session)
@@ -112,7 +123,7 @@ async def create_account(
 
     response = JSONResponse(
         status_code=status.HTTP_201_CREATED,
-        content=outcome.response.model_dump(by_alias=True),
+        content=jsonable_encoder(outcome.response.model_dump(by_alias=True)),
     )
     set_manual_signup_cookie(
         response,
@@ -144,7 +155,7 @@ async def get_pending_status(
         return _handle_error(request, exc)
     return JSONResponse(
         status_code=status.HTTP_200_OK,
-        content=response.model_dump(by_alias=True),
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
     )
 
 
@@ -152,7 +163,7 @@ async def get_pending_status(
 @limiter.limit(settings.manual_signup_pending_resume_rate_limit)
 async def resume_pending_signup(
     request: Request,
-    payload: signup_schemas.PendingSignupResumeRequest,
+    payload: Annotated[PendingSignupResumeRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
     service = ManualSignupService(session)
@@ -162,7 +173,7 @@ async def resume_pending_signup(
         return _handle_error(request, exc)
     return JSONResponse(
         status_code=status.HTTP_200_OK,
-        content=response.model_dump(by_alias=True),
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
     )
 
 
@@ -170,7 +181,7 @@ async def resume_pending_signup(
 @limiter.limit(settings.manual_signup_otp_verify_rate_limit)
 async def verify_otp(
     request: Request,
-    payload: signup_schemas.OtpVerifyRequest,
+    payload: Annotated[OtpVerifyRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
     token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
@@ -189,7 +200,7 @@ async def verify_otp(
 
     json_response = JSONResponse(
         status_code=status.HTTP_200_OK,
-        content=response.model_dump(by_alias=True),
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
     )
     expire_manual_signup_cookie(json_response)
     return json_response
@@ -202,7 +213,7 @@ async def verify_otp(
 @limiter.limit(settings.manual_signup_pending_password_reset_rate_limit)
 async def request_pending_password_reset(
     request: Request,
-    payload: signup_schemas.PendingPasswordResetRequest,
+    payload: Annotated[PendingPasswordResetRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
     service = ManualSignupService(session)
@@ -212,7 +223,7 @@ async def request_pending_password_reset(
         return _handle_error(request, exc)
     return JSONResponse(
         status_code=status.HTTP_200_OK,
-        content=response.model_dump(by_alias=True),
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
     )
 
 
@@ -223,7 +234,7 @@ async def request_pending_password_reset(
 @limiter.limit(settings.manual_signup_password_reset_confirm_rate_limit)
 async def confirm_pending_password_reset(
     request: Request,
-    payload: signup_schemas.PendingPasswordResetConfirmRequest,
+    payload: Annotated[PendingPasswordResetConfirmRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
     service = ManualSignupService(session)
@@ -233,5 +244,5 @@ async def confirm_pending_password_reset(
         return _handle_error(request, exc)
     return JSONResponse(
         status_code=status.HTTP_200_OK,
-        content=response.model_dump(by_alias=True),
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
     )

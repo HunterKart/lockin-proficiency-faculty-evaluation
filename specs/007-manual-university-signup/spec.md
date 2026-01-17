@@ -2,8 +2,19 @@
 
 **Feature Branch**: `007-manual-university-signup`  
 **Created**: 2026-01-16  
-**Status**: Draft  
+**Status**: US1 implemented; US2/US3 pending  
 **Input**: Product brief: `docs/feature-specs-temp/prompts/feature-brief-prompt-temp.md` (manual signup continuation; frontend flow already implemented)
+
+## Implementation Status (as of 2026-01-17)
+
+- **US1 (P1) end-to-end flow is implemented**: Access Code verify → account details → password → create account (pending) → pending status → OTP verify → activated user.
+- **Concurrency parity**:
+  - **MySQL**: `registration_codes` is loaded with `SELECT ... FOR UPDATE` during create-account to serialize consumption and reduce race edge cases; consumption is still enforced via an atomic `UPDATE ... WHERE current_uses < max_uses`.
+  - **SQLite (tests)**: create-account uses a per-access-code lock to avoid SQLite/aiosqlite concurrency anomalies in the in-memory test DB (the functional requirement remains “exactly one success” for single-use codes).
+- **Error handling (current)**:
+  - Public failures are tenant-safe and include `requestId`.
+  - “Details already used” conflicts are currently returned as a generic conflict (`DETAILS_CONFLICT`), with improved internal logging for integrity errors.
+  - Explicit constraint-to-user-error mapping is intentionally deferred (tracked in `tasks.md`).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -152,6 +163,7 @@ During a single signup attempt, a user can navigate back to earlier steps withou
 
 - **FR-026 warning on refresh**: The warning requirement may be satisfied by showing a clear post-refresh banner/toast when the user lands on Step 2/3 without the in-progress draft state.
 - **FR-031 login gating**: The login restriction may be enforced by creating manual-signup accounts in a pending/inactive state until OTP verification completes, then activating the account.
+- **FR-034 concurrency**: Production uses DB-level row locking on `registration_codes` (MySQL `FOR UPDATE`) plus an atomic consumption update; tests use a per-access-code lock under SQLite to keep the in-memory test DB deterministic under concurrent requests.
 
 ### Dependencies
 
