@@ -1,35 +1,135 @@
 import type { FormEvent, JSX } from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import axios from 'axios'
 
+import { confirmManualSignupDetails, listManualSignupPrograms } from '@/api/manual-signup'
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { getManualSignupDraft, setManualSignupDraftStep2 } from '@/lib/manual-signup/draft'
+import { generateUsernameSuggestion, sanitizeUsernameInput } from '@/lib/strings/acronym'
 import { publicPaths } from '@/routes/paths'
+
+const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{3,50}(?<![.-])$/
+
+function roleLabel(role?: string): string {
+  switch (role) {
+    case 'faculty':
+      return 'Faculty'
+    case 'department_head':
+      return 'Department Head'
+    case 'student':
+      return 'Student'
+    default:
+      return 'Member'
+  }
+}
 
 export default function AccountDetailsRoute(): JSX.Element {
   const navigate = useNavigate()
+  const draft = getManualSignupDraft()
+  const step1 = draft.step1
+  const step2 = draft.step2
 
-  const [universityId, setUniversityId] = useState('')
-  const [email, setEmail] = useState('')
-  const [firstName, setFirstName] = useState('')
-  const [lastName, setLastName] = useState('')
+  const [schoolId, setSchoolId] = useState(step2?.schoolId ?? '')
+  const [email, setEmail] = useState(step2?.email ?? '')
+  const [firstName, setFirstName] = useState(step2?.firstName ?? '')
+  const [lastName, setLastName] = useState(step2?.lastName ?? '')
+  const [username, setUsername] = useState(step2?.username ?? '')
+  const [departmentId, setDepartmentId] = useState<number | ''>(step2?.departmentId ?? '')
+  const [programId, setProgramId] = useState<number | ''>(step2?.programId ?? '')
+  const [usernameEdited, setUsernameEdited] = useState(Boolean(step2?.username))
+  const [formError, setFormError] = useState<string | null>(null)
+
+  const role = step1?.role
+  const isStudent = role === 'student'
+
+  useEffect(() => {
+    if (!step1) {
+      return
+    }
+    if (usernameEdited) {
+      return
+    }
+    const suggestion = generateUsernameSuggestion(step1.university?.acronym ?? '', schoolId)
+    setUsername(suggestion)
+  }, [schoolId, step1, usernameEdited])
+
+  const programsQuery = useQuery({
+    queryKey: ['manual-signup-programs', step1?.ticket, departmentId],
+    queryFn: () => listManualSignupPrograms(step1?.ticket ?? '', Number(departmentId)),
+    enabled: Boolean(step1?.ticket) && typeof departmentId === 'number',
+    staleTime: 60_000,
+  })
+
+  const confirmMutation = useMutation({
+    mutationFn: confirmManualSignupDetails,
+    onSuccess: () => {
+      if (!step1) return
+      setManualSignupDraftStep2({
+        schoolId,
+        email,
+        firstName,
+        lastName,
+        username,
+        departmentId: typeof departmentId === 'number' ? departmentId : undefined,
+        programId: typeof programId === 'number' ? programId : undefined,
+      })
+      setFormError(null)
+      navigate({ to: publicPaths.signupSetPassword })
+    },
+    onError: (error) => {
+      if (axios.isAxiosError(error)) {
+        const response = error.response?.data as { error?: { message?: string } } | undefined
+        setFormError(response?.error?.message ?? 'Unable to confirm these details.')
+      } else {
+        setFormError('Unable to confirm these details.')
+      }
+    },
+  })
 
   const handleBack = useCallback(() => {
     navigate({ to: publicPaths.signupVerifyInvitation })
   }, [navigate])
 
-  const canContinue =
-    universityId.trim().length > 0 &&
-    email.trim().length > 0 &&
-    firstName.trim().length > 0 &&
-    lastName.trim().length > 0
+  const departments = step1?.departments ?? []
+  const programs = programsQuery.data?.programs ?? []
+
+  const canContinue = useMemo(() => {
+    if (!step1) return false
+    if (schoolId.trim().length === 0) return false
+    if (email.trim().length === 0) return false
+    if (firstName.trim().length === 0) return false
+    if (lastName.trim().length === 0) return false
+    if (!USERNAME_PATTERN.test(username)) return false
+    if (typeof departmentId !== 'number') return false
+    if (isStudent && typeof programId !== 'number') return false
+    return true
+  }, [step1, schoolId, email, firstName, lastName, username, departmentId, programId, isStudent])
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canContinue) return
-    navigate({ to: publicPaths.signupSetPassword })
+    if (!step1) {
+      setFormError('Please verify your access code first.')
+      return
+    }
+    if (!canContinue || confirmMutation.isPending) return
+    setFormError(null)
+    confirmMutation.mutate({
+      ticket: step1.ticket ?? '',
+      details: {
+        schoolId,
+        email,
+        firstName,
+        lastName,
+        username,
+        departmentId: Number(departmentId),
+        programId: isStudent ? Number(programId) : null,
+      },
+    })
   }
 
   return (
@@ -47,24 +147,57 @@ export default function AccountDetailsRoute(): JSX.Element {
               Role
             </label>
             <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-              Student
+              {roleLabel(role)}
             </div>
           </div>
           <div className="space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <label
+              htmlFor="department"
+              className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+            >
               Department
             </label>
-            <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-              College of Computer Studies
-            </div>
+            <select
+              id="department"
+              className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+              value={departmentId}
+              onChange={(event) => {
+                const value = event.target.value
+                setDepartmentId(value ? Number(value) : '')
+                setProgramId('')
+              }}
+            >
+              <option value="">Select department</option>
+              {departments.map((department) => (
+                <option key={department.id} value={department.id}>
+                  {department.name}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <label
+              htmlFor="program"
+              className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+            >
               Program
             </label>
-            <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-              BSIT
-            </div>
+            <select
+              id="program"
+              className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+              value={programId}
+              onChange={(event) =>
+                setProgramId(event.target.value ? Number(event.target.value) : '')
+              }
+              disabled={!isStudent || typeof departmentId !== 'number' || programsQuery.isLoading}
+            >
+              <option value="">{isStudent ? 'Select program' : 'Not required'}</option>
+              {programs.map((program) => (
+                <option key={program.id} value={program.id}>
+                  {program.programCode} · {program.name}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -74,8 +207,8 @@ export default function AccountDetailsRoute(): JSX.Element {
           </label>
           <Input
             id="university-id"
-            value={universityId}
-            onChange={(event) => setUniversityId(event.target.value)}
+            value={schoolId}
+            onChange={(event) => setSchoolId(event.target.value)}
             placeholder="000000000"
             inputMode="numeric"
           />
@@ -122,8 +255,44 @@ export default function AccountDetailsRoute(): JSX.Element {
           </div>
         </div>
 
-        <Button type="submit" size="lg" className="w-full" disabled={!canContinue}>
-          Continue
+        <div className="space-y-2">
+          <label htmlFor="username" className="text-sm font-medium text-foreground">
+            Username
+          </label>
+          <Input
+            id="username"
+            value={username}
+            onChange={(event) => {
+              setUsernameEdited(true)
+              setUsername(sanitizeUsernameInput(event.target.value))
+            }}
+            placeholder="tu-23210792"
+            autoComplete="username"
+          />
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            3–50 characters, lowercase letters, numbers, dots, and hyphens only
+          </p>
+        </div>
+
+        {programsQuery.isError ? (
+          <p className="text-sm text-destructive" role="status" aria-live="polite">
+            Unable to load programs. Please try again.
+          </p>
+        ) : null}
+
+        {formError ? (
+          <p className="text-sm text-destructive" role="status" aria-live="polite">
+            {formError}
+          </p>
+        ) : null}
+
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          disabled={!canContinue || confirmMutation.isPending}
+        >
+          {confirmMutation.isPending ? 'Saving...' : 'Continue'}
         </Button>
       </form>
     </UniversitySignupShell>

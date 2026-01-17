@@ -6,6 +6,7 @@ import { useNavigate } from '@tanstack/react-router'
 
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
+import { resetManualSignupDraft } from '@/lib/manual-signup/draft'
 import { publicPaths } from '@/routes/paths'
 
 export default function SignupSuccessRoute(): JSX.Element {
@@ -13,6 +14,7 @@ export default function SignupSuccessRoute(): JSX.Element {
   const [countdown, setCountdown] = useState<number | null>(5)
 
   useEffect(() => {
+    resetManualSignupDraft()
     if (import.meta.env.TEST) return
     if (countdown === null) return
     if (countdown <= 0) {

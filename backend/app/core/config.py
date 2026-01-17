@@ -44,6 +44,29 @@ class Settings(BaseSettings):
     auth_login_rate_limit: str = '10/minute'
     auth_forgot_password_rate_limit: str = '5/minute'
     auth_pin_verify_rate_limit: str = '10/minute'
+    manual_signup_ticket_ttl_seconds: int = 15 * 60
+    manual_signup_pending_cookie_ttl_seconds: int = 2 * 60 * 60
+    manual_signup_otp_ttl_seconds: int = 5 * 60
+    manual_signup_resend_cooldown_schedule_seconds: list[int] = Field(
+        default_factory=lambda: [30, 60, 90, 120]
+    )
+    manual_signup_resend_lock_attempts: int = 5
+    manual_signup_resend_lock_seconds: int = 5 * 60
+    manual_signup_email_change_limit: int = 3
+    manual_signup_email_change_lock_seconds: int = 5 * 60
+    manual_signup_wrong_otp_free_attempts: int = 3
+    manual_signup_wrong_otp_lock_schedule_seconds: list[int] = Field(
+        default_factory=lambda: [30, 60, 5 * 60, 15 * 60, 60 * 60]
+    )
+    manual_signup_access_code_verify_rate_limit: str = '10/minute'
+    manual_signup_programs_rate_limit: str = '30/minute'
+    manual_signup_details_confirm_rate_limit: str = '10/minute'
+    manual_signup_create_account_rate_limit: str = '5/minute'
+    manual_signup_pending_status_rate_limit: str = '30/minute'
+    manual_signup_pending_resume_rate_limit: str = '5/minute'
+    manual_signup_pending_password_reset_rate_limit: str = '3/minute'
+    manual_signup_otp_verify_rate_limit: str = '10/minute'
+    manual_signup_password_reset_confirm_rate_limit: str = '5/minute'
     auth_forgot_policy_enabled: bool = True
     auth_forgot_daily_limit: int = 5
     auth_forgot_cooldown_seconds: int = 15 * 60

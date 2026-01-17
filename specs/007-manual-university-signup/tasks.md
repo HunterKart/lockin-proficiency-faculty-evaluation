@@ -22,12 +22,12 @@ description: "Atomic task list for implementing 007-manual-university-signup"
 
 **Purpose**: Add the feature’s source-code entry points and placeholders so later tasks have stable targets.
 
-- [ ] T001 Create public manual signup router module skeleton in `backend/app/api/v1/endpoints/public_manual_signup.py`
-- [ ] T002 Wire the new router into `backend/app/api/v1/router.py`
-- [ ] T003 Create manual signup request/response DTOs in `backend/app/schemas/manual_signup.py` (mirror `contracts/manual-signup.openapi.yaml`)
-- [ ] T004 Create manual signup domain service skeleton in `backend/app/services/auth/manual_signup.py` (one method per endpoint)
-- [ ] T005 Create frontend manual signup API module scaffold + DTO types only in `frontend/src/api/manual-signup.ts` (no network implementation; full wrappers are implemented in T037)
-- [ ] T006 Create in-memory signup draft store utilities in `frontend/src/lib/manual-signup/draft.ts` (no localStorage; resettable)
+- [X] T001 Create public manual signup router module skeleton in `backend/app/api/v1/endpoints/public_manual_signup.py`
+- [X] T002 Wire the new router into `backend/app/api/v1/router.py`
+- [X] T003 Create manual signup request/response DTOs in `backend/app/schemas/manual_signup.py` (mirror `contracts/manual-signup.openapi.yaml`)
+- [X] T004 Create manual signup domain service skeleton in `backend/app/services/auth/manual_signup.py` (one method per endpoint)
+- [X] T005 Create frontend manual signup API module scaffold + DTO types only in `frontend/src/api/manual-signup.ts` (no network implementation; full wrappers are implemented in T037)
+- [X] T006 Create in-memory signup draft store utilities in `frontend/src/lib/manual-signup/draft.ts` (no localStorage; resettable)
 
 ---
 
@@ -37,13 +37,13 @@ description: "Atomic task list for implementing 007-manual-university-signup"
 
 **⚠️ CRITICAL**: No user story work should start until this phase is complete.
 
-- [ ] T007 Add manual signup settings (TTLs, schedules, rate limits) in `backend/app/core/config.py` (include: ticket TTL default 15m; pending cookie TTL default 2h; OTP TTL 5m; resend cooldowns [30s, 60s, 90s, 120s] with 5th-attempt lock 5m; email-change limit 3 with 5m lock that restarts on attempts; wrong-OTP free attempts 3 then lock schedule [30s, 60s, 5m, 15m, 60m]; pending resume rate limit default 5/min; pending password-reset request rate limit default 3/min)
-- [ ] T008 Update password policy to 8–25 chars (letter + number + symbol) in `backend/app/services/auth/user_manager.py`
-- [ ] T009 Implement manual-signup JWT helpers for access tickets + pending cookies in `backend/app/services/auth/manual_signup_tokens.py` (reuse existing JWT patterns from `backend/app/services/auth/user_manager.py`; avoid introducing a parallel token system)
-- [ ] T010 Add manual-signup cookie helpers (set/expire + flags) in `backend/app/services/auth/cookie.py` for `manual_signup_token` (HttpOnly, SameSite=Lax, path `/api/v1/public/manual-signup`, Secure/domain consistent with auth cookies)
-- [ ] T011 Implement OTP helpers (6-digit generation, hash/verify, constant-time compare) in `backend/app/services/auth/otp.py` (all expiry/lock comparisons use `backend/app/core/timezone.py`)
-- [ ] T012 Add OTP email sender method for signup verification in `backend/app/services/auth/email.py`
-- [ ] T046 Add SlowAPI rate limits for each manual-signup endpoint in `backend/app/api/v1/endpoints/public_manual_signup.py` (limits sourced from `backend/app/core/config.py`; cover: `POST /access-code/verify`, `GET /programs`, `POST /details/confirm`, `POST /create-account`, `GET /pending`, `POST /pending/resume`, `POST /otp/verify`, `POST /password/reset/request`, `POST /password/reset/confirm`)
+- [X] T007 Add manual signup settings (TTLs, schedules, rate limits) in `backend/app/core/config.py` (include: ticket TTL default 15m; pending cookie TTL default 2h; OTP TTL 5m; resend cooldowns [30s, 60s, 90s, 120s] with 5th-attempt lock 5m; email-change limit 3 with 5m lock that restarts on attempts; wrong-OTP free attempts 3 then lock schedule [30s, 60s, 5m, 15m, 60m]; pending resume rate limit default 5/min; pending password-reset request rate limit default 3/min)
+- [X] T008 Update password policy to 8–25 chars (letter + number + symbol) in `backend/app/services/auth/user_manager.py`
+- [X] T009 Implement manual-signup JWT helpers for access tickets + pending cookies in `backend/app/services/auth/manual_signup_tokens.py` (reuse existing JWT patterns from `backend/app/services/auth/user_manager.py`; avoid introducing a parallel token system)
+- [X] T010 Add manual-signup cookie helpers (set/expire + flags) in `backend/app/services/auth/cookie.py` for `manual_signup_token` (HttpOnly, SameSite=Lax, path `/api/v1/public/manual-signup`, Secure/domain consistent with auth cookies)
+- [X] T011 Implement OTP helpers (6-digit generation, hash/verify, constant-time compare) in `backend/app/services/auth/otp.py` (all expiry/lock comparisons use `backend/app/core/timezone.py`)
+- [X] T012 Add OTP email sender method for signup verification in `backend/app/services/auth/email.py`
+- [X] T046 Add SlowAPI rate limits for each manual-signup endpoint in `backend/app/api/v1/endpoints/public_manual_signup.py` (limits sourced from `backend/app/core/config.py`; cover: `POST /access-code/verify`, `GET /programs`, `POST /details/confirm`, `POST /create-account`, `GET /pending`, `POST /pending/resume`, `POST /otp/verify`, `POST /password/reset/request`, `POST /password/reset/confirm`)
 
 **Checkpoint**: Foundation ready — user story implementation can now begin.
 
@@ -57,38 +57,38 @@ description: "Atomic task list for implementing 007-manual-university-signup"
 
 ### Tests for User Story 1
 
-- [ ] T013 [P] [US1] Add manual-signup seed fixtures (university + roles + departments/programs + registration codes) in `backend/tests/integration/conftest.py`
-- [ ] T014 [P] [US1] Add Step 1 verify access code tests (eligible roles only; invalid/expired/ineligible; no tenant disclosure; no access-code consumption) in `backend/tests/integration/public/test_manual_signup.py`
-- [ ] T015 [P] [US1] Add Step 3→4 happy-path tests (create-account consumes access code exactly once; pending; otp verify activates; login still blocked until activated; use a non-university email like `account@gmail.com`) in `backend/tests/integration/public/test_manual_signup.py`
-- [ ] T016 [P] [US1] Add MSW handlers for manual signup endpoints in `frontend/src/test/api/manual-signup.ts`
-- [ ] T017 [P] [US1] Expand happy-path UI flow test using MSW in `frontend/src/test/signup-university-flow.test.tsx`
+- [X] T013 [P] [US1] Add manual-signup seed fixtures (university + roles + departments/programs + registration codes) in `backend/tests/integration/conftest.py`
+- [X] T014 [P] [US1] Add Step 1 verify access code tests (eligible roles only; invalid/expired/ineligible; no tenant disclosure; no access-code consumption) in `backend/tests/integration/public/test_manual_signup.py`
+- [X] T015 [P] [US1] Add Step 3→4 happy-path tests (create-account consumes access code exactly once; pending; otp verify activates; login still blocked until activated; use a non-university email like `account@gmail.com`) in `backend/tests/integration/public/test_manual_signup.py`
+- [X] T016 [P] [US1] Add MSW handlers for manual signup endpoints in `frontend/src/test/api/manual-signup.ts`
+- [X] T017 [P] [US1] Expand happy-path UI flow test using MSW in `frontend/src/test/signup-university-flow.test.tsx`
 
 ### Implementation for User Story 1
 
 #### Data model + migrations
 
-- [ ] T018 [P] [US1] Add `RegistrationCode` model in `backend/app/models/registration_code.py` (eligibility: status/expiry/max uses)
-- [ ] T019 [P] [US1] Add `Department` model in `backend/app/models/department.py` (tenant-scoped uniqueness on name)
-- [ ] T020 [P] [US1] Add `Program` model in `backend/app/models/program.py` (tenant-scoped uniqueness on program_code; FK to department)
-- [ ] T021 [P] [US1] Add `SignupEmailOtp` model in `backend/app/models/signup_email_otp.py` (one active row per user)
-- [ ] T022 [US1] Update `User` with `department_id` + real FKs for `program_id` and `registration_code_id` in `backend/app/models/user.py` (`department_id` MUST be nullable at DB level; enforce per-role requiredness in validation)
-- [ ] T023 [US1] Register new models for Alembic autogenerate in `backend/app/db/base.py`
-- [ ] T024 [US1] Create Alembic migration for manual signup tables/constraints in `backend/alembic/versions/` (create new tables first, then add FKs/columns to `users`; revision id ≤ 32 chars; MySQL-safe; no edits to existing revisions)
-- [ ] T025 [US1] Create Alembic seed migration for initial access codes + minimal academic structure in `backend/alembic/versions/` (seeded marker; deterministic/idempotent; include codes for all eligible roles: student/faculty/department_head for at least one test university; store codes in normalized form, e.g., uppercase)
+- [X] T018 [P] [US1] Add `RegistrationCode` model in `backend/app/models/registration_code.py` (eligibility: status/expiry/max uses)
+- [X] T019 [P] [US1] Add `Department` model in `backend/app/models/department.py` (tenant-scoped uniqueness on name)
+- [X] T020 [P] [US1] Add `Program` model in `backend/app/models/program.py` (tenant-scoped uniqueness on program_code; FK to department)
+- [X] T021 [P] [US1] Add `SignupEmailOtp` model in `backend/app/models/signup_email_otp.py` (one active row per user)
+- [X] T022 [US1] Update `User` with `department_id` + real FKs for `program_id` and `registration_code_id` in `backend/app/models/user.py` (`department_id` MUST be nullable at DB level; enforce per-role requiredness in validation)
+- [X] T023 [US1] Register new models for Alembic autogenerate in `backend/app/db/base.py`
+- [X] T024 [US1] Create Alembic migration for manual signup tables/constraints in `backend/alembic/versions/` (create new tables first, then add FKs/columns to `users`; revision id ≤ 32 chars; MySQL-safe; no edits to existing revisions)
+- [X] T025 [US1] Create Alembic seed migration for initial access codes + minimal academic structure in `backend/alembic/versions/` (seeded marker; deterministic/idempotent; include codes for all eligible roles: student/faculty/department_head for at least one test university; store codes in normalized form, e.g., uppercase)
 
 #### Backend services + endpoints (happy path)
 
-- [ ] T026 [P] [US1] Implement username normalization + validation helpers in `backend/app/services/auth/manual_signup.py` (match rules in `specs/007-manual-university-signup/plan.md`)
-- [ ] T027 [US1] Implement access code verification + signed short-lived ticket issuance in `backend/app/services/auth/manual_signup.py` (normalize input: trim + case-insensitive match; reject non-eligible roles including admins; do not consume code here; uses `backend/app/services/auth/manual_signup_tokens.py`)
-- [ ] T028 [US1] Implement `POST /api/v1/public/manual-signup/access-code/verify` in `backend/app/api/v1/endpoints/public_manual_signup.py` (tenant-safe errors + requestId-aware logging)
-- [ ] T029 [US1] Implement programs lookup (ticket + department scoping) in `backend/app/services/auth/manual_signup.py` and `backend/app/api/v1/endpoints/public_manual_signup.py`
-- [ ] T030 [US1] Implement details confirmation (department/program validation + email/university-issued ID (schoolId)/username conflicts) in `backend/app/services/auth/manual_signup.py`
-- [ ] T031 [US1] Implement `POST /api/v1/public/manual-signup/details/confirm` in `backend/app/api/v1/endpoints/public_manual_signup.py` (200 ok / 409 conflict; neutral wording to reduce account enumeration)
-- [ ] T032 [US1] Implement create-account (create user as pending: `status=unverified`, `is_verified=false`, `is_active=false`; role link; OTP row; initial OTP email; set `manual_signup_token`) in `backend/app/services/auth/manual_signup.py` (MUST atomically consume Access Code via `UPDATE ... WHERE current_uses < max_uses`; on 0 rows updated return `409` “code exhausted”)
-- [ ] T033 [US1] Implement `POST /api/v1/public/manual-signup/create-account` in `backend/app/api/v1/endpoints/public_manual_signup.py` (sets `manual_signup_token` cookie; requestId-aware logging)
-- [ ] T034 [US1] Implement pending status resolution in `backend/app/services/auth/manual_signup.py` and `GET /api/v1/public/manual-signup/pending` in `backend/app/api/v1/endpoints/public_manual_signup.py` (401 on missing/invalid cookie; requestId-aware logging)
-- [ ] T035 [US1] Implement OTP verify (activate user: `status=active`, `is_verified=true`, `is_active=true`; clear OTP; expire cookie) in `backend/app/services/auth/manual_signup.py`
-- [ ] T036 [US1] Implement `POST /api/v1/public/manual-signup/otp/verify` in `backend/app/api/v1/endpoints/public_manual_signup.py` (requestId-aware logging)
+- [X] T026 [P] [US1] Implement username normalization + validation helpers in `backend/app/services/auth/manual_signup.py` (match rules in `specs/007-manual-university-signup/plan.md`)
+- [X] T027 [US1] Implement access code verification + signed short-lived ticket issuance in `backend/app/services/auth/manual_signup.py` (normalize input: trim + case-insensitive match; reject non-eligible roles including admins; do not consume code here; uses `backend/app/services/auth/manual_signup_tokens.py`)
+- [X] T028 [US1] Implement `POST /api/v1/public/manual-signup/access-code/verify` in `backend/app/api/v1/endpoints/public_manual_signup.py` (tenant-safe errors + requestId-aware logging)
+- [X] T029 [US1] Implement programs lookup (ticket + department scoping) in `backend/app/services/auth/manual_signup.py` and `backend/app/api/v1/endpoints/public_manual_signup.py`
+- [X] T030 [US1] Implement details confirmation (department/program validation + email/university-issued ID (schoolId)/username conflicts) in `backend/app/services/auth/manual_signup.py`
+- [X] T031 [US1] Implement `POST /api/v1/public/manual-signup/details/confirm` in `backend/app/api/v1/endpoints/public_manual_signup.py` (200 ok / 409 conflict; neutral wording to reduce account enumeration)
+- [X] T032 [US1] Implement create-account (create user as pending: `status=unverified`, `is_verified=false`, `is_active=false`; role link; OTP row; initial OTP email; set `manual_signup_token`) in `backend/app/services/auth/manual_signup.py` (MUST atomically consume Access Code via `UPDATE ... WHERE current_uses < max_uses`; on 0 rows updated return `409` “code exhausted”)
+- [X] T033 [US1] Implement `POST /api/v1/public/manual-signup/create-account` in `backend/app/api/v1/endpoints/public_manual_signup.py` (sets `manual_signup_token` cookie; requestId-aware logging)
+- [X] T034 [US1] Implement pending status resolution in `backend/app/services/auth/manual_signup.py` and `GET /api/v1/public/manual-signup/pending` in `backend/app/api/v1/endpoints/public_manual_signup.py` (401 on missing/invalid cookie; requestId-aware logging)
+- [X] T035 [US1] Implement OTP verify (activate user: `status=active`, `is_verified=true`, `is_active=true`; clear OTP; expire cookie) in `backend/app/services/auth/manual_signup.py`
+- [X] T036 [US1] Implement `POST /api/v1/public/manual-signup/otp/verify` in `backend/app/api/v1/endpoints/public_manual_signup.py` (requestId-aware logging)
 
 #### Lifecycle recovery (zombie-user mitigation)
 
@@ -110,16 +110,16 @@ description: "Atomic task list for implementing 007-manual-university-signup"
 
 #### Concurrency regression
 
-- [ ] T070 [P] [US1] Add concurrency regression test for single-use Access Code consumption in `backend/tests/integration/public/test_manual_signup.py` (two concurrent create-account requests; exactly one succeeds; other returns `409`)
+- [X] T070 [P] [US1] Add concurrency regression test for single-use Access Code consumption in `backend/tests/integration/public/test_manual_signup.py` (two concurrent create-account requests; exactly one succeeds; other returns `409`)
 
 #### Frontend wiring (happy path)
 
-- [ ] T037 [P] [US1] Implement manual signup API wrappers in `frontend/src/api/manual-signup.ts` (verify, programs, confirm, create, pending, pending resume, verify OTP, pending password reset request/confirm)
-- [ ] T038 [US1] Wire Step 1 verify call + loading/error states in `frontend/src/routes/public/signup/verify-invitation.tsx`
-- [ ] T039 [US1] Wire Step 2 form + department/program selects + username suggestion in `frontend/src/routes/public/signup/account-details.tsx`
-- [ ] T040 [US1] Wire Step 3 password validation + create-account call (and update helper text to match 8–25 + letter/number/symbol) in `frontend/src/routes/public/signup/set-password.tsx`
-- [ ] T041 [US1] Wire Step 4 pending fetch + verify OTP call in `frontend/src/routes/public/signup/email-verification.tsx` (disable resend/change-email until US2; FR-020–FR-023 are delivered in US2)
-- [ ] T042 [US1] Clear draft state on success in `frontend/src/routes/public/signup/success.tsx`
+- [X] T037 [P] [US1] Implement manual signup API wrappers in `frontend/src/api/manual-signup.ts` (verify, programs, confirm, create, pending, pending resume, verify OTP, pending password reset request/confirm)
+- [X] T038 [US1] Wire Step 1 verify call + loading/error states in `frontend/src/routes/public/signup/verify-invitation.tsx`
+- [X] T039 [US1] Wire Step 2 form + department/program selects + username suggestion in `frontend/src/routes/public/signup/account-details.tsx`
+- [X] T040 [US1] Wire Step 3 password validation + create-account call (and update helper text to match 8–25 + letter/number/symbol) in `frontend/src/routes/public/signup/set-password.tsx`
+- [X] T041 [US1] Wire Step 4 pending fetch + verify OTP call in `frontend/src/routes/public/signup/email-verification.tsx` (disable resend/change-email until US2; FR-020–FR-023 are delivered in US2)
+- [X] T042 [US1] Clear draft state on success in `frontend/src/routes/public/signup/success.tsx`
 
 **Checkpoint**: User Story 1 is fully functional and independently demoable.
 

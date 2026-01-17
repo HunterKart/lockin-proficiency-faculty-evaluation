@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 RESET_EMAIL_SUBJECT = 'Reset your Proficiency password'
 EMAIL_CHANGE_SUBJECT = 'Confirm your new Proficiency email'
+SIGNUP_OTP_SUBJECT = 'Your Proficiency signup verification code'
 
 
 class MailSenderUnavailableError(RuntimeError):
@@ -328,6 +329,98 @@ class AuthEmailSender:
 """
         message = MessageSchema(
             subject=EMAIL_CHANGE_SUBJECT,
+            recipients=[recipient],
+            body=body,
+            subtype='html',
+        )
+        if background_tasks:
+            background_tasks.add_task(mail.send_message, message)
+        else:
+            await mail.send_message(message)
+
+    async def send_manual_signup_otp(
+        self,
+        *,
+        recipient: str,
+        code: str,
+        expires_in_minutes: int | None = None,
+        background_tasks: BackgroundTasks | None = None,
+    ) -> None:
+        """Queue a manual signup OTP email with the provided 6-digit code."""
+
+        try:
+            mail = self._ensure_mail()
+        except MailSenderUnavailableError as exc:
+            logger.warning('email_sending_unavailable', extra={'reason': str(exc)})
+            raise
+
+        resolved_minutes = expires_in_minutes
+        if resolved_minutes is None:
+            resolved_minutes = max(1, settings.manual_signup_otp_ttl_seconds // 60)
+
+        logo_url = _resolve_logo_url()
+        body = f"""\
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <title>Verify your signup</title>
+  </head>
+  <body
+    style="
+      margin:0;
+      padding:24px;
+      background-color:#f4f6f8;
+      font-family:Helvetica,Arial,sans-serif;
+      color:#202124;
+    "
+  >
+    <table
+      role="presentation"
+      cellspacing="0"
+      cellpadding="0"
+      border="0"
+      align="center"
+      style="width:100%; max-width:560px; margin:0 auto;"
+    >
+      <tr>
+        <td style="padding:24px 32px; background-color:#ffffff; border-radius:16px;">
+          <div style="text-align:center; margin-bottom:24px;">
+            {_logo_markup(logo_url)}
+          </div>
+          <h1 style="margin:0 0 16px; font-size:24px; font-weight:600; color:#111827;">
+            Verify your signup
+          </h1>
+          <p style="margin:0 0 16px; font-size:15px; line-height:1.6; color:#374151;">
+            Enter the verification code below to finish activating your Proficiency account.
+            This code expires in {resolved_minutes} minutes.
+          </p>
+          <div style="text-align:center; margin:24px 0;">
+            <code
+              style="
+                display:inline-block;
+                padding:12px 18px;
+                background:#f3f4f6;
+                border-radius:8px;
+                font-size:20px;
+                color:#111827;
+                letter-spacing:4px;
+              "
+            >
+              {code}
+            </code>
+          </div>
+          <p style="margin:0; font-size:13px; line-height:1.6; color:#6b7280;">
+            If you did not request this signup, you can safely ignore this email.
+          </p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+"""
+        message = MessageSchema(
+            subject=SIGNUP_OTP_SUBJECT,
             recipients=[recipient],
             body=body,
             subtype='html',

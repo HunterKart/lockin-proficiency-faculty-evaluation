@@ -1,0 +1,627 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from fastapi_users.password import PasswordHelper
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.timezone import now
+from app.models.department import Department
+from app.models.program import Program
+from app.models.registration_code import RegistrationCode, RegistrationCodeStatus
+from app.models.role import Role, RoleName
+from app.models.signup_email_otp import SignupEmailOtp
+from app.models.university import University
+from app.models.user import User, UserStatus
+from app.models.user_role import UserRole
+from app.services.auth.email import AuthEmailSender, MailSenderUnavailableError
+from app.services.auth.manual_signup_tokens import (
+    InvalidAccessTicket,
+    create_access_ticket,
+    create_pending_signup_token,
+    decode_access_ticket,
+    decode_pending_signup_token,
+)
+from app.services.auth.otp import generate_otp_code, hash_otp_code, is_expired, verify_otp_code
+
+from app.schemas import manual_signup as signup_schemas
+
+USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{1,48})[a-z0-9]$')
+ELIGIBLE_ROLE_NAMES = {
+    RoleName.STUDENT.value,
+    RoleName.FACULTY.value,
+    RoleName.DEPARTMENT_HEAD.value,
+}
+PASSWORD_HELPER = PasswordHelper()
+
+
+def normalize_username(raw: str) -> str:
+    normalized = (raw or '').strip().lower()
+    normalized = re.sub(r'\s+', '-', normalized)
+    normalized = re.sub(r'[^a-z0-9.-]', '', normalized)
+    normalized = re.sub(r'-{2,}', '-', normalized)
+    normalized = re.sub(r'\.{2,}', '.', normalized)
+    return normalized
+
+
+def is_valid_username(value: str) -> bool:
+    return bool(USERNAME_PATTERN.fullmatch(value or ''))
+
+
+def validate_username(value: str) -> str:
+    if not is_valid_username(value):
+        raise ValueError(
+            'Username must be 3–50 characters and use letters, numbers, dots, or hyphens.'
+        )
+    return value
+
+
+class ManualSignupError(RuntimeError):
+    def __init__(
+        self,
+        *,
+        status_code: int,
+        code: str,
+        message: str,
+        meta: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.meta = meta
+
+
+@dataclass(slots=True)
+class ValidatedDetails:
+    ticket: str
+    university_id: int
+    role_name: str
+    registration_code_id: int
+    school_id: str
+    email: str
+    first_name: str
+    last_name: str
+    username: str
+    department_id: int
+    program_id: int | None
+
+
+@dataclass(slots=True)
+class CreateAccountOutcome:
+    response: signup_schemas.SignupCreateAccountResponse
+    pending_token: str
+    pending_expires_at: datetime
+
+
+def _access_code_error() -> ManualSignupError:
+    return ManualSignupError(
+        status_code=400,
+        code='ACCESS_CODE_INVALID',
+        message='Invalid or expired access code.',
+    )
+
+
+def _ticket_error() -> ManualSignupError:
+    return ManualSignupError(
+        status_code=400,
+        code='INVALID_TICKET',
+        message='Invalid or expired ticket.',
+    )
+
+
+def _details_conflict_error() -> ManualSignupError:
+    return ManualSignupError(
+        status_code=409,
+        code='DETAILS_CONFLICT',
+        message='These details cannot be used. Please review and try again.',
+    )
+
+
+def _password_error(message: str) -> ManualSignupError:
+    return ManualSignupError(
+        status_code=400,
+        code='PASSWORD_INVALID',
+        message=message,
+    )
+
+
+def _validate_password(password: str, confirm: str) -> None:
+    if password != confirm:
+        raise _password_error('Passwords do not match.')
+    if not 8 <= len(password) <= 25:
+        raise _password_error('Password must be between 8 and 25 characters long.')
+    if not re.search(r'[A-Za-z]', password):
+        raise _password_error('Password must contain at least one letter.')
+    if not re.search(r'[0-9]', password):
+        raise _password_error('Password must contain at least one number.')
+    if not re.search(r'[^A-Za-z0-9]', password):
+        raise _password_error('Password must contain at least one symbol.')
+
+
+class ManualSignupService:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _normalize_access_code(value: str) -> str:
+        return (value or '').strip().upper()
+
+    def _decode_ticket(self, ticket: str):
+        try:
+            return decode_access_ticket(ticket)
+        except InvalidAccessTicket as exc:
+            raise _ticket_error() from exc
+
+    async def _ensure_department(self, *, university_id: int, department_id: int) -> Department:
+        department = await self._session.get(Department, department_id)
+        if department is None or department.university_id != university_id:
+            raise ManualSignupError(
+                status_code=400,
+                code='INVALID_DEPARTMENT',
+                message='Select a valid department.',
+            )
+        return department
+
+    async def _ensure_program(
+        self,
+        *,
+        university_id: int,
+        department_id: int,
+        program_id: int | None,
+        role_name: str,
+    ) -> Program | None:
+        if role_name == RoleName.STUDENT.value:
+            if program_id is None:
+                raise ManualSignupError(
+                    status_code=400,
+                    code='PROGRAM_REQUIRED',
+                    message='Select a program.',
+                )
+        else:
+            if program_id is not None:
+                raise ManualSignupError(
+                    status_code=400,
+                    code='PROGRAM_NOT_ALLOWED',
+                    message='Program selection is not required for this role.',
+                )
+            return None
+
+        program = await self._session.get(Program, program_id)
+        if (
+            program is None
+            or program.university_id != university_id
+            or program.department_id != department_id
+        ):
+            raise ManualSignupError(
+                status_code=400,
+                code='INVALID_PROGRAM',
+                message='Select a valid program.',
+            )
+        return program
+
+    async def _check_conflicts(
+        self,
+        *,
+        university_id: int,
+        email: str,
+        school_id: str,
+        username: str,
+    ) -> None:
+        email_match = await self._session.execute(
+            select(User.id).where(func.lower(User.email) == email).limit(1)
+        )
+        if email_match.scalar_one_or_none() is not None:
+            raise _details_conflict_error()
+
+        school_match = await self._session.execute(
+            select(User.id)
+            .where(User.university_id == university_id, User.school_id == school_id)
+            .limit(1)
+        )
+        if school_match.scalar_one_or_none() is not None:
+            raise _details_conflict_error()
+
+        username_match = await self._session.execute(
+            select(User.id)
+            .where(User.university_id == university_id, func.lower(User.username) == username)
+            .limit(1)
+        )
+        if username_match.scalar_one_or_none() is not None:
+            raise _details_conflict_error()
+
+    async def _get_role_id(self, role_name: str) -> int:
+        result = await self._session.execute(select(Role.id).where(Role.name == role_name).limit(1))
+        role_id = result.scalar_one_or_none()
+        if role_id is None:
+            raise ManualSignupError(
+                status_code=400,
+                code='ROLE_INVALID',
+                message='Invalid role for manual signup.',
+            )
+        return int(role_id)
+
+    async def _validate_details(
+        self,
+        payload: signup_schemas.SignupDetailsConfirmRequest
+        | signup_schemas.SignupCreateAccountRequest,
+    ) -> ValidatedDetails:
+        ticket_payload = self._decode_ticket(payload.ticket)
+        role_name = ticket_payload.role
+
+        department_id = payload.details.department_id
+        await self._ensure_department(
+            university_id=ticket_payload.university_id,
+            department_id=department_id,
+        )
+        await self._ensure_program(
+            university_id=ticket_payload.university_id,
+            department_id=department_id,
+            program_id=payload.details.program_id,
+            role_name=role_name,
+        )
+
+        normalized_username = normalize_username(payload.details.username)
+        try:
+            validate_username(normalized_username)
+        except ValueError as exc:
+            raise ManualSignupError(
+                status_code=400,
+                code='USERNAME_INVALID',
+                message=str(exc),
+            ) from exc
+
+        normalized_email = (payload.details.email or '').strip().lower()
+        if not normalized_email:
+            raise ManualSignupError(
+                status_code=400,
+                code='EMAIL_INVALID',
+                message='Email is required.',
+            )
+
+        await self._check_conflicts(
+            university_id=ticket_payload.university_id,
+            email=normalized_email,
+            school_id=payload.details.school_id,
+            username=normalized_username,
+        )
+
+        return ValidatedDetails(
+            ticket=payload.ticket,
+            university_id=ticket_payload.university_id,
+            role_name=role_name,
+            registration_code_id=ticket_payload.registration_code_id,
+            school_id=payload.details.school_id,
+            email=normalized_email,
+            first_name=payload.details.first_name,
+            last_name=payload.details.last_name,
+            username=normalized_username,
+            department_id=department_id,
+            program_id=payload.details.program_id,
+        )
+
+    async def verify_access_code(
+        self, payload: signup_schemas.AccessCodeVerifyRequest
+    ) -> signup_schemas.AccessCodeVerifyResponse:
+        normalized_code = self._normalize_access_code(payload.access_code)
+        if not normalized_code:
+            raise _access_code_error()
+
+        stmt = (
+            select(RegistrationCode, Role, University)
+            .join(Role, RegistrationCode.role_id == Role.id)
+            .join(University, RegistrationCode.university_id == University.id)
+            .where(func.upper(RegistrationCode.code_value) == normalized_code)
+            .limit(1)
+        )
+        result = await self._session.execute(stmt)
+        row = result.first()
+        if row is None:
+            raise _access_code_error()
+
+        code_record, role_record, university = row
+
+        if role_record.name not in ELIGIBLE_ROLE_NAMES:
+            raise _access_code_error()
+        if code_record.status != RegistrationCodeStatus.ACTIVE.value:
+            raise _access_code_error()
+        if code_record.expires_at and code_record.expires_at <= now():
+            raise _access_code_error()
+        if code_record.current_uses >= code_record.max_uses:
+            raise _access_code_error()
+
+        departments_result = await self._session.execute(
+            select(Department)
+            .where(Department.university_id == university.id)
+            .order_by(Department.name.asc())
+        )
+        departments = [
+            signup_schemas.DepartmentSummary(id=dept.id, name=dept.name)
+            for dept in departments_result.scalars().all()
+        ]
+
+        ticket, ticket_expires_at = create_access_ticket(
+            code_record.id,
+            university.id,
+            role_record.name,
+        )
+
+        return signup_schemas.AccessCodeVerifyResponse(
+            ticket=ticket,
+            ticket_expires_at=ticket_expires_at,
+            role=role_record.name,
+            university=signup_schemas.UniversitySummary(
+                id=university.id,
+                name=university.name,
+                acronym=university.acronym,
+            ),
+            departments=departments,
+            programs_lookup=signup_schemas.ProgramsLookup(mode='byDepartment'),
+        )
+
+    async def list_programs(
+        self, *, ticket: str, department_id: int
+    ) -> list[signup_schemas.ProgramSummary]:
+        ticket_payload = self._decode_ticket(ticket)
+        department = await self._ensure_department(
+            university_id=ticket_payload.university_id,
+            department_id=department_id,
+        )
+        programs_result = await self._session.execute(
+            select(Program)
+            .where(
+                Program.university_id == ticket_payload.university_id,
+                Program.department_id == department.id,
+            )
+            .order_by(Program.program_code.asc())
+        )
+        return [
+            signup_schemas.ProgramSummary(
+                id=program.id,
+                department_id=program.department_id,
+                name=program.name,
+                program_code=program.program_code,
+            )
+            for program in programs_result.scalars().all()
+        ]
+
+    async def confirm_details(
+        self, payload: signup_schemas.SignupDetailsConfirmRequest
+    ) -> signup_schemas.SignupDetailsConfirmResponse:
+        await self._validate_details(payload)
+        return signup_schemas.SignupDetailsConfirmResponse(ok=True)
+
+    async def create_account(
+        self, payload: signup_schemas.SignupCreateAccountRequest
+    ) -> CreateAccountOutcome:
+        _validate_password(payload.password, payload.confirm_password)
+        details = await self._validate_details(payload)
+
+        otp_code = generate_otp_code()
+        otp_hash = hash_otp_code(otp_code)
+        issued_at = now()
+        resend_schedule = settings.manual_signup_resend_cooldown_schedule_seconds
+        first_cooldown = resend_schedule[0] if resend_schedule else 0
+
+        try:
+            async with self._session.begin():
+                update_stmt = (
+                    update(RegistrationCode)
+                    .where(
+                        RegistrationCode.id == details.registration_code_id,
+                        RegistrationCode.status == RegistrationCodeStatus.ACTIVE.value,
+                        RegistrationCode.current_uses < RegistrationCode.max_uses,
+                        or_(
+                            RegistrationCode.expires_at.is_(None),
+                            RegistrationCode.expires_at > issued_at,
+                        ),
+                    )
+                    .values(current_uses=RegistrationCode.current_uses + 1)
+                )
+                result = await self._session.execute(update_stmt)
+                if result.rowcount == 0:
+                    raise ManualSignupError(
+                        status_code=409,
+                        code='ACCESS_CODE_EXHAUSTED',
+                        message='Access code is no longer available.',
+                    )
+
+                user = User(
+                    university_id=details.university_id,
+                    department_id=details.department_id,
+                    program_id=details.program_id,
+                    registration_code_id=details.registration_code_id,
+                    school_id=details.school_id,
+                    first_name=details.first_name,
+                    last_name=details.last_name,
+                    username=details.username,
+                    email=details.email,
+                    hashed_password=PASSWORD_HELPER.hash(payload.password),
+                    status=UserStatus.UNVERIFIED,
+                    is_active=False,
+                    is_verified=False,
+                    token_version=1,
+                )
+                self._session.add(user)
+                await self._session.flush()
+
+                role_id = await self._get_role_id(details.role_name)
+                self._session.add(UserRole(user_id=user.id, role_id=role_id))
+
+                otp_record = SignupEmailOtp(
+                    user_id=user.id,
+                    university_id=details.university_id,
+                    email=details.email,
+                    code_hash=otp_hash,
+                    expires_at=issued_at
+                    + timedelta(seconds=settings.manual_signup_otp_ttl_seconds),
+                    verification_attempts=0,
+                    verify_locked_until=None,
+                    last_sent_at=issued_at,
+                    resend_count=0,
+                    resend_available_at=issued_at + timedelta(seconds=first_cooldown),
+                    resend_locked_until=None,
+                    email_change_count=0,
+                    email_change_locked_until=None,
+                )
+                self._session.add(otp_record)
+        except IntegrityError as exc:
+            raise _details_conflict_error() from exc
+
+        sender = AuthEmailSender()
+        try:
+            await sender.send_manual_signup_otp(
+                recipient=details.email,
+                code=otp_code,
+                expires_in_minutes=max(1, settings.manual_signup_otp_ttl_seconds // 60),
+            )
+        except MailSenderUnavailableError:
+            # Email delivery is best-effort in local/dev/test environments.
+            pass
+
+        pending_token, pending_expires_at = create_pending_signup_token(
+            user.id,
+            details.university_id,
+        )
+        response = signup_schemas.SignupCreateAccountResponse(
+            pending=True,
+            email=details.email,
+            otp_expires_at=otp_record.expires_at,
+            resend_available_at=otp_record.resend_available_at,
+        )
+        return CreateAccountOutcome(
+            response=response,
+            pending_token=pending_token,
+            pending_expires_at=pending_expires_at,
+        )
+
+    async def get_pending_status(self, token: str) -> signup_schemas.PendingSignupStatusResponse:
+        try:
+            payload = decode_pending_signup_token(token)
+        except Exception as exc:  # pragma: no cover - mapping handled by caller
+            raise ManualSignupError(
+                status_code=401,
+                code='PENDING_TOKEN_INVALID',
+                message='Pending signup token is missing or invalid.',
+            ) from exc
+
+        result = await self._session.execute(
+            select(SignupEmailOtp).where(SignupEmailOtp.user_id == payload.user_id)
+        )
+        otp_record = result.scalar_one_or_none()
+        if otp_record is None:
+            raise ManualSignupError(
+                status_code=401,
+                code='PENDING_TOKEN_INVALID',
+                message='Pending signup token is missing or invalid.',
+            )
+
+        return signup_schemas.PendingSignupStatusResponse(
+            email=otp_record.email,
+            otp_expires_at=otp_record.expires_at,
+            resend_available_at=otp_record.resend_available_at,
+            verify_locked_until=otp_record.verify_locked_until,
+            resend_locked_until=otp_record.resend_locked_until,
+            email_change_locked_until=otp_record.email_change_locked_until,
+            email_change_remaining=max(
+                settings.manual_signup_email_change_limit - otp_record.email_change_count,
+                0,
+            ),
+        )
+
+    async def verify_otp(
+        self, token: str, payload: signup_schemas.OtpVerifyRequest
+    ) -> signup_schemas.OtpVerifyResponse:
+        try:
+            pending_payload = decode_pending_signup_token(token)
+        except Exception as exc:
+            raise ManualSignupError(
+                status_code=401,
+                code='PENDING_TOKEN_INVALID',
+                message='Pending signup token is missing or invalid.',
+            ) from exc
+
+        result = await self._session.execute(
+            select(SignupEmailOtp).where(SignupEmailOtp.user_id == pending_payload.user_id)
+        )
+        otp_record = result.scalar_one_or_none()
+        if otp_record is None:
+            raise ManualSignupError(
+                status_code=401,
+                code='PENDING_TOKEN_INVALID',
+                message='Pending signup token is missing or invalid.',
+            )
+
+        if is_expired(otp_record.expires_at):
+            raise ManualSignupError(
+                status_code=400,
+                code='OTP_EXPIRED',
+                message='Verification code has expired.',
+            )
+
+        if not verify_otp_code(payload.code, otp_record.code_hash):
+            otp_record.verification_attempts += 1
+            self._session.add(otp_record)
+            await self._session.commit()
+            raise ManualSignupError(
+                status_code=400,
+                code='OTP_INVALID',
+                message='Invalid or expired verification code.',
+            )
+
+        user = await self._session.get(User, otp_record.user_id)
+        if user is None:
+            raise ManualSignupError(
+                status_code=400,
+                code='OTP_INVALID',
+                message='Invalid or expired verification code.',
+            )
+
+        user.status = UserStatus.ACTIVE
+        user.is_active = True
+        user.is_verified = True
+        self._session.add(user)
+        await self._session.delete(otp_record)
+        await self._session.commit()
+
+        return signup_schemas.OtpVerifyResponse(activated=True)
+
+    async def resume_pending(
+        self, payload: signup_schemas.PendingSignupResumeRequest
+    ) -> signup_schemas.PendingSignupStatusResponse:
+        raise NotImplementedError
+
+    async def request_pending_password_reset(
+        self, payload: signup_schemas.PendingPasswordResetRequest
+    ) -> signup_schemas.PendingPasswordResetRequestResponse:
+        raise NotImplementedError
+
+    async def confirm_pending_password_reset(
+        self, payload: signup_schemas.PendingPasswordResetConfirmRequest
+    ) -> signup_schemas.PendingPasswordResetConfirmResponse:
+        raise NotImplementedError
+
+    async def resend_otp(
+        self, token: str, payload: signup_schemas.OtpResendRequest | None
+    ) -> signup_schemas.OtpResendResponse:
+        raise NotImplementedError
+
+    async def change_email(
+        self, token: str, payload: signup_schemas.SignupEmailChangeRequest
+    ) -> signup_schemas.SignupEmailChangeResponse:
+        raise NotImplementedError
+
+
+__all__ = [
+    'CreateAccountOutcome',
+    'ManualSignupError',
+    'ManualSignupService',
+    'is_valid_username',
+    'normalize_username',
+    'validate_username',
+]

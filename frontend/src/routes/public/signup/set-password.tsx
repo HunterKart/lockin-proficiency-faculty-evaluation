@@ -1,18 +1,26 @@
 import type { FormEvent, JSX } from 'react'
 import { useCallback, useMemo, useState } from 'react'
 
+import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import axios from 'axios'
 
+import { createManualSignupAccount } from '@/api/manual-signup'
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { getManualSignupDraft, setManualSignupDraftStep3 } from '@/lib/manual-signup/draft'
 import { publicPaths } from '@/routes/paths'
 
 export default function SetPasswordRoute(): JSX.Element {
   const navigate = useNavigate()
+  const draft = getManualSignupDraft()
+  const step1 = draft.step1
+  const step2 = draft.step2
 
-  const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
+  const [password, setPassword] = useState(draft.step3?.password ?? '')
+  const [confirmPassword, setConfirmPassword] = useState(draft.step3?.confirmPassword ?? '')
+  const [formError, setFormError] = useState<string | null>(null)
 
   const handleBack = useCallback(() => {
     navigate({ to: publicPaths.signupAccountDetails })
@@ -25,10 +33,45 @@ export default function SetPasswordRoute(): JSX.Element {
     return password === confirmPassword
   }, [password, confirmPassword])
 
+  const createAccountMutation = useMutation({
+    mutationFn: createManualSignupAccount,
+    onSuccess: () => {
+      setManualSignupDraftStep3({ password, confirmPassword })
+      setFormError(null)
+      navigate({ to: publicPaths.signupEmailVerification })
+    },
+    onError: (error) => {
+      if (axios.isAxiosError(error)) {
+        const response = error.response?.data as { error?: { message?: string } } | undefined
+        setFormError(response?.error?.message ?? 'Unable to create your account.')
+      } else {
+        setFormError('Unable to create your account.')
+      }
+    },
+  })
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canContinue) return
-    navigate({ to: publicPaths.signupEmailVerification })
+    if (!step1 || !step2) {
+      setFormError('Please complete the previous steps first.')
+      return
+    }
+    if (!canContinue || createAccountMutation.isPending) return
+    setFormError(null)
+    createAccountMutation.mutate({
+      ticket: step1.ticket ?? '',
+      details: {
+        schoolId: step2.schoolId,
+        email: step2.email,
+        firstName: step2.firstName,
+        lastName: step2.lastName,
+        username: step2.username,
+        departmentId: step2.departmentId ?? 0,
+        programId: step1.role === 'student' ? (step2.programId ?? null) : null,
+      },
+      password,
+      confirmPassword,
+    })
   }
 
   return (
@@ -72,8 +115,19 @@ export default function SetPasswordRoute(): JSX.Element {
           {mismatch ? <p className="text-sm text-destructive">Passwords do not match.</p> : null}
         </div>
 
-        <Button type="submit" size="lg" className="w-full" disabled={!canContinue}>
-          Create Account
+        {formError ? (
+          <p className="text-sm text-destructive" role="status" aria-live="polite">
+            {formError}
+          </p>
+        ) : null}
+
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          disabled={!canContinue || createAccountMutation.isPending}
+        >
+          {createAccountMutation.isPending ? 'Creating...' : 'Create Account'}
         </Button>
       </form>
     </UniversitySignupShell>

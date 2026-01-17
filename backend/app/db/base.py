@@ -14,10 +14,14 @@ def import_all_models() -> None:
     import app.models.academic  # noqa: F401
     import app.models.audit_log  # noqa: F401
     import app.models.contact_inquiry  # noqa: F401
+    import app.models.department  # noqa: F401
     import app.models.document  # noqa: F401
     import app.models.evaluations  # noqa: F401
     import app.models.notification  # noqa: F401
+    import app.models.program  # noqa: F401
+    import app.models.registration_code  # noqa: F401
     import app.models.role  # noqa: F401
+    import app.models.signup_email_otp  # noqa: F401
     import app.models.university  # noqa: F401
     import app.models.user  # noqa: F401
     import app.models.user_preferences  # noqa: F401

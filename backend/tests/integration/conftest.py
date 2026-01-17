@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
+from app.core.timezone import now
+from app.models.department import Department
 from app.models.geo import City, Country, State
+from app.models.program import Program
+from app.models.registration_code import RegistrationCode, RegistrationCodeStatus
 from app.models.role import Role, RoleName
 from app.models.university import University
 from app.models.user import User, UserStatus
@@ -131,6 +137,58 @@ async def roles(db_session: AsyncSession) -> dict[RoleName, Role]:
         role_map[role_name] = role
     await db_session.commit()
     return role_map
+
+
+@pytest.fixture
+async def manual_signup_seed(
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> dict[str, object]:
+    department = Department(
+        university_id=university.id,
+        name='College of Computer Studies',
+        short_name='CCS',
+    )
+    db_session.add(department)
+    await db_session.flush()
+
+    program = Program(
+        university_id=university.id,
+        department_id=department.id,
+        name='Bachelor of Science in Information Technology',
+        program_code='BSIT',
+    )
+    db_session.add(program)
+    await db_session.flush()
+
+    expires_at = now() + timedelta(days=1)
+    codes: dict[RoleName, RegistrationCode] = {}
+    for role_name in (
+        RoleName.STUDENT,
+        RoleName.FACULTY,
+        RoleName.DEPARTMENT_HEAD,
+    ):
+        code = RegistrationCode(
+            university_id=university.id,
+            role_id=roles[role_name].id,
+            code_value=f'TU-{role_name.value.upper()}-001',
+            max_uses=1,
+            current_uses=0,
+            status=RegistrationCodeStatus.ACTIVE.value,
+            expires_at=expires_at,
+        )
+        db_session.add(code)
+        await db_session.flush()
+        codes[role_name] = code
+
+    await db_session.commit()
+    return {
+        'university': university,
+        'department': department,
+        'program': program,
+        'codes': codes,
+    }
 
 
 async def _create_user(

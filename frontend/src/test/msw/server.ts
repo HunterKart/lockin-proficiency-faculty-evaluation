@@ -7,6 +7,7 @@ import {
   getEvaluationHandlers,
   resetEvaluationTestState,
 } from '@/test/api/evaluations'
+import { getManualSignupHandlers, resetManualSignupState } from '@/test/api/manual-signup'
 
 const API_BASE_URL = getTestApiBase()
 
@@ -141,9 +142,11 @@ export const server = setupServer(
   }),
   ...getAcademicReferenceHandlers(),
   ...getEvaluationHandlers(),
+  ...getManualSignupHandlers(),
 )
 
 export function resetServerState(): void {
   currentPrefs = { ...defaultPrefs }
   resetEvaluationTestState()
+  resetManualSignupState()
 }

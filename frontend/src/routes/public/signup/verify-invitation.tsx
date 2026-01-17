@@ -1,11 +1,15 @@
 import type { FormEvent, JSX } from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useMutation } from '@tanstack/react-query'
+import axios from 'axios'
 
+import { verifyManualSignupAccessCode } from '@/api/manual-signup'
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { resetManualSignupDraft, setManualSignupDraftStep1 } from '@/lib/manual-signup/draft'
 import { publicPaths } from '@/routes/paths'
 
 export default function VerifyInvitationRoute(): JSX.Element {
@@ -18,6 +22,7 @@ export default function VerifyInvitationRoute(): JSX.Element {
   const backLabel = origin === publicPaths.login ? 'Back to Log in' : 'Back'
 
   const [accessCode, setAccessCode] = useState('')
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const handleBack = useCallback(() => {
     if (typeof window !== 'undefined' && window.history.length > 1) {
@@ -30,11 +35,44 @@ export default function VerifyInvitationRoute(): JSX.Element {
   const trimmedCode = accessCode.trim()
   const canSubmit = trimmedCode.length > 0
 
+  const verifyMutation = useMutation({
+    mutationFn: verifyManualSignupAccessCode,
+    onSuccess: (data) => {
+      resetManualSignupDraft()
+      setManualSignupDraftStep1({
+        accessCode: trimmedCode,
+        ticket: data.ticket,
+        ticketExpiresAt: data.ticketExpiresAt,
+        role: data.role,
+        university: data.university,
+        departments: data.departments,
+        programsLookup: data.programsLookup,
+      })
+      setErrorMessage(null)
+      navigate({ to: publicPaths.signupAccountDetails })
+    },
+    onError: (error) => {
+      if (axios.isAxiosError(error)) {
+        const response = error.response?.data as { error?: { message?: string } } | undefined
+        setErrorMessage(response?.error?.message ?? 'Unable to verify the access code.')
+      } else {
+        setErrorMessage('Unable to verify the access code.')
+      }
+    },
+  })
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canSubmit) return
-    navigate({ to: publicPaths.signupAccountDetails })
+    if (!canSubmit || verifyMutation.isPending) return
+    verifyMutation.mutate({ accessCode: trimmedCode })
   }
+
+  const statusMessage = useMemo(() => {
+    if (verifyMutation.isPending) {
+      return 'Verifying access code...'
+    }
+    return errorMessage
+  }, [errorMessage, verifyMutation.isPending])
 
   return (
     <UniversitySignupShell
@@ -59,10 +97,24 @@ export default function VerifyInvitationRoute(): JSX.Element {
           <p className="text-sm leading-relaxed text-muted-foreground">
             This code was provided by the EDP Section.
           </p>
+          {statusMessage ? (
+            <p
+              className="text-sm leading-relaxed text-destructive"
+              role="status"
+              aria-live="polite"
+            >
+              {statusMessage}
+            </p>
+          ) : null}
         </div>
 
-        <Button type="submit" size="lg" className="w-full" disabled={!canSubmit}>
-          Verify Code
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          disabled={!canSubmit || verifyMutation.isPending}
+        >
+          {verifyMutation.isPending ? 'Verifying...' : 'Verify Code'}
         </Button>
 
         <p className="text-center text-sm leading-relaxed text-muted-foreground">
