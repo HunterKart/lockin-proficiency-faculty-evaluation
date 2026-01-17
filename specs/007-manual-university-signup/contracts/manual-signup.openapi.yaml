@@ -174,6 +174,102 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /public/manual-signup/pending/resume:
+    post:
+      tags: [public-manual-signup]
+      summary: Resume a pending signup after cookie/session loss (Step 4 recovery)
+      description: >
+        Re-establishes the pending signup context by verifying the user's identifier (email or username)
+        and password, then issuing the pending signup cookie/token again (without creating a normal login session).
+        If there is no valid OTP (expired/missing), the server issues a new OTP subject to configured throttling.
+        On failure, SHOULD NOT disclose whether an account exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PendingSignupResumeRequest'
+      responses:
+        '200':
+          description: Pending signup context restored; returns the same payload as GET pending.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingSignupStatusResponse'
+        '401':
+          description: Invalid credentials or not eligible for pending resume.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Rate limited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /public/manual-signup/password/reset/request:
+    post:
+      tags: [public-manual-signup]
+      summary: Request a password reset for a pending manual-signup account
+      description: >
+        Sends password reset instructions to the email on file for a pending manual-signup account
+        (unverified/inactive). On success, returns a neutral message regardless of whether the account exists.
+        When Turnstile is enabled/required, a verification token MUST be provided.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PendingPasswordResetRequest'
+      responses:
+        '200':
+          description: Request accepted (neutral response).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingPasswordResetRequestResponse'
+        '400':
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Rate limited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /public/manual-signup/password/reset/confirm:
+    post:
+      tags: [public-manual-signup]
+      summary: Confirm a pending manual-signup password reset
+      description: >
+        Validates the reset token and sets a new password for the pending manual-signup account.
+        This MUST NOT activate the account; OTP verification is still required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PendingPasswordResetConfirmRequest'
+      responses:
+        '200':
+          description: Password updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingPasswordResetConfirmResponse'
+        '400':
+          description: Invalid or expired token / invalid password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /public/manual-signup/otp/verify:
     post:
       tags: [public-manual-signup]
@@ -326,6 +422,11 @@ components:
         accessCode:
           type: string
           minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9-]+$'
+          description: >
+            User-entered Access Code. Server matches case-insensitively and trims whitespace
+            (recommended stored form is uppercase). Codes may include a university acronym prefix.
         verificationToken:
           type: string
           nullable: true
@@ -456,6 +557,67 @@ components:
           type: integer
           minimum: 0
           nullable: true
+
+    PendingSignupResumeRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          minLength: 1
+          description: Email or username used during Step 3.
+        password:
+          type: string
+          minLength: 1
+          description: Password set during Step 3 (used only to restore pending signup context).
+        verificationToken:
+          type: string
+          nullable: true
+          description: Turnstile token when enabled/required.
+
+    PendingPasswordResetRequest:
+      type: object
+      required: [identifier]
+      properties:
+        identifier:
+          type: string
+          minLength: 1
+          description: Email or username used during signup. Reset instructions are sent to the email on file.
+        verificationToken:
+          type: string
+          nullable: true
+          description: Turnstile token when enabled/required.
+
+    PendingPasswordResetRequestResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          description: Neutral message (does not confirm whether an account exists).
+
+    PendingPasswordResetConfirmRequest:
+      type: object
+      required: [token, newPassword, confirmPassword]
+      properties:
+        token:
+          type: string
+          minLength: 1
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 25
+        confirmPassword:
+          type: string
+          minLength: 8
+          maxLength: 25
+
+    PendingPasswordResetConfirmResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
 
     OtpVerifyRequest:
       type: object

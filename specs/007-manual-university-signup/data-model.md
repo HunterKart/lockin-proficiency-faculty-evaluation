@@ -29,6 +29,7 @@ This document defines the minimal data model needed to implement the manual sign
 **Validation rules**
 - Only roles in `{student, faculty, department_head}` are eligible for manual signup verification.
 - A code is **ineligible** when: status != active, expired, or `current_uses >= max_uses`.
+- **Normalization**: Access Code matching is case-insensitive and whitespace-trimmed. Store `code_value` in a normalized form (recommended: uppercase + trimmed) and apply the same normalization to user input before lookup.
 
 **Relationships**
 - `registration_codes.university_id` → `universities.id`
@@ -146,6 +147,7 @@ This document defines the minimal data model needed to implement the manual sign
   - Do not increment `current_uses` yet (avoid consuming codes when the user abandons early).
 - Step 3 account creation success:
   - Increment `registration_codes.current_uses` and link `users.registration_code_id`.
+  - The increment MUST be concurrency-safe (atomic) and enforce `current_uses < max_uses` at update time.
 
 ## Indexing and Constraints (high level)
 

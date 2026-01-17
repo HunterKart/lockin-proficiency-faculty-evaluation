@@ -225,6 +225,57 @@ Expose status endpoints that return `secondsRemaining` so the frontend can rende
 - The flow is public-facing; OTP verification needs protection against guessing.
 - This mirrors the “progressive restriction” approach used in other auth areas in the repo.
 
+## Decision 12: Access Code normalization (case-insensitive + trimmed)
+
+**Decision**: Treat Access Codes as case-insensitive and whitespace-trimmed at verification time.
+
+**Rules (final)**:
+- Normalize user input by trimming surrounding whitespace and uppercasing before lookup.
+- Store seeded/admin-issued codes in normalized form (recommended: uppercase) so support/debugging is consistent.
+
+**Rationale**:
+- Reduces user friction from casing/spacing mistakes.
+- Keeps Access Codes meaningful (e.g., include the university acronym) while remaining unique.
+
+## Decision 13: Concurrency-safe Access Code consumption
+
+**Decision**: Consume an Access Code only during Step 3 account creation, using an atomic database update that enforces `current_uses < max_uses`.
+
+**Rules (final)**:
+- Perform a single `UPDATE ... SET current_uses = current_uses + 1 ... WHERE current_uses < max_uses` (and status/expiry eligibility) inside the same DB transaction as user creation.
+- If the update affects 0 rows, treat it as “code exhausted” and return a `409 Conflict` without creating a user.
+
+**Rationale**:
+- Prevents single-use codes from being over-consumed under concurrent requests.
+- Avoids burning codes at Step 1 while still keeping code usage correct.
+
+## Decision 14: Pending signup resume (cookie/session loss)
+
+**Decision**: Add a dedicated “resume pending verification” endpoint that re-issues the pending signup cookie/token after the user re-authenticates with their identifier (email or username) and password, without issuing a normal login session.
+
+**Rules (final)**:
+- Require identifier + password and return only pending-signup context (email + OTP/resend timestamps).
+- Do not disclose tenant/role details on failures; rate-limit and/or bot-protect the endpoint similar to other public auth surfaces.
+- If the OTP is expired/missing, the resume endpoint attempts to issue a new OTP using the **same resend cooldown schedule and lock semantics** as `POST /otp/resend` (i.e., it updates resend counters/timestamps exactly as if the user pressed “Resend”).
+  - If OTP issuance is blocked by the resend cooldown/lock, resume still succeeds but returns the current pending timestamps (no new OTP sent).
+
+**Rationale**:
+- Solves the “zombie user” / “bricked signup” issue without introducing email-link takeover risk (email ownership alone should not activate an attacker-chosen password).
+- Keeps UX recoverable while staying aligned with existing auth patterns (password verification) and avoiding overengineering.
+
+## Decision 15: Pending password reset (pre-activation)
+
+**Decision**: Add manual-signup-specific password reset request/confirm endpoints for pending accounts (unverified + inactive).
+
+**Rules (final)**:
+- Request is tenant-safe and returns a neutral message regardless of whether the account exists.
+- Confirm updates only the password; it MUST NOT activate the account (OTP verification is still required).
+- When Turnstile is enabled/required, the reset request endpoint requires a verification token.
+- Reuse the existing password reset token mechanics (same signed token + `verification_tokens` storage) and `RESET_PASSWORD` intent; the **only** difference is eligibility (pending manual-signup users only) and “does not activate account” semantics.
+
+**Rationale**:
+- Restores recoverability when a user forgets the Step 3 password before completing OTP verification, without weakening global password reset eligibility rules for inactive users.
+
 ## Dependency notes (Context7)
 
 This feature is designed to work with existing repository dependencies (FastAPI, SQLAlchemy, fastapi-users, fastapi-mail, slowapi, Redis).

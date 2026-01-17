@@ -131,6 +131,28 @@ curl -sS 'http://localhost:8000/api/v1/public/manual-signup/pending' \
   -b cookies.txt | jq .
 ```
 
+If you lost `cookies.txt` (or the pending cookie expired), you can restore the pending context by re-authenticating with the identifier (email or username) and the password you set in Step 3:
+
+```bash
+curl -sS -X POST 'http://localhost:8000/api/v1/public/manual-signup/pending/resume' \
+  -H 'content-type: application/json' \
+  -c cookies.txt \
+  -d '{
+    "identifier":"account@gmail.com",
+    "password":"Passw0rd!@"
+  }' | jq .
+```
+
+If the previous OTP is expired or missing, the resume endpoint will issue a new OTP (subject to throttling and bot protection when enabled).
+
+If you forgot the password you set in Step 3 before completing OTP verification, use the pending password reset flow (instructions will be sent to the email on file with a secure reset token/link):
+
+```bash
+curl -sS -X POST 'http://localhost:8000/api/v1/public/manual-signup/password/reset/request' \
+  -H 'content-type: application/json' \
+  -d '{"identifier":"account@gmail.com"}' | jq .
+```
+
 5) Verify OTP (Step 4):
 
 ```bash
@@ -151,6 +173,7 @@ At this point the account should be active and the user can login.
 ## Expected failure tests (quick)
 
 - Invalid Access Code should fail with a neutral message and no tenant/role disclosure.
+- Access Code matching should be case-insensitive and whitespace-trimmed (user input like ` code0000 ` should be treated the same as `CODE0000`).
 - Username must follow the same rule used in university registration: 3–50 chars; lowercase letters, numbers, dots, hyphens only; cannot start/end with dot/hyphen.
 - Repeated resend attempts should enforce the cooldown schedule and lock on the 5th attempt.
 - Changing email more than 3 consecutive times should lock change-email for 5 minutes (and attempts should extend the lock).

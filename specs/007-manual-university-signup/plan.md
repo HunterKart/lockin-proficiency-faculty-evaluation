@@ -103,7 +103,11 @@ frontend/src/
 - **Programs loading**: Do not return all programs on Step 1; load programs for the selected department via a small endpoint/query to avoid large payloads as universities grow.
 - **Programs endpoint**: Add a dedicated Step 2 helper endpoint (example: `GET /api/v1/public/manual-signup/programs?ticket=...&departmentId=...`).
 - **Step 4 refresh safety**: Specify cookie details (name, expiry, and flags) so Step 4 can resume after refresh without leaking sensitive info.
+- **Step 4 recovery (cookie loss)**: Add a pending-signup resume endpoint that verifies identifier (email/username) + password and re-issues the pending cookie, without issuing a normal login session. If the OTP is expired/missing, the resume flow attempts to issue a new OTP using the same resend cooldown/lock semantics; if blocked, it returns pending timestamps without sending a new OTP.
+- **Pending password reset (pre-activation)**: Add a manual-signup-specific password reset request/confirm flow for pending accounts (unverified + inactive) so users can recover if they forgot the Step 3 password before completing OTP verification. Reuse the existing reset token/email patterns (no second token system; `RESET_PASSWORD` intent) and ensure confirm does not activate the account. UI reuse convention: `/forgot-password?flow=manual-signup-pending` and `/reset-password?token=<token>&flow=manual-signup-pending` (reset emails link to the latter).
 - **Activation gating (login safety)**: Create the user as pending/inactive at Step 3, and only mark the account active (`status=active`, `is_verified=true`, `is_active=true`) after OTP verification completes to satisfy the “no login before activation” requirement.
+- **Access Code normalization**: Match codes case-insensitively and after trimming whitespace (recommended storage: uppercase).
+- **Access Code consumption concurrency**: Consume codes only at Step 3 and enforce `current_uses < max_uses` via an atomic DB update so single-use codes cannot be over-consumed.
 - **OTP wrong-code lockout (final)**: Allow 3 wrong attempts, then lock progressively: 30s, 60s, 5m, 15m, then 60m for attempts 8+; attempts during lock do not increment counts.
 
 ## Proposed Defaults (Config-Driven)
@@ -116,6 +120,8 @@ These are implementation defaults (all must remain configurable via settings/env
 - **Resend cooldown schedule**: 30s → 60s → 90s → 120s; on 5th resend attempt, lock resends for 5 minutes
 - **Change-email throttling**: allow 3 consecutive changes per signup session; after 3, lock for 5 minutes (attempts during lock restart the 5-minute timer)
 - **Wrong-OTP lockout**: allow 3 wrong attempts, then lock 30s/60s/5m/15m/60m (attempts during lock do not increment)
+- **Pending resume rate limit**: 5/minute (public endpoint; adjust per environment)
+- **Pending password reset request rate limit**: 3/minute (public endpoint; adjust per environment)
 
 ## Complexity Tracking
 

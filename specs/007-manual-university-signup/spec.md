@@ -22,7 +22,7 @@
 
 ### User Story 1 - Self-register with Access Code + Email Verification (Priority: P1)
 
-A legitimate university end-user (student, faculty/teacher, or department head) can create their own account without waiting for a university admin import, using a university-provided Access Code to bind the signup to the correct university and role.
+A legitimate university end-user (student, faculty, or department head) can create their own account without waiting for a university admin import, using a university-provided Access Code to bind the signup to the correct university and role.
 
 **Why this priority**: This is the primary path that removes onboarding bottlenecks while maintaining tenant/role safety.
 
@@ -81,7 +81,7 @@ During a single signup attempt, a user can navigate back to earlier steps withou
 
 ### Functional Requirements
 
-- **FR-001**: System MUST allow manual signup only for university end-user roles: student, faculty/teacher, and department head.
+- **FR-001**: System MUST allow manual signup only for university end-user roles: student, faculty, and department head.
 - **FR-002**: System MUST prevent manual signup for university admins and platform admins.
 - **FR-003**: System MUST require Access Code verification as the gate to begin signup.
 - **FR-004**: System MUST derive the university tenant and role from the Access Code, and the derived role MUST NOT be editable anywhere in the flow.
@@ -100,19 +100,23 @@ During a single signup attempt, a user can navigate back to earlier steps withou
 - **FR-017**: Verification codes MUST expire 5 minutes after issuance; expired codes MUST be rejected.
 - **FR-018**: When a newer verification code is issued (resend or email change), older codes MUST be rejected.
 - **FR-019**: System MUST activate the account only after successful email verification, then show an “Account Created” success state with a clear path to login and an automatic redirect shortly after.
-- **FR-020**: System MUST allow resending the verification code subject to escalating cooldown rules: 30 seconds, then 1 minute, then 1 minute 30 seconds, then 2 minutes; on the fifth resend attempt, resends MUST be blocked for 5 minutes.
-- **FR-021**: System MUST present a real-time countdown showing time remaining until the next allowed resend attempt.
-- **FR-022**: System MUST allow changing the email address during verification by collecting the old email and the replacement email and issuing a new verification code when allowed.
-- **FR-023**: System MUST allow up to three consecutive email changes per signup session; after the third successful change, additional change-email attempts MUST be blocked for 5 minutes with a visible countdown (attempts during the cooldown restart the 5-minute timer).
-- **FR-024**: When bot-abuse protection (Turnstile) is enabled/required by configuration, the system MUST require successful challenge completion before accepting requests for Access Code verification and for email verification resend/change-email actions.
+- *(Delivery note)*: FR-020–FR-024 are delivered in **User Story 2 (P2 hardening)**. User Story 1 may ship with resend/change-email disabled.
+- **FR-020**: *(US2)* System MUST allow resending the verification code subject to escalating cooldown rules: 30 seconds, then 1 minute, then 1 minute 30 seconds, then 2 minutes; on the fifth resend attempt, resends MUST be blocked for 5 minutes.
+- **FR-021**: *(US2)* System MUST present a real-time countdown showing time remaining until the next allowed resend attempt.
+- **FR-022**: *(US2)* System MUST allow changing the email address during verification by collecting the old email and the replacement email and issuing a new verification code when allowed.
+- **FR-023**: *(US2)* System MUST allow up to three consecutive email changes per signup session; after the third successful change, additional change-email attempts MUST be blocked for 5 minutes with a visible countdown (attempts during the cooldown restart the 5-minute timer).
+- **FR-024**: *(US2)* When bot-abuse protection (Turnstile) is enabled/required by configuration, the system MUST require successful challenge completion before accepting requests for Access Code verification, pending-signup resume, manual-signup password reset requests, and for email verification resend/change-email actions.
 - **FR-025**: During a single signup attempt, users MUST be able to navigate backward within the steps without losing what they already entered.
 - **FR-026**: A full page refresh MUST reset the signup flow and discard in-progress inputs, and the user MUST be warned that refresh discards in-progress registration.
 - **FR-027**: Once a user reaches email verification, the system MUST treat the signup as a pending registration (not an active account) and MUST reliably enforce verification and throttling rules for that pending registration.
 - **FR-028**: System MUST prevent cross-tenant account creation (an Access Code may only create an account within its bound university tenant).
 - **FR-029**: System MUST suggest an auto-filled username based on the university acronym and university-issued ID (e.g., `uclm-23210792`), while allowing the user to edit it.
 - **FR-030**: System MUST enforce username requirements and uniqueness rules so accounts cannot be created with invalid or duplicate usernames within the same university tenant. Usernames MUST be 3–50 characters, use lowercase letters (`a–z`), numbers (`0–9`), dots (`.`), and hyphens (`-`) only, and MUST NOT begin or end with a dot or hyphen.
-- **FR-031**: System MUST prevent users from logging in until their account has successfully completed email verification and is active.
+- **FR-031**: System MUST prevent manual-signup accounts from logging in until their account has successfully completed email verification and is active.
 - **FR-032**: System MUST protect email verification from guessing by temporarily locking OTP verification after repeated wrong codes, using a progressive lockout schedule.
+- **FR-033**: System MUST allow a user to resume a pending signup (Step 4) after losing the pending cookie/session by re-authenticating with their identifier (email or username) and password, without issuing a normal login session. If there is no valid OTP (expired/missing), the system MUST issue a new OTP subject to configured throttling and bot-protection rules.
+- **FR-034**: Access Code consumption at account creation time MUST be concurrency-safe: it MUST atomically enforce `current_uses < max_uses` so “single-use” codes cannot be over-consumed under concurrent requests.
+- **FR-035**: System MUST allow a pending manual-signup user (unverified/inactive) to request a password reset and set a new password via an email-based reset flow, without activating the account until OTP verification completes.
 
 ### Non-Functional Requirements
 
@@ -126,9 +130,10 @@ During a single signup attempt, a user can navigate back to earlier steps withou
 ### Key Entities *(include if feature involves data)*
 
 - **Terminology note**: The user-facing term is **Access Code**. Internally, the database may store these in `registration_codes`, but UI and public error messages MUST continue to use “Access Code”.
+- **University-issued ID**: The university-provided identifier for the user. API payloads use `schoolId`; it is persisted in the database as `users.school_id`.
 - **University Tenant**: The university context to which the signup will belong.
 - **Access Code**: The eligibility credential that binds a signup to a specific university tenant and a specific role.
-- **Allowed Role**: The end-user role derived from the Access Code (student, faculty/teacher, department head).
+- **Allowed Role**: The end-user role derived from the Access Code (student, faculty, department head).
 - **Department**: A selectable unit within the derived university tenant required for all allowed roles.
 - **Program**: A selectable unit within the derived university tenant required only for students.
 - **Pending Registration**: The in-progress signup state after email verification begins but before the account becomes active.
@@ -138,6 +143,8 @@ During a single signup attempt, a user can navigate back to earlier steps withou
 
 - Universities (tenants), departments, programs, and the allowed end-user roles already exist and are selectable for signup.
 - Initial Access Codes are pre-seeded per university for the first rollout and remain distinguishable from future admin-issued codes for governance/reporting.
+- Access Code matching is case-insensitive and whitespace-trimmed (server normalizes before lookup); code values may include the university acronym plus alphanumeric segments.
+- Access Codes are 1–64 characters and use letters, numbers, and hyphens (`-`) only.
 - Email delivery exists and can deliver 6-digit verification codes within typical email delivery expectations.
 - “Signup session” is the single in-progress attempt started after Access Code verification; consecutive email-change limits apply within that attempt.
 
