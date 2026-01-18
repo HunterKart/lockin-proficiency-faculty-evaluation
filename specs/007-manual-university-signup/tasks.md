@@ -93,21 +93,21 @@ description: "Atomic task list for implementing 007-manual-university-signup"
 
 #### Lifecycle recovery (zombie-user mitigation)
 
-- [ ] T065 [US1] Add pending-signup resume endpoint `POST /api/v1/public/manual-signup/pending/resume` in `backend/app/api/v1/endpoints/public_manual_signup.py` (verify identifier+password for unverified users only; set `manual_signup_token`; tenant-safe errors; requestId-aware logging + `error_response`; rate limited)
-- [ ] T066 [US1] Implement pending-signup resume in `backend/app/services/auth/manual_signup.py` (no normal auth session; return same payload as pending status; if OTP expired/missing, attempt to issue a new OTP using the same resend cooldown/lock semantics as `POST /otp/resend`; if blocked, return pending timestamps without sending a new OTP)
-- [ ] T067 [P] [US1] Add backend integration tests for pending resume in `backend/tests/integration/public/test_manual_signup.py` (wrong password, already-activated, tenant-safe behavior, expired OTP → new OTP issued; resend cooldown/lock prevents OTP re-issue)
-- [ ] T068 [US1] Wire Step 4 recovery UI (resume form shown when pending cookie is missing/invalid) in `frontend/src/routes/public/signup/email-verification.tsx`
-- [ ] T069 [P] [US1] Add MSW handlers + UI tests for pending resume (and pending password reset, if surfaced in UI) in `frontend/src/test/api/manual-signup.ts` and `frontend/src/test/signup-university-flow.test.tsx`
+- [X] T065 [US1] Add pending-signup resume endpoint `POST /api/v1/public/manual-signup/pending/resume` in `backend/app/api/v1/endpoints/public_manual_signup.py` (verify identifier+password for unverified users only; set `manual_signup_token`; tenant-safe errors; requestId-aware logging + `error_response`; rate limited)
+- [X] T066 [US1] Implement pending-signup resume in `backend/app/services/auth/manual_signup.py` (no normal auth session; return same payload as pending status; if OTP expired/missing, attempt to issue a new OTP using the same resend cooldown/lock semantics as `POST /otp/resend`; if blocked, return pending timestamps without sending a new OTP)
+- [X] T067 [P] [US1] Add backend integration tests for pending resume in `backend/tests/integration/public/test_manual_signup.py` (wrong password, already-activated, tenant-safe behavior, expired OTP → new OTP issued; resend cooldown/lock prevents OTP re-issue)
+- [X] T068 [US1] Wire Step 4 recovery UI (resume form shown when pending cookie is missing/invalid) in `frontend/src/routes/public/signup/email-verification.tsx`
+- [X] T069 [P] [US1] Add MSW handlers + UI tests for pending resume (and pending password reset, if surfaced in UI) in `frontend/src/test/api/manual-signup.ts` and `frontend/src/test/signup-university-flow.test.tsx`
 
 #### Pending password reset (pre-activation recovery)
 
-- [ ] T071 [US1] Add pending password reset request endpoint `POST /api/v1/public/manual-signup/password/reset/request` in `backend/app/api/v1/endpoints/public_manual_signup.py` (tenant-safe; requestId-aware logging + `error_response`; rate limited; Turnstile gating is handled in T047)
-- [ ] T072 [US1] Add pending password reset confirm endpoint `POST /api/v1/public/manual-signup/password/reset/confirm` in `backend/app/api/v1/endpoints/public_manual_signup.py` (tenant-safe; requestId-aware logging + `error_response`; valid token updates password only; does not activate account)
-- [ ] T073 [US1] Implement pending password reset request/confirm in `backend/app/services/auth/manual_signup.py` (allow only pending manual-signup users: `status=unverified`, `is_active=false`; neutral responses for request; reuse existing reset token mechanics with `RESET_PASSWORD` intent; do not introduce a second token system)
-- [ ] T074 [P] [US1] Add backend integration tests for pending password reset in `backend/tests/integration/public/test_manual_signup.py` (request is neutral; confirm invalid/expired; confirm success keeps account inactive/unverified; active users cannot use pending reset endpoints)
-- [ ] T075 [P] [US1] Add frontend API wrapper + MSW handlers for pending password reset in `frontend/src/api/manual-signup.ts` and `frontend/src/test/api/manual-signup.ts`
-- [ ] T076 [US1] Wire “Forgot password?” recovery for pending manual signup in `frontend/src/routes/public/signup/email-verification.tsx` and reuse `frontend/src/routes/public/forgot-password.tsx` + `frontend/src/routes/public/reset-password.tsx` with `flow=manual-signup-pending` to call the manual-signup pending reset endpoints
-- [ ] T077 [P] [US1] Add frontend tests for pending password reset recovery in `frontend/src/test/signup-university-flow.test.tsx` (MSW handlers required)
+- [X] T071 [US1] Add pending password reset request endpoint `POST /api/v1/public/manual-signup/password/reset/request` in `backend/app/api/v1/endpoints/public_manual_signup.py` (tenant-safe; requestId-aware logging + `error_response`; rate limited; Turnstile gating is handled in T047)
+- [X] T072 [US1] Add pending password reset confirm endpoint `POST /api/v1/public/manual-signup/password/reset/confirm` in `backend/app/api/v1/endpoints/public_manual_signup.py` (tenant-safe; requestId-aware logging + `error_response`; valid token updates password only; does not activate account)
+- [X] T073 [US1] Implement pending password reset request/confirm in `backend/app/services/auth/manual_signup.py` (allow only pending manual-signup users: `status=unverified`, `is_active=false`; neutral responses for request; reuse existing reset token mechanics with `RESET_PASSWORD` intent; do not introduce a second token system)
+- [X] T074 [P] [US1] Add backend integration tests for pending password reset in `backend/tests/integration/public/test_manual_signup.py` (request is neutral; confirm invalid/expired; confirm success keeps account inactive/unverified; active users cannot use pending reset endpoints)
+- [X] T075 [P] [US1] Add frontend API wrapper + MSW handlers for pending password reset in `frontend/src/api/manual-signup.ts` and `frontend/src/test/api/manual-signup.ts`
+- [X] T076 [US1] Wire “Forgot password?” recovery for pending manual signup in `frontend/src/routes/public/signup/email-verification.tsx` and reuse `frontend/src/routes/public/forgot-password.tsx` + `frontend/src/routes/public/reset-password.tsx` with `flow=manual-signup-pending` to call the manual-signup pending reset endpoints
+- [X] T077 [P] [US1] Add frontend tests for pending password reset recovery in `frontend/src/test/signup-university-flow.test.tsx` (MSW handlers required)
 
 #### Concurrency regression
 

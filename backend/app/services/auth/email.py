@@ -5,7 +5,7 @@ import builtins
 import logging
 from functools import lru_cache
 from importlib import resources
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 
 from fastapi import BackgroundTasks
 from pydantic import SecretStr
@@ -60,11 +60,13 @@ def get_fastmail_client() -> FastMail:
     return FastMail(get_mail_config())
 
 
-def build_reset_password_link(token: str) -> str:
+def build_reset_password_link(token: str, *, flow: str | None = None) -> str:
     """Generate the frontend reset password URL from the token."""
 
     base_url = settings.frontend_base_url or ''
     path = f'/reset-password?token={token}'
+    if flow:
+        path = f'{path}&flow={quote(flow)}'
     return urljoin(base_url.rstrip('/') + '/', path.lstrip('/'))
 
 
@@ -136,6 +138,7 @@ class AuthEmailSender:
         *,
         recipient: str,
         token: str,
+        flow: str | None = None,
         background_tasks: BackgroundTasks | None = None,
     ) -> None:
         """Queue a reset password email with the provided token."""
@@ -146,7 +149,7 @@ class AuthEmailSender:
             logger.warning('email_sending_unavailable', extra={'reason': str(exc)})
             raise
 
-        reset_link = build_reset_password_link(token)
+        reset_link = build_reset_password_link(token, flow=flow)
         logo_url = _resolve_logo_url()
         # Simple, inbox-friendly layout inspired by the auth UI branding.
         body = f"""\

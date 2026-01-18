@@ -168,13 +168,20 @@ async def resume_pending_signup(
 ) -> JSONResponse:
     service = ManualSignupService(session)
     try:
-        response = await service.resume_pending(payload)
+        outcome = await service.resume_pending(payload)
     except ManualSignupError as exc:
         return _handle_error(request, exc)
-    return JSONResponse(
+    json_response = JSONResponse(
         status_code=status.HTTP_200_OK,
-        content=jsonable_encoder(response.model_dump(by_alias=True)),
+        content=jsonable_encoder(outcome.response.model_dump(by_alias=True)),
     )
+    set_manual_signup_cookie(
+        json_response,
+        outcome.pending_token,
+        max_age=settings.manual_signup_pending_cookie_ttl_seconds,
+        expires_at=outcome.pending_expires_at,
+    )
+    return json_response
 
 
 @router.post('/otp/verify', summary='Verify the 6-digit email OTP (Step 4)')

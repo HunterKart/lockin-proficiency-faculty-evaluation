@@ -148,7 +148,12 @@ export function getManualSignupHandlers(): HttpHandler[] {
           emailChangeLockedUntil: null,
           emailChangeRemaining: 3,
         },
-        { status: 200 },
+        {
+          status: 200,
+          headers: {
+            'Set-Cookie': 'manual_signup_token=test; Path=/api/v1/public/manual-signup; HttpOnly',
+          },
+        },
       ),
     ),
     http.post(`${API_BASE_URL}/public/manual-signup/password/reset/request`, () =>

@@ -4,9 +4,13 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 import anyio
+import jwt
+from fastapi_users.jwt import generate_jwt
 from fastapi_users.password import PasswordHelper
+from jwt import PyJWTError
 from sniffio import current_async_library
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -22,6 +26,7 @@ from app.models.signup_email_otp import SignupEmailOtp
 from app.models.university import University
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from app.models.verification_token import VerificationIntent, VerificationToken
 from app.schemas import manual_signup as signup_schemas
 from app.services.auth.email import AuthEmailSender, MailSenderUnavailableError
 from app.services.auth.manual_signup_tokens import (
@@ -32,6 +37,7 @@ from app.services.auth.manual_signup_tokens import (
     decode_pending_signup_token,
 )
 from app.services.auth.otp import generate_otp_code, hash_otp_code, is_expired, verify_otp_code
+from app.services.auth.user_manager import UserManager
 
 USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{1,48})[a-z0-9]$')
 ELIGIBLE_ROLE_NAMES = {
@@ -123,6 +129,13 @@ class CreateAccountOutcome:
     pending_expires_at: datetime
 
 
+@dataclass(slots=True)
+class ResumePendingOutcome:
+    response: signup_schemas.PendingSignupStatusResponse
+    pending_token: str
+    pending_expires_at: datetime
+
+
 def _access_code_error() -> ManualSignupError:
     return ManualSignupError(
         status_code=400,
@@ -144,6 +157,22 @@ def _details_conflict_error() -> ManualSignupError:
         status_code=409,
         code='DETAILS_CONFLICT',
         message='These details cannot be used. Please review and try again.',
+    )
+
+
+def _pending_resume_error() -> ManualSignupError:
+    return ManualSignupError(
+        status_code=401,
+        code='PENDING_RESUME_INVALID',
+        message='Invalid credentials or not eligible for pending signup.',
+    )
+
+
+def _pending_password_reset_error() -> ManualSignupError:
+    return ManualSignupError(
+        status_code=400,
+        code='PENDING_PASSWORD_RESET_INVALID',
+        message='Reset request is invalid or expired.',
     )
 
 
@@ -195,6 +224,122 @@ class ManualSignupService:
             return decode_access_ticket(ticket)
         except InvalidAccessTicket as exc:
             raise _ticket_error() from exc
+
+    @staticmethod
+    def _is_future(timestamp: datetime | None) -> bool:
+        if timestamp is None:
+            return False
+        current = now()
+        if timestamp.tzinfo is None:
+            return timestamp > current.replace(tzinfo=None)
+        return ensure_timezone(timestamp) > current
+
+    @staticmethod
+    def _email_or_username(identifier: str) -> tuple[str, str]:
+        normalized = (identifier or '').strip()
+        return normalized, normalized.lower()
+
+    async def _get_user_by_identifier(self, identifier: str) -> User | None:
+        raw_identifier, normalized_email = self._email_or_username(identifier)
+        if not raw_identifier:
+            return None
+        email_match = await self._session.execute(
+            select(User).where(func.lower(User.email) == normalized_email).limit(1)
+        )
+        user = email_match.scalar_one_or_none()
+        if user is not None:
+            return user
+        username_match = await self._session.execute(
+            select(User).where(User.username == raw_identifier).limit(1)
+        )
+        return username_match.scalar_one_or_none()
+
+    def _decode_reset_token_payload(self, token: str) -> dict[str, object]:
+        try:
+            return jwt.decode(
+                token,
+                UserManager.reset_password_token_secret,
+                algorithms=['HS256'],
+                audience=UserManager.reset_password_token_audience,
+                options={'verify_exp': False},
+            )
+        except PyJWTError as exc:
+            raise _pending_password_reset_error() from exc
+
+    def _next_resend_available_at(self, issued_at: datetime, resend_count: int) -> datetime:
+        schedule = settings.manual_signup_resend_cooldown_schedule_seconds
+        if not schedule:
+            return issued_at
+        index = min(resend_count, len(schedule) - 1)
+        return issued_at + timedelta(seconds=schedule[index])
+
+    async def _maybe_issue_otp(
+        self,
+        *,
+        user: User,
+        otp_record: SignupEmailOtp | None,
+        email: str,
+    ) -> tuple[SignupEmailOtp, bool]:
+        issued_at = now()
+        resend_locked = otp_record and self._is_future(otp_record.resend_locked_until)
+        resend_available = otp_record and self._is_future(otp_record.resend_available_at)
+        if otp_record and (resend_locked or resend_available):
+            return otp_record, False
+
+        otp_code = generate_otp_code()
+        otp_hash = hash_otp_code(otp_code)
+        otp_expires_at = issued_at + timedelta(seconds=settings.manual_signup_otp_ttl_seconds)
+
+        if otp_record is None:
+            resend_available_at = self._next_resend_available_at(issued_at, 0)
+            otp_record = SignupEmailOtp(
+                user_id=user.id,
+                university_id=user.university_id,
+                email=email,
+                code_hash=otp_hash,
+                expires_at=otp_expires_at,
+                verification_attempts=0,
+                verify_locked_until=None,
+                last_sent_at=issued_at,
+                resend_count=0,
+                resend_available_at=resend_available_at,
+                resend_locked_until=None,
+                email_change_count=0,
+                email_change_locked_until=None,
+            )
+            self._session.add(otp_record)
+        else:
+            otp_record.code_hash = otp_hash
+            otp_record.expires_at = otp_expires_at
+            otp_record.verification_attempts = 0
+            otp_record.verify_locked_until = None
+            otp_record.last_sent_at = issued_at
+
+            new_resend_count = otp_record.resend_count + 1
+            otp_record.resend_count = new_resend_count
+            if new_resend_count >= settings.manual_signup_resend_lock_attempts:
+                lock_until = issued_at + timedelta(
+                    seconds=settings.manual_signup_resend_lock_seconds
+                )
+                otp_record.resend_locked_until = lock_until
+                otp_record.resend_available_at = lock_until
+            else:
+                otp_record.resend_locked_until = None
+                otp_record.resend_available_at = self._next_resend_available_at(
+                    issued_at, new_resend_count
+                )
+
+        sender = AuthEmailSender()
+        try:
+            await sender.send_manual_signup_otp(
+                recipient=email,
+                code=otp_code,
+                expires_in_minutes=max(1, settings.manual_signup_otp_ttl_seconds // 60),
+            )
+        except MailSenderUnavailableError:
+            pass
+
+        return otp_record, True
 
     async def _ensure_department(self, *, university_id: int, department_id: int) -> Department:
         department = await self._session.get(Department, department_id)
@@ -695,18 +840,187 @@ class ManualSignupService:
 
     async def resume_pending(
         self, payload: signup_schemas.PendingSignupResumeRequest
-    ) -> signup_schemas.PendingSignupStatusResponse:
-        raise NotImplementedError
+    ) -> ResumePendingOutcome:
+        user = await self._get_user_by_identifier(payload.identifier)
+        if user is None:
+            raise _pending_resume_error()
+        if user.status != UserStatus.UNVERIFIED or user.is_active:
+            raise _pending_resume_error()
+        if not user.email:
+            raise _pending_resume_error()
+
+        verified, updated_hash = PASSWORD_HELPER.verify_and_update(
+            payload.password,
+            user.hashed_password,
+        )
+        if not verified:
+            raise _pending_resume_error()
+        if updated_hash is not None:
+            user.hashed_password = updated_hash
+            self._session.add(user)
+
+        result = await self._session.execute(
+            select(SignupEmailOtp).where(SignupEmailOtp.user_id == user.id)
+        )
+        otp_record = result.scalar_one_or_none()
+        if otp_record is None or is_expired(otp_record.expires_at):
+            otp_record, _ = await self._maybe_issue_otp(
+                user=user,
+                otp_record=otp_record,
+                email=user.email,
+            )
+
+        if otp_record is None:
+            raise ManualSignupError(
+                status_code=500,
+                code='MANUAL_SIGNUP_INCOMPLETE',
+                message='Unable to resume pending signup.',
+            )
+
+        await self._session.commit()
+
+        pending_token, pending_expires_at = create_pending_signup_token(
+            user.id,
+            user.university_id,
+        )
+        response = signup_schemas.PendingSignupStatusResponse(
+            email=otp_record.email,
+            otp_expires_at=otp_record.expires_at,
+            resend_available_at=otp_record.resend_available_at,
+            verify_locked_until=otp_record.verify_locked_until,
+            resend_locked_until=otp_record.resend_locked_until,
+            email_change_locked_until=otp_record.email_change_locked_until,
+            email_change_remaining=max(
+                settings.manual_signup_email_change_limit - otp_record.email_change_count,
+                0,
+            ),
+        )
+
+        return ResumePendingOutcome(
+            response=response,
+            pending_token=pending_token,
+            pending_expires_at=pending_expires_at,
+        )
 
     async def request_pending_password_reset(
         self, payload: signup_schemas.PendingPasswordResetRequest
     ) -> signup_schemas.PendingPasswordResetRequestResponse:
-        raise NotImplementedError
+        user = await self._get_user_by_identifier(payload.identifier)
+        if user is None or user.status != UserStatus.UNVERIFIED or user.is_active or not user.email:
+            return signup_schemas.PendingPasswordResetRequestResponse(
+                message='If the account exists, reset instructions will be sent shortly.'
+            )
+
+        await self._session.execute(
+            update(VerificationToken)
+            .where(
+                VerificationToken.user_id == user.id,
+                VerificationToken.intent == VerificationIntent.RESET_PASSWORD,
+                VerificationToken.used_at.is_(None),
+            )
+            .values(used_at=now()),
+        )
+
+        token_jti = str(uuid4())
+        token_payload = {
+            'sub': str(user.id),
+            'password_fgpt': PASSWORD_HELPER.hash(user.hashed_password),
+            'aud': UserManager.reset_password_token_audience,
+            'jti': token_jti,
+        }
+        token = generate_jwt(
+            token_payload,
+            UserManager.reset_password_token_secret,
+            UserManager.reset_password_token_lifetime_seconds,
+        )
+        expires_at = now() + timedelta(seconds=UserManager.reset_password_token_lifetime_seconds)
+        record = VerificationToken(
+            user_id=user.id,
+            university_id=user.university_id,
+            intent=VerificationIntent.RESET_PASSWORD,
+            jti=token_jti,
+            expires_at=expires_at,
+        )
+        self._session.add(record)
+        await self._session.commit()
+
+        sender = AuthEmailSender()
+        try:
+            await sender.send_reset_password_email(
+                recipient=user.email,
+                token=token,
+                flow='manual-signup-pending',
+            )
+        except MailSenderUnavailableError:
+            pass
+
+        return signup_schemas.PendingPasswordResetRequestResponse(
+            message='If the account exists, reset instructions will be sent shortly.'
+        )
 
     async def confirm_pending_password_reset(
         self, payload: signup_schemas.PendingPasswordResetConfirmRequest
     ) -> signup_schemas.PendingPasswordResetConfirmResponse:
-        raise NotImplementedError
+        _validate_password(payload.new_password, payload.confirm_password)
+
+        token_payload = self._decode_reset_token_payload(payload.token)
+        try:
+            user_id = int(token_payload['sub'])
+            password_fgpt = str(token_payload['password_fgpt'])
+            token_jti = str(token_payload['jti'])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise _pending_password_reset_error() from exc
+
+        result = await self._session.execute(
+            select(VerificationToken)
+            .where(
+                VerificationToken.jti == token_jti,
+                VerificationToken.intent == VerificationIntent.RESET_PASSWORD,
+            )
+            .limit(1)
+        )
+        token_record = result.scalar_one_or_none()
+        if token_record is None or token_record.user_id != user_id:
+            raise _pending_password_reset_error()
+
+        current_time = now()
+        if token_record.used_at is not None:
+            raise _pending_password_reset_error()
+        expires_at = token_record.expires_at
+        if expires_at.tzinfo is None:
+            if expires_at <= current_time.replace(tzinfo=None):
+                raise _pending_password_reset_error()
+        else:
+            if ensure_timezone(expires_at) <= current_time:
+                raise _pending_password_reset_error()
+
+        user = await self._session.get(User, user_id)
+        if user is None:
+            raise _pending_password_reset_error()
+        if user.status != UserStatus.UNVERIFIED or user.is_active:
+            raise _pending_password_reset_error()
+
+        valid_fingerprint, _ = PASSWORD_HELPER.verify_and_update(
+            user.hashed_password,
+            password_fgpt,
+        )
+        if not valid_fingerprint:
+            raise _pending_password_reset_error()
+
+        same_password, _ = PASSWORD_HELPER.verify_and_update(
+            payload.new_password,
+            user.hashed_password,
+        )
+        if same_password:
+            raise _password_error('New password must be different from your current password.')
+
+        user.hashed_password = PASSWORD_HELPER.hash(payload.new_password)
+        user.token_version += 1
+        token_record.mark_used(current_time)
+        self._session.add_all([user, token_record])
+        await self._session.commit()
+
+        return signup_schemas.PendingPasswordResetConfirmResponse(ok=True)
 
     async def resend_otp(
         self, token: str, payload: signup_schemas.OtpResendRequest | None
