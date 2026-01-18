@@ -1,18 +1,32 @@
 import type { FormEvent, JSX } from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import axios from 'axios'
 
+import { createManualSignupAccount } from '@/api/manual-signup'
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { getManualSignupDraft, setManualSignupDraftStep3 } from '@/lib/manual-signup/draft'
 import { publicPaths } from '@/routes/paths'
 
 export default function SetPasswordRoute(): JSX.Element {
   const navigate = useNavigate()
+  const draft = getManualSignupDraft()
+  const step1 = draft.step1
+  const step2 = draft.step2
 
-  const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
+  const [password, setPassword] = useState(draft.step3?.password ?? '')
+  const [confirmPassword, setConfirmPassword] = useState(draft.step3?.confirmPassword ?? '')
+  const [formError, setFormError] = useState<string | null>(null)
+  const draftMissing = !step1 || !step2
+
+  useEffect(() => {
+    if (!step1 || !step2) return
+    setManualSignupDraftStep3({ password, confirmPassword })
+  }, [step1, step2, password, confirmPassword])
 
   const handleBack = useCallback(() => {
     navigate({ to: publicPaths.signupAccountDetails })
@@ -25,10 +39,45 @@ export default function SetPasswordRoute(): JSX.Element {
     return password === confirmPassword
   }, [password, confirmPassword])
 
+  const createAccountMutation = useMutation({
+    mutationFn: createManualSignupAccount,
+    onSuccess: () => {
+      setManualSignupDraftStep3({ password, confirmPassword })
+      setFormError(null)
+      navigate({ to: publicPaths.signupEmailVerification })
+    },
+    onError: (error) => {
+      if (axios.isAxiosError(error)) {
+        const response = error.response?.data as { error?: { message?: string } } | undefined
+        setFormError(response?.error?.message ?? 'Unable to create your account.')
+      } else {
+        setFormError('Unable to create your account.')
+      }
+    },
+  })
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canContinue) return
-    navigate({ to: publicPaths.signupEmailVerification })
+    if (!step1 || !step2) {
+      setFormError('Please complete the previous steps first.')
+      return
+    }
+    if (!canContinue || createAccountMutation.isPending) return
+    setFormError(null)
+    createAccountMutation.mutate({
+      ticket: step1.ticket ?? '',
+      details: {
+        schoolId: step2.schoolId,
+        email: step2.email,
+        firstName: step2.firstName,
+        lastName: step2.lastName,
+        username: step2.username,
+        departmentId: step2.departmentId ?? 0,
+        programId: step1.role === 'student' ? (step2.programId ?? null) : null,
+      },
+      password,
+      confirmPassword,
+    })
   }
 
   return (
@@ -40,6 +89,12 @@ export default function SetPasswordRoute(): JSX.Element {
       description="Create a secure password for your account."
     >
       <form className="space-y-6" onSubmit={handleSubmit} aria-label="Set password">
+        {draftMissing ? (
+          <div className="rounded-2xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+            We couldn’t find your previous steps. Refreshing clears Steps 1–3. Please return to Step
+            1 to verify your access code again.
+          </div>
+        ) : null}
         <div className="space-y-2">
           <label htmlFor="signup-password" className="text-sm font-medium text-foreground">
             Password
@@ -51,9 +106,10 @@ export default function SetPasswordRoute(): JSX.Element {
             onChange={(event) => setPassword(event.target.value)}
             placeholder="••••••••"
             autoComplete="new-password"
+            disabled={draftMissing}
           />
           <p className="text-sm leading-relaxed text-muted-foreground">
-            At least 8 characters, 1 capital letter, 1 number
+            8–25 characters, including a letter, a number, and a symbol
           </p>
         </div>
 
@@ -68,12 +124,24 @@ export default function SetPasswordRoute(): JSX.Element {
             onChange={(event) => setConfirmPassword(event.target.value)}
             placeholder="••••••••"
             autoComplete="new-password"
+            disabled={draftMissing}
           />
           {mismatch ? <p className="text-sm text-destructive">Passwords do not match.</p> : null}
         </div>
 
-        <Button type="submit" size="lg" className="w-full" disabled={!canContinue}>
-          Create Account
+        {formError ? (
+          <p className="text-sm text-destructive" role="status" aria-live="polite">
+            {formError}
+          </p>
+        ) : null}
+
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          disabled={draftMissing || !canContinue || createAccountMutation.isPending}
+        >
+          {createAccountMutation.isPending ? 'Creating...' : 'Create Account'}
         </Button>
       </form>
     </UniversitySignupShell>

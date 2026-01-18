@@ -23,8 +23,12 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.audit_log import AuditLog
+    from app.models.department import Department
     from app.models.document import Document
     from app.models.notification import Notification
+    from app.models.program import Program
+    from app.models.registration_code import RegistrationCode
+    from app.models.signup_email_otp import SignupEmailOtp
     from app.models.user import User
     from app.models.verification_token import VerificationToken
 
@@ -229,6 +233,21 @@ class University(Base):
         back_populates='university',
     )
     users: Mapped[list[User]] = relationship(back_populates='university')
+    departments: Mapped[list[Department]] = relationship(
+        back_populates='university',
+        cascade='all, delete-orphan',
+    )
+    programs: Mapped[list[Program]] = relationship(
+        back_populates='university',
+        cascade='all, delete-orphan',
+    )
+    registration_codes: Mapped[list[RegistrationCode]] = relationship(
+        back_populates='university',
+        cascade='all, delete-orphan',
+    )
+    signup_email_otps: Mapped[list[SignupEmailOtp]] = relationship(
+        cascade='all, delete-orphan',
+    )
     verification_tokens: Mapped[list[VerificationToken]] = relationship(
         back_populates='university',
         cascade='all, delete-orphan',

@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import Response
 
+from app.core.config import settings
 from app.core.timezone import ensure_timezone, now
 from app.services.auth.user_manager import (
     AUTH_COOKIE_NAME,
@@ -13,6 +14,8 @@ from app.services.auth.user_manager import (
 
 NO_STORE_HEADER_VALUE = 'no-store'
 PRAGMA_HEADER_VALUE = 'no-cache'
+MANUAL_SIGNUP_COOKIE_NAME = 'manual_signup_token'
+MANUAL_SIGNUP_COOKIE_PATH = '/api/v1/public/manual-signup'
 
 
 def set_auth_cookie(
@@ -97,6 +100,49 @@ def expire_refresh_cookie(response: Response) -> None:
         secure=cookie_transport.cookie_secure,
         httponly=cookie_transport.cookie_httponly,
         samesite=cookie_transport.cookie_samesite,
+    )
+
+
+def set_manual_signup_cookie(
+    response: Response,
+    token: str,
+    *,
+    max_age: int | None,
+    expires_at: datetime | None = None,
+) -> None:
+    """Set the pending manual-signup cookie."""
+
+    expires_value = expires_at
+    if expires_value is None and max_age is not None:
+        expires_value = now() + timedelta(seconds=max_age)
+    if expires_value is not None:
+        expires_value = ensure_timezone(expires_value, UTC)
+
+    response.set_cookie(
+        MANUAL_SIGNUP_COOKIE_NAME,
+        token,
+        max_age=max_age,
+        expires=expires_value,
+        path=MANUAL_SIGNUP_COOKIE_PATH,
+        domain=settings.auth_cookie_domain,
+        secure=settings.auth_cookie_secure,
+        httponly=True,
+        samesite='lax',
+    )
+
+
+def expire_manual_signup_cookie(response: Response) -> None:
+    """Expire the pending manual-signup cookie."""
+
+    response.set_cookie(
+        MANUAL_SIGNUP_COOKIE_NAME,
+        '',
+        max_age=0,
+        path=MANUAL_SIGNUP_COOKIE_PATH,
+        domain=settings.auth_cookie_domain,
+        secure=settings.auth_cookie_secure,
+        httponly=True,
+        samesite='lax',
     )
 
 

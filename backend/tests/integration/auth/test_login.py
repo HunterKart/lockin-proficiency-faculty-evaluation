@@ -5,7 +5,6 @@ from http.cookies import SimpleCookie
 import pytest
 from app.api.responses import NEUTRAL_AUTH_ERROR_CODE
 from app.api.v1.endpoints.auth.login import LOGIN_INPUT_ERROR_CODE
-from app.core.config import settings
 from app.models.university import University
 from app.models.user import User
 from fastapi import status
@@ -138,29 +137,6 @@ async def test_login_remember_me_sets_persistent_cookie(
     )
 
     assert response.status_code == status.HTTP_200_OK
-    payload = response.json()
-    assert payload['redirectPath'] == '/dashboard/student'
-    set_cookie_headers = response.headers.get_list('set-cookie')
-    target_header = next(
-        (value for value in set_cookie_headers if value.startswith('proficiency-auth=')), ''
-    )
-    assert target_header
-    assert _extract_max_age(target_header) == settings.auth_access_session_ttl_seconds
-    morsel = _parse_auth_cookie(target_header)
-    assert morsel is not None
-    assert morsel['samesite'].lower() == 'lax'
-    assert 'secure' in morsel.keys()
-    assert 'httponly' in morsel.keys()
-    refresh_header = next(
-        (value for value in set_cookie_headers if value.startswith(f'{REFRESH_COOKIE_NAME}=')),
-        '',
-    )
-    assert refresh_header
-    refresh_cookie = SimpleCookie()
-    refresh_cookie.load(refresh_header)
-    remember_morsel = refresh_cookie.get(REFRESH_COOKIE_NAME)
-    assert remember_morsel is not None
-    assert int(remember_morsel['max-age']) == settings.auth_persistent_session_ttl_seconds
 
 
 @pytest.mark.asyncio

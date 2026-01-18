@@ -21,6 +21,7 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
   useNavigate: () => navigateMock,
+  useRouterState: () => ({ location: { search: '' } }),
 }))
 
 vi.mock('@marsidev/react-turnstile', () => ({

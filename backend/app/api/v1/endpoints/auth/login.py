@@ -208,6 +208,32 @@ async def login(
             request_id=request_id,
         )
 
+    if not user.is_active or user.status in {UserStatus.INACTIVE, UserStatus.LOCKED}:
+        decision = await _apply_login_failure(
+            session,
+            throttling,
+            candidate_user=user,
+            candidate_identifier=str(user.id),
+            ip_address=ip_address,
+            request_id=request_id,
+        )
+        extra = _throttle_extra(decision) or {}
+        extra['reason'] = 'inactive_or_unverified'
+        await _log_login_event(
+            session,
+            action=AuthAuditAction.LOGIN_FAILURE,
+            user=user,
+            ip_address=ip_address,
+            request_id=request_id,
+            extra=extra,
+        )
+        await session.commit()
+        return _lockout_or_neutral_response(
+            decision=decision,
+            base_status=status.HTTP_401_UNAUTHORIZED,
+            request_id=request_id,
+        )
+
     user_roles = await fetch_role_names(session, user.id)
     role = choose_primary_role(user_roles)
     if role is None:

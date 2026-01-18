@@ -1,10 +1,11 @@
 import type { ChangeEvent, FormEvent, JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 
 import type { ForgotPasswordPolicyHints } from '@/api/auth'
 import { requestPasswordReset } from '@/api/auth'
+import { requestPendingManualSignupPasswordReset } from '@/api/manual-signup'
 import { AuthFormShell } from '@/components/layout/AuthFormShell'
 import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import { Button } from '@/components/ui/button'
@@ -14,10 +15,24 @@ import { publicPaths } from '@/routes/paths'
 const SUCCESS_MESSAGE = 'If the email is registered, you will receive reset instructions shortly.'
 const GENERIC_ERROR_MESSAGE = 'We could not send reset instructions right now. Please try again.'
 
-const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
+const rawSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
+const SITE_KEY = rawSiteKey && rawSiteKey !== 'undefined' ? rawSiteKey : undefined
+const metaWithVitest = import.meta as ImportMeta & { vitest?: unknown }
+const isVitestRuntime = Boolean(metaWithVitest?.vitest)
+const nodeProcess =
+  typeof globalThis !== 'undefined'
+    ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+    : undefined
+const isNodeTestEnv = nodeProcess?.env?.VITEST === 'true'
+const IS_TEST_ENV =
+  isVitestRuntime ||
+  isNodeTestEnv ||
+  import.meta.env.MODE === 'test' ||
+  import.meta.env?.VITEST === 'true'
 
 export default function ForgotPasswordRoute(): JSX.Element {
   const navigate = useNavigate()
+  const { location } = useRouterState()
   const [email, setEmail] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -29,10 +44,23 @@ export default function ForgotPasswordRoute(): JSX.Element {
   const [turnstileReset, setTurnstileReset] = useState(0)
   const [cooldownSeconds, setCooldownSeconds] = useState<number | null>(null)
 
-  const requiresVerification = policy?.verification.required === true
+  const flow = useMemo(() => {
+    const search = location.search
+    if (typeof search === 'string') {
+      const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+      return params.get('flow') ?? ''
+    }
+    const value = (search as Record<string, unknown> | undefined)?.flow
+    return typeof value === 'string' ? value : ''
+  }, [location.search])
+  const isManualSignupFlow = flow === 'manual-signup-pending'
+
+  const requiresVerification = !isManualSignupFlow && policy?.verification.required === true
   const verificationPassed = policy?.verification.passed === true
-  const showTurnstile = requiresVerification && !verificationPassed
-  const isIpDeferred = policy?.ipBackstop.status === 'deferred'
+  const manualSignupRequiresVerification = isManualSignupFlow && Boolean(SITE_KEY) && !IS_TEST_ENV
+  const showTurnstile =
+    (requiresVerification && !verificationPassed) || manualSignupRequiresVerification
+  const isIpDeferred = !isManualSignupFlow && policy?.ipBackstop.status === 'deferred'
 
   useEffect(() => {
     if (!policy?.cooldown.active || !policy.cooldown.endsAt) {
@@ -94,7 +122,7 @@ export default function ForgotPasswordRoute(): JSX.Element {
 
     const trimmedEmail = email.trim()
     if (!trimmedEmail) {
-      setErrorMessage('Email is required.')
+      setErrorMessage(isManualSignupFlow ? 'Email or username is required.' : 'Email is required.')
       setStatusMessage(null)
       return
     }
@@ -103,14 +131,24 @@ export default function ForgotPasswordRoute(): JSX.Element {
     setErrorMessage(null)
 
     try {
-      const response = await requestPasswordReset({
-        email: trimmedEmail,
-        idempotencyKey,
-        verificationToken: showTurnstile ? (turnstileToken ?? undefined) : undefined,
-      })
-      setStatusMessage(response.message ?? SUCCESS_MESSAGE)
-      setPolicy(response.policy)
-      setRequestId(response.requestId ?? null)
+      if (isManualSignupFlow) {
+        const response = await requestPendingManualSignupPasswordReset({
+          identifier: trimmedEmail,
+          verificationToken: showTurnstile ? (turnstileToken ?? undefined) : undefined,
+        })
+        setStatusMessage(response.message ?? SUCCESS_MESSAGE)
+        setPolicy(null)
+        setRequestId(null)
+      } else {
+        const response = await requestPasswordReset({
+          email: trimmedEmail,
+          idempotencyKey,
+          verificationToken: showTurnstile ? (turnstileToken ?? undefined) : undefined,
+        })
+        setStatusMessage(response.message ?? SUCCESS_MESSAGE)
+        setPolicy(response.policy)
+        setRequestId(response.requestId ?? null)
+      }
     } catch (error) {
       setStatusMessage(SUCCESS_MESSAGE)
       setPolicy(null)
@@ -139,22 +177,30 @@ export default function ForgotPasswordRoute(): JSX.Element {
   return (
     <AuthFormShell
       className="max-w-md"
-      backLink={{ label: 'Back to Log in', onClick: () => navigate({ to: publicPaths.login }) }}
+      backLink={
+        isManualSignupFlow
+          ? {
+              label: 'Back to Email Verification',
+              onClick: () => navigate({ to: publicPaths.signupEmailVerification }),
+            }
+          : { label: 'Back to Log in', onClick: () => navigate({ to: publicPaths.login }) }
+      }
     >
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Forgot Password</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Enter the email address associated with your account. If it matches our records, we will
-          send a secure link to choose a new password.
+          {isManualSignupFlow
+            ? 'Enter the email or username you used for signup. We will send a secure link to reset your pending signup password.'
+            : 'Enter the email address associated with your account. If it matches our records, we will send a secure link to choose a new password.'}
         </p>
         <form className="mt-6 space-y-6" onSubmit={handleSubmit} noValidate>
           <div className="space-y-2">
             <label htmlFor="forgot-email" className="text-sm font-medium text-foreground">
-              Email
+              {isManualSignupFlow ? 'Email or username' : 'Email'}
             </label>
             <Input
               id="forgot-email"
-              type="email"
+              type={isManualSignupFlow ? 'text' : 'email'}
               placeholder="you@example.edu"
               sensitive
               value={email}
