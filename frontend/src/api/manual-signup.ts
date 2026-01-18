@@ -201,6 +201,24 @@ export async function verifyManualSignupOtp(payload: OtpVerifyRequest): Promise<
   return response.data
 }
 
+export async function resendManualSignupOtp(payload: OtpResendRequest): Promise<OtpResendResponse> {
+  const response = await apiClient.post<OtpResendResponse>(
+    '/api/v1/public/manual-signup/otp/resend',
+    payload,
+  )
+  return response.data
+}
+
+export async function changeManualSignupEmail(
+  payload: SignupEmailChangeRequest,
+): Promise<SignupEmailChangeResponse> {
+  const response = await apiClient.post<SignupEmailChangeResponse>(
+    '/api/v1/public/manual-signup/email/change',
+    payload,
+  )
+  return response.data
+}
+
 export async function requestPendingManualSignupPasswordReset(
   payload: PendingPasswordResetRequest,
 ): Promise<PendingPasswordResetRequestResponse> {

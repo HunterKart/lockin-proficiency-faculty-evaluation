@@ -15,7 +15,20 @@ import { publicPaths } from '@/routes/paths'
 const SUCCESS_MESSAGE = 'If the email is registered, you will receive reset instructions shortly.'
 const GENERIC_ERROR_MESSAGE = 'We could not send reset instructions right now. Please try again.'
 
-const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
+const rawSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
+const SITE_KEY = rawSiteKey && rawSiteKey !== 'undefined' ? rawSiteKey : undefined
+const metaWithVitest = import.meta as ImportMeta & { vitest?: unknown }
+const isVitestRuntime = Boolean(metaWithVitest?.vitest)
+const nodeProcess =
+  typeof globalThis !== 'undefined'
+    ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+    : undefined
+const isNodeTestEnv = nodeProcess?.env?.VITEST === 'true'
+const IS_TEST_ENV =
+  isVitestRuntime ||
+  isNodeTestEnv ||
+  import.meta.env.MODE === 'test' ||
+  import.meta.env?.VITEST === 'true'
 
 export default function ForgotPasswordRoute(): JSX.Element {
   const navigate = useNavigate()
@@ -44,7 +57,9 @@ export default function ForgotPasswordRoute(): JSX.Element {
 
   const requiresVerification = !isManualSignupFlow && policy?.verification.required === true
   const verificationPassed = policy?.verification.passed === true
-  const showTurnstile = requiresVerification && !verificationPassed
+  const manualSignupRequiresVerification = isManualSignupFlow && Boolean(SITE_KEY) && !IS_TEST_ENV
+  const showTurnstile =
+    (requiresVerification && !verificationPassed) || manualSignupRequiresVerification
   const isIpDeferred = !isManualSignupFlow && policy?.ipBackstop.status === 'deferred'
 
   useEffect(() => {
@@ -119,7 +134,7 @@ export default function ForgotPasswordRoute(): JSX.Element {
       if (isManualSignupFlow) {
         const response = await requestPendingManualSignupPasswordReset({
           identifier: trimmedEmail,
-          verificationToken: undefined,
+          verificationToken: showTurnstile ? (turnstileToken ?? undefined) : undefined,
         })
         setStatusMessage(response.message ?? SUCCESS_MESSAGE)
         setPolicy(null)

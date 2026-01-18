@@ -1,5 +1,5 @@
 import type { FormEvent, JSX } from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -21,6 +21,12 @@ export default function SetPasswordRoute(): JSX.Element {
   const [password, setPassword] = useState(draft.step3?.password ?? '')
   const [confirmPassword, setConfirmPassword] = useState(draft.step3?.confirmPassword ?? '')
   const [formError, setFormError] = useState<string | null>(null)
+  const draftMissing = !step1 || !step2
+
+  useEffect(() => {
+    if (!step1 || !step2) return
+    setManualSignupDraftStep3({ password, confirmPassword })
+  }, [step1, step2, password, confirmPassword])
 
   const handleBack = useCallback(() => {
     navigate({ to: publicPaths.signupAccountDetails })
@@ -83,6 +89,12 @@ export default function SetPasswordRoute(): JSX.Element {
       description="Create a secure password for your account."
     >
       <form className="space-y-6" onSubmit={handleSubmit} aria-label="Set password">
+        {draftMissing ? (
+          <div className="rounded-2xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+            We couldn’t find your previous steps. Refreshing clears Steps 1–3. Please return to Step
+            1 to verify your access code again.
+          </div>
+        ) : null}
         <div className="space-y-2">
           <label htmlFor="signup-password" className="text-sm font-medium text-foreground">
             Password
@@ -94,6 +106,7 @@ export default function SetPasswordRoute(): JSX.Element {
             onChange={(event) => setPassword(event.target.value)}
             placeholder="••••••••"
             autoComplete="new-password"
+            disabled={draftMissing}
           />
           <p className="text-sm leading-relaxed text-muted-foreground">
             8–25 characters, including a letter, a number, and a symbol
@@ -111,6 +124,7 @@ export default function SetPasswordRoute(): JSX.Element {
             onChange={(event) => setConfirmPassword(event.target.value)}
             placeholder="••••••••"
             autoComplete="new-password"
+            disabled={draftMissing}
           />
           {mismatch ? <p className="text-sm text-destructive">Passwords do not match.</p> : null}
         </div>
@@ -125,7 +139,7 @@ export default function SetPasswordRoute(): JSX.Element {
           type="submit"
           size="lg"
           className="w-full"
-          disabled={!canContinue || createAccountMutation.isPending}
+          disabled={draftMissing || !canContinue || createAccountMutation.isPending}
         >
           {createAccountMutation.isPending ? 'Creating...' : 'Create Account'}
         </Button>

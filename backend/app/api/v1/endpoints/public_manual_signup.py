@@ -12,12 +12,14 @@ from app.core.rate_limiter import limiter
 from app.db.session import get_session
 from app.schemas.manual_signup import (
     AccessCodeVerifyRequest,
+    OtpResendRequest,
     OtpVerifyRequest,
     PendingPasswordResetConfirmRequest,
     PendingPasswordResetRequest,
     PendingSignupResumeRequest,
     SignupCreateAccountRequest,
     SignupDetailsConfirmRequest,
+    SignupEmailChangeRequest,
 )
 from app.services.auth.cookie import (
     MANUAL_SIGNUP_COOKIE_NAME,
@@ -29,10 +31,37 @@ from app.services.auth.manual_signup import (
     ManualSignupError,
     ManualSignupService,
 )
+from app.services.security.verification_provider import (
+    TurnstileVerificationService,
+    get_turnstile_verification_service,
+)
 
 router = APIRouter(prefix='/public/manual-signup', tags=['public-manual-signup'])
 
 logger = logging.getLogger(__name__)
+
+
+def _client_ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
+async def _require_turnstile(
+    *,
+    request: Request,
+    verifier: TurnstileVerificationService,
+    verification_token: str | None,
+) -> JSONResponse | None:
+    if not settings.turnstile_enabled:
+        return None
+    outcome = await verifier.verify(verification_token, _client_ip(request))
+    if outcome.passed:
+        return None
+    return error_response(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        code='HUMAN_VERIFICATION_FAILED',
+        message='Please complete the verification challenge before continuing.',
+        request_id=getattr(request.state, 'request_id', None),
+    )
 
 
 def _handle_error(request: Request, exc: ManualSignupError) -> JSONResponse:
@@ -57,7 +86,15 @@ async def verify_access_code(
     request: Request,
     payload: Annotated[AccessCodeVerifyRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
+    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
 ) -> JSONResponse:
+    turnstile_response = await _require_turnstile(
+        request=request,
+        verifier=verifier,
+        verification_token=payload.verification_token,
+    )
+    if turnstile_response is not None:
+        return turnstile_response
     service = ManualSignupService(session)
     try:
         response = await service.verify_access_code(payload)
@@ -165,7 +202,15 @@ async def resume_pending_signup(
     request: Request,
     payload: Annotated[PendingSignupResumeRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
+    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
 ) -> JSONResponse:
+    turnstile_response = await _require_turnstile(
+        request=request,
+        verifier=verifier,
+        verification_token=payload.verification_token,
+    )
+    if turnstile_response is not None:
+        return turnstile_response
     service = ManualSignupService(session)
     try:
         outcome = await service.resume_pending(payload)
@@ -222,7 +267,15 @@ async def request_pending_password_reset(
     request: Request,
     payload: Annotated[PendingPasswordResetRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
+    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
 ) -> JSONResponse:
+    turnstile_response = await _require_turnstile(
+        request=request,
+        verifier=verifier,
+        verification_token=payload.verification_token,
+    )
+    if turnstile_response is not None:
+        return turnstile_response
     service = ManualSignupService(session)
     try:
         response = await service.request_pending_password_reset(payload)
@@ -247,6 +300,74 @@ async def confirm_pending_password_reset(
     service = ManualSignupService(session)
     try:
         response = await service.confirm_pending_password_reset(payload)
+    except ManualSignupError as exc:
+        return _handle_error(request, exc)
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
+    )
+
+
+@router.post('/otp/resend', summary='Resend the 6-digit email OTP (Step 4)')
+@limiter.limit(settings.manual_signup_otp_resend_rate_limit)
+async def resend_otp(
+    request: Request,
+    payload: Annotated[OtpResendRequest, Body(...)],
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
+) -> JSONResponse:
+    token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
+    if not token:
+        return error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code='PENDING_TOKEN_INVALID',
+            message='Pending signup token is missing or invalid.',
+            request_id=getattr(request.state, 'request_id', None),
+        )
+    turnstile_response = await _require_turnstile(
+        request=request,
+        verifier=verifier,
+        verification_token=payload.verification_token,
+    )
+    if turnstile_response is not None:
+        return turnstile_response
+    service = ManualSignupService(session)
+    try:
+        response = await service.resend_otp(token, payload)
+    except ManualSignupError as exc:
+        return _handle_error(request, exc)
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
+    )
+
+
+@router.post('/email/change', summary='Change the pending signup email (Step 4)')
+@limiter.limit(settings.manual_signup_email_change_rate_limit)
+async def change_email(
+    request: Request,
+    payload: Annotated[SignupEmailChangeRequest, Body(...)],
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
+) -> JSONResponse:
+    token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
+    if not token:
+        return error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code='PENDING_TOKEN_INVALID',
+            message='Pending signup token is missing or invalid.',
+            request_id=getattr(request.state, 'request_id', None),
+        )
+    turnstile_response = await _require_turnstile(
+        request=request,
+        verifier=verifier,
+        verification_token=payload.verification_token,
+    )
+    if turnstile_response is not None:
+        return turnstile_response
+    service = ManualSignupService(session)
+    try:
+        response = await service.change_email(token, payload)
     except ManualSignupError as exc:
         return _handle_error(request, exc)
     return JSONResponse(

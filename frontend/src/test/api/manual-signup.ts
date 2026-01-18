@@ -137,6 +137,42 @@ export function getManualSignupHandlers(): HttpHandler[] {
       }
       return HttpResponse.json({ activated: true }, { status: 200 })
     }),
+    http.post(`${API_BASE_URL}/public/manual-signup/otp/resend`, () => {
+      const now = Date.now()
+      manualSignupState = {
+        ...manualSignupState,
+        otpExpiresAt: new Date(now + 5 * 60 * 1000).toISOString(),
+        resendAvailableAt: new Date(now + 60 * 1000).toISOString(),
+      }
+      return HttpResponse.json(
+        {
+          otpExpiresAt: manualSignupState.otpExpiresAt,
+          resendAvailableAt: manualSignupState.resendAvailableAt,
+          resendLockedUntil: null,
+        },
+        { status: 200 },
+      )
+    }),
+    http.post(`${API_BASE_URL}/public/manual-signup/email/change`, async ({ request }) => {
+      const payload = (await request.json()) as { newEmail?: string }
+      const nextEmail = payload.newEmail ?? manualSignupState.email
+      const now = Date.now()
+      manualSignupState = {
+        ...manualSignupState,
+        email: nextEmail,
+        otpExpiresAt: new Date(now + 5 * 60 * 1000).toISOString(),
+        resendAvailableAt: new Date(now + 60 * 1000).toISOString(),
+      }
+      return HttpResponse.json(
+        {
+          email: manualSignupState.email,
+          otpExpiresAt: manualSignupState.otpExpiresAt,
+          resendAvailableAt: manualSignupState.resendAvailableAt,
+          emailChangeLockedUntil: null,
+        },
+        { status: 200 },
+      )
+    }),
     http.post(`${API_BASE_URL}/public/manual-signup/pending/resume`, () =>
       HttpResponse.json(
         {

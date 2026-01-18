@@ -46,6 +46,20 @@ export default function AccountDetailsRoute(): JSX.Element {
 
   const role = step1?.role
   const isStudent = role === 'student'
+  const draftMissing = !step1?.ticket
+
+  useEffect(() => {
+    if (!step1) return
+    setManualSignupDraftStep2({
+      schoolId,
+      email,
+      firstName,
+      lastName,
+      username,
+      departmentId: typeof departmentId === 'number' ? departmentId : undefined,
+      programId: typeof programId === 'number' ? programId : undefined,
+    })
+  }, [step1, schoolId, email, firstName, lastName, username, departmentId, programId])
 
   useEffect(() => {
     if (!step1) {
@@ -141,6 +155,12 @@ export default function AccountDetailsRoute(): JSX.Element {
       description="This information is required to verify and complete your account activation."
     >
       <form className="space-y-6" onSubmit={handleSubmit} aria-label="Account details">
+        {draftMissing ? (
+          <div className="rounded-2xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+            We couldn’t find your verification details. Refreshing clears Steps 1–3. Please return
+            to Step 1 to verify your access code again.
+          </div>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-2">
             <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -166,6 +186,7 @@ export default function AccountDetailsRoute(): JSX.Element {
                 setDepartmentId(value ? Number(value) : '')
                 setProgramId('')
               }}
+              disabled={draftMissing}
             >
               <option value="">Select department</option>
               {departments.map((department) => (
@@ -189,7 +210,12 @@ export default function AccountDetailsRoute(): JSX.Element {
               onChange={(event) =>
                 setProgramId(event.target.value ? Number(event.target.value) : '')
               }
-              disabled={!isStudent || typeof departmentId !== 'number' || programsQuery.isLoading}
+              disabled={
+                draftMissing ||
+                !isStudent ||
+                typeof departmentId !== 'number' ||
+                programsQuery.isLoading
+              }
             >
               <option value="">{isStudent ? 'Select program' : 'Not required'}</option>
               {programs.map((program) => (
@@ -211,6 +237,7 @@ export default function AccountDetailsRoute(): JSX.Element {
             onChange={(event) => setSchoolId(event.target.value)}
             placeholder="000000000"
             inputMode="numeric"
+            disabled={draftMissing}
           />
         </div>
 
@@ -225,6 +252,7 @@ export default function AccountDetailsRoute(): JSX.Element {
             placeholder="account@gmail.com"
             type="email"
             autoComplete="email"
+            disabled={draftMissing}
           />
         </div>
 
@@ -239,6 +267,7 @@ export default function AccountDetailsRoute(): JSX.Element {
               onChange={(event) => setFirstName(event.target.value)}
               placeholder="John"
               autoComplete="given-name"
+              disabled={draftMissing}
             />
           </div>
           <div className="space-y-2">
@@ -251,6 +280,7 @@ export default function AccountDetailsRoute(): JSX.Element {
               onChange={(event) => setLastName(event.target.value)}
               placeholder="Doe"
               autoComplete="family-name"
+              disabled={draftMissing}
             />
           </div>
         </div>
@@ -268,6 +298,7 @@ export default function AccountDetailsRoute(): JSX.Element {
             }}
             placeholder="tu-23210792"
             autoComplete="username"
+            disabled={draftMissing}
           />
           <p className="text-sm leading-relaxed text-muted-foreground">
             3–50 characters, lowercase letters, numbers, dots, and hyphens only
@@ -290,7 +321,7 @@ export default function AccountDetailsRoute(): JSX.Element {
           type="submit"
           size="lg"
           className="w-full"
-          disabled={!canContinue || confirmMutation.isPending}
+          disabled={draftMissing || !canContinue || confirmMutation.isPending}
         >
           {confirmMutation.isPending ? 'Saving...' : 'Continue'}
         </Button>

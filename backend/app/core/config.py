@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     manual_signup_pending_resume_rate_limit: str = '5/minute'
     manual_signup_pending_password_reset_rate_limit: str = '3/minute'
     manual_signup_otp_verify_rate_limit: str = '10/minute'
+    manual_signup_otp_resend_rate_limit: str = '10/minute'
+    manual_signup_email_change_rate_limit: str = '10/minute'
     manual_signup_password_reset_confirm_rate_limit: str = '5/minute'
     auth_forgot_policy_enabled: bool = True
     auth_forgot_daily_limit: int = 5
