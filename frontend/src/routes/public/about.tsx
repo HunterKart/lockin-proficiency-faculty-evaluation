@@ -199,12 +199,12 @@ export default function AboutRoute(): JSX.Element {
               The Teams that Delivers Proficiency
             </h2>
             <p className="text-sm text-muted-foreground sm:text-base">
-              Meet the minds behind Proficiency{' '} "
+              Meet the minds behind Proficiency "
               <span className="font-semibold text-primary underline decoration-primary underline-offset-4">
                 FRONTLINERS
               </span>
-                " . We combine academic rigor with modern technology to deliver actionable insights for
-              learning.
+              " . We combine academic rigor with modern technology to deliver actionable insights
+              for learning.
             </p>
 
             <div className="space-y-6 pt-2">
