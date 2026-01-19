@@ -52,6 +52,44 @@ const guidingPrinciples = [
   },
 ] as const
 
+const teamMembers = [
+  {
+    name: 'Jimarnie Branzuela',
+    role: 'Project Manager',
+    description:
+      'He served as the Project Manager and Backend Developer during the execution and reliability of Proficiency. By aligning team, timelines, and priorities with secure, scalable system architecture, he ensures the platform delivers real-time insights, dependable performance, and meaningful outcomes for higher education.',
+    imageSrc: `${baseAssetPath}/frontliners%20profile/branzuela-pfp.png`,
+  },
+  {
+    name: 'Judy Lou Cortes',
+    role: 'Hustler',
+    description:
+      'She drives Proficiency’s growth and vision while shaping every user interaction. By connecting stakeholders, spotting opportunities, and pushing initiatives forward, she ensures the platform reaches the right audience. At the same time, she crafts intuitive, responsive interfaces with clean, scalable code—turning ideas into seamless, meaningful experiences for higher education.',
+    imageSrc: `${baseAssetPath}/frontliners%20profile/cortes-pfp.png`,
+  },
+  {
+    name: 'Chad Michael Sira',
+    role: 'Tester',
+    description:
+      'He probes every corner of the platform, ensuring it works as intended, while transforming messy data into clear, actionable insights. By spotting flaws, validating processes, and refining outputs, he keeps the system reliable, the analytics accurate, and the outcomes meaningful for higher education.',
+    imageSrc: `${baseAssetPath}/frontliners%20profile/sira-pfp.png`,
+  },
+  {
+    name: 'Francis Merc Barluado',
+    role: 'Hipster',
+    description:
+      'He helps shape Proficiency’s personality and look, blending creativity with function. By exploring trends, experimenting with style, and crafting intuitive interfaces, he ensures the platform is not only visually striking but also easy to use—creating experiences that feel modern, thoughtful, and engaging for every user.',
+    imageSrc: `${baseAssetPath}/frontliners%20profile/barluado-pfp.png`,
+  },
+  {
+    name: 'Ethanael Kelsen Tan',
+    role: 'Hacker',
+    description:
+      'He helps build and protect Proficiency from the inside out by writing robust, efficient code and exploring every corner of the system; they ensure it runs securely, reliably, and at peak performance—turning complex logic into a seamless, powerful platform for higher education.',
+    imageSrc: `${baseAssetPath}/frontliners%20profile/tan-pfp.png`,
+  },
+] as const
+
 export default function AboutRoute(): JSX.Element {
   return (
     <main className="bg-muted/20">
@@ -111,6 +149,67 @@ export default function AboutRoute(): JSX.Element {
                 </li>
               ))}
             </ul>
+          </section>
+
+          <section className="mt-12 space-y-4">
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              The Teams that Delivers Proficiency
+            </h2>
+            <p className="text-sm text-muted-foreground sm:text-base">
+              Meet the minds behind Proficiency —{' '}
+              <span className="font-semibold text-primary underline decoration-primary underline-offset-4">
+                FRONTLINERS
+              </span>
+              ; We combine academic rigor with modern technology to deliver actionable insights for
+              learning.
+            </p>
+
+            <div className="space-y-6 pt-2">
+              {teamMembers.map(({ name, role, description, imageSrc }, index) => {
+                const isReversed = index % 2 === 1
+                const bioCard = (
+                  <div className="rounded-xl border border-border bg-background p-5 shadow-sm">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="mt-0.5 size-4 text-primary" aria-hidden="true" />
+                      <div>
+                        <p className="text-xs font-semibold text-primary">{role}</p>
+                        <p className="text-sm font-semibold text-foreground">{name}</p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                      {description}
+                    </p>
+                  </div>
+                )
+
+                const photoCard = (
+                  <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+                    <img
+                      src={imageSrc}
+                      alt={name}
+                      className="aspect-square w-full object-cover"
+                      loading="lazy"
+                    />
+                  </div>
+                )
+
+                return (
+                  <div key={name} className="grid gap-6 sm:grid-cols-2 sm:items-center">
+                    {isReversed ? (
+                      <>
+                        {photoCard}
+                        {bioCard}
+                      </>
+                    ) : (
+                      <>
+                        {bioCard}
+                        {photoCard}
+                      </>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
           </section>
         </div>
       </div>
