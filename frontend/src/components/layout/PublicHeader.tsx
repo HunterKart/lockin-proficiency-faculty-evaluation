@@ -21,7 +21,7 @@ export default function PublicHeader(): JSX.Element {
 
   return (
     <header className="border-b border-border bg-background/90 text-foreground backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="mx-auto grid h-16 w-full max-w-7xl grid-cols-[auto_1fr_auto] items-center px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 w-full max-w-7xl items-center px-4 sm:px-6 lg:px-8">
         <Link
           to={publicPaths.home}
           preload="intent"
@@ -35,7 +35,7 @@ export default function PublicHeader(): JSX.Element {
           />
         </Link>
 
-        <div className="flex items-center justify-center">
+        <div className="ml-auto flex items-center gap-6">
           <nav
             aria-label="Public primary navigation"
             className="hidden items-center gap-5 text-sm font-medium sm:flex"
@@ -77,15 +77,14 @@ export default function PublicHeader(): JSX.Element {
               Contact
             </Link>
           </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 text-sm font-medium sm:gap-3">
-          <Link to={publicPaths.login} preload="intent" className={loginClass}>
-            Log in
-          </Link>
-          <Link to={publicPaths.signup} preload="intent" className={signUpClass}>
-            Sign up
-          </Link>
+          <div className="flex items-center gap-2 text-sm font-medium sm:gap-3">
+            <Link to={publicPaths.login} preload="intent" className={loginClass}>
+              Log in
+            </Link>
+            <Link to={publicPaths.signup} preload="intent" className={signUpClass}>
+              Sign up
+            </Link>
+          </div>
         </div>
       </div>
     </header>
