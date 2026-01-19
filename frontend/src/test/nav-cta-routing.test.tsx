@@ -11,6 +11,14 @@ vi.mock('@tanstack/react-router', () => ({
       {children}
     </a>
   ),
+  useRouterState: ({
+    select,
+  }: {
+    select?: (state: { location: { pathname: string } }) => unknown
+  }) => {
+    const state = { location: { pathname: '/' } }
+    return select ? select(state) : state
+  },
 }))
 
 describe('Navbar CTA routing', () => {
