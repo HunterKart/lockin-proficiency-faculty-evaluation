@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 
 import { CheckCircle2 } from 'lucide-react'
 
@@ -36,6 +36,49 @@ const audienceCards = [
     iconSrc: `${baseAssetPath}/who%20we%20serve%20icon/institutional-researchers-admins-icon.png`,
   },
 ] as const
+
+function Reveal({ children }: { children: ReactNode }): JSX.Element {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [isVisible, setIsVisible] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    if (mediaQuery.matches) {
+      setIsVisible(true)
+      return
+    }
+
+    const node = ref.current
+    if (!node) return
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          setIsVisible(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '0px 0px -10% 0px', threshold: 0.15 },
+    )
+
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div
+      ref={ref}
+      className={`transition-all duration-500 ease-out motion-reduce:transition-none ${
+        isVisible
+          ? 'opacity-100 translate-y-0'
+          : 'opacity-0 translate-y-2 motion-reduce:opacity-100 motion-reduce:translate-y-0'
+      }`}
+    >
+      {children}
+    </div>
+  )
+}
 
 const guidingPrinciples = [
   {
@@ -156,11 +199,11 @@ export default function AboutRoute(): JSX.Element {
               The Teams that Delivers Proficiency
             </h2>
             <p className="text-sm text-muted-foreground sm:text-base">
-              Meet the minds behind Proficiency —{' '}
+              Meet the minds behind Proficiency{' '} "
               <span className="font-semibold text-primary underline decoration-primary underline-offset-4">
                 FRONTLINERS
               </span>
-              ; We combine academic rigor with modern technology to deliver actionable insights for
+                " . We combine academic rigor with modern technology to deliver actionable insights for
               learning.
             </p>
 
@@ -168,13 +211,12 @@ export default function AboutRoute(): JSX.Element {
               {teamMembers.map(({ name, role, description, imageSrc }, index) => {
                 const isReversed = index % 2 === 1
                 const bioCard = (
-                  <div className="rounded-xl border border-border bg-background p-5 shadow-sm">
-                    <div className="flex items-start gap-2">
-                      <CheckCircle2 className="mt-0.5 size-4 text-primary" aria-hidden="true" />
-                      <div>
-                        <p className="text-xs font-semibold text-primary">{role}</p>
-                        <p className="text-sm font-semibold text-foreground">{name}</p>
-                      </div>
+                  <div className="rounded-xl border border-border bg-background p-5 shadow-sm transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md motion-reduce:transform-none">
+                    <div>
+                      <p className="text-xs font-semibold text-primary">{role}</p>
+                      <p className="mt-1 text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+                        {name}
+                      </p>
                     </div>
                     <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                       {description}
@@ -183,30 +225,32 @@ export default function AboutRoute(): JSX.Element {
                 )
 
                 const photoCard = (
-                  <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+                  <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md motion-reduce:transform-none">
                     <img
                       src={imageSrc}
                       alt={name}
-                      className="aspect-square w-full object-cover"
+                      className="aspect-square w-full object-cover transition-transform duration-200 ease-out hover:scale-[1.02] motion-reduce:transform-none"
                       loading="lazy"
                     />
                   </div>
                 )
 
                 return (
-                  <div key={name} className="grid gap-6 sm:grid-cols-2 sm:items-center">
-                    {isReversed ? (
-                      <>
-                        {photoCard}
-                        {bioCard}
-                      </>
-                    ) : (
-                      <>
-                        {bioCard}
-                        {photoCard}
-                      </>
-                    )}
-                  </div>
+                  <Reveal key={name}>
+                    <div className="grid gap-6 sm:grid-cols-2 sm:items-center">
+                      {isReversed ? (
+                        <>
+                          {photoCard}
+                          {bioCard}
+                        </>
+                      ) : (
+                        <>
+                          {bioCard}
+                          {photoCard}
+                        </>
+                      )}
+                    </div>
+                  </Reveal>
                 )
               })}
             </div>
