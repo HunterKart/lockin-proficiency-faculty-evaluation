@@ -16,6 +16,7 @@ import {
 import { logger } from '@/lib/logger'
 import { publicPaths } from '@/routes/paths'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
+import { applyTheme, getLocalTheme } from '@/lib/theme'
 
 export default function AppShell() {
   const SESSION_REFRESH_INTERVAL_MS = 5 * 60 * 1000
@@ -68,6 +69,11 @@ export default function AppShell() {
   const logoutRedirectRef = useRef(false)
   const prevAuthStatusRef = useRef(authStatus)
   const lastSessionDataAtRef = useRef(0)
+
+  useEffect(() => {
+    const mode = getLocalTheme() ?? 'system'
+    applyTheme(mode, false)
+  }, [])
 
   useEffect(() => {
     const prevStatus = prevAuthStatusRef.current

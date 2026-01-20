@@ -3,6 +3,7 @@ import type { JSX } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 
 import { publicPaths } from '@/routes/paths'
+import PublicThemeToggle from '@/components/layout/PublicThemeToggle'
 
 const navLinkBaseClass = 'transition-colors duration-150 hover:text-primary'
 const navLinkActiveClass = 'text-primary underline decoration-primary underline-offset-8'
@@ -35,7 +36,7 @@ export default function PublicHeader(): JSX.Element {
           />
         </Link>
 
-        <div className="ml-auto flex items-center gap-6">
+        <div className="ml-auto flex flex-wrap items-center gap-3 sm:gap-6">
           <nav
             aria-label="Public primary navigation"
             className="hidden items-center gap-5 text-sm font-medium sm:flex"
@@ -76,6 +77,9 @@ export default function PublicHeader(): JSX.Element {
             >
               Contact
             </Link>
+          </div>
+          <div className="flex items-center">
+            <PublicThemeToggle />
           </div>
           <div className="flex items-center gap-2 text-sm font-medium sm:gap-3">
             <Link to={publicPaths.login} preload="intent" className={loginClass}>
