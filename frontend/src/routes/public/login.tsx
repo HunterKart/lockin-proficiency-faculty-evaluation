@@ -87,6 +87,7 @@ export default function LoginRoute(): JSX.Element {
   const [shouldBypassWarning, setShouldBypassWarning] = useState(false)
   const signupTriggerRef = useRef<HTMLButtonElement | null>(null)
   const shouldRestoreFocusRef = useRef(true)
+  const signupConfirmTimeoutRef = useRef<number | null>(null)
   const SIGNUP_WARNING_STORAGE_KEY = 'proficiency:skipSignupWarning'
 
   useEffect(() => {
@@ -97,6 +98,15 @@ export default function LoginRoute(): JSX.Element {
       }
     } catch {
       // Access to storage can fail (e.g. privacy mode); ignore and fall back to showing the modal.
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (signupConfirmTimeoutRef.current !== null) {
+        window.clearTimeout(signupConfirmTimeoutRef.current)
+        signupConfirmTimeoutRef.current = null
+      }
     }
   }, [])
 
@@ -374,7 +384,13 @@ export default function LoginRoute(): JSX.Element {
       setShouldBypassWarning(true)
     }
     navigate({ to: publicPaths.signupVerifyInvitation, state: { from: publicPaths.login } })
-    setTimeout(() => setConfirmingSignup(false), 300)
+    if (signupConfirmTimeoutRef.current !== null) {
+      window.clearTimeout(signupConfirmTimeoutRef.current)
+    }
+    signupConfirmTimeoutRef.current = window.setTimeout(() => {
+      setConfirmingSignup(false)
+      signupConfirmTimeoutRef.current = null
+    }, 300)
   }
 
   const handleSignupTrigger = () => {

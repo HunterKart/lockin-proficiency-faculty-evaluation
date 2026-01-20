@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 
@@ -99,5 +99,22 @@ describe('LoginRoute UI', () => {
     const signUpTrigger = screen.getByTestId('login-signup-trigger')
 
     expect(form.contains(signUpTrigger)).toBe(false)
+  })
+
+  it('clears the signup confirm timeout on unmount', () => {
+    vi.useFakeTimers()
+    const clearTimeoutSpy = vi.spyOn(window, 'clearTimeout')
+    const { unmount } = renderWithQueryClient(<LoginRoute />)
+
+    fireEvent.click(screen.getByTestId('login-signup-trigger'))
+    fireEvent.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
+
+    unmount()
+
+    expect(clearTimeoutSpy).toHaveBeenCalled()
+
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    clearTimeoutSpy.mockRestore()
   })
 })
