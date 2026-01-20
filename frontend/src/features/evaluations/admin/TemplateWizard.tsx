@@ -1311,7 +1311,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   : mode === 'create'
                     ? 'Create evaluation template'
                     : mode === 'import'
-                      ? 'Import evaluation template'
+                      ? 'Import Evaluation Template'
                       : 'Edit template'}
                 {mode === 'import' && stepIndex === 0 ? null : <> — {currentStep}</>}
               </h2>
@@ -2354,7 +2354,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         <Dialog open={exampleDialogOpen} onOpenChange={setExampleDialogOpen}>
           <DialogContent className="w-[96vw] max-w-[1400px]">
             <DialogHeader>
-              <DialogTitle>Example template layout</DialogTitle>
+              <DialogTitle>Example Template Layout</DialogTitle>
               <DialogDescription>
                 Review how the downloadable sample is structured for each format before uploading,
                 then preview how it appears to evaluators.
@@ -2383,34 +2383,34 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         Match these canonical columns in your CSV or XLSX file. Orders and headers
                         mirror the importer/exporter schema.
                       </p>
-                      <div className="overflow-x-auto rounded-md border">
-                        <Table>
+                      <div className="rounded-md border">
+                        <Table className="table-fixed">
                           <TableHeader>
                             <TableRow>
-                              <TableHead className="min-w-[140px]">Criterion code</TableHead>
-                              <TableHead className="min-w-[160px]">Criterion label</TableHead>
-                              <TableHead className="w-24">Weight %</TableHead>
-                              <TableHead className="min-w-[220px]">Question prompt</TableHead>
-                              <TableHead className="w-32">Type</TableHead>
-                              <TableHead className="w-24">Required</TableHead>
-                              <TableHead className="min-w-[180px]">Placeholder</TableHead>
-                              <TableHead className="w-28 text-right">Order index</TableHead>
+                              <TableHead className="w-[14%]">Criterion code</TableHead>
+                              <TableHead className="w-[16%]">Criterion label</TableHead>
+                              <TableHead className="w-[8%]">Weight %</TableHead>
+                              <TableHead className="w-[26%]">Question prompt</TableHead>
+                              <TableHead className="w-[10%]">Type</TableHead>
+                              <TableHead className="w-[8%]">Required</TableHead>
+                              <TableHead className="w-[12%]">Placeholder</TableHead>
+                              <TableHead className="w-[6%] text-right">Order index</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
                             {exampleTableRows.map((row) => (
                               <TableRow key={`${row.question_text}-${row.order_index}`}>
-                                <TableCell className="text-muted-foreground">
+                                <TableCell className="break-words text-muted-foreground">
                                   {row.criterion_code}
                                 </TableCell>
-                                <TableCell>{row.criterion_label}</TableCell>
+                                <TableCell className="break-words">{row.criterion_label}</TableCell>
                                 <TableCell>{row.weight_pct ?? '—'}</TableCell>
-                                <TableCell>{row.question_text}</TableCell>
-                                <TableCell className="capitalize">
+                                <TableCell className="break-words">{row.question_text}</TableCell>
+                                <TableCell className="break-words capitalize">
                                   {row.type.replace('_', ' ')}
                                 </TableCell>
                                 <TableCell>{row.is_required ? 'Yes' : 'No'}</TableCell>
-                                <TableCell className="text-muted-foreground">
+                                <TableCell className="break-words text-muted-foreground">
                                   {row.placeholder || '—'}
                                 </TableCell>
                                 <TableCell className="text-right">{row.order_index}</TableCell>

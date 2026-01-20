@@ -1189,7 +1189,7 @@ describe('TemplateWizard import mode', () => {
     )
 
     await user.click(screen.getByRole('button', { name: /view example layout/i }))
-    expect(await screen.findByRole('dialog', { name: /Example template layout/i })).toBeVisible()
+    expect(await screen.findByRole('dialog', { name: /Example Template Layout/i })).toBeVisible()
   })
 })
 

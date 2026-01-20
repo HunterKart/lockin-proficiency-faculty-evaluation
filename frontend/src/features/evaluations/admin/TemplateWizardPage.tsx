@@ -71,7 +71,7 @@ function TemplateWizardPage({
             {mode === 'create'
               ? 'New evaluation template'
               : mode === 'import'
-                ? 'Import evaluation template'
+                ? 'Import Evaluation Template'
                 : 'Edit evaluation template'}
           </h2>
           <p className="text-sm text-muted-foreground">
