@@ -1286,6 +1286,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const showPromptErrors = stepIndex === 2
     const showCriteriaDraftAction = stepIndex === 1
     const showQuestionsDraftAction = stepIndex === 2
+    const totalStepsLabel = isImportMode ? 5 : steps.length
     const canSaveDraftOnCriteria =
       criteria.length >= MIN_CRITERIA && criteria.every((criterion) => criterion.title.trim())
     const canSaveDraftOnQuestions = criteria.length >= MIN_CRITERIA && !hasDanglingLikertRefs
@@ -1302,7 +1303,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-sm uppercase tracking-wide text-muted-foreground">
-                Step {stepIndex + 1} of {steps.length}
+                Step {stepIndex + 1} of {totalStepsLabel}
               </p>
               <h2 className="text-2xl font-semibold">
                 {mode === 'import' && stepIndex === 0
@@ -1536,9 +1537,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     </Popover>
 
                     {importFile && step1Status !== 'idle' ? (
-                      <div className="rounded-lg border p-4">
+                      <div className="rounded-lg bg-muted/10 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <h3 className="text-lg font-bold">
+                          <h3 className="text-xl font-bold">
                             {isStep1Editable ? 'Verify & Adjust' : 'Verification Area'}
                           </h3>
                           {step1Status === 'confirmed' ? (
@@ -1550,7 +1551,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
                         {isStep1Locked ? (
                           <div className="mt-4 space-y-4">
-                            <div className="flex items-start gap-3 rounded-md border border-dashed bg-muted/20 p-3">
+                            <div className="flex items-start gap-3 rounded-md bg-muted/20 p-3">
                               <Lock className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
                               <div className="space-y-1">
                                 <p className="text-sm font-medium text-foreground">Waiting for analysis</p>
@@ -1642,7 +1643,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <p className="text-xs text-muted-foreground">
-                                Confirm changes to enable the Next button.
+                                Confirm changes; proceed to review criteria and specific questions.
                               </p>
                               <Button
                                 type="button"
@@ -1659,7 +1660,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 role="status"
                                 aria-live="polite"
                                 id={importWarningListId}
-                                className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                                className="space-y-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900"
                               >
                                 <p className="font-medium">Import warnings</p>
                                 <p className="text-xs text-amber-900/80">
@@ -2351,7 +2352,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           </DialogContent>
         </Dialog>
         <Dialog open={exampleDialogOpen} onOpenChange={setExampleDialogOpen}>
-          <DialogContent className="w-[95vw] max-w-[1200px]">
+          <DialogContent className="w-[96vw] max-w-[1400px]">
             <DialogHeader>
               <DialogTitle>Example template layout</DialogTitle>
               <DialogDescription>

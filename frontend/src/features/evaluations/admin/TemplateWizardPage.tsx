@@ -79,7 +79,7 @@ function TemplateWizardPage({
           </p>
         </div>
         <Button variant="outline" type="button" onClick={handleBackToTemplates}>
-          Back to templates
+          Save as Draft
         </Button>
       </div>
 
