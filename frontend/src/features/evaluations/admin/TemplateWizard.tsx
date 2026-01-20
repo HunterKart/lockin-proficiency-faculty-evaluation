@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { ChevronDown, FileText, HelpCircle, Info, Loader2, X } from 'lucide-react'
+import { ChevronDown, FileText, HelpCircle, Info, Loader2, Lock, X } from 'lucide-react'
 
 import type {
   IntendedEvaluator,
@@ -36,6 +36,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Progress } from '@/components/ui/progress'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -78,16 +79,10 @@ const EXAMPLE_FORMATS: Array<{ value: TemplateExportFormat; label: string }> = [
 ]
 
 function formatFileSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  let value = bytes
-  let idx = 0
-  while (value >= 1024 && idx < units.length - 1) {
-    value /= 1024
-    idx += 1
-  }
-  const precision = idx === 0 ? 0 : 1
-  return `${value.toFixed(precision)} ${units[idx]}`
+  if (!Number.isFinite(bytes)) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 type DraftCriterion = {
@@ -126,7 +121,7 @@ type TemplateImportPreviewParams = {
   file: File
   intended_evaluator: IntendedEvaluator
   likert_scale: LikertScale
-  column_mapping?: Record<string, string>
+  column_mapping: Record<string, string>
   template_name?: string | null
 }
 
@@ -151,15 +146,6 @@ type ImportErrorState = {
   message: string
   showModal: boolean
 }
-
-const CANONICAL_MAPPING_FIELDS: { key: string; label: string }[] = [
-  { key: 'criterion_label', label: 'Criterion label' },
-  { key: 'weight_pct', label: 'Weight %' },
-  { key: 'question_text', label: 'Question prompt' },
-  { key: 'type', label: 'Question type' },
-  { key: 'is_required', label: 'Required flag' },
-  { key: 'placeholder', label: 'Placeholder' },
-]
 
 type WizardIntent = 'activate' | 'save_draft'
 
@@ -449,6 +435,17 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       [isImportMode],
     )
     const [stepIndex, setStepIndex] = useState(0)
+
+    const [step1Status, setStep1Status] = useState<
+      'idle' | 'fileSelected' | 'analyzing' | 'analyzed' | 'confirmed' | 'error'
+    >('idle')
+    const [analysisProgress, setAnalysisProgress] = useState(0)
+    const analysisIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+    const [confirmedMetadata, setConfirmedMetadata] = useState<{
+      name: string
+      intendedEvaluator: IntendedEvaluator
+      likertScale: LikertScale
+    } | null>(null)
     const [name, setName] = useState('')
     const [intendedEvaluator, setIntendedEvaluator] = useState<
       'student' | 'department_head' | 'shared'
@@ -460,11 +457,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
     const [importFile, setImportFile] = useState<File | null>(null)
     const [importFileExtension, setImportFileExtension] = useState<string | null>(null)
-    const [columnMapping, setColumnMapping] = useState<Record<string, string>>({})
     const [importWarnings, setImportWarnings] = useState<ImportWarningEntry[]>([])
-    const [structuralWarnings, setStructuralWarnings] = useState<string[]>([])
-    const [warningDialogOpen, setWarningDialogOpen] = useState(false)
-    const [hasPendingWarningGate, setHasPendingWarningGate] = useState(false)
     const [hasGeneratedPreview, setHasGeneratedPreview] = useState(false)
     const [acknowledgeWarnings, setAcknowledgeWarnings] = useState(false)
     const [importError, setImportError] = useState<ImportErrorState | null>(null)
@@ -479,10 +472,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [unsavedPromptOpen, setUnsavedPromptOpen] = useState(false)
     const [isSavingDraftToExit, setIsSavingDraftToExit] = useState(false)
     const baselineSnapshotRef = useRef<string>('')
-    const [metadataStatus, setMetadataStatus] = useState<'idle' | 'loading' | 'success' | 'error'>(
-      'idle',
-    )
-    const [metadataMessage, setMetadataMessage] = useState<string | null>(null)
     const [examplePreview, setExamplePreview] = useState<TemplateImportPreview | null>(null)
     const [exampleDialogOpen, setExampleDialogOpen] = useState(false)
     const [examplePreviewError, setExamplePreviewError] = useState<string | null>(null)
@@ -491,18 +480,16 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
     const [guidelinesOpen, setGuidelinesOpen] = useState(false)
     const [startingPointOpen, setStartingPointOpen] = useState(false)
-    const [verifyAdjustVisible, setVerifyAdjustVisible] = useState(false)
-    const [columnMappingOpen, setColumnMappingOpen] = useState(false)
     const importErrorId = useId()
     const importWarningListId = useId()
     const reviewWarningListId = useId()
     const hasGeneralGroupingWarning = useMemo(
       () =>
-        structuralWarnings.some((warning) => {
-          const normalized = warning.toLowerCase()
+        importWarnings.some((warning) => {
+          const normalized = warning.message.toLowerCase()
           return normalized.includes('general') || normalized.includes('heading')
         }),
-      [structuralWarnings],
+      [importWarnings],
     )
     const hasOpenEndedWarning = useMemo(
       () => importWarnings.some((warning) => OPEN_ENDED_WARNING_PATTERN.test(warning.message)),
@@ -532,10 +519,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const markPreviewStale = useCallback(() => {
       setHasGeneratedPreview(false)
       setImportWarnings([])
-      setStructuralWarnings([])
-      setWarningDialogOpen(false)
-      setHasPendingWarningGate(false)
       setAcknowledgeWarnings(false)
+      setConfirmedMetadata(null)
+      setAnalysisProgress(0)
     }, [])
 
     useEffect(() => {
@@ -570,11 +556,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setFormError(null)
         setImportWarnings([])
         setImportFile(null)
-        setColumnMapping({})
         setHasGeneratedPreview(false)
         setAcknowledgeWarnings(false)
-        setVerifyAdjustVisible(false)
         setInlineImportError(null)
+        setStep1Status('idle')
+        setAnalysisProgress(0)
+        setConfirmedMetadata(null)
         baselineSnapshotRef.current = serializeWizardState({
           name: '',
           intendedEvaluator: 'student',
@@ -765,19 +752,22 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           setImportFile(null)
           setImportFileExtension(null)
           setInlineImportError('Unsupported file type. Upload XLSX, CSV, DOCX, or PDF files.')
+          setStep1Status('idle')
           return
         }
         if (file.size > MAX_IMPORT_FILE_BYTES) {
           setImportFile(null)
           setImportFileExtension(null)
           setInlineImportError('File too large. Maximum allowed size is 5 MB.')
+          setStep1Status('idle')
           return
         }
         setImportFile(file)
         setImportFileExtension(extension)
         setInlineImportError(null)
-        setVerifyAdjustVisible(false)
-        setColumnMappingOpen(false)
+        setStep1Status('fileSelected')
+        setAnalysisProgress(0)
+        setConfirmedMetadata(null)
         markPreviewStale()
       },
       [markPreviewStale, setInlineImportError],
@@ -787,68 +777,16 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setImportFile(null)
       setImportFileExtension(null)
       setInlineImportError(null)
-      setVerifyAdjustVisible(false)
-      setColumnMappingOpen(false)
+      setStep1Status('idle')
+      setAnalysisProgress(0)
+      setConfirmedMetadata(null)
       markPreviewStale()
-      setMetadataStatus('idle')
-      setMetadataMessage(null)
     }, [markPreviewStale, setInlineImportError])
-
-    useEffect(() => {
-      if (!isImportMode || !importFile || !onImportMetadata) {
-        setMetadataStatus('idle')
-        setMetadataMessage(null)
-        if (!importFile) {
-          setImportFileExtension(null)
-        }
-        return
-      }
-      let isCancelled = false
-      setMetadataStatus('loading')
-      setMetadataMessage('Reading metadata from the uploaded file…')
-      onImportMetadata({ file: importFile })
-        .then((response) => {
-          if (isCancelled || !response) {
-            return
-          }
-          const { data } = response
-          if (data.suggested_name) {
-            setName(data.suggested_name)
-          }
-          if (data.detected_intended_evaluator) {
-            setIntendedEvaluator(data.detected_intended_evaluator)
-          }
-          if (data.detected_likert_scale) {
-            setLikertScale(data.detected_likert_scale)
-          }
-          setMetadataStatus('success')
-          const warningText = data.warnings.length ? ` (${data.warnings.join(' ')})` : ''
-          setMetadataMessage(
-            `Template details were filled from file metadata. Generate a preview to parse criteria and questions.${warningText}`,
-          )
-        })
-        .catch((error) => {
-          if (isCancelled) {
-            return
-          }
-          logger.error({ error, context: 'TemplateWizard:metadata' })
-          setMetadataStatus('error')
-          setMetadataMessage(
-            'Unable to read metadata automatically. Update the fields manually before generating a preview.',
-          )
-        })
-      return () => {
-        isCancelled = true
-      }
-    }, [importFile, isImportMode, onImportMetadata])
 
     const openEndedQuestions = useMemo(
       () => questions.filter((question) => question.type === 'open_ended'),
       [questions],
     )
-    const isPdfImport = importFileExtension === 'pdf'
-    const isDocxImport = importFileExtension === 'docx'
-    const isDocLikeImport = Boolean(importFile) && (isDocxImport || isPdfImport)
     const currentSnapshot = useMemo(
       () =>
         serializeWizardState({
@@ -991,20 +929,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setQuestions((prev) => prev.filter((question) => question.key !== questionKey))
     }
 
-    const fileExtension = useMemo(() => {
-      if (!importFile?.name) return ''
-      const parts = importFile.name.split('.')
-      return parts[parts.length - 1]?.toLowerCase() ?? ''
-    }, [importFile])
-
-    const showColumnMapping = isImportMode && ['csv', 'xlsx', 'xls'].includes(fileExtension)
-
-    function buildColumnMappingPayload() {
-      const entries = Object.entries(columnMapping)
-        .map(([canonical, header]) => [header.trim(), canonical] as const)
-        .filter(([header]) => Boolean(header))
-      return Object.fromEntries(entries)
-    }
+    const isStep1Locked = isImportMode && (step1Status === 'fileSelected' || step1Status === 'analyzing')
+    const isStep1Analyzing = isImportMode && step1Status === 'analyzing'
+    const isStep1Editable = isImportMode && (step1Status === 'analyzed' || step1Status === 'confirmed')
+    const isStep1Confirmed = isImportMode && step1Status === 'confirmed'
 
     function mapPreviewToDrafts(preview: TemplateImportPreviewResponse['data']) {
       const mappedCriteria = preview.criteria.map((criterion, index) => {
@@ -1053,15 +981,25 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setServerCriteriaErrors([])
       setServerQuestionErrors([])
       setActivationBlockers([])
+      setStep1Status('analyzing')
       setIsPreviewing(true)
+      setAnalysisProgress(8)
+      if (analysisIntervalRef.current) {
+        clearInterval(analysisIntervalRef.current)
+      }
+      analysisIntervalRef.current = setInterval(() => {
+        setAnalysisProgress((prev) => {
+          if (prev >= 92) return prev
+          return Math.min(92, prev + Math.max(1, Math.round((92 - prev) / 10)))
+        })
+      }, 180)
       try {
-        const mappingPayload = showColumnMapping ? buildColumnMappingPayload() : {}
         const nextName = name.trim() || null
         const response = await onImportPreview({
           file: importFile,
           intended_evaluator: intendedEvaluator,
           likert_scale: likertScale,
-          column_mapping: mappingPayload,
+          column_mapping: {},
           template_name: nextName,
         })
         const preview = response.data
@@ -1069,8 +1007,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         const resolvedName = preview.suggested_name ?? name.trim()
         const nextIntendedEvaluator = preview.detected_intended_evaluator ?? intendedEvaluator
         const nextLikertScale = preview.detected_likert_scale ?? likertScale
-        const structuralWarningsFromPreview = preview.structural_warnings ?? []
-        const hasStructuralWarnings = structuralWarningsFromPreview.length > 0
         setIntendedEvaluator(nextIntendedEvaluator)
         setLikertScale(nextLikertScale)
         setName(resolvedName)
@@ -1078,14 +1014,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setQuestions(mappedQuestions)
         const warningEntries = mapWarningEntries(preview.warnings)
         setImportWarnings(warningEntries)
-        setStructuralWarnings(structuralWarningsFromPreview)
         setHasGeneratedPreview(true)
-        setHasPendingWarningGate(hasStructuralWarnings)
-        setWarningDialogOpen(hasStructuralWarnings)
         setAcknowledgeWarnings(false)
         setStepIndex(0)
-        setVerifyAdjustVisible(false)
-        setColumnMappingOpen(false)
+        setConfirmedMetadata(null)
+        setAnalysisProgress(100)
+        setStep1Status('analyzed')
         baselineSnapshotRef.current = serializeWizardState({
           name: resolvedName,
           intendedEvaluator: nextIntendedEvaluator,
@@ -1099,19 +1033,39 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           const apiError = error.response?.data?.error
           if (apiError?.message) {
             showFatalImportError(apiError.message)
+            setStep1Status('error')
             return
           }
         }
         showFatalImportError('Failed to generate a preview. Please check the file and try again.')
+        setStep1Status('error')
       } finally {
         setIsPreviewing(false)
+        if (analysisIntervalRef.current) {
+          clearInterval(analysisIntervalRef.current)
+          analysisIntervalRef.current = null
+        }
       }
     }
 
-    function handleWarningDialogContinue() {
-      setWarningDialogOpen(false)
-      setHasPendingWarningGate(false)
+    function handleConfirmChanges() {
+      setConfirmedMetadata({ name, intendedEvaluator, likertScale })
+      setStep1Status('confirmed')
     }
+
+    useEffect(() => {
+      if (!isImportMode) return
+      if (step1Status !== 'confirmed') return
+      if (!confirmedMetadata) return
+
+      const isDirty =
+        confirmedMetadata.name !== name ||
+        confirmedMetadata.intendedEvaluator !== intendedEvaluator ||
+        confirmedMetadata.likertScale !== likertScale
+      if (isDirty) {
+        setStep1Status('analyzed')
+      }
+    }, [confirmedMetadata, intendedEvaluator, isImportMode, likertScale, name, step1Status])
 
     function goToNextStep() {
       setStepIndex((prev) => Math.min(prev + 1, steps.length - 1))
@@ -1149,7 +1103,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const canProceedFromDetails = Boolean(name.trim())
     const canProceedFromFirstStep = isImportMode
-      ? hasGeneratedPreview && verifyAdjustVisible
+      ? hasGeneratedPreview && step1Status === 'confirmed'
       : canProceedFromDetails
     const canProceedFromCriteria = criteriaStepErrors.length === 0
     const hasDanglingLikertRefs = questions.some(
@@ -1398,7 +1352,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             className="h-9 w-9 shrink-0"
                             onClick={handleRemoveImportFile}
                             aria-label="Remove selected file"
-                            disabled={isImporting || isPreviewing}
+                            disabled={isImporting || isPreviewing || isStep1Analyzing}
                           >
                             <X className="h-4 w-4" aria-hidden />
                           </Button>
@@ -1415,73 +1369,19 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         </p>
                       ) : null}
                     </div>
-                    {showColumnMapping && !hasGeneratedPreview && !isPreviewing && !isImporting ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setColumnMappingOpen((prev) => !prev)}
-                        >
-                          Column mapping (optional)
-                        </Button>
-                        <p className="text-xs text-muted-foreground">
-                          Map headers from your CSV/XLSX to the expected fields.
-                        </p>
-                      </div>
-                    ) : null}
-
-                    {showColumnMapping && columnMappingOpen && !hasGeneratedPreview ? (
-                      <div className="rounded-lg border p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm font-semibold">Column mapping (optional)</h3>
-                            <p className="text-xs text-muted-foreground">
-                              Map headers from your CSV/XLSX to the expected fields so parsing
-                              succeeds.
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              markPreviewStale()
-                              setColumnMapping({})
-                            }}
-                          >
-                            Reset
-                          </Button>
-                        </div>
-                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                          {CANONICAL_MAPPING_FIELDS.map((field) => (
-                            <div key={field.key} className="space-y-1">
-                              <Label htmlFor={`mapping-${field.key}`} className="text-xs">
-                                {field.label} header
-                              </Label>
-                              <Input
-                                id={`mapping-${field.key}`}
-                                value={columnMapping[field.key] ?? ''}
-                                onChange={(event) => {
-                                  markPreviewStale()
-                                  setColumnMapping((prev) => ({
-                                    ...prev,
-                                    [field.key]: event.target.value,
-                                  }))
-                                }}
-                                placeholder="Exact header in your file"
-                                className="mt-1"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
                     <div className="flex flex-wrap items-center gap-3">
                       <Button
                         type="button"
                         onClick={handleGeneratePreview}
-                        disabled={isPreviewing || isImporting || !importFile}
+                        disabled={
+                          isPreviewing ||
+                          isImporting ||
+                          !importFile ||
+                          step1Status === 'idle' ||
+                          step1Status === 'analyzing' ||
+                          step1Status === 'analyzed' ||
+                          step1Status === 'confirmed'
+                        }
                       >
                         {isPreviewing || isImporting ? (
                           <span className="inline-flex items-center gap-2">
@@ -1493,13 +1393,25 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         )}
                       </Button>
                       <p className="text-sm text-muted-foreground">
-                        {hasGeneratedPreview
-                          ? verifyAdjustVisible
-                            ? 'Analysis ready — proceed to the next step.'
-                            : 'Analysis complete — verify detected fields before continuing.'
-                          : 'Analyze the file to detect template info and warnings.'}
+                        {step1Status === 'confirmed'
+                          ? 'Changes confirmed — proceed to the next step.'
+                          : step1Status === 'analyzed'
+                            ? 'Review the detected fields, adjust if needed, then confirm changes.'
+                            : step1Status === 'fileSelected'
+                              ? 'Analyze the file to populate the verification fields.'
+                              : 'Analyze the file to detect template info and warnings.'}
                       </p>
                     </div>
+
+                    {isStep1Analyzing ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>Analyzing…</span>
+                          <span>{analysisProgress}%</span>
+                        </div>
+                        <Progress value={analysisProgress} />
+                      </div>
+                    ) : null}
 
                     <Popover open={startingPointOpen} onOpenChange={setStartingPointOpen}>
                       <PopoverTrigger asChild>
@@ -1568,114 +1480,145 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 </DropdownMenu>
                               </div>
                             </div>
-                            <div className="rounded-xl border border-border/70 bg-muted/10 p-4">
-                              <p className="text-sm font-semibold text-foreground">View Example Layout</p>
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                Review how the downloadable sample is structured before uploading.
-                              </p>
-                              <div className="mt-4">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="w-full justify-center"
-                                  onClick={() => {
-                                    setStartingPointOpen(false)
-                                    void handleOpenExampleDialog()
-                                  }}
-                                  disabled={isFetchingExamplePreview && !examplePreview}
-                                >
-                                  {isFetchingExamplePreview && !examplePreview
-                                    ? 'Loading example…'
-                                    : 'View example layout'}
-                                </Button>
-                              </div>
-                            </div>
                           </div>
                         </div>
                       </PopoverContent>
                     </Popover>
 
-                    {hasGeneratedPreview && !isPreviewing && !isImporting ? (
+                    {importFile && step1Status !== 'idle' ? (
                       <div className="rounded-lg border p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <h3 className="text-sm font-semibold">
-                            {verifyAdjustVisible ? 'Verify & Adjust' : 'Verification Area'}
+                            {isStep1Editable ? 'Verify & Adjust' : 'Verification Area'}
                           </h3>
-                          <span className="text-xs font-medium text-emerald-700">Analysis Complete</span>
-                        </div>
-                        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                          <div className="sm:col-span-2">
-                            <Label htmlFor="verify-template-name">Template Name</Label>
-                            <Input
-                              id="verify-template-name"
-                              value={name}
-                              onChange={(event) => setName(event.target.value)}
-                              disabled={!verifyAdjustVisible}
-                              className="mt-2"
-                            />
-                          </div>
-                          <div>
-                            <Label htmlFor="verify-intended-evaluator">Intended Evaluator</Label>
-                            <select
-                              id="verify-intended-evaluator"
-                              className={cn(
-                                'mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm',
-                                !verifyAdjustVisible ? 'opacity-70' : null,
-                              )}
-                              value={intendedEvaluator}
-                              disabled={!verifyAdjustVisible}
-                              onChange={(event) =>
-                                setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
-                              }
-                            >
-                              <option value="student">Students</option>
-                              <option value="department_head">Department Heads</option>
-                              <option value="shared">Shared</option>
-                            </select>
-                          </div>
-                          <div>
-                            <Label htmlFor="verify-likert-scale">Likert Scale</Label>
-                            <select
-                              id="verify-likert-scale"
-                              className={cn(
-                                'mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm',
-                                !verifyAdjustVisible ? 'opacity-70' : null,
-                              )}
-                              value={likertScale}
-                              disabled={!verifyAdjustVisible}
-                              onChange={(event) => setLikertScale(event.target.value as typeof likertScale)}
-                            >
-                              <option value="4_point">4</option>
-                              <option value="5_point">5</option>
-                              <option value="7_point">7</option>
-                            </select>
-                          </div>
+                          {step1Status === 'confirmed' ? (
+                            <span className="text-xs font-medium text-emerald-700">Changes confirmed</span>
+                          ) : step1Status === 'analyzed' ? (
+                            <span className="text-xs font-medium text-emerald-700">Analysis complete</span>
+                          ) : null}
                         </div>
 
-                        {!verifyAdjustVisible ? (
-                          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                            <p className="text-xs text-muted-foreground">
-                              Verify detected information, then unlock editing to proceed.
-                            </p>
-                            <Button type="button" onClick={() => setVerifyAdjustVisible(true)}>
-                              Verify &amp; Adjust
-                            </Button>
+                        {isStep1Locked ? (
+                          <div className="mt-4 space-y-4">
+                            <div className="flex items-start gap-3 rounded-md border border-dashed bg-muted/20 p-3">
+                              <Lock className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                              <div className="space-y-1">
+                                <p className="text-sm font-medium text-foreground">Waiting for analysis</p>
+                                <p className="text-xs text-muted-foreground">
+                                  Run analysis to populate and unlock these fields.
+                                </p>
+                              </div>
+                            </div>
+                            <div className="grid gap-4 sm:grid-cols-2">
+                              <div className="sm:col-span-2">
+                                <Label htmlFor="verify-template-name">Template Name</Label>
+                                <Input
+                                  id="verify-template-name"
+                                  value=""
+                                  placeholder={isStep1Analyzing ? 'Analyzing…' : 'Waiting for analysis'}
+                                  disabled
+                                  className="mt-2"
+                                />
+                              </div>
+                              <div>
+                                <Label htmlFor="verify-intended-evaluator">Intended Evaluator</Label>
+                                <select
+                                  id="verify-intended-evaluator"
+                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm opacity-70"
+                                  disabled
+                                  value=""
+                                >
+                                  <option value="">Waiting for analysis</option>
+                                </select>
+                              </div>
+                              <div>
+                                <Label htmlFor="verify-likert-scale">Likert Scale</Label>
+                                <select
+                                  id="verify-likert-scale"
+                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm opacity-70"
+                                  disabled
+                                  value=""
+                                >
+                                  <option value="">Waiting for analysis</option>
+                                </select>
+                              </div>
+                            </div>
                           </div>
                         ) : null}
 
-                        {verifyAdjustVisible && importWarnings.length > 0 ? (
-                          <div
-                            role="status"
-                            aria-live="polite"
-                            id={importWarningListId}
-                            className="mt-4 space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
-                          >
-                            <p className="font-medium">Import Warning &amp; Mapping</p>
-                            <p className="text-xs text-amber-900/80">
-                              You can continue despite these warnings. Review them in the next steps as needed.
-                            </p>
-                            <ImportWarningList warnings={importWarnings} itemKeyPrefix="metadata-warning" />
+                        {isStep1Editable ? (
+                          <div className="mt-4 space-y-4">
+                            <div className="grid gap-4 sm:grid-cols-2">
+                              <div className="sm:col-span-2">
+                                <Label htmlFor="verify-template-name">Template Name</Label>
+                                <Input
+                                  id="verify-template-name"
+                                  value={name}
+                                  onChange={(event) => setName(event.target.value)}
+                                  className="mt-2"
+                                />
+                              </div>
+                              <div>
+                                <Label htmlFor="verify-intended-evaluator">Intended Evaluator</Label>
+                                <select
+                                  id="verify-intended-evaluator"
+                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                  value={intendedEvaluator}
+                                  onChange={(event) =>
+                                    setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
+                                  }
+                                >
+                                  <option value="student">Students</option>
+                                  <option value="department_head">Department Heads</option>
+                                  <option value="shared">Shared</option>
+                                </select>
+                              </div>
+                              <div>
+                                <Label htmlFor="verify-likert-scale">Likert Scale</Label>
+                                <select
+                                  id="verify-likert-scale"
+                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                  value={likertScale}
+                                  onChange={(event) =>
+                                    setLikertScale(event.target.value as typeof likertScale)
+                                  }
+                                >
+                                  <option value="4_point">4</option>
+                                  <option value="5_point">5</option>
+                                  <option value="7_point">7</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <p className="text-xs text-muted-foreground">
+                                Confirm changes to enable the Next button.
+                              </p>
+                              <Button
+                                type="button"
+                                onClick={handleConfirmChanges}
+                                disabled={isStep1Confirmed || isPreviewing || isImporting}
+                              >
+                                {isStep1Confirmed ? 'Confirmed' : 'Confirm Changes'}
+                              </Button>
+                            </div>
+
+                            {(step1Status === 'analyzed' || step1Status === 'confirmed') &&
+                            importWarnings.length > 0 ? (
+                              <div
+                                role="status"
+                                aria-live="polite"
+                                id={importWarningListId}
+                                className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                              >
+                                <p className="font-medium">Import warnings</p>
+                                <p className="text-xs text-amber-900/80">
+                                  Review these warnings in the next steps as needed. You can continue after
+                                  confirming your changes.
+                                </p>
+                                <ImportWarningList warnings={importWarnings} itemKeyPrefix="metadata-warning" />
+                              </div>
+                            ) : null}
                           </div>
                         ) : null}
                       </div>
@@ -2284,11 +2227,14 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 <ul className="space-y-2 text-sm text-muted-foreground">
                   <li className="flex gap-3">
                     <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
-                    <span>Column mapping is only available for CSV/XLSX uploads.</span>
+                    <span>Supported formats include XLSX, CSV, DOCX, and PDF (up to 5MB).</span>
                   </li>
                   <li className="flex gap-3">
                     <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
-                    <span>DOCX imports rely on headings and indentation to detect criteria and prompts.</span>
+                    <span>
+                      Use clear headings and consistent wording to help the importer distinguish criteria and
+                      questions.
+                    </span>
                   </li>
                   <li className="flex gap-3">
                     <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
@@ -2595,73 +2541,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 Download the sample file to review the recommended format.
               </p>
             )}
-          </DialogContent>
-        </Dialog>
-        <Dialog
-          open={warningDialogOpen}
-          onOpenChange={(open) => {
-            if (!open) {
-              setWarningDialogOpen(false)
-            }
-          }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Import warnings detected</DialogTitle>
-              <DialogDescription>
-                Structural issues or best-effort parsing warnings need review before continuing. Fix
-                them in your file or continue to inspect the parsed preview.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div>
-                <p className="text-sm font-semibold text-foreground">Structural warnings</p>
-                <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-                  {structuralWarnings.map((warning) => (
-                    <li key={`structural-${warning}`}>{warning}</li>
-                  ))}
-                </ul>
-                {hasGeneralGroupingWarning ? (
-                  <p
-                    className="mt-2 text-xs font-medium text-amber-900"
-                    data-testid="general-warning-helper-modal"
-                  >
-                    Some sections could not be matched to a heading, so their questions were grouped
-                    under "General". Rename headings or adjust the preview before continuing.
-                  </p>
-                ) : null}
-              </div>
-              {importWarnings.length > 0 ? (
-                <div className="rounded-md border border-border/70 bg-muted/40 p-3">
-                  <p className="text-sm font-semibold text-foreground">Other notes</p>
-                  <ImportWarningList
-                    warnings={importWarnings}
-                    itemKeyPrefix="modal-warning"
-                    messageClassName="text-xs text-muted-foreground"
-                  />
-                </div>
-              ) : null}
-              <div className="space-y-1 text-xs text-muted-foreground">
-                {isPdfImport ? (
-                  <p>
-                    PDF imports are best-effort. If the structure looks off, re-export or edit using
-                    XLSX/DOCX for a cleaner round-trip.
-                  </p>
-                ) : null}
-                <p>
-                  Choose Continue to inspect the parsed preview, or Cancel to adjust your file and
-                  run the import again.
-                </p>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setWarningDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="button" onClick={handleWarningDialogContinue}>
-                Continue to preview
-              </Button>
-            </DialogFooter>
           </DialogContent>
         </Dialog>
         <Dialog
