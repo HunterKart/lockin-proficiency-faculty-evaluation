@@ -17,6 +17,9 @@ function searchToObject(search: unknown): Record<string, unknown> {
     const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
     return Object.fromEntries(params.entries())
   }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
   return search as Record<string, unknown>
 }
 

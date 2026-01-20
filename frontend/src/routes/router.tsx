@@ -175,6 +175,9 @@ const dashboardRoute = new Route({
           const params = new URLSearchParams(raw.startsWith('?') ? raw : `?${raw}`)
           return Object.fromEntries(params.entries())
         }
+        if (raw instanceof URLSearchParams) {
+          return Object.fromEntries(raw.entries())
+        }
         return raw as Record<string, unknown>
       })()
 

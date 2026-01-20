@@ -1,6 +1,6 @@
 import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Home,
@@ -55,6 +55,18 @@ type RoleSidebarProps = {
   onLogout?: () => void
 }
 
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
+  return search as Record<string, unknown>
+}
+
 function iconForView(view: string) {
   if (view === 'home') return Home
   if (view === 'evaluation_history') return History
@@ -86,12 +98,24 @@ function KeySquareIconFallback() {
 }
 
 export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.Element {
-  const router = useRouter()
   const navigate = useNavigate()
-  const location = useRouterState({ select: (s) => s.location })
-  const search = location.search as unknown as { view?: string }
-  const activeView = (search?.view ?? 'home').toString()
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const searchStr = useRouterState({
+    select: (s) => s.location.searchStr,
+    structuralSharing: false,
+  })
+  const currentSearch = useMemo(() => searchToObject(searchStr), [searchStr])
+  const viewFromSearch = useMemo(() => {
+    const view = currentSearch.view
+    return typeof view === 'string' && view.length > 0 ? view : 'home'
+  }, [currentSearch])
+  const [selectedView, setSelectedView] = useState(viewFromSearch)
+  useEffect(() => {
+    setSelectedView(viewFromSearch)
+  }, [viewFromSearch])
+  const activeView = selectedView ?? viewFromSearch
   const { openOverlay } = useNotificationsOverlay()
+  const buildViewSearch = (view: string) => ({ ...currentSearch, view })
 
   const { data: profile } = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
   const { data: prefs } = useQuery({
@@ -130,24 +154,26 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
 
   function renderItem(item: RoleMenuItem): JSX.Element {
     if ('view' in item) {
-      const isActive = activeView === item.view
       const Icon = iconForView(item.view)
 
       return (
         <SidebarMenuItem key={item.view}>
           <SidebarMenuButton
             tooltip={item.label}
-            isActive={isActive}
             size="lg"
+            isActive={activeView === item.view}
+            asChild
             className="text-sm font-medium data-[active=true]:font-semibold group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
-            onClick={() =>
-              navigate({
-                to: `${router.state.location.pathname}?view=${encodeURIComponent(item.view)}`,
-              } as { to: string })
-            }
           >
-            <Icon />
-            <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
+            <Link
+              to={pathname}
+              search={buildViewSearch(item.view)}
+              role="button"
+              onClick={() => setSelectedView(item.view)}
+            >
+              <Icon />
+              <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
+            </Link>
           </SidebarMenuButton>
         </SidebarMenuItem>
       )
@@ -184,25 +210,20 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
           <CollapsibleContent>
             <SidebarMenuSub>
               {item.children.map((sub) => {
-                const isActive = activeView === sub.view
                 return (
                   <SidebarMenuSubItem key={sub.view}>
                     <SidebarMenuSubButton
                       asChild
-                      isActive={isActive}
+                      isActive={activeView === sub.view}
                       className="font-medium data-[active=true]:font-semibold"
                     >
-                      <a
-                        href={`${router.state.location.pathname}?view=${encodeURIComponent(sub.view)}`}
-                        onClick={(e) => {
-                          e.preventDefault()
-                          navigate({
-                            to: `${router.state.location.pathname}?view=${encodeURIComponent(sub.view)}`,
-                          } as { to: string })
-                        }}
+                      <Link
+                        to={pathname}
+                        search={buildViewSearch(sub.view)}
+                        onClick={() => setSelectedView(sub.view)}
                       >
                         <span>{sub.label}</span>
-                      </a>
+                      </Link>
                     </SidebarMenuSubButton>
                   </SidebarMenuSubItem>
                 )
@@ -221,7 +242,10 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
           type="button"
           aria-label="Go to Dashboard"
           onClick={() =>
-            navigate({ to: `${router.state.location.pathname}?view=home` } as { to: string })
+            navigate({
+              to: pathname,
+              search: buildViewSearch('home'),
+            } as { to: string; search: Record<string, unknown> })
           }
           className="group/logo-link flex w-full items-center gap-2 rounded-md px-2 py-2 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
         >
@@ -252,11 +276,13 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
               <SidebarMenuButton
                 tooltip="Contact Us"
                 size="lg"
+                isActive={activeView === 'contact'}
                 className="text-sm font-medium group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
                 onClick={() =>
-                  navigate({ to: `${router.state.location.pathname}?view=contact` } as {
-                    to: string
-                  })
+                  navigate({
+                    to: pathname,
+                    search: buildViewSearch('contact'),
+                  } as { to: string; search: Record<string, unknown> })
                 }
               >
                 <Inbox />
@@ -332,9 +358,10 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() =>
-                    navigate({ to: `${router.state.location.pathname}?view=profile` } as {
-                      to: string
-                    })
+                    navigate({
+                      to: pathname,
+                      search: buildViewSearch('profile'),
+                    } as { to: string; search: Record<string, unknown> })
                   }
                 >
                   Account
