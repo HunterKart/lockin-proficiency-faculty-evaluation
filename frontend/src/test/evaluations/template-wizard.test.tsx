@@ -443,8 +443,7 @@ describe('TemplateWizard import mode', () => {
     expect(
       screen.queryByRole('dialog', { name: /Import warnings detected/i }),
     ).not.toBeInTheDocument()
-    const stepHeading = screen.getByRole('heading', { name: /Import evaluation template/i })
-    expect(stepHeading).toHaveTextContent(/Upload$/i)
+    expect(screen.getByRole('heading', { name: /Upload Template/i })).toBeVisible()
   })
 
   it('keeps the import wizard on the upload step after analyzing a PDF with structural warnings', async () => {
@@ -495,8 +494,7 @@ describe('TemplateWizard import mode', () => {
     expect(
       screen.queryByRole('dialog', { name: /Import warnings detected/i }),
     ).not.toBeInTheDocument()
-    const stepHeading = screen.getByRole('heading', { name: /Import evaluation template/i })
-    expect(stepHeading).toHaveTextContent(/Upload$/i)
+    expect(screen.getByRole('heading', { name: /Upload Template/i })).toBeVisible()
   })
 
   it('reminds admins to review General grouping when warnings mention it', async () => {
@@ -1071,7 +1069,8 @@ describe('TemplateWizard import mode', () => {
     await user.upload(fileInput, new File(['bad'], 'bad.pdf', { type: 'application/pdf' }))
     await user.click(screen.getByRole('button', { name: /analyze file/i }))
 
-    expect(screen.queryByText(/could not read file/i)).not.toBeInTheDocument()
+    const inlineAlert = await screen.findByRole('alert')
+    expect(inlineAlert).toHaveTextContent(/could not read file/i)
     const errorDialog = await screen.findByRole('dialog', { name: /Unable to generate preview/i })
     expect(within(errorDialog).getByText(/could not read file/i)).toBeVisible()
     const closeButtons = within(errorDialog).getAllByRole('button', { name: /close/i })
@@ -1164,7 +1163,7 @@ describe('TemplateWizard import mode', () => {
     clickSpy.mockRestore()
   })
 
-  it('does not offer an example layout dialog from the starting point overlay', async () => {
+  it('offers an example layout dialog from the starting point overlay', async () => {
     const previewResponse = {
       data: {
         criteria: [],
@@ -1173,16 +1172,24 @@ describe('TemplateWizard import mode', () => {
         suggested_name: null,
       },
     }
+    const examplePreview = {
+      criteria: [],
+      questions: [],
+      warnings: [],
+      suggested_name: 'Example evaluation template',
+    }
     const { user } = renderWizard({
       mode: 'import',
       onImportPreview: vi.fn().mockResolvedValue(previewResponse),
+      onFetchExamplePreview: vi.fn().mockResolvedValue(examplePreview),
     })
 
     await user.click(
       await screen.findByRole('button', { name: /looking for a starting point\?/i }),
     )
 
-    expect(screen.queryByRole('button', { name: /view example layout/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /view example layout/i }))
+    expect(await screen.findByRole('dialog', { name: /Example template layout/i })).toBeVisible()
   })
 })
 

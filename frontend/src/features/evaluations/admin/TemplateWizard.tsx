@@ -441,6 +441,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     >('idle')
     const [analysisProgress, setAnalysisProgress] = useState(0)
     const analysisIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+    const metadataRequestIdRef = useRef(0)
     const [confirmedMetadata, setConfirmedMetadata] = useState<{
       name: string
       intendedEvaluator: IntendedEvaluator
@@ -769,11 +770,36 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setAnalysisProgress(0)
         setConfirmedMetadata(null)
         markPreviewStale()
+
+        if (onImportMetadata) {
+          const requestId = metadataRequestIdRef.current + 1
+          metadataRequestIdRef.current = requestId
+          void (async () => {
+            try {
+              const response = await onImportMetadata({ file })
+              if (metadataRequestIdRef.current !== requestId) return
+
+              const metadata = response.data
+              if (metadata.suggested_name) {
+                setName(metadata.suggested_name)
+              }
+              if (metadata.detected_intended_evaluator) {
+                setIntendedEvaluator(metadata.detected_intended_evaluator)
+              }
+              if (metadata.detected_likert_scale) {
+                setLikertScale(metadata.detected_likert_scale)
+              }
+            } catch (error) {
+              logger.error({ error, context: 'TemplateWizard:importMetadata' })
+            }
+          })()
+        }
       },
-      [markPreviewStale, setInlineImportError],
+      [markPreviewStale, onImportMetadata, setInlineImportError],
     )
 
     const handleRemoveImportFile = useCallback(() => {
+      metadataRequestIdRef.current += 1
       setImportFile(null)
       setImportFileExtension(null)
       setInlineImportError(null)
@@ -1279,12 +1305,14 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 Step {stepIndex + 1} of {steps.length}
               </p>
               <h2 className="text-2xl font-semibold">
-                {mode === 'create'
-                  ? 'Create evaluation template'
-                  : mode === 'import'
-                    ? 'Import evaluation template'
-                    : 'Edit template'}{' '}
-                — {currentStep}
+                {mode === 'import' && stepIndex === 0
+                  ? 'Upload Template'
+                  : mode === 'create'
+                    ? 'Create evaluation template'
+                    : mode === 'import'
+                      ? 'Import evaluation template'
+                      : 'Edit template'}
+                {mode === 'import' && stepIndex === 0 ? null : <> — {currentStep}</>}
               </h2>
               <p className="text-sm text-muted-foreground">
                 {isImportMode
@@ -1432,7 +1460,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       <PopoverContent
                         align="start"
                         sideOffset={10}
-                        className="w-[min(720px,calc(100vw-2rem))] rounded-2xl p-5"
+                        className="w-[min(980px,calc(100vw-2rem))] rounded-2xl p-6"
                         aria-label="Get Started with a Template"
                       >
                         <div className="space-y-4">
@@ -1480,6 +1508,28 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 </DropdownMenu>
                               </div>
                             </div>
+
+                            <div className="rounded-xl border border-border/70 bg-muted/10 p-4">
+                              <p className="text-sm font-semibold text-foreground">View Example Layout</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Preview how each format is structured and how it renders to evaluators.
+                              </p>
+                              <div className="mt-4">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="w-full justify-center"
+                                  disabled={!onFetchExamplePreview || isFetchingExamplePreview}
+                                  onClick={() => {
+                                    setStartingPointOpen(false)
+                                    void handleOpenExampleDialog()
+                                  }}
+                                >
+                                  {isFetchingExamplePreview ? 'Loading…' : 'View example layout'}
+                                </Button>
+                              </div>
+                            </div>
                           </div>
                         </div>
                       </PopoverContent>
@@ -1488,7 +1538,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     {importFile && step1Status !== 'idle' ? (
                       <div className="rounded-lg border p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <h3 className="text-sm font-semibold">
+                          <h3 className="text-lg font-bold">
                             {isStep1Editable ? 'Verify & Adjust' : 'Verification Area'}
                           </h3>
                           {step1Status === 'confirmed' ? (
@@ -2301,7 +2351,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           </DialogContent>
         </Dialog>
         <Dialog open={exampleDialogOpen} onOpenChange={setExampleDialogOpen}>
-          <DialogContent className="w-[90vw] max-w-[90vw]">
+          <DialogContent className="w-[95vw] max-w-[1200px]">
             <DialogHeader>
               <DialogTitle>Example template layout</DialogTitle>
               <DialogDescription>
