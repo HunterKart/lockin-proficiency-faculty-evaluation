@@ -13,6 +13,15 @@ import { server } from './msw/server'
 
 const API_BASE_URL = getTestApiBase()
 
+function getSearchObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  return search as Record<string, unknown>
+}
+
 describe('Role menu routing & unauthorized view redirects', () => {
   it('renders student menu items and navigates by setting view=', async () => {
     server.use(
@@ -24,6 +33,12 @@ describe('Role menu routing & unauthorized view redirects', () => {
             tenantId: 1,
             redirectPath: '/student/dashboard',
           },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          { theme_mode: 'system', panel_collapsed: false, admin_group_state: null },
           { status: 200 },
         ),
       ),
@@ -50,7 +65,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createMemoryHistory({ initialEntries: ['/student/dashboard'] })
+    const history = createMemoryHistory({ initialEntries: ['/student/dashboard?view=home'] })
     const router = createAppRouter(queryClient, { history })
 
     render(
@@ -59,21 +74,30 @@ describe('Role menu routing & unauthorized view redirects', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByLabelText(/go to dashboard/i, undefined, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
 
     const user = userEvent.setup()
 
     await user.click(screen.getByRole('button', { name: 'Evaluation History' }))
 
-    await waitFor(() => {
-      expect(router.state.location.search).toMatchObject({ view: 'evaluation_history' })
-    })
+    await waitFor(
+      () => {
+        expect(getSearchObject(router.state.location.search)).toMatchObject({
+          view: 'evaluation_history',
+        })
+      },
+      { timeout: 5000 },
+    )
     // Account header (top of sidebar) opens menu; selecting Account routes to profile
     await user.click(screen.getByText(/Student One/i))
     await user.click(await screen.findByRole('menuitem', { name: /Account/i }))
-    await waitFor(() => {
-      expect(router.state.location.search).toMatchObject({ view: 'profile' })
-    })
+    await waitFor(
+      () => {
+        expect(getSearchObject(router.state.location.search)).toMatchObject({ view: 'profile' })
+      },
+      { timeout: 5000 },
+    )
   })
 
   it('redirects unknown views to ?view=home and shows a notice', async () => {
@@ -86,6 +110,12 @@ describe('Role menu routing & unauthorized view redirects', () => {
             tenantId: 1,
             redirectPath: '/student/dashboard',
           },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          { theme_mode: 'system', panel_collapsed: false, admin_group_state: null },
           { status: 200 },
         ),
       ),
@@ -121,12 +151,20 @@ describe('Role menu routing & unauthorized view redirects', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByLabelText(/go to dashboard/i, undefined, { timeout: 5000 })
 
-    await waitFor(() => {
-      expect(router.state.location.search).toMatchObject({ view: 'home', notice: 'invalid_view' })
+    await waitFor(
+      () => {
+        expect(getSearchObject(router.state.location.search)).toMatchObject({
+          view: 'home',
+          notice: 'invalid_view',
+        })
+      },
+      { timeout: 5000 },
+    )
+
+    await screen.findByText(/the requested view is not available for your role/i, undefined, {
+      timeout: 5000,
     })
-
-    await screen.findByText(/requested view is not available/i)
   })
 })

@@ -1,5 +1,7 @@
 import type { JSX } from 'react'
 
+import { CheckCircle2 } from 'lucide-react'
+
 import { publicPaths } from '@/routes/paths'
 
 const ctaBaseClass =
@@ -15,9 +17,9 @@ const heroImages = [
 ]
 
 const featureHighlights = [
-  'Collect student sentiment and quantitative scores through guided, mobile-friendly forms.',
-  'Give faculty, department heads, and admins dashboards that surface actionable trends in seconds.',
-  'Blend AI-assisted insights with longitudinal benchmarks to coach instructors and celebrate impact.',
+  'Collect student feedback in minutes with mobile-friendly surveys',
+  'Surface actionable trends for faculty and admins',
+  'Track instructional progress over time with AI-assisted insights',
 ]
 
 export default function PublicHomeRoute(): JSX.Element {
@@ -30,19 +32,18 @@ export default function PublicHomeRoute(): JSX.Element {
               Faculty feedback, reimagined for modern universities
             </p>
             <h1 className="text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
-              Smarter evaluations that keep campuses ahead of the curve.
+              Smarter faculty evaluations—powered by real-time student feedback.
             </h1>
             <p className="max-w-xl text-base text-muted-foreground sm:text-lg">
-              Proficiency unifies student voices, faculty reflections, and institutional analytics.
-              Students share feedback in minutes, faculty receive coaching-ready summaries, and
-              academic leaders spot emerging classroom trends before they become risks.
+              Proficiency unifies student feedback, faculty reflections, and institutional analytics
+              into clear, actionable insights—so leaders can act before issues escalate.
             </p>
           </div>
-          <ul className="space-y-3 text-sm text-muted-foreground sm:text-base">
+          <ul className="space-y-2 text-sm text-muted-foreground sm:text-base">
             {featureHighlights.map((item) => (
               <li key={item} className="flex items-start gap-3">
-                <span
-                  className="mt-2 h-2 w-2 flex-shrink-0 rounded-full bg-primary"
+                <CheckCircle2
+                  className="mt-0.5 size-5 flex-shrink-0 text-primary"
                   aria-hidden="true"
                 />
                 <span>{item}</span>

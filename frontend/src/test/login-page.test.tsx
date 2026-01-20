@@ -64,7 +64,7 @@ describe('LoginRoute UI', () => {
     await user.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '/signup/university',
+      to: '/signup/university/verify-invitation',
       state: { from: '/login' },
     })
   })
@@ -78,7 +78,7 @@ describe('LoginRoute UI', () => {
     await user.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '/signup/university',
+      to: '/signup/university/verify-invitation',
       state: { from: '/login' },
     })
 
@@ -86,7 +86,7 @@ describe('LoginRoute UI', () => {
     await user.click(screen.getByTestId('login-signup-trigger'))
 
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '/signup/university',
+      to: '/signup/university/verify-invitation',
       state: { from: '/login' },
     })
     expect(screen.queryByRole('heading', { name: /Before you continue/i })).not.toBeInTheDocument()

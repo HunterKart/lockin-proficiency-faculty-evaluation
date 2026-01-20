@@ -1,49 +1,42 @@
 import type { JSX } from 'react'
-import { useEffect, useMemo } from 'react'
 
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
+import { useRouterState } from '@tanstack/react-router'
 
+import type { SessionResponse } from '@/api/auth'
 import { sessionQueryOptions } from '@/api/auth'
-import { dashboardRoute } from '@/routes/router'
-import { allowedViewsForRole } from '@/routes/role-menu'
 import DashboardViewSwitch from '@/routes/app/dashboard-view-switch'
 import UnauthorizedNotice from '@/features/shell/UnauthorizedNotice'
 
-export default function DashboardRoleView(): JSX.Element {
-  const initialSession = dashboardRoute.useLoaderData()
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
+  return search as Record<string, unknown>
+}
+
+type DashboardRoleViewProps = {
+  initialSession: SessionResponse
+}
+
+export default function DashboardRoleView({ initialSession }: DashboardRoleViewProps): JSX.Element {
   const { data: session = initialSession } = useQuery({
     ...sessionQueryOptions(),
     initialData: initialSession,
     enabled: false,
   })
-  const navigate = useNavigate()
-  const router = useRouter()
   const location = useRouterState({ select: (s) => s.location })
-  const allowedViews = useMemo(() => new Set(allowedViewsForRole(session.role)), [session.role])
-  useEffect(() => {
-    const search = router.state.location.search as unknown as { view?: string }
-    if (!search?.view) {
-      void navigate({
-        to: `${router.state.location.pathname}?view=home`,
-        replace: true,
-      } as { to: string; replace: true })
-      return
-    }
-    const requested = String(search.view)
-    if (!allowedViews.has(requested)) {
-      void navigate({
-        to: `${router.state.location.pathname}?view=home&notice=invalid_view`,
-        replace: true,
-      } as { to: string; replace: true })
-    }
-  }, [navigate, router, allowedViews])
 
   return (
     <section className="space-y-4 rounded-3xl border border-border bg-background p-6 shadow-sm">
       {(() => {
-        const search = location.search as unknown as { notice?: string }
-        if (search?.notice === 'invalid_view') {
+        const search = searchToObject(location.search)
+        if (typeof search.notice !== 'undefined' && String(search.notice) === 'invalid_view') {
           return <UnauthorizedNotice />
         }
         return null

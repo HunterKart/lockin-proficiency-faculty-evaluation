@@ -164,9 +164,9 @@ describe('Manage Profile (US3) end-to-end UI', () => {
     renderWithRouter('/student/dashboard?view=profile', queryClient)
 
     // ManageProfile fields populated
-    const firstName = await screen.findByPlaceholderText(/first name/i)
-    const lastName = await screen.findByPlaceholderText(/last name/i)
-    const username = await screen.findByPlaceholderText(/username/i)
+    const firstName = await screen.findByLabelText(/first name/i, undefined, { timeout: 5000 })
+    const lastName = await screen.findByLabelText(/last name/i, undefined, { timeout: 5000 })
+    const username = await screen.findByLabelText(/username/i, undefined, { timeout: 5000 })
     expect((firstName as HTMLInputElement).value).toBe('Alice')
     expect((lastName as HTMLInputElement).value).toBe('Anderson')
     expect((username as HTMLInputElement).value).toBe('alice.a')

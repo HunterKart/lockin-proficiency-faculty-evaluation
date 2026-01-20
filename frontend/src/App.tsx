@@ -44,6 +44,20 @@ export default function AppShell() {
     [],
   )
   const isAuthRoute = authPrefixes.some((prefix) => location.pathname.startsWith(prefix))
+  const transitionKey = useMemo(() => {
+    const search = location.search
+    let view: string | undefined
+
+    if (typeof search === 'string' && search.length > 0) {
+      const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+      view = params.get('view') ?? undefined
+    } else if (search && typeof search === 'object') {
+      const raw = (search as Record<string, unknown>).view
+      view = typeof raw === 'string' && raw.length > 0 ? raw : undefined
+    }
+
+    return view ? `${location.pathname}?view=${view}` : location.pathname
+  }, [location.pathname, location.search])
   const dashboardPrefixes = useMemo(
     () => ['/dashboard', ...Object.values(ROLE_ROUTE_SEGMENTS).map((seg) => `/${seg}/dashboard`)],
     [],
@@ -157,7 +171,7 @@ export default function AppShell() {
     <div className="flex min-h-screen flex-col bg-background font-sans text-foreground">
       {!isAuthRoute && !isDashboardRoute ? <PublicHeader /> : null}
       <main className={`flex-1 ${isAuthRoute ? 'bg-muted/20' : ''}`}>
-        <div key={location.pathname} className="page-transition">
+        <div key={transitionKey} className="page-transition">
           {shouldGateDashboard ? (
             <div className="px-4 py-10 text-center text-sm text-muted-foreground">
               Checking your session…

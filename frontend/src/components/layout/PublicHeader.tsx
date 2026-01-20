@@ -1,19 +1,27 @@
 import type { JSX } from 'react'
 
-import { Link } from '@tanstack/react-router'
+import { Link, useRouterState } from '@tanstack/react-router'
 
 import { publicPaths } from '@/routes/paths'
 
-const navLinkClass = 'transition hover:text-foreground/80'
+const navLinkBaseClass = 'transition-colors duration-150 hover:text-primary'
+const navLinkActiveClass = 'text-primary underline decoration-primary underline-offset-8'
 const ctaBaseClass =
   'inline-flex items-center justify-center rounded-md text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
 const signUpClass = `${ctaBaseClass} h-10 px-4 bg-primary text-primary-foreground shadow-sm hover:bg-primary/90`
 const loginClass = `${ctaBaseClass} h-10 px-4 border border-input bg-background hover:bg-muted hover:text-foreground`
 
 export default function PublicHeader(): JSX.Element {
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+
+  const navLinkClass = (to: string) => {
+    const isActive = to === publicPaths.home ? pathname === to : pathname.startsWith(to)
+    return `${navLinkBaseClass} ${isActive ? navLinkActiveClass : ''}`.trim()
+  }
+
   return (
     <header className="border-b border-border bg-background/90 text-foreground backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-6 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 w-full max-w-7xl items-center px-4 sm:px-6 lg:px-8">
         <Link
           to={publicPaths.home}
           preload="intent"
@@ -26,29 +34,46 @@ export default function PublicHeader(): JSX.Element {
             className="h-11 w-auto transition-[height] duration-200 sm:h-[3.1rem]"
           />
         </Link>
-        <div className="ml-auto flex items-center gap-4 sm:gap-6">
+
+        <div className="ml-auto flex items-center gap-6">
           <nav
             aria-label="Public primary navigation"
             className="hidden items-center gap-5 text-sm font-medium sm:flex"
           >
-            <Link to={publicPaths.home} preload="intent" className={navLinkClass}>
+            <Link to={publicPaths.home} preload="intent" className={navLinkClass(publicPaths.home)}>
               Home
             </Link>
-            <Link to={publicPaths.about} preload="intent" className={navLinkClass}>
+            <Link
+              to={publicPaths.about}
+              preload="intent"
+              className={navLinkClass(publicPaths.about)}
+            >
               About Us
             </Link>
-            <Link to={publicPaths.contact} preload="intent" className={navLinkClass}>
+            <Link
+              to={publicPaths.contact}
+              preload="intent"
+              className={navLinkClass(publicPaths.contact)}
+            >
               Contact Us
             </Link>
           </nav>
           <div className="flex items-center gap-2 text-xs font-semibold sm:hidden">
-            <Link to={publicPaths.home} preload="intent" className={navLinkClass}>
+            <Link to={publicPaths.home} preload="intent" className={navLinkClass(publicPaths.home)}>
               Home
             </Link>
-            <Link to={publicPaths.about} preload="intent" className={navLinkClass}>
+            <Link
+              to={publicPaths.about}
+              preload="intent"
+              className={navLinkClass(publicPaths.about)}
+            >
               About
             </Link>
-            <Link to={publicPaths.contact} preload="intent" className={navLinkClass}>
+            <Link
+              to={publicPaths.contact}
+              preload="intent"
+              className={navLinkClass(publicPaths.contact)}
+            >
               Contact
             </Link>
           </div>

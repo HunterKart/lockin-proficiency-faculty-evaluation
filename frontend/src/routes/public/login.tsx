@@ -373,13 +373,13 @@ export default function LoginRoute(): JSX.Element {
       }
       setShouldBypassWarning(true)
     }
-    navigate({ to: publicPaths.signupUniversity, state: { from: publicPaths.login } })
+    navigate({ to: publicPaths.signupVerifyInvitation, state: { from: publicPaths.login } })
     setTimeout(() => setConfirmingSignup(false), 300)
   }
 
   const handleSignupTrigger = () => {
     if (shouldBypassWarning) {
-      navigate({ to: publicPaths.signupUniversity, state: { from: publicPaths.login } })
+      navigate({ to: publicPaths.signupVerifyInvitation, state: { from: publicPaths.login } })
       return
     }
 

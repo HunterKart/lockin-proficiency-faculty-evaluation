@@ -16,7 +16,7 @@ const navigateMock = vi.fn()
 const invalidateMock = vi.fn().mockResolvedValue(undefined)
 const clearCacheMock = vi.fn()
 const routerStateMock = {
-  location: { pathname: '/signup/university', state: undefined as unknown },
+  location: { pathname: '/signup/register-university', state: undefined as unknown },
 }
 
 vi.mock('@tanstack/react-router', () => ({

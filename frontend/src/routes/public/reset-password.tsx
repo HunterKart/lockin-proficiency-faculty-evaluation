@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 
 import { resetPassword, validateResetPasswordToken } from '@/api/auth'
+import { confirmPendingManualSignupPasswordReset } from '@/api/manual-signup'
 import { requirementsList } from '@/lib/password-policy'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
@@ -43,6 +44,16 @@ export default function ResetPasswordRoute(): JSX.Element {
     const value = (search as Record<string, unknown> | undefined)?.token
     return typeof value === 'string' ? value : ''
   }, [location.search])
+  const flow = useMemo(() => {
+    const search = location.search
+    if (typeof search === 'string') {
+      const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+      return params.get('flow') ?? ''
+    }
+    const value = (search as Record<string, unknown> | undefined)?.flow
+    return typeof value === 'string' ? value : ''
+  }, [location.search])
+  const isManualSignupFlow = flow === 'manual-signup-pending'
   const tokenMissing = token.length === 0
 
   const [password, setPassword] = useState('')
@@ -81,30 +92,34 @@ export default function ResetPasswordRoute(): JSX.Element {
       }
     }
 
-    setTokenState({ status: 'checking' })
-    ;(async () => {
-      try {
-        await validateResetPasswordToken({ token })
-        if (!cancelled) {
-          setTokenState({ status: 'valid' })
-        }
-      } catch (error) {
-        if (cancelled) return
-        if (typeof error === 'object' && error !== null && 'status' in error) {
-          const status = Number((error as { status: number }).status)
-          if (status === 400) {
-            setTokenState({ status: 'invalid', reason: 'invalid' })
-            return
+    if (isManualSignupFlow) {
+      setTokenState({ status: 'valid' })
+    } else {
+      setTokenState({ status: 'checking' })
+      ;(async () => {
+        try {
+          await validateResetPasswordToken({ token })
+          if (!cancelled) {
+            setTokenState({ status: 'valid' })
           }
+        } catch (error) {
+          if (cancelled) return
+          if (typeof error === 'object' && error !== null && 'status' in error) {
+            const status = Number((error as { status: number }).status)
+            if (status === 400) {
+              setTokenState({ status: 'invalid', reason: 'invalid' })
+              return
+            }
+          }
+          setTokenState({ status: 'invalid', reason: 'error' })
         }
-        setTokenState({ status: 'invalid', reason: 'error' })
-      }
-    })()
+      })()
+    }
 
     return () => {
       cancelled = true
     }
-  }, [token, tokenMissing])
+  }, [isManualSignupFlow, token, tokenMissing])
 
   const handlePasswordChange = (event: ChangeEvent<HTMLInputElement>) => {
     const nextPassword = event.target.value
@@ -145,12 +160,21 @@ export default function ResetPasswordRoute(): JSX.Element {
     setFormErrorMessage(null)
 
     try {
-      await resetPassword({ token, password })
-      navigate({
-        to: publicPaths.login,
-        replace: true,
-        search: (prev) => ({ ...prev, resetSuccess: '1' }),
-      })
+      if (isManualSignupFlow) {
+        await confirmPendingManualSignupPasswordReset({
+          token,
+          newPassword: password,
+          confirmPassword,
+        })
+        navigate({ to: publicPaths.signupEmailVerification, replace: true })
+      } else {
+        await resetPassword({ token, password })
+        navigate({
+          to: publicPaths.login,
+          replace: true,
+          search: (prev) => ({ ...prev, resetSuccess: '1' }),
+        })
+      }
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'status' in error) {
         const status = Number((error as { status: number }).status)
@@ -186,7 +210,14 @@ export default function ResetPasswordRoute(): JSX.Element {
     return (
       <AuthShell
         className="max-w-md"
-        backLink={{ label: 'Back to Log in', onClick: () => navigate({ to: publicPaths.login }) }}
+        backLink={
+          isManualSignupFlow
+            ? {
+                label: 'Back to Email Verification',
+                onClick: () => navigate({ to: publicPaths.signupEmailVerification }),
+              }
+            : { label: 'Back to Log in', onClick: () => navigate({ to: publicPaths.login }) }
+        }
       >
         <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
           <h1 className="text-3xl font-semibold tracking-tight text-foreground">Reset Password</h1>
@@ -199,7 +230,12 @@ export default function ResetPasswordRoute(): JSX.Element {
               type="button"
               className="w-full sm:flex-1"
               disabled={disableActions}
-              onClick={() => navigate({ to: publicPaths.forgotPassword })}
+              onClick={() =>
+                navigate({
+                  to: publicPaths.forgotPassword,
+                  search: isManualSignupFlow ? { flow: 'manual-signup-pending' } : undefined,
+                })
+              }
             >
               {tokenState.status === 'checking' ? 'Verifying...' : 'Request new reset link'}
             </Button>
@@ -208,9 +244,13 @@ export default function ResetPasswordRoute(): JSX.Element {
               variant="outline"
               className="w-full sm:flex-1"
               disabled={disableActions}
-              onClick={() => navigate({ to: publicPaths.login })}
+              onClick={() =>
+                navigate({
+                  to: isManualSignupFlow ? publicPaths.signupEmailVerification : publicPaths.login,
+                })
+              }
             >
-              Return to Log in
+              {isManualSignupFlow ? 'Return to Email Verification' : 'Return to Log in'}
             </Button>
           </div>
         </div>
@@ -221,7 +261,14 @@ export default function ResetPasswordRoute(): JSX.Element {
   return (
     <AuthShell
       className="max-w-md"
-      backLink={{ label: 'Back to Log in', onClick: () => navigate({ to: publicPaths.login }) }}
+      backLink={
+        isManualSignupFlow
+          ? {
+              label: 'Back to Email Verification',
+              onClick: () => navigate({ to: publicPaths.signupEmailVerification }),
+            }
+          : { label: 'Back to Log in', onClick: () => navigate({ to: publicPaths.login }) }
+      }
     >
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">

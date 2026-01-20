@@ -26,7 +26,7 @@ export default function UniversityRegisterRoute(): JSX.Element {
       window.history.back()
       return
     }
-    navigate({ to: publicPaths.signupUniversity, state: { from: origin } })
+    navigate({ to: publicPaths.signupVerifyInvitation, state: { from: origin } })
   }, [navigate, origin])
 
   return (

@@ -13,7 +13,11 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.audit_log import AuditLog  # pragma: no cover
+    from app.models.department import Department  # pragma: no cover
     from app.models.document import Document  # pragma: no cover
+    from app.models.program import Program  # pragma: no cover
+    from app.models.registration_code import RegistrationCode  # pragma: no cover
+    from app.models.signup_email_otp import SignupEmailOtp  # pragma: no cover
     from app.models.university import University  # pragma: no cover
     from app.models.user_preferences import UserPreferences  # pragma: no cover
     from app.models.user_role import UserRole  # pragma: no cover
@@ -40,6 +44,11 @@ class User(Base):
     university_id: Mapped[int] = mapped_column(
         ForeignKey('universities.id', ondelete='CASCADE'),
         nullable=False,
+        index=True,
+    )
+    department_id: Mapped[int | None] = mapped_column(
+        ForeignKey('departments.id', ondelete='SET NULL'),
+        nullable=True,
         index=True,
     )
     school_id: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -85,11 +94,12 @@ class User(Base):
     )
     profile_image_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
     program_id: Mapped[int | None] = mapped_column(
-        nullable=True, comment='FK to programs table when available'
+        ForeignKey('programs.id', ondelete='SET NULL'),
+        nullable=True,
     )
     registration_code_id: Mapped[int | None] = mapped_column(
+        ForeignKey('registration_codes.id', ondelete='SET NULL'),
         nullable=True,
-        comment='FK to registration_codes table when available',
     )
     token_version: Mapped[int] = mapped_column(
         nullable=False,
@@ -109,6 +119,17 @@ class User(Base):
     )
 
     university: Mapped[University] = relationship(back_populates='users')
+    department: Mapped[Department | None] = relationship(
+        back_populates='users',
+        foreign_keys=[department_id],
+    )
+    program: Mapped[Program | None] = relationship(back_populates='users')
+    registration_code: Mapped[RegistrationCode | None] = relationship(back_populates='users')
+    signup_email_otp: Mapped[SignupEmailOtp | None] = relationship(
+        back_populates='user',
+        uselist=False,
+        cascade='all, delete-orphan',
+    )
     user_roles: Mapped[list[UserRole]] = relationship(
         back_populates='user',
         cascade='all, delete-orphan',
