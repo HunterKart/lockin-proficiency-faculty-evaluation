@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Info } from 'lucide-react'
+import { ChevronDown, FileText, HelpCircle, Info, Loader2, X } from 'lucide-react'
 
 import type {
   IntendedEvaluator,
@@ -35,6 +35,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -75,6 +76,19 @@ const EXAMPLE_FORMATS: Array<{ value: TemplateExportFormat; label: string }> = [
   { value: 'docx', label: 'Download DOCX sample' },
   { value: 'pdf', label: 'Download PDF sample' },
 ]
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  let value = bytes
+  let idx = 0
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024
+    idx += 1
+  }
+  const precision = idx === 0 ? 0 : 1
+  return `${value.toFixed(precision)} ${units[idx]}`
+}
 
 type DraftCriterion = {
   key: string
@@ -475,6 +489,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [examplePreviewFormat, setExamplePreviewFormat] = useState<'tabular' | 'docx' | 'pdf'>(
       'tabular',
     )
+    const [guidelinesOpen, setGuidelinesOpen] = useState(false)
+    const [startingPointOpen, setStartingPointOpen] = useState(false)
+    const [verifyAdjustVisible, setVerifyAdjustVisible] = useState(false)
+    const [columnMappingOpen, setColumnMappingOpen] = useState(false)
     const importErrorId = useId()
     const importWarningListId = useId()
     const reviewWarningListId = useId()
@@ -555,6 +573,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setColumnMapping({})
         setHasGeneratedPreview(false)
         setAcknowledgeWarnings(false)
+        setVerifyAdjustVisible(false)
         setInlineImportError(null)
         baselineSnapshotRef.current = serializeWizardState({
           name: '',
@@ -757,10 +776,23 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setImportFile(file)
         setImportFileExtension(extension)
         setInlineImportError(null)
+        setVerifyAdjustVisible(false)
+        setColumnMappingOpen(false)
         markPreviewStale()
       },
       [markPreviewStale, setInlineImportError],
     )
+
+    const handleRemoveImportFile = useCallback(() => {
+      setImportFile(null)
+      setImportFileExtension(null)
+      setInlineImportError(null)
+      setVerifyAdjustVisible(false)
+      setColumnMappingOpen(false)
+      markPreviewStale()
+      setMetadataStatus('idle')
+      setMetadataMessage(null)
+    }, [markPreviewStale, setInlineImportError])
 
     useEffect(() => {
       if (!isImportMode || !importFile || !onImportMetadata) {
@@ -1051,7 +1083,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setHasPendingWarningGate(hasStructuralWarnings)
         setWarningDialogOpen(hasStructuralWarnings)
         setAcknowledgeWarnings(false)
-        setStepIndex(hasStructuralWarnings ? 0 : 1)
+        setStepIndex(0)
+        setVerifyAdjustVisible(false)
+        setColumnMappingOpen(false)
         baselineSnapshotRef.current = serializeWizardState({
           name: resolvedName,
           intendedEvaluator: nextIntendedEvaluator,
@@ -1115,7 +1149,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const canProceedFromDetails = Boolean(name.trim())
     const canProceedFromFirstStep = isImportMode
-      ? hasGeneratedPreview && !hasPendingWarningGate
+      ? hasGeneratedPreview && verifyAdjustVisible
       : canProceedFromDetails
     const canProceedFromCriteria = criteriaStepErrors.length === 0
     const hasDanglingLikertRefs = questions.some(
@@ -1318,27 +1352,58 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
           <div className="mt-6 space-y-6">
             {stepIndex === 0 && (
-              <section className="space-y-4">
+              <section className="relative space-y-4 pb-16">
                 {isImportMode ? (
                   <>
                     <div className="space-y-2">
-                      <Dropzone
-                        id="template-upload"
-                        accept=".xlsx,.csv,.docx,.pdf"
-                        multiple={false}
-                        disabled={isImporting || isPreviewing}
-                        onFiles={handleImportFileSelection}
-                        label="Upload a form file"
-                        description="XLSX/CSV/DOCX/PDF up to 5 MB. Column mapping is available for CSV/XLSX uploads."
-                        headline="Drag your template file here or click to browse"
-                        formatsHint="XLSX, CSV, DOCX, PDF"
-                      />
-                      {importFile ? (
-                        <p className="text-xs text-muted-foreground">
-                          Selected file:{' '}
-                          <span className="font-medium text-foreground">{importFile.name}</span>
-                        </p>
-                      ) : null}
+                      {!importFile ? (
+                        <Dropzone
+                          id="template-upload"
+                          accept=".xlsx,.csv,.docx,.pdf"
+                          multiple={false}
+                          disabled={isImporting || isPreviewing}
+                          onFiles={handleImportFileSelection}
+                          label="Upload a form file"
+                          description="XLSX/CSV/DOCX/PDF up to 5 MB."
+                          headline="Drag your template file here or click to browse"
+                          formatsHint="XLSX, CSV, DOCX, PDF (up to 5MB)"
+                        />
+                      ) : (
+                        <div
+                          role="group"
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/30 px-4 py-3"
+                          aria-label="Selected file"
+                        >
+                          <p className="sr-only">Selected file</p>
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+                              <FileText className="h-5 w-5" aria-hidden />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-foreground">
+                                {importFile.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {formatFileSize(importFile.size)}
+                                {importFileExtension
+                                  ? ` · ${importFileExtension.toUpperCase()}`
+                                  : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-9 w-9 shrink-0"
+                            onClick={handleRemoveImportFile}
+                            aria-label="Remove selected file"
+                            disabled={isImporting || isPreviewing}
+                          >
+                            <X className="h-4 w-4" aria-hidden />
+                          </Button>
+                        </div>
+                      )}
                       {importError ? (
                         <p
                           id={importErrorId}
@@ -1349,117 +1414,24 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           {importError.message}
                         </p>
                       ) : null}
-                      <div className="flex gap-3 rounded-md border border-border/70 bg-muted/40 p-3">
-                        <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
-                        <div className="space-y-1 text-xs text-muted-foreground">
-                          <p className="font-medium text-foreground">Format guidance</p>
-                          <ul className="list-disc space-y-1 pl-4">
-                            <li>
-                              Prefer <span className="font-medium">XLSX</span> or{' '}
-                              <span className="font-medium">DOCX</span> for round-trip edits (clean
-                              imports, preserves sections and question types).
-                            </li>
-                            <li>
-                              <span className="font-medium">CSV</span> is supported for advanced
-                              edits—keep the metadata block and headers unchanged from the sample.
-                            </li>
-                            <li>
-                              <span className="font-medium">PDF</span> imports are best-effort and
-                              intended mainly for sharing/printing. Expect warnings if structure is
-                              unclear.
-                            </li>
-                          </ul>
-                        </div>
-                      </div>
-                      {isDocLikeImport ? (
-                        <div className="flex gap-3 rounded-md border border-border/70 bg-muted/30 p-3">
-                          <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
-                          <div className="space-y-1 text-xs text-muted-foreground">
-                            <p className="font-medium text-foreground">DOCX/PDF parsing tips</p>
-                            <ul className="list-disc space-y-1 pl-4">
-                              <li>
-                                Column mapping is only available for CSV/XLSX files. DOCX/PDF
-                                imports rely on headings and layout to detect criteria and
-                                open-ended sections.
-                              </li>
-                              <li>
-                                Keep each criterion title and an "Open-ended questions" or
-                                "Comments" heading so prompts stay grouped; ambiguous prompts shift
-                                into the General ("Unassigned") section with a warning.
-                              </li>
-                              <li>
-                                Match the downloadable DOCX/PDF sample—short prompts without a
-                                question mark are detected when they sit under the open-ended
-                                heading.
-                              </li>
-                            </ul>
-                          </div>
-                        </div>
-                      ) : null}
-                      {isPdfImport ? (
-                        <p className="text-xs text-amber-700">
-                          You selected a PDF. For the safest round-trip, re-export or edit in XLSX
-                          or DOCX. We’ll try to parse this PDF but may show structural warnings to
-                          review.
+                    </div>
+                    {showColumnMapping && !hasGeneratedPreview && !isPreviewing && !isImporting ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setColumnMappingOpen((prev) => !prev)}
+                        >
+                          Column mapping (optional)
+                        </Button>
+                        <p className="text-xs text-muted-foreground">
+                          Map headers from your CSV/XLSX to the expected fields.
                         </p>
-                      ) : null}
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="template-name">Template name</Label>
-                        <Input
-                          id="template-name"
-                          value={name}
-                          onChange={(event) => setName(event.target.value)}
-                          placeholder="e.g., Student Faculty Evaluation"
-                          className="mt-2"
-                        />
                       </div>
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <div>
-                          <Label htmlFor="intended-evaluator">Intended evaluator</Label>
-                          <select
-                            id="intended-evaluator"
-                            className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                            value={intendedEvaluator}
-                            onChange={(event) =>
-                              setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
-                            }
-                          >
-                            <option value="student">Students</option>
-                            <option value="department_head">Department Heads</option>
-                            <option value="shared">Shared</option>
-                          </select>
-                        </div>
-                        <div>
-                          <Label htmlFor="likert-scale">Likert scale</Label>
-                          <select
-                            id="likert-scale"
-                            className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                            value={likertScale}
-                            onChange={(event) =>
-                              setLikertScale(event.target.value as typeof likertScale)
-                            }
-                          >
-                            <option value="4_point">4-point</option>
-                            <option value="5_point">5-point</option>
-                            <option value="7_point">7-point</option>
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-                    <p
-                      className={cn(
-                        'text-sm',
-                        metadataStatus === 'error' ? 'text-destructive' : 'text-muted-foreground',
-                      )}
-                    >
-                      {metadataStatus === 'loading'
-                        ? 'Reading metadata from the uploaded file…'
-                        : (metadataMessage ??
-                          'Upload a file to auto-fill these details automatically. Use Generate preview to parse criteria and questions.')}
-                    </p>
-                    {showColumnMapping ? (
+                    ) : null}
+
+                    {showColumnMapping && columnMappingOpen && !hasGeneratedPreview ? (
                       <div className="rounded-lg border p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
@@ -1511,85 +1483,217 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         onClick={handleGeneratePreview}
                         disabled={isPreviewing || isImporting || !importFile}
                       >
-                        {isPreviewing || isImporting ? 'Generating preview…' : 'Generate preview'}
+                        {isPreviewing || isImporting ? (
+                          <span className="inline-flex items-center gap-2">
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                            Analyzing…
+                          </span>
+                        ) : (
+                          'Analyze File'
+                        )}
                       </Button>
                       <p className="text-sm text-muted-foreground">
                         {hasGeneratedPreview
-                          ? 'Preview ready — continue to adjust criteria and questions.'
-                          : 'Generate a preview to review and edit the parsed template.'}
+                          ? verifyAdjustVisible
+                            ? 'Analysis ready — proceed to the next step.'
+                            : 'Analysis complete — verify detected fields before continuing.'
+                          : 'Analyze the file to detect template info and warnings.'}
                       </p>
                     </div>
-                    {importWarnings.length > 0 ? (
-                      <div
-                        role="status"
-                        aria-live="polite"
-                        id={importWarningListId}
-                        className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+
+                    <Popover open={startingPointOpen} onOpenChange={setStartingPointOpen}>
+                      <PopoverTrigger asChild>
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
+                        >
+                          Looking for a starting point?
+                          <ChevronDown
+                            className={cn(
+                              'h-4 w-4 transition-transform motion-reduce:transition-none',
+                              startingPointOpen ? 'rotate-180' : 'rotate-0',
+                            )}
+                            aria-hidden
+                          />
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        align="start"
+                        sideOffset={10}
+                        className="w-[min(720px,calc(100vw-2rem))] rounded-2xl p-5"
+                        aria-label="Get Started with a Template"
                       >
-                        <p className="font-medium">Warnings detected in the preview</p>
-                        <ImportWarningList
-                          warnings={importWarnings}
-                          itemKeyPrefix="metadata-warning"
-                        />
+                        <div className="space-y-4">
+                          <div className="space-y-1 text-center">
+                            <p className="text-base font-semibold text-foreground">
+                              Get Started with a Template
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              Choose an option below to ensure your evaluation data is parsed correctly by the
+                              system.
+                            </p>
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="rounded-xl border border-border/70 bg-muted/10 p-4">
+                              <p className="text-sm font-semibold text-foreground">Download Sample File</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                A pre-formatted document with the correct metadata structure for instant parsing.
+                              </p>
+                              <div className="mt-4">
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="w-full justify-center"
+                                      disabled={!onDownloadExample || isDownloadingExample}
+                                    >
+                                      {isDownloadingExample ? 'Downloading…' : 'Download file'}
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="start">
+                                    {EXAMPLE_FORMATS.map((format) => (
+                                      <DropdownMenuItem
+                                        key={format.value}
+                                        onSelect={(event) => {
+                                          event.preventDefault()
+                                          void handleDownloadExampleFile(format.value)
+                                        }}
+                                      >
+                                        {format.label}
+                                      </DropdownMenuItem>
+                                    ))}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
+                            </div>
+                            <div className="rounded-xl border border-border/70 bg-muted/10 p-4">
+                              <p className="text-sm font-semibold text-foreground">View Example Layout</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Review how the downloadable sample is structured before uploading.
+                              </p>
+                              <div className="mt-4">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="w-full justify-center"
+                                  onClick={() => {
+                                    setStartingPointOpen(false)
+                                    void handleOpenExampleDialog()
+                                  }}
+                                  disabled={isFetchingExamplePreview && !examplePreview}
+                                >
+                                  {isFetchingExamplePreview && !examplePreview
+                                    ? 'Loading example…'
+                                    : 'View example layout'}
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+
+                    {hasGeneratedPreview && !isPreviewing && !isImporting ? (
+                      <div className="rounded-lg border p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <h3 className="text-sm font-semibold">
+                            {verifyAdjustVisible ? 'Verify & Adjust' : 'Verification Area'}
+                          </h3>
+                          <span className="text-xs font-medium text-emerald-700">Analysis Complete</span>
+                        </div>
+                        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                          <div className="sm:col-span-2">
+                            <Label htmlFor="verify-template-name">Template Name</Label>
+                            <Input
+                              id="verify-template-name"
+                              value={name}
+                              onChange={(event) => setName(event.target.value)}
+                              disabled={!verifyAdjustVisible}
+                              className="mt-2"
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="verify-intended-evaluator">Intended Evaluator</Label>
+                            <select
+                              id="verify-intended-evaluator"
+                              className={cn(
+                                'mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm',
+                                !verifyAdjustVisible ? 'opacity-70' : null,
+                              )}
+                              value={intendedEvaluator}
+                              disabled={!verifyAdjustVisible}
+                              onChange={(event) =>
+                                setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
+                              }
+                            >
+                              <option value="student">Students</option>
+                              <option value="department_head">Department Heads</option>
+                              <option value="shared">Shared</option>
+                            </select>
+                          </div>
+                          <div>
+                            <Label htmlFor="verify-likert-scale">Likert Scale</Label>
+                            <select
+                              id="verify-likert-scale"
+                              className={cn(
+                                'mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm',
+                                !verifyAdjustVisible ? 'opacity-70' : null,
+                              )}
+                              value={likertScale}
+                              disabled={!verifyAdjustVisible}
+                              onChange={(event) => setLikertScale(event.target.value as typeof likertScale)}
+                            >
+                              <option value="4_point">4</option>
+                              <option value="5_point">5</option>
+                              <option value="7_point">7</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        {!verifyAdjustVisible ? (
+                          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                            <p className="text-xs text-muted-foreground">
+                              Verify detected information, then unlock editing to proceed.
+                            </p>
+                            <Button type="button" onClick={() => setVerifyAdjustVisible(true)}>
+                              Verify &amp; Adjust
+                            </Button>
+                          </div>
+                        ) : null}
+
+                        {verifyAdjustVisible && importWarnings.length > 0 ? (
+                          <div
+                            role="status"
+                            aria-live="polite"
+                            id={importWarningListId}
+                            className="mt-4 space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                          >
+                            <p className="font-medium">Import Warning &amp; Mapping</p>
+                            <p className="text-xs text-amber-900/80">
+                              You can continue despite these warnings. Review them in the next steps as needed.
+                            </p>
+                            <ImportWarningList warnings={importWarnings} itemKeyPrefix="metadata-warning" />
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
-                    <div className="rounded-lg border border-dashed border-border/70 p-4">
-                      <div className="space-y-2">
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            Need a starting point?
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            Download a sample file or view the example layout before uploading.
-                            Imports remain flexible—use column mapping and the preview editor to
-                            adapt your own documents.
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            Samples and exports share the same canonical formatting: Times New Roman
-                            typography, 1.5 line spacing, consistent sections (including "Open-ended
-                            questions"), and standardized metadata at the top.
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={!onDownloadExample || isDownloadingExample}
-                              >
-                                {isDownloadingExample ? 'Downloading…' : 'Download sample'}
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start">
-                              {EXAMPLE_FORMATS.map((format) => (
-                                <DropdownMenuItem
-                                  key={format.value}
-                                  onSelect={(event) => {
-                                    event.preventDefault()
-                                    void handleDownloadExampleFile(format.value)
-                                  }}
-                                >
-                                  {format.label}
-                                </DropdownMenuItem>
-                              ))}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void handleOpenExampleDialog()}
-                            disabled={isFetchingExamplePreview && !examplePreview}
-                          >
-                            {isFetchingExamplePreview && !examplePreview
-                              ? 'Loading example…'
-                              : 'View example layout'}
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="absolute bottom-4 right-4 z-20 h-11 w-11 rounded-full border-border/70 bg-background/90 shadow-md backdrop-blur hover:bg-background"
+                      onClick={() => {
+                        setStartingPointOpen(false)
+                        setGuidelinesOpen(true)
+                      }}
+                      aria-label="Importing Guidelines & Tips"
+                    >
+                      <HelpCircle className="h-5 w-5 text-primary" aria-hidden />
+                    </Button>
                   </>
                 ) : (
                   <>
@@ -2148,6 +2252,66 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             </div>
           </div>
         </div>
+
+        <Dialog open={guidelinesOpen} onOpenChange={setGuidelinesOpen}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader className="space-y-2">
+              <DialogTitle>Importing Guidelines & Tips</DialogTitle>
+              <DialogDescription>
+                A quick checklist to help your template parse cleanly. You can still adjust everything in Steps 2–4
+                after analysis.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-5 text-sm">
+              <section className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Format Guidance
+                </p>
+                <div className="rounded-lg border border-border/70 bg-muted/30 p-3">
+                  <p className="text-sm font-semibold text-foreground">Recommended</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Prefer <span className="font-medium">XLSX</span> or <span className="font-medium">DOCX</span> for
+                    round-trip edits. These preserve sections and question types better than other formats.
+                  </p>
+                </div>
+              </section>
+
+              <section className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  DOCX / PDF Parsing Tips
+                </p>
+                <ul className="space-y-2 text-sm text-muted-foreground">
+                  <li className="flex gap-3">
+                    <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                    <span>Column mapping is only available for CSV/XLSX uploads.</span>
+                  </li>
+                  <li className="flex gap-3">
+                    <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                    <span>DOCX imports rely on headings and indentation to detect criteria and prompts.</span>
+                  </li>
+                  <li className="flex gap-3">
+                    <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                    <span>Keep each criterion title as a heading so prompts stay grouped correctly.</span>
+                  </li>
+                  <li className="flex gap-3">
+                    <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                    <span>
+                      Ambiguous prompts may be shifted into the “General” section with a warning.
+                    </span>
+                  </li>
+                </ul>
+              </section>
+            </div>
+
+            <DialogFooter>
+              <Button type="button" onClick={() => setGuidelinesOpen(false)}>
+                Got it
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         <Dialog
           open={Boolean(criterionRemovalTarget)}
           onOpenChange={(open) => {
@@ -2191,7 +2355,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           </DialogContent>
         </Dialog>
         <Dialog open={exampleDialogOpen} onOpenChange={setExampleDialogOpen}>
-          <DialogContent className="max-w-3xl">
+          <DialogContent className="w-[90vw] max-w-[90vw]">
             <DialogHeader>
               <DialogTitle>Example template layout</DialogTitle>
               <DialogDescription>
@@ -2204,7 +2368,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             ) : examplePreviewError ? (
               <p className="text-sm text-destructive">{examplePreviewError}</p>
             ) : examplePreview ? (
-              <div className="max-h-[70vh] space-y-6 overflow-y-auto pr-2">
+              <div className="max-h-[75vh] space-y-6 overflow-y-auto pr-2">
                 <div className="space-y-4">
                   <Tabs
                     value={examplePreviewFormat}
