@@ -10,7 +10,7 @@ import {
   useState,
 } from 'react'
 
-import { CheckCircle2, ChevronDown, FileText, HelpCircle, Info, Loader2, Lock, X } from 'lucide-react'
+import { CheckCircle2, ChevronDown, FileText, HelpCircle, Info, Loader2, Lock, Trash2, X } from 'lucide-react'
 
 import type {
   IntendedEvaluator,
@@ -1817,11 +1817,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           <Button
                             type="button"
                             variant="ghost"
-                            size="sm"
-                            className="text-muted-foreground hover:text-destructive"
+                            size="icon"
+                            className="h-9 w-9 text-muted-foreground hover:text-destructive"
                             onClick={() => promptCriterionRemoval(criterion.key)}
+                            aria-label="Remove"
                           >
-                            Remove
+                            <Trash2 className="h-4 w-4" aria-hidden />
+                            <span className="sr-only">Remove</span>
                           </Button>
                         ) : null}
                       </div>
