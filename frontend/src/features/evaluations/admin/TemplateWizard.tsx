@@ -1352,6 +1352,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     ? 'Modify Likert Questions'
                   : mode === 'import' && stepIndex === 3
                     ? 'Modify Open-Ended Questions'
+                  : mode === 'import' && stepIndex === reviewStepIndex
+                    ? 'Preview of Evaluation Form'
                   : mode === 'create'
                     ? 'Create evaluation template'
                     : mode === 'import'
@@ -2277,7 +2279,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   {criteria.map((criterion, criterionIndex) => {
                     const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
                     const criterionTitle = criterion.title || 'Untitled criterion'
-                    const headerLabel = `${criterionIndex + 1}. ${criterionTitle} (${criterion.weight}%)`
+                    const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+                    const romanIndex = romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
 
                     return (
                       <section
@@ -2286,7 +2289,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         aria-label={criterionTitle}
                       >
                         <div className="border-b border-border/50 bg-muted/10 px-4 py-3">
-                          <h3 className="text-sm font-semibold text-foreground">{headerLabel}</h3>
+                          <h3 className="text-sm font-semibold text-foreground">
+                            <span>{romanIndex}. </span>
+                            <span className="uppercase">{criterionTitle}</span>
+                            <span> ({criterion.weight}%)</span>
+                          </h3>
                           {criterion.description ? (
                             <p className="mt-1 text-xs text-muted-foreground">
                               {criterion.description}
@@ -2344,34 +2351,48 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 </div>
 
                 <section className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-foreground">Open-ended questions</h3>
-                    <span className="text-xs text-muted-foreground">
-                      {openEndedQuestions.length} of {MAX_OPEN_ENDED}
-                    </span>
-                  </div>
-                  <div className="space-y-4">
-                    {openEndedQuestions.length > 0 ? (
-                      openEndedQuestions.map((question) => (
-                        <div key={question.key} className="space-y-3">
-                          <p className="text-sm text-foreground">
-                            {question.prompt?.trim() || 'Open-ended question'}
-                            {question.isRequired ? <span className="text-destructive">*</span> : null}
-                          </p>
-                          <Textarea
-                            value=""
-                            readOnly
-                            disabled
-                            aria-label={question.prompt?.trim() || 'Open-ended question'}
-                            placeholder={question.placeholder?.trim() || 'Enter response'}
-                            className="min-h-[120px]"
-                          />
+                  <section className="overflow-hidden rounded-xl border border-border/60 bg-background">
+                    <div className="flex items-center justify-between border-b border-border/50 bg-muted/10 px-4 py-3">
+                      <h3 className="text-base font-semibold uppercase tracking-wide text-foreground">
+                        Open-Ended Questions
+                      </h3>
+                      <span className="text-xs text-muted-foreground">1–{MAX_OPEN_ENDED} Questions</span>
+                    </div>
+
+                    <div className="divide-y">
+                      {openEndedQuestions.length > 0 ? (
+                        openEndedQuestions.map((question) => (
+                          <div key={question.key} className="px-4 py-4">
+                            <div className="flex items-start justify-between gap-4">
+                              <p className="text-sm text-foreground">
+                                {question.prompt?.trim() || 'Open-ended question'}
+                                {question.isRequired ? (
+                                  <span className="text-destructive">*</span>
+                                ) : null}
+                              </p>
+                              {!question.isRequired ? (
+                                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Optional
+                                </span>
+                              ) : null}
+                            </div>
+                            <Textarea
+                              value=""
+                              readOnly
+                              disabled
+                              aria-label={question.prompt?.trim() || 'Open-ended question'}
+                              placeholder="Explain"
+                              className="mt-3 min-h-[120px] rounded-lg border border-border bg-background disabled:bg-background disabled:opacity-100"
+                            />
+                          </div>
+                        ))
+                      ) : (
+                        <div className="px-4 py-4">
+                          <p className="text-xs text-muted-foreground">No open-ended prompts yet.</p>
                         </div>
-                      ))
-                    ) : (
-                      <p className="text-xs text-muted-foreground">No open-ended prompts yet.</p>
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  </section>
                 </section>
                 {shouldShowReviewWarningBlock ? (
                   <div
