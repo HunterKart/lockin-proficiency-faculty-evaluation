@@ -2222,20 +2222,24 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             )}
           </div>
 
-          <div className="mt-8 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            className={cn(
+              'mt-8 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center',
+              'sm:justify-between',
+            )}
+          >
             <div className="flex flex-wrap gap-2">
-              {stepIndex > 0 ? (
+              {stepIndex === 0 ? (
+                <Button variant="outline" type="button" onClick={handleAttemptExit}>
+                  Cancel
+                </Button>
+              ) : stepIndex > 0 ? (
                 <Button variant="outline" onClick={goToPreviousStep} type="button">
                   Back
                 </Button>
               ) : null}
             </div>
             <div className="flex flex-wrap gap-2">
-              {stepIndex === 0 ? (
-                <Button variant="outline" type="button" onClick={handleAttemptExit}>
-                  Cancel
-                </Button>
-              ) : null}
               {stepIndex < steps.length - 1 ? (
                 <Button
                   onClick={goToNextStep}
