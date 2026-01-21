@@ -1015,6 +1015,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setInlineImportError('Choose a file to import before generating a preview.')
         return
       }
+      const analysisMinimumMs = import.meta.env.MODE === 'test' ? 0 : 3000
+      const analysisStartedAt = Date.now()
       setInlineImportError(null)
       setFormError(null)
       setServerCriteriaErrors([])
@@ -1057,6 +1059,15 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setAcknowledgeWarnings(false)
         setStepIndex(0)
         setConfirmedMetadata(null)
+
+        const elapsedMs = Date.now() - analysisStartedAt
+        const remainingMs = Math.max(0, analysisMinimumMs - elapsedMs)
+        if (remainingMs > 0) {
+          await new Promise<void>((resolve) => {
+            window.setTimeout(resolve, remainingMs)
+          })
+        }
+
         setAnalysisProgress(100)
         setStep1Status('analyzed')
         baselineSnapshotRef.current = serializeWizardState({
@@ -1446,10 +1457,20 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         </p>
                       ) : null}
                     </div>
-                    <div className="flex flex-wrap items-center gap-3">
+                    {isStep1Analyzing ? (
+                      <div className="mx-auto w-full max-w-sm space-y-2">
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>Analyzing…</span>
+                          <span>{analysisProgress}%</span>
+                        </div>
+                        <Progress value={analysisProgress} />
+                      </div>
+                    ) : null}
+                    <div className="flex flex-col items-center gap-2 text-center">
                       <Button
                         type="button"
                         onClick={handleGeneratePreview}
+                        className="w-full max-w-sm justify-center"
                         disabled={
                           isPreviewing ||
                           isImporting ||
@@ -1469,7 +1490,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           'Analyze File'
                         )}
                       </Button>
-                      <p className="text-sm text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {step1Status === 'confirmed'
                           ? 'Changes confirmed — proceed to the next step.'
                           : step1Status === 'analyzed'
@@ -1480,34 +1501,26 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       </p>
                     </div>
 
-                    {isStep1Analyzing ? (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs text-muted-foreground">
-                          <span>Analyzing…</span>
-                          <span>{analysisProgress}%</span>
-                        </div>
-                        <Progress value={analysisProgress} />
-                      </div>
-                    ) : null}
-
                     <Popover open={startingPointOpen} onOpenChange={setStartingPointOpen}>
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
-                        >
-                          Looking for a starting point?
-                          <ChevronDown
-                            className={cn(
-                              'h-4 w-4 transition-transform motion-reduce:transition-none',
-                              startingPointOpen ? 'rotate-180' : 'rotate-0',
-                            )}
-                            aria-hidden
-                          />
-                        </button>
-                      </PopoverTrigger>
+                      <div className="flex justify-center">
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
+                          >
+                            Looking for a starting point?
+                            <ChevronDown
+                              className={cn(
+                                'h-4 w-4 transition-transform motion-reduce:transition-none',
+                                startingPointOpen ? 'rotate-180' : 'rotate-0',
+                              )}
+                              aria-hidden
+                            />
+                          </button>
+                        </PopoverTrigger>
+                      </div>
                       <PopoverContent
-                        align="start"
+                        align="center"
                         sideOffset={10}
                         className="w-[min(980px,calc(100vw-2rem))] rounded-2xl p-6"
                         aria-label="Get Started with a Template"
@@ -1591,7 +1604,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             {isStep1Editable ? 'Verify & Adjust' : 'Verification Area'}
                           </h3>
                           {step1Status === 'confirmed' ? (
-                            <span className="text-xs font-medium text-emerald-700">Changes confirmed</span>
+                            <span className="text-xs font-medium text-emerald-700">Saved Changes</span>
                           ) : step1Status === 'analyzed' ? (
                             <span className="text-xs font-medium text-emerald-700">Analysis complete</span>
                           ) : null}
@@ -1689,7 +1702,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex flex-col items-center justify-center gap-3 text-center">
                               <p className="text-xs text-muted-foreground">
                                 Confirm changes; proceed to review criteria and specific questions.
                               </p>
@@ -1698,7 +1711,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 onClick={handleConfirmChanges}
                                 disabled={isStep1Confirmed || isPreviewing || isImporting}
                               >
-                                {isStep1Confirmed ? 'Confirmed' : 'Confirm Changes'}
+                                {isStep1Confirmed ? 'Saved Changes' : 'Confirm Changes'}
                               </Button>
                             </div>
 
