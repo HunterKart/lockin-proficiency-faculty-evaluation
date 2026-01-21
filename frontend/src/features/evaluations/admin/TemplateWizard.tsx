@@ -10,7 +10,18 @@ import {
   useState,
 } from 'react'
 
-import { CheckCircle2, ChevronDown, FileText, HelpCircle, Info, Loader2, Lock, Trash2, X } from 'lucide-react'
+import {
+  CheckCircle2,
+  ChevronDown,
+  FileText,
+  HelpCircle,
+  Info,
+  Loader2,
+  Lock,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react'
 
 import type {
   IntendedEvaluator,
@@ -431,7 +442,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const steps = useMemo(
       () =>
         isImportMode
-          ? ['Upload', 'Criteria', 'Questions', 'Review']
+          ? ['Upload', 'Criteria', 'Likert Questions', 'Open-Ended Questions', 'Review']
           : ['Details', 'Criteria', 'Questions', 'Review'],
       [isImportMode],
     )
@@ -1139,33 +1150,51 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         Boolean(question.criterionKey) &&
         !criteria.some((criterion) => criterion.key === question.criterionKey),
     )
-    const questionStepErrors: string[] = []
-    const questionPromptErrors = new Set<string>()
+    const likertStepErrors: string[] = []
+    const openEndedStepErrors: string[] = []
+    const likertPromptErrors = new Set<string>()
+    const openEndedPromptErrors = new Set<string>()
     if (hasDanglingLikertRefs) {
-      questionStepErrors.push('All rating questions must reference an existing criterion.')
+      likertStepErrors.push('All rating questions must reference an existing criterion.')
     }
     criteria.forEach((criterion) => {
       const count = likertQuestionsByCriterion.get(criterion.key)?.length ?? 0
       if (count < MIN_LIKERT_QUESTIONS) {
-        questionStepErrors.push(
+        likertStepErrors.push(
           `${criterion.title || 'Untitled criterion'} requires at least ${MIN_LIKERT_QUESTIONS} rating questions.`,
         )
       }
     })
     if (openEndedQuestions.length > MAX_OPEN_ENDED) {
-      questionStepErrors.push('Only three open-ended questions are allowed.')
+      openEndedStepErrors.push('Only three open-ended questions are allowed.')
     }
     questions.forEach((question) => {
       if (!question.prompt.trim()) {
-        questionPromptErrors.add(question.key)
+        if (question.type === 'likert') {
+          likertPromptErrors.add(question.key)
+        } else {
+          openEndedPromptErrors.add(question.key)
+        }
       }
     })
-    if (questionPromptErrors.size > 0) {
-      questionStepErrors.push('Every question needs a prompt before continuing.')
+    if (likertPromptErrors.size > 0) {
+      likertStepErrors.push('Every question needs a prompt before continuing.')
     }
-    const combinedQuestionErrors = [...serverQuestionErrors, ...questionStepErrors]
-    const canProceedFromQuestions =
-      questionStepErrors.length === 0 && questionPromptErrors.size === 0
+    if (openEndedPromptErrors.size > 0) {
+      openEndedStepErrors.push('Every question needs a prompt before continuing.')
+    }
+
+    const combinedLikertErrors = [...serverQuestionErrors, ...likertStepErrors]
+    const combinedOpenEndedErrors = [...serverQuestionErrors, ...openEndedStepErrors]
+    const canProceedFromLikert = likertStepErrors.length === 0 && likertPromptErrors.size === 0
+    const canProceedFromOpenEnded =
+      openEndedStepErrors.length === 0 && openEndedPromptErrors.size === 0
+    const combinedQuestionErrors = isImportMode
+      ? combinedLikertErrors
+      : [...serverQuestionErrors, ...likertStepErrors, ...openEndedStepErrors]
+    const canProceedFromQuestions = isImportMode
+      ? canProceedFromLikert
+      : canProceedFromLikert && canProceedFromOpenEnded
     const openEndedLimitReached = openEndedQuestions.length >= MAX_OPEN_ENDED
 
     function buildPayload(intent: WizardIntent): TemplateUpsertPayload {
@@ -1208,7 +1237,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         }
         if (intent === 'activate' && shouldShowReviewWarningBlock && !acknowledgeWarnings) {
           setFormError('Review and acknowledge the import warnings before activating.')
-          setStepIndex(3)
+          setStepIndex(reviewStepIndex)
           return false
         }
         const payload = buildPayload(intent)
@@ -1226,7 +1255,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         ) {
           setActivationBlockers(result.activation_blockers)
           setFormError('Template saved as Draft. Resolve the blockers below before activating.')
-          setStepIndex(3)
+          setStepIndex(reviewStepIndex)
         } else if (intent === 'activate') {
           setActivationBlockers([])
         }
@@ -1239,10 +1268,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             setFormError(message)
             if (isCriteriaValidationMessage(message)) {
               setServerCriteriaErrors([message])
-              setStepIndex(1)
+              setStepIndex(criteriaStepIndex)
             } else if (isQuestionValidationMessage(message)) {
               setServerQuestionErrors([message])
-              setStepIndex(2)
+              setStepIndex(/open[- ]ended/i.test(message) && openEndedStepIndex != null ? openEndedStepIndex : likertStepIndex)
             }
             return false
           }
@@ -1283,11 +1312,17 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       [handleAttemptExit],
     )
 
+    const criteriaStepIndex = 1
+    const likertStepIndex = 2
+    const openEndedStepIndex = isImportMode ? 3 : null
+    const reviewStepIndex = isImportMode ? 4 : 3
+
     const currentStep = steps[stepIndex]
-    const showPromptErrors = stepIndex === 2
-    const showCriteriaDraftAction = stepIndex === 1
-    const showQuestionsDraftAction = stepIndex === 2
-    const totalStepsLabel = isImportMode ? 5 : steps.length
+    const showPromptErrors = stepIndex === likertStepIndex || stepIndex === openEndedStepIndex
+    const showCriteriaDraftAction = stepIndex === criteriaStepIndex
+    const showQuestionsDraftAction =
+      stepIndex === likertStepIndex || (openEndedStepIndex != null && stepIndex === openEndedStepIndex)
+    const totalStepsLabel = steps.length
     const canSaveDraftOnCriteria =
       criteria.length >= MIN_CRITERIA && criteria.every((criterion) => criterion.title.trim())
     const canSaveDraftOnQuestions = criteria.length >= MIN_CRITERIA && !hasDanglingLikertRefs
@@ -1313,12 +1348,14 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     ? 'Modify Criteria'
                   : mode === 'import' && stepIndex === 2
                     ? 'Modify Likert Questions'
+                  : mode === 'import' && stepIndex === 3
+                    ? 'Modify Open-Ended Questions'
                   : mode === 'create'
                     ? 'Create evaluation template'
                     : mode === 'import'
                       ? 'Import Evaluation Template'
                       : 'Edit template'}
-                {mode === 'import' && (stepIndex === 0 || stepIndex === 1 || stepIndex === 2) ? null : (
+                {mode === 'import' && (stepIndex === 0 || stepIndex === 1 || stepIndex === 2 || stepIndex === 3) ? null : (
                   <> — {currentStep}</>
                 )}
               </h2>
@@ -1745,7 +1782,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               </section>
             )}
 
-            {stepIndex === 1 && (
+            {stepIndex === criteriaStepIndex && (
               <section className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -1877,7 +1914,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               </section>
             )}
 
-            {stepIndex === 2 && (
+            {stepIndex === likertStepIndex && (
               <section className="space-y-6">
                 {combinedQuestionErrors.length > 0 ? (
                   <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
@@ -1917,6 +1954,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               onClick={() => addLikertQuestion(criterion.key)}
                               disabled={likertLimitReached}
                             >
+                              <Plus className="mr-2 h-4 w-4" aria-hidden />
                               Add Questions
                             </Button>
                             {likertLimitReached ? (
@@ -1930,7 +1968,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <div className="mt-4 divide-y">
                           {criterionQuestions.map((question, index) => {
                             const promptHasError =
-                              showPromptErrors && questionPromptErrors.has(question.key)
+                              showPromptErrors && likertPromptErrors.has(question.key)
                             return (
                               <div key={question.key} className="py-4">
                                 <div className="flex items-start justify-between gap-3">
@@ -1991,10 +2029,116 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   })}
                 </div>
 
-                <div className="space-y-3 border-t pt-4">
-                  <div className="flex items-center justify-between gap-3">
+                {!isImportMode ? (
+                  <div className="space-y-3 border-t pt-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <h4 className="text-sm font-semibold">Open-ended questions</h4>
+                        <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={addOpenEndedQuestion}
+                        disabled={openEndedLimitReached}
+                      >
+                        <Plus className="mr-2 h-4 w-4" aria-hidden />
+                        Add Questions
+                      </Button>
+                    </div>
+                    {openEndedLimitReached ? (
+                      <p className="text-xs text-muted-foreground">
+                        Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
+                      </p>
+                    ) : null}
+                    <div className="divide-y rounded-lg bg-muted/5">
+                      {openEndedQuestions.map((question, index) => {
+                        const promptHasError =
+                          showPromptErrors && openEndedPromptErrors.has(question.key)
+                        return (
+                          <div key={question.key} className="py-4">
+                            <div className="flex items-start justify-between gap-3">
+                              <Label htmlFor={`${question.key}-prompt`} className="text-xs">
+                                Open question {index + 1}
+                              </Label>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                                onClick={() => removeQuestion(question.key)}
+                                aria-label="Remove question"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden />
+                                <span className="sr-only">Remove question</span>
+                              </Button>
+                            </div>
+                            <Textarea
+                              id={`${question.key}-prompt`}
+                              value={question.prompt}
+                              onChange={(event) =>
+                                updateQuestion(
+                                  questions.findIndex((item) => item.key === question.key),
+                                  { prompt: event.target.value },
+                                )
+                              }
+                              className="mt-2"
+                              placeholder="Invite qualitative feedback"
+                              aria-invalid={promptHasError}
+                            />
+                            {promptHasError ? (
+                              <p className="mt-1 text-xs text-destructive">
+                                Question prompt is required.
+                              </p>
+                            ) : null}
+                            <div className="mt-2 flex items-center gap-2">
+                              <Checkbox
+                                id={`${question.key}-required`}
+                                checked={question.isRequired}
+                                onChange={(event) =>
+                                  updateQuestion(
+                                    questions.findIndex((item) => item.key === question.key),
+                                    { isRequired: event.target.checked },
+                                  )
+                                }
+                              />
+                              <Label htmlFor={`${question.key}-required`} className="text-xs">
+                                Required
+                              </Label>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+            )}
+
+            {openEndedStepIndex != null && stepIndex === openEndedStepIndex && (
+              <section className="space-y-6">
+                {combinedOpenEndedErrors.length > 0 ? (
+                  <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                    <p className="font-medium">Complete the missing question requirements:</p>
+                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                      {combinedOpenEndedErrors.map((error) => (
+                        <li key={error}>{error}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Open-ended questions are optional. Add up to {MAX_OPEN_ENDED} prompts.
+                  </p>
+                )}
+
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h4 className="text-sm font-semibold">Open-ended questions</h4>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Open-ended questions
+                      </p>
                       <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
                     </div>
                     <Button
@@ -2004,22 +2148,25 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       onClick={addOpenEndedQuestion}
                       disabled={openEndedLimitReached}
                     >
-                      Add open question
+                      <Plus className="mr-2 h-4 w-4" aria-hidden />
+                      Add Questions
                     </Button>
                   </div>
+
                   {openEndedLimitReached ? (
                     <p className="text-xs text-muted-foreground">
                       Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
                     </p>
                   ) : null}
+
                   <div className="divide-y rounded-lg bg-muted/5">
                     {openEndedQuestions.map((question, index) => {
                       const promptHasError =
-                        showPromptErrors && questionPromptErrors.has(question.key)
+                        showPromptErrors && openEndedPromptErrors.has(question.key)
                       return (
                         <div key={question.key} className="py-4">
                           <div className="flex items-start justify-between gap-3">
-                            <Label htmlFor={`${question.key}-prompt`} className="text-xs">
+                            <Label htmlFor={`${question.key}-prompt`} className="text-xs font-medium">
                               Open question {index + 1}
                             </Label>
                             <Button
@@ -2034,7 +2181,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               <span className="sr-only">Remove question</span>
                             </Button>
                           </div>
-                          <Textarea
+                          <Input
                             id={`${question.key}-prompt`}
                             value={question.prompt}
                             onChange={(event) =>
@@ -2048,18 +2195,16 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             aria-invalid={promptHasError}
                           />
                           {promptHasError ? (
-                            <p className="mt-1 text-xs text-destructive">
-                              Question prompt is required.
-                            </p>
+                            <p className="mt-1 text-xs text-destructive">Question prompt is required.</p>
                           ) : null}
                           <div className="mt-2 flex items-center gap-2">
-                            <Checkbox
+                            <Switch
                               id={`${question.key}-required`}
                               checked={question.isRequired}
-                              onChange={(event) =>
+                              onCheckedChange={(checked) =>
                                 updateQuestion(
                                   questions.findIndex((item) => item.key === question.key),
-                                  { isRequired: event.target.checked },
+                                  { isRequired: checked },
                                 )
                               }
                             />
@@ -2071,11 +2216,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       )
                     })}
                   </div>
-                </div>
+                </section>
               </section>
             )}
 
-            {stepIndex === 3 && (
+            {stepIndex === reviewStepIndex && (
               <section className="space-y-6 text-sm">
                 {activationBlockers.length > 0 ? (
                   <div
@@ -2259,11 +2404,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   disabled={
                     stepIndex === 0
                       ? !canProceedFromFirstStep || isPreviewing || isImporting
-                      : stepIndex === 1
+                      : stepIndex === criteriaStepIndex
                         ? !canProceedFromCriteria
-                        : stepIndex === 2
+                        : stepIndex === likertStepIndex
                           ? !canProceedFromQuestions
-                          : false
+                          : openEndedStepIndex != null && stepIndex === openEndedStepIndex
+                            ? !canProceedFromOpenEnded
+                            : false
                   }
                 >
                   Next

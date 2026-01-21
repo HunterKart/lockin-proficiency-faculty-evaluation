@@ -47,6 +47,7 @@ async function advanceImportWizardToReview(user: ReturnType<(typeof userEvent)['
     }
   }
   await user.click(screen.getByRole('button', { name: /^next$/i }))
+  await user.click(screen.getByRole('button', { name: /^next$/i }))
 }
 
 function createValidationAxiosError(message: string) {
@@ -338,6 +339,8 @@ describe('TemplateWizard import mode', () => {
     const questionsNext = screen.getByRole('button', { name: /^next$/i })
     await waitFor(() => expect(questionsNext).toBeEnabled())
     await user.click(questionsNext)
+
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
 
     const submitButton = screen.getByRole('button', { name: /import template/i })
     expect(submitButton).toBeDisabled()
@@ -874,6 +877,7 @@ describe('TemplateWizard import mode', () => {
 
     await user.click(screen.getByRole('button', { name: /confirm changes/i }))
 
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
