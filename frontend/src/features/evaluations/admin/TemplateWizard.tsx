@@ -9,7 +9,8 @@ import {
   useRef,
   useState,
 } from 'react'
-import { ChevronDown, FileText, HelpCircle, Info, Loader2, Lock, X } from 'lucide-react'
+
+import { CheckCircle2, ChevronDown, FileText, HelpCircle, Info, Loader2, Lock, X } from 'lucide-react'
 
 import type {
   IntendedEvaluator,
@@ -1308,12 +1309,16 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               <h2 className="text-2xl font-semibold">
                 {mode === 'import' && stepIndex === 0
                   ? 'Upload Template'
+                  : mode === 'import' && stepIndex === 1
+                    ? 'Modify Criteria'
                   : mode === 'create'
                     ? 'Create evaluation template'
                     : mode === 'import'
                       ? 'Import Evaluation Template'
                       : 'Edit template'}
-                {mode === 'import' && stepIndex === 0 ? null : <> — {currentStep}</>}
+                {mode === 'import' && (stepIndex === 0 || stepIndex === 1) ? null : (
+                  <> — {currentStep}</>
+                )}
               </h2>
               <p className="text-sm text-muted-foreground">
                 {isImportMode
@@ -1753,7 +1758,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     onClick={addCriterion}
                     disabled={criteriaCount >= MAX_CRITERIA}
                   >
-                    Add criterion
+                    Add Criterion
                   </Button>
                 </div>
                 {criteriaCount >= MAX_CRITERIA ? (
@@ -1761,76 +1766,106 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     Maximum of {MAX_CRITERIA} criteria reached.
                   </p>
                 ) : null}
-                {criteria.map((criterion, index) => (
-                  <div key={criterion.key} className="rounded-lg border p-4">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex-1">
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          <div>
-                            <Label htmlFor={`${criterion.key}-title`}>Criterion {index + 1}</Label>
-                            <Input
-                              id={`${criterion.key}-title`}
-                              value={criterion.title}
-                              onChange={(event) =>
-                                updateCriterion(index, { title: event.target.value })
-                              }
-                              className="mt-2"
-                            />
+                <div className="divide-y rounded-lg bg-muted/5">
+                  {criteria.map((criterion, index) => (
+                    <div key={criterion.key} className="py-6">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex-1 space-y-4">
+                          <div className="grid gap-4 md:grid-cols-[1fr_180px]">
+                            <div>
+                              <Label htmlFor={`${criterion.key}-title`}>Criterion {index + 1}</Label>
+                              <Input
+                                id={`${criterion.key}-title`}
+                                value={criterion.title}
+                                onChange={(event) =>
+                                  updateCriterion(index, { title: event.target.value })
+                                }
+                                className="mt-2"
+                              />
+                            </div>
+                            <div>
+                              <Label htmlFor={`${criterion.key}-weight`}>Weight %</Label>
+                              <Input
+                                id={`${criterion.key}-weight`}
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={criterion.weight}
+                                onChange={(event) =>
+                                  updateCriterion(index, { weight: Number(event.target.value) })
+                                }
+                                className="mt-2"
+                              />
+                            </div>
                           </div>
+
                           <div>
-                            <Label htmlFor={`${criterion.key}-weight`}>Weight %</Label>
-                            <Input
-                              id={`${criterion.key}-weight`}
-                              type="number"
-                              min={0}
-                              max={100}
-                              value={criterion.weight}
+                            <Label htmlFor={`${criterion.key}-description`}>Description</Label>
+                            <Textarea
+                              id={`${criterion.key}-description`}
+                              value={criterion.description}
                               onChange={(event) =>
-                                updateCriterion(index, { weight: Number(event.target.value) })
+                                updateCriterion(index, { description: event.target.value })
                               }
                               className="mt-2"
+                              placeholder="Add context or examples evaluators should consider"
                             />
                           </div>
                         </div>
-                        <div className="mt-4">
-                          <Label htmlFor={`${criterion.key}-description`}>Description</Label>
-                          <Textarea
-                            id={`${criterion.key}-description`}
-                            value={criterion.description}
-                            onChange={(event) =>
-                              updateCriterion(index, { description: event.target.value })
-                            }
-                            className="mt-2"
-                            placeholder="Add context or examples evaluators should consider"
-                          />
-                        </div>
+
+                        {criteriaCount > MIN_CRITERIA ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={() => promptCriterionRemoval(criterion.key)}
+                          >
+                            Remove
+                          </Button>
+                        ) : null}
                       </div>
-                      {criteriaCount > MIN_CRITERIA ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => promptCriterionRemoval(criterion.key)}
-                        >
-                          Remove
-                        </Button>
-                      ) : null}
                     </div>
+                  ))}
+                </div>
+
+                <div className="space-y-3 border-t pt-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      {weightTotalValid && combinedCriteriaErrors.length === 0 ? (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
+                      ) : (
+                        <Info className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      )}
+                      <span className="text-sm font-medium text-foreground">Total weight</span>
+                    </div>
+                    <span
+                      className={cn(
+                        'text-sm font-semibold',
+                        weightTotalValid && combinedCriteriaErrors.length === 0
+                          ? 'text-emerald-700'
+                          : 'text-foreground',
+                      )}
+                    >
+                      {totalWeight.toFixed(2)}%
+                    </span>
                   </div>
-                ))}
-                <div className="rounded-lg border border-dashed p-4 text-sm">
-                  <div className="flex items-center justify-between font-medium">
-                    <span>Total weight</span>
-                    <span>{totalWeight.toFixed(2)}%</span>
-                  </div>
+                  <Progress
+                    value={Math.min(100, Math.max(0, totalWeight))}
+                    className={cn(
+                      weightTotalValid && combinedCriteriaErrors.length === 0
+                        ? 'bg-emerald-100 [&_[data-slot=progress-indicator]]:bg-emerald-600'
+                        : 'bg-muted',
+                    )}
+                  />
                   {combinedCriteriaErrors.length > 0 ? (
-                    <ul className="mt-2 list-disc space-y-1 pl-5 text-destructive">
+                    <ul className="list-disc space-y-1 pl-5 text-sm text-destructive">
                       {combinedCriteriaErrors.map((error) => (
                         <li key={error}>{error}</li>
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-2 text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Looks good. You can proceed once weights total 100%.
                     </p>
                   )}
