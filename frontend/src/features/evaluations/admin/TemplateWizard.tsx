@@ -1326,21 +1326,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   : 'Complete each section and use Preview to confirm before saving.'}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {isSaveDraftVisible ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!canSaveDraft || isSubmitting || isImporting || isSavingDraftToExit}
-                  onClick={() => handleSubmit('save_draft')}
-                >
-                  Save as draft
-                </Button>
-              ) : null}
-              <Button variant="ghost" type="button" onClick={handleAttemptExit}>
-                Cancel
-              </Button>
-            </div>
           </div>
 
           {formError ? (
@@ -2246,6 +2231,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               ) : null}
             </div>
             <div className="flex flex-wrap gap-2">
+              {stepIndex === 0 ? (
+                <Button variant="outline" type="button" onClick={handleAttemptExit}>
+                  Cancel
+                </Button>
+              ) : null}
               {stepIndex < steps.length - 1 ? (
                 <Button
                   onClick={goToNextStep}
