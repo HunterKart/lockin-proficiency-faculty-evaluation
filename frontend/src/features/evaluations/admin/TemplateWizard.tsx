@@ -69,6 +69,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { EvaluationLikertQuestion, EvaluationOpenQuestion } from '@/features/evaluations/components'
+import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import { logger } from '@/lib/logger'
 import { cn } from '@/lib/utils'
@@ -1196,6 +1197,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       ? canProceedFromLikert
       : canProceedFromLikert && canProceedFromOpenEnded
     const openEndedLimitReached = openEndedQuestions.length >= MAX_OPEN_ENDED
+    const likertScaleOptions = getLikertScaleOptions(likertScale)
 
     function buildPayload(intent: WizardIntent): TemplateUpsertPayload {
       const criteriaPayload = criteria.map((criterion, index) => ({
@@ -2136,9 +2138,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 <section className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Open-ended questions
-                      </p>
+                      <h3 className="text-base font-semibold">Open-ended questions</h3>
                       <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
                     </div>
                     <Button
@@ -2238,89 +2238,156 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     </ul>
                   </div>
                 ) : null}
-                <div className="rounded-lg border p-4">
-                  <h4 className="text-base font-semibold">Template summary</h4>
-                  <dl className="mt-4 grid gap-2 sm:grid-cols-2">
-                    <div>
-                      <dt className="text-xs uppercase text-muted-foreground">Name</dt>
-                      <dd>{name || 'Untitled template'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs uppercase text-muted-foreground">
-                        Intended evaluator
-                      </dt>
-                      <dd className="capitalize">{intendedEvaluator.replace('_', ' ')}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs uppercase text-muted-foreground">Likert scale</dt>
-                      <dd>{likertScale.replace('_', '-')}</dd>
-                    </div>
-                  </dl>
-                </div>
-                <div className="space-y-4">
+                <section className="space-y-3">
+                  <h3 className="text-base font-semibold">Template summary</h3>
+                  <div className="rounded-lg bg-muted/20 p-4">
+                    <dl className="grid gap-4 sm:grid-cols-3">
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Template name
+                        </dt>
+                        <dd className="mt-1 text-sm text-foreground">
+                          {name || 'Untitled template'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Intended evaluator
+                        </dt>
+                        <dd className="mt-1 text-sm capitalize text-foreground">
+                          {intendedEvaluator.replace('_', ' ')}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Likert scale
+                        </dt>
+                        <dd className="mt-1 text-sm text-foreground">{likertScale.replace('_', '-')}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </section>
+
+                <div className="space-y-6">
                   {criteria.map((criterion) => {
                     const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
                     return (
-                      <div key={criterion.key} className="rounded-lg border p-4">
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                          <div>
-                            <h4 className="text-base font-semibold">
+                      <section key={criterion.key} className="space-y-4">
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="min-w-0">
+                            <h3 className="text-base font-semibold text-foreground">
                               {criterion.title || 'Untitled criterion'}
-                            </h4>
+                            </h3>
                             {criterion.description ? (
-                              <p className="text-xs text-muted-foreground">
+                              <p className="mt-1 text-xs text-muted-foreground">
                                 {criterion.description}
                               </p>
                             ) : null}
                           </div>
-                          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                            Weight: {criterion.weight}%
+                          <span className="shrink-0 text-sm font-semibold text-muted-foreground">
+                            {criterion.weight}%
                           </span>
                         </div>
-                        <div className="mt-4 space-y-4">
+
+                        <div className="divide-y rounded-lg bg-muted/10">
                           {criterionQuestions.length > 0 ? (
                             criterionQuestions.map((question) => (
-                              <EvaluationLikertQuestion
-                                key={question.key}
-                                prompt={question.prompt}
-                                required={question.isRequired}
-                                likertScale={likertScale}
-                                readOnly
-                              />
+                              <div key={question.key} className="p-4">
+                                <div className="flex items-start justify-between gap-4">
+                                  <p className="text-sm font-medium text-foreground">
+                                    {question.prompt?.trim() || 'Likert question'}
+                                  </p>
+                                  <span
+                                    className={cn(
+                                      'text-xs font-semibold uppercase tracking-wide',
+                                      question.isRequired ? 'text-foreground' : 'text-muted-foreground',
+                                    )}
+                                  >
+                                    {question.isRequired ? 'REQUIRED' : 'OPTIONAL'}
+                                  </span>
+                                </div>
+                                <div
+                                  role="radiogroup"
+                                  aria-label={question.prompt?.trim() || 'Likert question'}
+                                  aria-disabled="true"
+                                  className="mt-3 grid gap-2 sm:gap-3"
+                                  style={{
+                                    gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
+                                  }}
+                                >
+                                  {likertScaleOptions.map((option) => (
+                                    <div
+                                      key={option.value}
+                                      className="flex flex-col items-center rounded-md border border-border/40 bg-background/40 px-2 py-3 text-center text-xs"
+                                      role="radio"
+                                      aria-checked="false"
+                                    >
+                                      <span
+                                        className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-border text-sm font-semibold text-foreground"
+                                        aria-hidden="true"
+                                      >
+                                        {option.value}
+                                      </span>
+                                      <span className="mt-2 text-xs text-muted-foreground">
+                                        {option.label}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
                             ))
                           ) : (
-                            <p className="text-xs text-muted-foreground">
-                              No questions added for this criterion yet.
-                            </p>
+                            <div className="p-4">
+                              <p className="text-xs text-muted-foreground">
+                                No questions added for this criterion yet.
+                              </p>
+                            </div>
                           )}
                         </div>
-                      </div>
+                      </section>
                     )
                   })}
                 </div>
-                <div className="rounded-lg border p-4">
+
+                <section className="space-y-4 border-t pt-6">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-base font-semibold">Open-ended questions</h4>
+                    <h3 className="text-base font-semibold">Open-ended questions</h3>
                     <span className="text-xs text-muted-foreground">
                       {openEndedQuestions.length} of {MAX_OPEN_ENDED}
                     </span>
                   </div>
-                  <div className="mt-4 space-y-4">
+                  <div className="space-y-4">
                     {openEndedQuestions.length > 0 ? (
                       openEndedQuestions.map((question) => (
-                        <EvaluationOpenQuestion
-                          key={question.key}
-                          prompt={question.prompt}
-                          placeholder={question.placeholder}
-                          required={question.isRequired}
-                          readOnly
-                        />
+                        <div key={question.key} className="space-y-3">
+                          <div className="flex items-start justify-between gap-4">
+                            <p className="text-sm font-medium text-foreground">
+                              {question.prompt?.trim() || 'Open-ended question'}
+                            </p>
+                            <span
+                              className={cn(
+                                'text-xs font-semibold uppercase tracking-wide',
+                                question.isRequired ? 'text-foreground' : 'text-muted-foreground',
+                              )}
+                            >
+                              {question.isRequired ? 'REQUIRED' : 'OPTIONAL'}
+                            </span>
+                          </div>
+                          <Textarea
+                            value=""
+                            readOnly
+                            disabled
+                            aria-label={question.prompt?.trim() || 'Open-ended question'}
+                            placeholder={question.placeholder?.trim() || 'Enter response'}
+                            className="min-h-[120px]"
+                          />
+                        </div>
                       ))
                     ) : (
                       <p className="text-xs text-muted-foreground">No open-ended prompts yet.</p>
                     )}
                   </div>
-                </div>
+                </section>
                 {shouldShowReviewWarningBlock ? (
                   <div
                     role="group"
