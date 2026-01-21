@@ -87,7 +87,7 @@ build: ## Build/update Docker dev images
 	docker compose -f $(COMPOSE_DEV) build
 
 up: ## Start Docker dev stack (detached; assumes images are built)
-	docker compose -f $(COMPOSE_DEV) up -d
+	docker compose -f $(COMPOSE_DEV) up -d --no-build
 
 down: ## Stop Docker dev stack
 	docker compose -f $(COMPOSE_DEV) down
@@ -114,7 +114,7 @@ prod-build: ## Build/update Docker prod images
 	docker compose -f $(COMPOSE_PROD) build
 
 prod-up: ## Start production compose stack (detached; assumes images are built)
-	docker compose -f $(COMPOSE_PROD) up -d
+	docker compose -f $(COMPOSE_PROD) up -d --no-build
 
 prod-down: ## Stop production compose stack
 	docker compose -f $(COMPOSE_PROD) down
