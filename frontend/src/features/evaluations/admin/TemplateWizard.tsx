@@ -1311,12 +1311,14 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   ? 'Upload Template'
                   : mode === 'import' && stepIndex === 1
                     ? 'Modify Criteria'
+                  : mode === 'import' && stepIndex === 2
+                    ? 'Modify Likert Questions'
                   : mode === 'create'
                     ? 'Create evaluation template'
                     : mode === 'import'
                       ? 'Import Evaluation Template'
                       : 'Edit template'}
-                {mode === 'import' && (stepIndex === 0 || stepIndex === 1) ? null : (
+                {mode === 'import' && (stepIndex === 0 || stepIndex === 1 || stepIndex === 2) ? null : (
                   <> — {currentStep}</>
                 )}
               </h2>
@@ -1893,100 +1895,106 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     open-ended prompts.
                   </p>
                 )}
-                {criteria.map((criterion) => {
-                  const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
-                  const likertLimitReached = criterionQuestions.length >= MAX_LIKERT_QUESTIONS
-                  return (
-                    <div key={criterion.key} className="rounded-lg border p-4">
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <h4 className="text-sm font-medium">{criterion.title}</h4>
-                          <p className="text-xs text-muted-foreground">
-                            Provide at least {MIN_LIKERT_QUESTIONS} rating questions for this
-                            criterion.
-                          </p>
-                        </div>
-                        <div className="flex flex-col items-end">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            type="button"
-                            onClick={() => addLikertQuestion(criterion.key)}
-                            disabled={likertLimitReached}
-                          >
-                            Add question
-                          </Button>
-                          {likertLimitReached ? (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              Maximum of {MAX_LIKERT_QUESTIONS} questions reached.
+                <div className="divide-y rounded-lg bg-muted/5">
+                  {criteria.map((criterion) => {
+                    const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
+                    const likertLimitReached = criterionQuestions.length >= MAX_LIKERT_QUESTIONS
+                    return (
+                      <div key={criterion.key} className="py-6">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div>
+                            <h4 className="text-sm font-semibold">{criterion.title}</h4>
+                            <p className="text-xs text-muted-foreground">
+                              Provide at least {MIN_LIKERT_QUESTIONS} rating questions for this
+                              criterion.
                             </p>
-                          ) : null}
+                          </div>
+                          <div className="flex flex-col items-start gap-1 sm:items-end">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              type="button"
+                              onClick={() => addLikertQuestion(criterion.key)}
+                              disabled={likertLimitReached}
+                            >
+                              Add Questions
+                            </Button>
+                            {likertLimitReached ? (
+                              <p className="text-xs text-muted-foreground">
+                                Maximum of {MAX_LIKERT_QUESTIONS} questions reached.
+                              </p>
+                            ) : null}
+                          </div>
                         </div>
-                      </div>
-                      <div className="mt-4 space-y-3">
-                        {criterionQuestions.map((question, index) => {
-                          const promptHasError =
-                            showPromptErrors && questionPromptErrors.has(question.key)
-                          return (
-                            <div key={question.key} className="rounded-md border p-3">
-                              <Label htmlFor={`${question.key}-prompt`} className="text-xs">
-                                Likert question {index + 1}
-                              </Label>
-                              <Textarea
-                                id={`${question.key}-prompt`}
-                                value={question.prompt}
-                                onChange={(event) =>
-                                  updateQuestion(
-                                    questions.findIndex((item) => item.key === question.key),
-                                    { prompt: event.target.value },
-                                  )
-                                }
-                                className="mt-2"
-                                placeholder="Describe the behaviour you want evaluators to rate"
-                                aria-invalid={promptHasError}
-                              />
-                              {promptHasError ? (
-                                <p className="mt-1 text-xs text-destructive">
-                                  Question prompt is required.
-                                </p>
-                              ) : null}
-                              <div className="mt-2 flex items-center gap-2">
-                                <Switch
-                                  id={`${question.key}-required`}
-                                  checked={question.isRequired}
-                                  onCheckedChange={(checked) =>
+
+                        <div className="mt-4 divide-y">
+                          {criterionQuestions.map((question, index) => {
+                            const promptHasError =
+                              showPromptErrors && questionPromptErrors.has(question.key)
+                            return (
+                              <div key={question.key} className="py-4">
+                                <div className="flex items-start justify-between gap-3">
+                                  <Label htmlFor={`${question.key}-prompt`} className="text-xs">
+                                    Likert question {index + 1}
+                                  </Label>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                                    onClick={() => removeQuestion(question.key)}
+                                    aria-label="Remove question"
+                                  >
+                                    <Trash2 className="h-4 w-4" aria-hidden />
+                                    <span className="sr-only">Remove question</span>
+                                  </Button>
+                                </div>
+                                <Textarea
+                                  id={`${question.key}-prompt`}
+                                  value={question.prompt}
+                                  onChange={(event) =>
                                     updateQuestion(
                                       questions.findIndex((item) => item.key === question.key),
-                                      { isRequired: checked },
+                                      { prompt: event.target.value },
                                     )
                                   }
+                                  className="mt-2"
+                                  placeholder="Describe the behaviour you want evaluators to rate"
+                                  aria-invalid={promptHasError}
                                 />
-                                <Label htmlFor={`${question.key}-required`} className="text-xs">
-                                  Required
-                                </Label>
+                                {promptHasError ? (
+                                  <p className="mt-1 text-xs text-destructive">
+                                    Question prompt is required.
+                                  </p>
+                                ) : null}
+                                <div className="mt-2 flex items-center gap-2">
+                                  <Switch
+                                    id={`${question.key}-required`}
+                                    checked={question.isRequired}
+                                    onCheckedChange={(checked) =>
+                                      updateQuestion(
+                                        questions.findIndex((item) => item.key === question.key),
+                                        { isRequired: checked },
+                                      )
+                                    }
+                                  />
+                                  <Label htmlFor={`${question.key}-required`} className="text-xs">
+                                    Required
+                                  </Label>
+                                </div>
                               </div>
-                              {criterionQuestions.length > 0 && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="mt-2 text-xs text-destructive"
-                                  onClick={() => removeQuestion(question.key)}
-                                >
-                                  Remove question
-                                </Button>
-                              )}
-                            </div>
-                          )
-                        })}
+                            )
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
-                <div className="rounded-lg border p-4">
-                  <div className="flex items-center justify-between">
+                    )
+                  })}
+                </div>
+
+                <div className="space-y-3 border-t pt-4">
+                  <div className="flex items-center justify-between gap-3">
                     <div>
-                      <h4 className="text-sm font-medium">Open-ended questions</h4>
+                      <h4 className="text-sm font-semibold">Open-ended questions</h4>
                       <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
                     </div>
                     <Button
@@ -2000,19 +2008,32 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     </Button>
                   </div>
                   {openEndedLimitReached ? (
-                    <p className="mt-2 text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
                     </p>
                   ) : null}
-                  <div className="mt-4 space-y-3">
+                  <div className="divide-y rounded-lg bg-muted/5">
                     {openEndedQuestions.map((question, index) => {
                       const promptHasError =
                         showPromptErrors && questionPromptErrors.has(question.key)
                       return (
-                        <div key={question.key} className="rounded-md border p-3">
-                          <Label htmlFor={`${question.key}-prompt`} className="text-xs">
-                            Open question {index + 1}
-                          </Label>
+                        <div key={question.key} className="py-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <Label htmlFor={`${question.key}-prompt`} className="text-xs">
+                              Open question {index + 1}
+                            </Label>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                              onClick={() => removeQuestion(question.key)}
+                              aria-label="Remove question"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden />
+                              <span className="sr-only">Remove question</span>
+                            </Button>
+                          </div>
                           <Textarea
                             id={`${question.key}-prompt`}
                             value={question.prompt}
@@ -2046,15 +2067,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               Required
                             </Label>
                           </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="mt-2 text-xs text-destructive"
-                            onClick={() => removeQuestion(question.key)}
-                          >
-                            Remove question
-                          </Button>
                         </div>
                       )
                     })}

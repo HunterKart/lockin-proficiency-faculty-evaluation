@@ -35,7 +35,7 @@ async function advanceImportWizardToReview(user: ReturnType<(typeof userEvent)['
   await user.click(screen.getByRole('button', { name: /confirm changes/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
-  const addButtons = screen.getAllByRole('button', { name: /^add question$/i })
+  const addButtons = screen.getAllByRole('button', { name: /^add questions$/i })
   const primaryAddButton = addButtons[0]
   await user.click(primaryAddButton)
   await user.click(primaryAddButton)
@@ -324,7 +324,7 @@ describe('TemplateWizard import mode', () => {
 
     await user.click(screen.getByRole('button', { name: /^next$/i }))
 
-    const addQuestionButtons = screen.getAllByRole('button', { name: /^add question$/i })
+    const addQuestionButtons = screen.getAllByRole('button', { name: /^add questions$/i })
     await user.click(addQuestionButtons[0])
     await user.click(addQuestionButtons[0])
 
@@ -1209,7 +1209,7 @@ describe('TemplateWizard question step validation', () => {
     const nextButton = screen.getByRole('button', { name: /^next$/i })
     expect(nextButton).toBeDisabled()
 
-    const addButtons = screen.getAllByRole('button', { name: /^add question$/i })
+    const addButtons = screen.getAllByRole('button', { name: /^add questions$/i })
     await user.click(addButtons[0])
     const likertPrompts = screen.getAllByLabelText(/Likert question/i)
     for (const field of likertPrompts) {
