@@ -2239,9 +2239,14 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   </div>
                 ) : null}
                 <section className="space-y-3">
-                  <h3 className="text-base font-semibold">Template summary</h3>
-                  <div className="rounded-lg bg-muted/20 p-4">
-                    <dl className="grid gap-4 sm:grid-cols-3">
+                  <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20">
+                    <div className="flex items-center gap-2 border-b border-border/50 bg-muted/30 px-4 py-2">
+                      <Info className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Template summary
+                      </h3>
+                    </div>
+                    <dl className="grid gap-4 px-4 py-4 sm:grid-cols-3">
                       <div>
                         <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Template name
@@ -2269,75 +2274,64 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 </section>
 
                 <div className="space-y-6">
-                  {criteria.map((criterion) => {
+                  {criteria.map((criterion, criterionIndex) => {
                     const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
+                    const criterionTitle = criterion.title || 'Untitled criterion'
+                    const headerLabel = `${criterionIndex + 1}. ${criterionTitle} (${criterion.weight}%)`
+
                     return (
-                      <section key={criterion.key} className="space-y-4">
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="min-w-0">
-                            <h3 className="text-base font-semibold text-foreground">
-                              {criterion.title || 'Untitled criterion'}
-                            </h3>
-                            {criterion.description ? (
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                {criterion.description}
-                              </p>
-                            ) : null}
-                          </div>
-                          <span className="shrink-0 text-sm font-semibold text-muted-foreground">
-                            {criterion.weight}%
-                          </span>
+                      <section
+                        key={criterion.key}
+                        className="overflow-hidden rounded-xl border border-border/60 bg-background"
+                        aria-label={criterionTitle}
+                      >
+                        <div className="border-b border-border/50 bg-muted/10 px-4 py-3">
+                          <h3 className="text-sm font-semibold text-foreground">{headerLabel}</h3>
+                          {criterion.description ? (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {criterion.description}
+                            </p>
+                          ) : null}
                         </div>
 
-                        <div className="divide-y rounded-lg bg-muted/10">
+                        <div className="divide-y">
                           {criterionQuestions.length > 0 ? (
-                            criterionQuestions.map((question) => (
-                              <div key={question.key} className="p-4">
-                                <div className="flex items-start justify-between gap-4">
-                                  <p className="text-sm font-medium text-foreground">
-                                    {question.prompt?.trim() || 'Likert question'}
-                                  </p>
-                                  <span
-                                    className={cn(
-                                      'text-xs font-semibold uppercase tracking-wide',
-                                      question.isRequired ? 'text-foreground' : 'text-muted-foreground',
-                                    )}
+                            criterionQuestions.map((question) => {
+                              const prompt = question.prompt?.trim() || 'Likert question'
+                              return (
+                                <div key={question.key} className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center">
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-sm text-foreground">
+                                      {prompt}
+                                      {question.isRequired ? (
+                                        <span className="text-destructive">*</span>
+                                      ) : null}
+                                    </p>
+                                  </div>
+
+                                  <div
+                                    className="grid gap-4"
+                                    style={{
+                                      gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
+                                    }}
+                                    aria-hidden="true"
                                   >
-                                    {question.isRequired ? 'REQUIRED' : 'OPTIONAL'}
-                                  </span>
+                                    {likertScaleOptions.map((option) => (
+                                      <div key={option.value} className="flex min-w-[64px] flex-col items-center text-center">
+                                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
+                                          {option.value}
+                                        </div>
+                                        <p className="mt-1 text-[10px] leading-tight text-muted-foreground">
+                                          {option.label}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
                                 </div>
-                                <div
-                                  role="radiogroup"
-                                  aria-label={question.prompt?.trim() || 'Likert question'}
-                                  aria-disabled="true"
-                                  className="mt-3 grid gap-2 sm:gap-3"
-                                  style={{
-                                    gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
-                                  }}
-                                >
-                                  {likertScaleOptions.map((option) => (
-                                    <div
-                                      key={option.value}
-                                      className="flex flex-col items-center rounded-md border border-border/40 bg-background/40 px-2 py-3 text-center text-xs"
-                                      role="radio"
-                                      aria-checked="false"
-                                    >
-                                      <span
-                                        className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-border text-sm font-semibold text-foreground"
-                                        aria-hidden="true"
-                                      >
-                                        {option.value}
-                                      </span>
-                                      <span className="mt-2 text-xs text-muted-foreground">
-                                        {option.label}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            ))
+                              )
+                            })
                           ) : (
-                            <div className="p-4">
+                            <div className="px-4 py-4">
                               <p className="text-xs text-muted-foreground">
                                 No questions added for this criterion yet.
                               </p>
@@ -2349,9 +2343,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   })}
                 </div>
 
-                <section className="space-y-4 border-t pt-6">
+                <section className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-base font-semibold">Open-ended questions</h3>
+                    <h3 className="text-sm font-semibold text-foreground">Open-ended questions</h3>
                     <span className="text-xs text-muted-foreground">
                       {openEndedQuestions.length} of {MAX_OPEN_ENDED}
                     </span>
@@ -2360,19 +2354,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     {openEndedQuestions.length > 0 ? (
                       openEndedQuestions.map((question) => (
                         <div key={question.key} className="space-y-3">
-                          <div className="flex items-start justify-between gap-4">
-                            <p className="text-sm font-medium text-foreground">
-                              {question.prompt?.trim() || 'Open-ended question'}
-                            </p>
-                            <span
-                              className={cn(
-                                'text-xs font-semibold uppercase tracking-wide',
-                                question.isRequired ? 'text-foreground' : 'text-muted-foreground',
-                              )}
-                            >
-                              {question.isRequired ? 'REQUIRED' : 'OPTIONAL'}
-                            </span>
-                          </div>
+                          <p className="text-sm text-foreground">
+                            {question.prompt?.trim() || 'Open-ended question'}
+                            {question.isRequired ? <span className="text-destructive">*</span> : null}
+                          </p>
                           <Textarea
                             value=""
                             readOnly

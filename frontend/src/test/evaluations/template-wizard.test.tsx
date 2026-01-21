@@ -1337,18 +1337,38 @@ describe('TemplateWizard preview rendering', () => {
     const { user } = renderWizard()
     await navigateToPreviewStep(user, { likertScale: scale as '4_point' | '5_point' | '7_point' })
 
-    const groups = screen.getAllByRole('radiogroup')
-    expect(groups.length).toBeGreaterThan(0)
-    const firstGroup = groups[0]
-    const radios = within(firstGroup).getAllByRole('radio')
-    expect(radios).toHaveLength(expected)
+    const firstCriterion = screen.getByRole('region', { name: /Instruction Clarity/i })
+    const prompt = within(firstCriterion).getByText(/Instruction Clarity question 1/i)
+    const row = prompt.parentElement?.parentElement as HTMLElement
+    expect(row).toBeTruthy()
+
+    const scaleLabelsByExpected = {
+      4: ['Strongly disagree', 'Disagree', 'Agree', 'Strongly agree'],
+      5: ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'],
+      7: [
+        'Strongly disagree',
+        'Disagree',
+        'Somewhat disagree',
+        'Neutral',
+        'Somewhat agree',
+        'Agree',
+        'Strongly agree',
+      ],
+    } as const
+
+    const expectedLabels = scaleLabelsByExpected[expected as 4 | 5 | 7]
+    expectedLabels.forEach((label, index) => {
+      expect(within(row).getByText(label)).toBeInTheDocument()
+      expect(within(row).getByText(String(index + 1))).toBeInTheDocument()
+    })
   })
 
   it('displays required indicators in the preview cards', async () => {
     const { user } = renderWizard()
     await navigateToPreviewStep(user)
 
-    expect(screen.getAllByText(/required/i).length).toBeGreaterThan(0)
+    const requiredPrompt = screen.getByText(/Instruction Clarity question 1/i)
+    expect(within(requiredPrompt).getByText('*')).toBeInTheDocument()
     expect(screen.getByText(/open-ended questions/i)).toBeInTheDocument()
   })
 })
