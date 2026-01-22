@@ -1449,7 +1449,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       ) : null}
                     </div>
                     {isStep1Analyzing ? (
-                      <div className="mt-4 mx-auto w-full max-w-sm space-y-2">
+                      <div className="mt-10 mx-auto w-full max-w-sm space-y-2">
                         <div className="flex items-center justify-between text-xs text-muted-foreground">
                           <span>Analyzing…</span>
                           <span>{analysisProgress}%</span>
@@ -1457,7 +1457,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <Progress value={analysisProgress} />
                       </div>
                     ) : null}
-                    <div className="mt-4 flex flex-col items-center gap-2 text-center">
+                    <div className="mt-10 flex flex-col items-center gap-2 text-center">
                       <Button
                         type="button"
                         onClick={handleGeneratePreview}
@@ -1493,7 +1493,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     </div>
 
                     <Popover open={startingPointOpen} onOpenChange={setStartingPointOpen}>
-                      <div className="flex justify-center">
+                      <div className="mt-3 flex justify-center">
                         <PopoverTrigger asChild>
                           <button
                             type="button"
