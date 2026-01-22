@@ -17,7 +17,6 @@ import {
   HelpCircle,
   Info,
   Loader2,
-  Lock,
   Plus,
   Trash2,
   X,
@@ -968,7 +967,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setQuestions((prev) => prev.filter((question) => question.key !== questionKey))
     }
 
-    const isStep1Locked = isImportMode && (step1Status === 'fileSelected' || step1Status === 'analyzing')
     const isStep1Analyzing = isImportMode && step1Status === 'analyzing'
     const isStep1Editable = isImportMode && (step1Status === 'analyzed' || step1Status === 'confirmed')
     const isStep1Confirmed = isImportMode && step1Status === 'confirmed'
@@ -1595,68 +1593,18 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           </div>
                         </div>
                       </PopoverContent>
-                    </Popover>
+                  </Popover>
 
-                    {importFile && step1Status !== 'idle' ? (
+                    {isStep1Editable ? (
                       <div className="rounded-lg bg-muted/10 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <h3 className="text-xl font-bold">
-                            {isStep1Editable ? 'Verify & Adjust' : 'Verification Area'}
-                          </h3>
+                          <h3 className="text-xl font-bold">Verify & Adjust</h3>
                           {step1Status === 'confirmed' ? (
                             <span className="text-xs font-medium text-emerald-700">Saved Changes</span>
                           ) : step1Status === 'analyzed' ? (
                             <span className="text-xs font-medium text-emerald-700">Analysis complete</span>
                           ) : null}
                         </div>
-
-                        {isStep1Locked ? (
-                          <div className="mt-4 space-y-4">
-                            <div className="flex items-start gap-3 rounded-md bg-muted/20 p-3">
-                              <Lock className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
-                              <div className="space-y-1">
-                                <p className="text-sm font-medium text-foreground">Waiting for analysis</p>
-                                <p className="text-xs text-muted-foreground">
-                                  Run analysis to populate and unlock these fields.
-                                </p>
-                              </div>
-                            </div>
-                            <div className="grid gap-4 sm:grid-cols-2">
-                              <div className="sm:col-span-2">
-                                <Label htmlFor="verify-template-name">Template Name</Label>
-                                <Input
-                                  id="verify-template-name"
-                                  value=""
-                                  placeholder={isStep1Analyzing ? 'Analyzing…' : 'Waiting for analysis'}
-                                  disabled
-                                  className="mt-2"
-                                />
-                              </div>
-                              <div>
-                                <Label htmlFor="verify-intended-evaluator">Intended Evaluator</Label>
-                                <select
-                                  id="verify-intended-evaluator"
-                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm opacity-70"
-                                  disabled
-                                  value=""
-                                >
-                                  <option value="">Waiting for analysis</option>
-                                </select>
-                              </div>
-                              <div>
-                                <Label htmlFor="verify-likert-scale">Likert Scale</Label>
-                                <select
-                                  id="verify-likert-scale"
-                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm opacity-70"
-                                  disabled
-                                  value=""
-                                >
-                                  <option value="">Waiting for analysis</option>
-                                </select>
-                              </div>
-                            </div>
-                          </div>
-                        ) : null}
 
                         {isStep1Editable ? (
                           <div className="mt-4 space-y-4">
