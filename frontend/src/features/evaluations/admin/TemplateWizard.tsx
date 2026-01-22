@@ -1767,9 +1767,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     Maximum of {MAX_CRITERIA} criteria reached.
                   </p>
                 ) : null}
-                <div className="divide-y rounded-lg bg-muted/5">
+                <div className="space-y-4">
                   {criteria.map((criterion, index) => (
-                    <div key={criterion.key} className="py-6">
+                    <div
+                      key={criterion.key}
+                      className="rounded-lg border border-border/70 bg-muted/20 p-4"
+                    >
                       <div className="flex items-start justify-between gap-4">
                         <div className="flex-1 space-y-4">
                           <div className="grid gap-4 md:grid-cols-[1fr_180px]">
@@ -1894,16 +1897,19 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     open-ended prompts.
                   </p>
                 )}
-                <div className="divide-y rounded-lg bg-muted/5">
+                <div className="space-y-4">
                   {criteria.map((criterion) => {
                     const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
                     const likertLimitReached = criterionQuestions.length >= MAX_LIKERT_QUESTIONS
                     return (
-                      <div key={criterion.key} className="py-6">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div
+                        key={criterion.key}
+                        className="rounded-lg border border-border/70 bg-muted/20 p-3"
+                      >
+                        <div className="flex flex-col gap-2 border-b border-border/60 pb-2 sm:flex-row sm:items-start sm:justify-between">
                           <div>
-                            <h4 className="text-sm font-semibold">{criterion.title}</h4>
-                            <p className="text-xs text-muted-foreground">
+                            <h4 className="text-xl font-bold leading-tight">{criterion.title}</h4>
+                            <p className="text-xs leading-snug text-muted-foreground">
                               Provide at least {MIN_LIKERT_QUESTIONS} rating questions for this
                               criterion.
                             </p>
@@ -1927,12 +1933,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           </div>
                         </div>
 
-                        <div className="mt-4 divide-y">
+                        <div className="mt-3 divide-y">
                           {criterionQuestions.map((question, index) => {
                             const promptHasError =
                               showPromptErrors && likertPromptErrors.has(question.key)
                             return (
-                              <div key={question.key} className="py-4">
+                              <div key={question.key} className="py-3">
                                 <div className="flex items-start justify-between gap-3">
                                   <Label htmlFor={`${question.key}-prompt`} className="text-xs">
                                     Likert question {index + 1}
@@ -1967,7 +1973,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                     Question prompt is required.
                                   </p>
                                 ) : null}
-                                <div className="mt-2 flex items-center gap-2">
+                                <div className="mt-1 flex items-center gap-2">
                                   <Switch
                                     id={`${question.key}-required`}
                                     checked={question.isRequired}
@@ -1993,33 +1999,39 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
                 {!isImportMode ? (
                   <div className="space-y-3 border-t pt-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <h4 className="text-sm font-semibold">Open-ended questions</h4>
-                        <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
+                    <div className="overflow-hidden rounded-lg border border-border/70 bg-muted/20">
+                      <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/30 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <h4 className="text-sm font-semibold">Open-ended questions</h4>
+                          <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={addOpenEndedQuestion}
+                          disabled={openEndedLimitReached}
+                        >
+                          <Plus className="mr-2 h-4 w-4" aria-hidden />
+                          Add Questions
+                        </Button>
                       </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={addOpenEndedQuestion}
-                        disabled={openEndedLimitReached}
-                      >
-                        <Plus className="mr-2 h-4 w-4" aria-hidden />
-                        Add Questions
-                      </Button>
-                    </div>
-                    {openEndedLimitReached ? (
-                      <p className="text-xs text-muted-foreground">
-                        Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
-                      </p>
-                    ) : null}
-                    <div className="divide-y rounded-lg bg-muted/5">
+                      {openEndedLimitReached ? (
+                        <p className="border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
+                          Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
+                        </p>
+                      ) : null}
                       {openEndedQuestions.map((question, index) => {
                         const promptHasError =
                           showPromptErrors && openEndedPromptErrors.has(question.key)
                         return (
-                          <div key={question.key} className="py-4">
+                          <div
+                            key={question.key}
+                            className={cn(
+                              'p-4',
+                              index === 0 ? '' : 'border-t border-border/60',
+                            )}
+                          >
                             <div className="flex items-start justify-between gap-3">
                               <Label htmlFor={`${question.key}-prompt`} className="text-xs">
                                 Open question {index + 1}
@@ -2096,35 +2108,41 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 )}
 
                 <section className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-semibold">Open-ended questions</h3>
-                      <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
+                  <div className="overflow-hidden rounded-lg border border-border/70 bg-muted/20">
+                    <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/30 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div>
+                        <h3 className="text-base font-semibold">Open-ended questions</h3>
+                        <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={addOpenEndedQuestion}
+                        disabled={openEndedLimitReached}
+                      >
+                        <Plus className="mr-2 h-4 w-4" aria-hidden />
+                        Add Questions
+                      </Button>
                     </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={addOpenEndedQuestion}
-                      disabled={openEndedLimitReached}
-                    >
-                      <Plus className="mr-2 h-4 w-4" aria-hidden />
-                      Add Questions
-                    </Button>
-                  </div>
 
-                  {openEndedLimitReached ? (
-                    <p className="text-xs text-muted-foreground">
-                      Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
-                    </p>
-                  ) : null}
+                    {openEndedLimitReached ? (
+                      <p className="border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
+                        Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
+                      </p>
+                    ) : null}
 
-                  <div className="divide-y rounded-lg bg-muted/5">
                     {openEndedQuestions.map((question, index) => {
                       const promptHasError =
                         showPromptErrors && openEndedPromptErrors.has(question.key)
                       return (
-                        <div key={question.key} className="py-4">
+                        <div
+                          key={question.key}
+                          className={cn(
+                            'p-4',
+                            index === 0 ? '' : 'border-t border-border/60',
+                          )}
+                        >
                           <div className="flex items-start justify-between gap-3">
                             <Label htmlFor={`${question.key}-prompt`} className="text-xs font-medium">
                               Open question {index + 1}
