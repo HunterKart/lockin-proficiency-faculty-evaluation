@@ -1651,9 +1651,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             </div>
 
                             <div className="flex flex-col items-center justify-center gap-3 text-center">
-                              <p className="text-xs text-muted-foreground">
-                                Confirm changes; proceed to review criteria and specific questions.
-                              </p>
                               <Button
                                 type="button"
                                 onClick={handleConfirmChanges}
