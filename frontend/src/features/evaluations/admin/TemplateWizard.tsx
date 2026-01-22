@@ -2468,7 +2468,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           <div
             className={cn(
               'mt-8 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center',
-              'sm:justify-between',
+              'sm:justify-end',
             )}
           >
             <div className="flex flex-wrap gap-2">
@@ -2481,8 +2481,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   Back
                 </Button>
               ) : null}
-            </div>
-            <div className="flex flex-wrap gap-2">
               {stepIndex < steps.length - 1 ? (
                 <Button
                   onClick={goToNextStep}
