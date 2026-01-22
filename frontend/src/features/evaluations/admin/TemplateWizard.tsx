@@ -38,12 +38,6 @@ import type {
 import { Dropzone } from '@/components/form/Dropzone'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -83,12 +77,6 @@ const MAX_OPEN_ENDED = 3
 const EXAMPLE_LIKERT_SCALE: LikertScale = '5_point'
 const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
 const OPEN_ENDED_WARNING_PATTERN = /(open[- ]ended|comments?|remarks?|suggestions?)/i
-const EXAMPLE_FORMATS: Array<{ value: TemplateExportFormat; label: string }> = [
-  { value: 'xlsx', label: 'Download XLSX sample' },
-  { value: 'csv', label: 'Download CSV sample' },
-  { value: 'docx', label: 'Download DOCX sample' },
-  { value: 'pdf', label: 'Download PDF sample' },
-]
 
 function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes)) return '—'
@@ -1461,7 +1449,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       ) : null}
                     </div>
                     {isStep1Analyzing ? (
-                      <div className="mx-auto w-full max-w-sm space-y-2">
+                      <div className="mt-4 mx-auto w-full max-w-sm space-y-2">
                         <div className="flex items-center justify-between text-xs text-muted-foreground">
                           <span>Analyzing…</span>
                           <span>{analysisProgress}%</span>
@@ -1469,7 +1457,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <Progress value={analysisProgress} />
                       </div>
                     ) : null}
-                    <div className="flex flex-col items-center gap-2 text-center">
+                    <div className="mt-4 flex flex-col items-center gap-2 text-center">
                       <Button
                         type="button"
                         onClick={handleGeneratePreview}
@@ -1525,54 +1513,86 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       <PopoverContent
                         align="center"
                         sideOffset={10}
-                        className="w-[min(560px,calc(100vw-2rem))] rounded-2xl p-5"
-                        aria-label="Get Started with a Template"
+                        className="w-[min(420px,calc(100vw-2rem))] rounded-2xl p-4"
+                        aria-label="Download Sample File"
                       >
-                        <div className="space-y-4">
+                        <div className="relative space-y-4">
+                          <button
+                            type="button"
+                            aria-label="Close"
+                            className="absolute right-0 top-0 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                            onClick={() => setStartingPointOpen(false)}
+                          >
+                            <X className="h-4 w-4" aria-hidden />
+                          </button>
                           <div className="space-y-1 text-center">
-                            <p className="text-base font-semibold text-foreground">
-                              Get Started with a Template
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              Choose an option below to ensure your evaluation data is parsed correctly by the
-                              system.
-                            </p>
+                            <p className="text-sm font-semibold text-foreground">Download Sample File</p>
                           </div>
-                          <div className="grid gap-3 sm:justify-items-center">
-                            <div className="w-full max-w-sm rounded-xl border border-border/70 bg-muted/10 p-4">
-                              <p className="text-sm font-semibold text-foreground">Download Sample File</p>
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                A pre-formatted document with the correct metadata structure for instant parsing.
-                              </p>
-                              <div className="mt-4">
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger asChild>
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="sm"
-                                      className="w-full justify-center"
-                                      disabled={!onDownloadExample || isDownloadingExample}
-                                    >
-                                      {isDownloadingExample ? 'Downloading…' : 'Download file'}
-                                    </Button>
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="start">
-                                    {EXAMPLE_FORMATS.map((format) => (
-                                      <DropdownMenuItem
-                                        key={format.value}
-                                        onSelect={(event) => {
-                                          event.preventDefault()
-                                          void handleDownloadExampleFile(format.value)
-                                        }}
-                                      >
-                                        {format.label}
-                                      </DropdownMenuItem>
-                                    ))}
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              </div>
-                            </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-14 justify-start gap-3"
+                              disabled={!onDownloadExample || isDownloadingExample}
+                              onClick={() => void handleDownloadExampleFile('xlsx')}
+                              aria-label="Download XLSX sample"
+                            >
+                              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-emerald-500/15 text-emerald-700">
+                                <FileText className="h-4 w-4" aria-hidden />
+                              </span>
+                              <span className="text-left leading-tight">
+                                <span className="block text-xs font-semibold">XLSX</span>
+                                <span className="block text-[10px] text-muted-foreground">Excel format</span>
+                              </span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-14 justify-start gap-3"
+                              disabled={!onDownloadExample || isDownloadingExample}
+                              onClick={() => void handleDownloadExampleFile('csv')}
+                              aria-label="Download CSV sample"
+                            >
+                              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-sky-500/15 text-sky-700">
+                                <FileText className="h-4 w-4" aria-hidden />
+                              </span>
+                              <span className="text-left leading-tight">
+                                <span className="block text-xs font-semibold">CSV</span>
+                                <span className="block text-[10px] text-muted-foreground">Comma-separated</span>
+                              </span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-14 justify-start gap-3"
+                              disabled={!onDownloadExample || isDownloadingExample}
+                              onClick={() => void handleDownloadExampleFile('docx')}
+                              aria-label="Download DOCX sample"
+                            >
+                              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-indigo-500/15 text-indigo-700">
+                                <FileText className="h-4 w-4" aria-hidden />
+                              </span>
+                              <span className="text-left leading-tight">
+                                <span className="block text-xs font-semibold">DOCX</span>
+                                <span className="block text-[10px] text-muted-foreground">Word format</span>
+                              </span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-14 justify-start gap-3"
+                              disabled={!onDownloadExample || isDownloadingExample}
+                              onClick={() => void handleDownloadExampleFile('pdf')}
+                              aria-label="Download PDF sample"
+                            >
+                              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-rose-500/15 text-rose-700">
+                                <FileText className="h-4 w-4" aria-hidden />
+                              </span>
+                              <span className="text-left leading-tight">
+                                <span className="block text-xs font-semibold">PDF</span>
+                                <span className="block text-[10px] text-muted-foreground">Fixed layout</span>
+                              </span>
+                            </Button>
                           </div>
                         </div>
                       </PopoverContent>

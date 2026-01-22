@@ -1148,9 +1148,7 @@ describe('TemplateWizard import mode', () => {
     await user.click(
       await screen.findByRole('button', { name: /looking for a starting point\?/i }),
     )
-    const downloadTrigger = await screen.findByRole('button', { name: /download file/i })
-    await user.click(downloadTrigger)
-    const csvOption = await screen.findByRole('menuitem', { name: /download csv sample/i })
+    const csvOption = await screen.findByRole('button', { name: /download csv sample/i })
     await user.click(csvOption)
 
     await waitFor(() => {
