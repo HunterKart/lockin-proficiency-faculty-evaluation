@@ -1933,12 +1933,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           </div>
                         </div>
 
-                        <div className="mt-3 divide-y">
+                        <div className="mt-2 divide-y">
                           {criterionQuestions.map((question, index) => {
                             const promptHasError =
                               showPromptErrors && likertPromptErrors.has(question.key)
                             return (
-                              <div key={question.key} className="py-3">
+                              <div key={question.key} className="py-2">
                                 <div className="flex items-start justify-between gap-3">
                                   <Label htmlFor={`${question.key}-prompt`} className="text-xs">
                                     Likert question {index + 1}
@@ -1964,7 +1964,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                       { prompt: event.target.value },
                                     )
                                   }
-                                  className="mt-2"
+                                  className="mt-1"
                                   placeholder="Describe the behaviour you want evaluators to rate"
                                   aria-invalid={promptHasError}
                                 />
@@ -2357,8 +2357,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               readOnly
                               disabled
                               aria-label={question.prompt?.trim() || 'Open-ended question'}
-                              placeholder="Explain"
-                              className="mt-3 min-h-[120px] rounded-lg border border-border bg-background disabled:bg-background disabled:opacity-100"
+                              placeholder="Feel free to share your thoughts or experiences."
+                              className="mt-3 min-h-[120px] rounded-lg border border-border bg-background placeholder:text-muted-foreground disabled:bg-background disabled:opacity-100"
                             />
                           </div>
                         ))
