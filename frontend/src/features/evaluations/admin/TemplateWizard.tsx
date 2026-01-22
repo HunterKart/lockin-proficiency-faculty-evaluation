@@ -1392,7 +1392,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
           <div className="mt-6 space-y-6">
             {stepIndex === 0 && (
-              <section className="relative space-y-4 pb-16">
+              <section className="relative space-y-3 pb-8">
                 {isImportMode ? (
                   <>
                     <div className="space-y-2">
@@ -2412,7 +2412,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
           <div
             className={cn(
-              'mt-8 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center',
+              'flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center',
+              stepIndex === 0 ? 'mt-6' : 'mt-8',
               'sm:justify-end',
             )}
           >
