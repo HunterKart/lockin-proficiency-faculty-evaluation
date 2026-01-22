@@ -1368,7 +1368,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     : mode === 'import'
                       ? 'Import Evaluation Template'
                       : 'Edit template'}
-                {mode === 'import' && (stepIndex === 0 || stepIndex === 1 || stepIndex === 2 || stepIndex === 3) ? null : (
+                {mode === 'import' &&
+                (stepIndex === 0 ||
+                  stepIndex === 1 ||
+                  stepIndex === 2 ||
+                  stepIndex === 3 ||
+                  stepIndex === reviewStepIndex) ? null : (
                   <> — {currentStep}</>
                 )}
               </h2>
@@ -1520,7 +1525,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       <PopoverContent
                         align="center"
                         sideOffset={10}
-                        className="w-[min(980px,calc(100vw-2rem))] rounded-2xl p-6"
+                        className="w-[min(560px,calc(100vw-2rem))] rounded-2xl p-5"
                         aria-label="Get Started with a Template"
                       >
                         <div className="space-y-4">
@@ -1533,8 +1538,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               system.
                             </p>
                           </div>
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <div className="rounded-xl border border-border/70 bg-muted/10 p-4">
+                          <div className="grid gap-3 sm:justify-items-center">
+                            <div className="w-full max-w-sm rounded-xl border border-border/70 bg-muted/10 p-4">
                               <p className="text-sm font-semibold text-foreground">Download Sample File</p>
                               <p className="mt-1 text-xs text-muted-foreground">
                                 A pre-formatted document with the correct metadata structure for instant parsing.
@@ -1566,28 +1571,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                     ))}
                                   </DropdownMenuContent>
                                 </DropdownMenu>
-                              </div>
-                            </div>
-
-                            <div className="rounded-xl border border-border/70 bg-muted/10 p-4">
-                              <p className="text-sm font-semibold text-foreground">View Example Layout</p>
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                Preview how each format is structured and how it renders to evaluators.
-                              </p>
-                              <div className="mt-4">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="w-full justify-center"
-                                  disabled={!onFetchExamplePreview || isFetchingExamplePreview}
-                                  onClick={() => {
-                                    setStartingPointOpen(false)
-                                    void handleOpenExampleDialog()
-                                  }}
-                                >
-                                  {isFetchingExamplePreview ? 'Loading…' : 'View example layout'}
-                                </Button>
                               </div>
                             </div>
                           </div>
@@ -2067,13 +2050,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               </p>
                             ) : null}
                             <div className="mt-2 flex items-center gap-2">
-                              <Checkbox
+                              <Switch
                                 id={`${question.key}-required`}
                                 checked={question.isRequired}
-                                onChange={(event) =>
+                                onCheckedChange={(checked) =>
                                   updateQuestion(
                                     questions.findIndex((item) => item.key === question.key),
-                                    { isRequired: event.target.checked },
+                                    { isRequired: checked },
                                   )
                                 }
                               />
@@ -2432,15 +2415,18 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             className={cn(
               'flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center',
               stepIndex === 0 ? 'mt-6' : 'mt-8',
-              'sm:justify-end',
+              stepIndex === 0 ? 'sm:justify-between' : 'sm:justify-end',
             )}
           >
-            <div className="flex flex-wrap gap-2">
-              {stepIndex === 0 ? (
+            {stepIndex === 0 ? (
+              <div className="flex flex-wrap gap-2">
                 <Button variant="outline" type="button" onClick={handleAttemptExit}>
                   Cancel
                 </Button>
-              ) : stepIndex > 0 ? (
+              </div>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {stepIndex > 0 ? (
                 <Button variant="outline" onClick={goToPreviousStep} type="button">
                   Back
                 </Button>

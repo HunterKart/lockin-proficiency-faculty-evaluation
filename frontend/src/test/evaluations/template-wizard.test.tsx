@@ -1110,7 +1110,7 @@ describe('TemplateWizard import mode', () => {
     expect(within(selectedFileRegion).getByText(/one\.csv/)).toBeVisible()
   })
 
-  it('offers download sample actions for multiple formats', async () => {
+  it('downloads example templates from the starting point overlay', async () => {
     const previewResponse = {
       data: {
         criteria: [],
@@ -1170,35 +1170,6 @@ describe('TemplateWizard import mode', () => {
     createElementSpy.mockRestore()
     clickSpy.mockRestore()
   })
-
-  it('offers an example layout dialog from the starting point overlay', async () => {
-    const previewResponse = {
-      data: {
-        criteria: [],
-        questions: [],
-        warnings: [],
-        suggested_name: null,
-      },
-    }
-    const examplePreview = {
-      criteria: [],
-      questions: [],
-      warnings: [],
-      suggested_name: 'Example evaluation template',
-    }
-    const { user } = renderWizard({
-      mode: 'import',
-      onImportPreview: vi.fn().mockResolvedValue(previewResponse),
-      onFetchExamplePreview: vi.fn().mockResolvedValue(examplePreview),
-    })
-
-    await user.click(
-      await screen.findByRole('button', { name: /looking for a starting point\?/i }),
-    )
-
-    await user.click(screen.getByRole('button', { name: /view example layout/i }))
-    expect(await screen.findByRole('dialog', { name: /Example Template Layout/i })).toBeVisible()
-  })
 })
 
 describe('TemplateWizard question step validation', () => {
@@ -1231,16 +1202,24 @@ describe('TemplateWizard question step validation', () => {
     const { user } = renderWizard()
     await navigateToQuestionsStep(user)
 
-    const likertSwitches = screen.getAllByRole('switch', { name: /required/i })
-    expect(likertSwitches.length).toBeGreaterThan(0)
-    expect(likertSwitches[0]).toHaveAttribute('aria-checked', 'true')
-    await user.click(likertSwitches[0])
-    expect(likertSwitches[0]).toHaveAttribute('aria-checked', 'false')
+    const requiredSwitches = screen.getAllByRole('switch', { name: /required/i })
+    expect(requiredSwitches.length).toBeGreaterThan(0)
 
-    const openRequired = screen.getByRole('checkbox', { name: /required/i })
-    expect(openRequired).not.toBeChecked()
-    await user.click(openRequired)
-    expect(openRequired).toBeChecked()
+    const likertRequired = requiredSwitches.find((toggle) =>
+      toggle.getAttribute('id')?.startsWith('criterion-'),
+    )
+    expect(likertRequired).toBeTruthy()
+    expect(likertRequired).toHaveAttribute('aria-checked', 'true')
+    await user.click(likertRequired as HTMLElement)
+    expect(likertRequired).toHaveAttribute('aria-checked', 'false')
+
+    const openRequired = requiredSwitches.find((toggle) =>
+      toggle.getAttribute('id')?.startsWith('open-'),
+    )
+    expect(openRequired).toBeTruthy()
+    expect(openRequired).toHaveAttribute('aria-checked', 'false')
+    await user.click(openRequired as HTMLElement)
+    expect(openRequired).toHaveAttribute('aria-checked', 'true')
   })
 
   it('requires prompts before continuing past the questions step', async () => {
