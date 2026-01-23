@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react'
 
 import {
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   ChevronDown,
   Copy,
   Eye,
@@ -33,6 +35,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Separator } from '@/components/ui/separator'
 import {
   Sheet,
@@ -66,6 +69,151 @@ type AccessCodeRecord = {
   usesLimit: number
   expiresAt: string | null
   createdAt: string
+}
+
+function formatDateMdy(value: Date): string {
+  const mm = String(value.getMonth() + 1).padStart(2, '0')
+  const dd = String(value.getDate()).padStart(2, '0')
+  const yyyy = String(value.getFullYear())
+  return `${mm}/${dd}/${yyyy}`
+}
+
+function parseDateMdy(value: string): Date | null {
+  const trimmed = value.trim()
+  const match = /^([01]?\d)\/([0-3]?\d)\/(\d{4})$/.exec(trimmed)
+  if (!match) return null
+  const month = Number(match[1])
+  const day = Number(match[2])
+  const year = Number(match[3])
+  if (!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(year)) return null
+  if (month < 1 || month > 12) return null
+  const candidate = new Date(year, month - 1, day)
+  if (
+    candidate.getFullYear() !== year ||
+    candidate.getMonth() !== month - 1 ||
+    candidate.getDate() !== day
+  ) {
+    return null
+  }
+  return candidate
+}
+
+function addMonths(date: Date, delta: number): Date {
+  return new Date(date.getFullYear(), date.getMonth() + delta, 1)
+}
+
+function monthKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth()}`
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+}
+
+function MiniCalendar({
+  month,
+  selected,
+  onMonthChange,
+  onSelect,
+}: {
+  month: Date
+  selected: Date | null
+  onMonthChange: (next: Date) => void
+  onSelect: (date: Date) => void
+}): JSX.Element {
+  const firstOfMonth = useMemo(() => new Date(month.getFullYear(), month.getMonth(), 1), [month])
+  const startDay = firstOfMonth.getDay()
+  const daysInMonth = useMemo(
+    () => new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(),
+    [month],
+  )
+  const today = useMemo(() => new Date(), [])
+  const weeks = useMemo(() => {
+    const cells: Array<Date | null> = []
+    for (let i = 0; i < startDay; i += 1) cells.push(null)
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      cells.push(new Date(month.getFullYear(), month.getMonth(), day))
+    }
+    while (cells.length % 7 !== 0) cells.push(null)
+    const chunks: Array<Array<Date | null>> = []
+    for (let i = 0; i < cells.length; i += 7) chunks.push(cells.slice(i, i + 7))
+    return chunks
+  }, [daysInMonth, month, startDay])
+
+  const monthLabel = useMemo(
+    () => month.toLocaleString(undefined, { month: 'long', year: 'numeric' }),
+    [month],
+  )
+
+  return (
+    <div className="w-72 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-md">
+      <div className="flex items-center justify-between">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8"
+          onClick={() => onMonthChange(addMonths(month, -1))}
+          aria-label="Previous month"
+        >
+          <ChevronLeft className="h-4 w-4" aria-hidden />
+        </Button>
+        <p className="text-sm font-semibold text-foreground">{monthLabel}</p>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8"
+          onClick={() => onMonthChange(addMonths(month, 1))}
+          aria-label="Next month"
+        >
+          <ChevronRight className="h-4 w-4" aria-hidden />
+        </Button>
+      </div>
+
+      <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-muted-foreground">
+        <div>Su</div>
+        <div>Mo</div>
+        <div>Tu</div>
+        <div>We</div>
+        <div>Th</div>
+        <div>Fr</div>
+        <div>Sa</div>
+      </div>
+
+      <div className="mt-2 grid gap-1">
+        {weeks.map((week, idx) => (
+          <div key={`${monthKey(month)}-${idx}`} className="grid grid-cols-7 gap-1">
+            {week.map((cell, cellIdx) => {
+              if (!cell) {
+                return <div key={`empty-${idx}-${cellIdx}`} className="h-9" />
+              }
+
+              const isSelected = selected ? isSameDay(cell, selected) : false
+              const isToday = isSameDay(cell, today)
+
+              return (
+                <button
+                  key={cell.toISOString()}
+                  type="button"
+                  className={cn(
+                    'h-9 rounded-md text-sm font-medium transition-colors',
+                    isSelected
+                      ? 'bg-primary text-primary-foreground'
+                      : 'hover:bg-muted text-foreground',
+                    !isSelected && isToday ? 'border border-primary/40' : 'border border-transparent',
+                  )}
+                  onClick={() => onSelect(cell)}
+                >
+                  {cell.getDate()}
+                </button>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function GenerateStepper({ step }: { step: 1 | 2 }): JSX.Element {
@@ -240,6 +388,11 @@ export default function AccessCodesPage(): JSX.Element {
   const [maxUses, setMaxUses] = useState(50)
   const [expiryEnabled, setExpiryEnabled] = useState(true)
   const [expirationDate, setExpirationDate] = useState('')
+  const [expiryCalendarOpen, setExpiryCalendarOpen] = useState(false)
+  const [expiryCalendarMonth, setExpiryCalendarMonth] = useState(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), 1)
+  })
   const [activeStatus, setActiveStatus] = useState(true)
 
   const [records, setRecords] = useState<AccessCodeRecord[]>(SEED_CODES)
@@ -484,13 +637,46 @@ export default function AccessCodesPage(): JSX.Element {
                   </div>
                   <div className="relative mt-2">
                     <Input
-                      placeholder="dd/mm/yyyy"
+                      placeholder="mm/dd/yyyy"
                       value={expirationDate}
                       onChange={(event) => setExpirationDate(event.target.value)}
                       disabled={!expiryEnabled}
                       className="pr-10"
                     />
-                    <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Popover open={expiryCalendarOpen} onOpenChange={setExpiryCalendarOpen}>
+                      <PopoverTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Open calendar"
+                          disabled={!expiryEnabled}
+                          className={cn(
+                            'absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 transition-colors',
+                            expiryEnabled
+                              ? 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                              : 'cursor-not-allowed text-muted-foreground/50',
+                          )}
+                          onClick={() => {
+                            if (!expiryEnabled) return
+                            const parsed = parseDateMdy(expirationDate)
+                            const base = parsed ?? new Date()
+                            setExpiryCalendarMonth(new Date(base.getFullYear(), base.getMonth(), 1))
+                          }}
+                        >
+                          <Calendar className="h-4 w-4" aria-hidden />
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" className="w-auto border-0 bg-transparent p-0 shadow-none">
+                        <MiniCalendar
+                          month={expiryCalendarMonth}
+                          selected={parseDateMdy(expirationDate)}
+                          onMonthChange={(next) => setExpiryCalendarMonth(next)}
+                          onSelect={(date) => {
+                            setExpirationDate(formatDateMdy(date))
+                            setExpiryCalendarOpen(false)
+                          }}
+                        />
+                      </PopoverContent>
+                    </Popover>
                   </div>
                 </div>
               </div>
