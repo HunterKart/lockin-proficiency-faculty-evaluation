@@ -6,6 +6,7 @@ import { hasEvaluationView, renderEvaluationView } from '@/features/evaluations'
 import ManageProfile from '@/features/profile/ManageProfile'
 import ContactView from '@/features/shell/ContactView'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
+import AccessCodesPage from '@/features/university-admin/registration/access-codes/AccessCodesPage'
 
 type DashboardViewSwitchProps = {
   role: RoleName
@@ -56,6 +57,17 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
 
   if (view === 'contact') {
     return <ContactView />
+  }
+
+  if (view === 'registration_management' || view === 'access_codes') {
+    if (role !== 'university_admin') {
+      return (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
+          You do not have access to Access Code Management.
+        </div>
+      )
+    }
+    return <AccessCodesPage />
   }
 
   if (hasEvaluationView(view)) {

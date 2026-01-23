@@ -191,6 +191,15 @@ const dashboardRoute = new Route({
         })
       }
 
+      if (view === 'access_codes') {
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: { ...currentSearch, view: 'registration_management' },
+          replace: true,
+        })
+      }
+
       if (!allowedViews.has(view)) {
         throw redirect({
           to: dashboardRoute.to,
