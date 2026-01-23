@@ -115,7 +115,11 @@ function monthKey(date: Date): string {
 }
 
 function isSameDay(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  )
 }
 
 function MiniCalendar({
@@ -209,7 +213,9 @@ function MiniCalendar({
                     isSelected
                       ? 'bg-primary text-primary-foreground'
                       : 'hover:bg-muted text-foreground',
-                    !isSelected && isToday ? 'border border-primary/40' : 'border border-transparent',
+                    !isSelected && isToday
+                      ? 'border border-primary/40'
+                      : 'border border-transparent',
                   )}
                   onClick={() => onSelect(cell)}
                 >
@@ -251,7 +257,12 @@ function GenerateStepper({ step }: { step: 1 | 2 | 3 }): JSX.Element {
         >
           {step > 1 ? <Check className="h-4 w-4" aria-hidden /> : 1}
         </span>
-        <span className={cn('text-xs font-semibold', step === 1 ? 'text-foreground' : 'text-muted-foreground')}>
+        <span
+          className={cn(
+            'text-xs font-semibold',
+            step === 1 ? 'text-foreground' : 'text-muted-foreground',
+          )}
+        >
           Configuration
         </span>
       </div>
@@ -269,7 +280,12 @@ function GenerateStepper({ step }: { step: 1 | 2 | 3 }): JSX.Element {
         >
           {step > 2 ? <Check className="h-4 w-4" aria-hidden /> : 2}
         </span>
-        <span className={cn('text-xs font-semibold', step === 2 ? 'text-foreground' : 'text-muted-foreground')}>
+        <span
+          className={cn(
+            'text-xs font-semibold',
+            step === 2 ? 'text-foreground' : 'text-muted-foreground',
+          )}
+        >
           Review
         </span>
       </div>
@@ -335,7 +351,12 @@ function StatusPill({ status }: { status: AccessCodeStatus }): JSX.Element {
           : 'bg-muted-foreground'
 
   return (
-    <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold', styles)}>
+    <span
+      className={cn(
+        'inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold',
+        styles,
+      )}
+    >
       <span className={cn('h-1.5 w-1.5 rounded-full', dot)} />
       {status}
     </span>
@@ -352,13 +373,7 @@ function RolePill({ role }: { role: AccessCodeRole }): JSX.Element {
   return <span className={cn('rounded-full px-3 py-1 text-xs font-semibold', styles)}>{role}</span>
 }
 
-function SummaryCard({
-  label,
-  value,
-}: {
-  label: string
-  value: string
-}): JSX.Element {
+function SummaryCard({ label, value }: { label: string; value: string }): JSX.Element {
   return (
     <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
@@ -582,7 +597,9 @@ export default function AccessCodesPage(): JSX.Element {
   const confirmDeactivate = () => {
     if (!confirmDeactivateId) return
     setRecords((prev) =>
-      prev.map((item) => (item.id === confirmDeactivateId ? { ...item, status: 'Inactive' } : item)),
+      prev.map((item) =>
+        item.id === confirmDeactivateId ? { ...item, status: 'Inactive' } : item,
+      ),
     )
     toast.success('Access code deactivated.')
     setConfirmDeactivateId(null)
@@ -611,18 +628,24 @@ export default function AccessCodesPage(): JSX.Element {
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground">
                 <Check className="h-6 w-6" aria-hidden />
               </div>
-              <h2 className="mt-4 text-2xl font-semibold text-foreground">Code Successfully Generated</h2>
+              <h2 className="mt-4 text-2xl font-semibold text-foreground">
+                Code Successfully Generated
+              </h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 The access code for {generateRole} has been created and is ready to share.
               </p>
 
               <div className="mt-7 w-full overflow-hidden rounded-xl border border-border bg-background">
                 <div className="flex items-center justify-between border-b border-border bg-muted/20 px-4 py-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Secure Code</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Secure Code
+                  </p>
                   <StatusPill status={activeStatus ? 'Active' : 'Inactive'} />
                 </div>
                 <div className="flex items-center justify-between gap-4 px-5 py-5">
-                  <p className="font-mono text-3xl font-semibold tracking-widest text-foreground">{secureCode}</p>
+                  <p className="font-mono text-3xl font-semibold tracking-widest text-foreground">
+                    {secureCode}
+                  </p>
                   <Button
                     type="button"
                     variant="ghost"
@@ -644,7 +667,11 @@ export default function AccessCodesPage(): JSX.Element {
               ) : null}
 
               <div className="mt-8 w-full space-y-3">
-                <Button type="button" className="w-full justify-center gap-2" onClick={() => void handleCopy(secureCode)}>
+                <Button
+                  type="button"
+                  className="w-full justify-center gap-2"
+                  onClick={() => void handleCopy(secureCode)}
+                >
                   <Copy className="h-4 w-4" aria-hidden />
                   Copy Code
                 </Button>
@@ -727,17 +754,19 @@ export default function AccessCodesPage(): JSX.Element {
                       align="start"
                       className="w-[var(--radix-dropdown-menu-trigger-width)]"
                     >
-                      {(['Student', 'Faculty', 'Department Head'] as AccessCodeRole[]).map((role) => (
-                        <DropdownMenuItem
-                          key={role}
-                          onSelect={(event) => {
-                            event.preventDefault()
-                            setGenerateRole(role)
-                          }}
-                        >
-                          {role}
-                        </DropdownMenuItem>
-                      ))}
+                      {(['Student', 'Faculty', 'Department Head'] as AccessCodeRole[]).map(
+                        (role) => (
+                          <DropdownMenuItem
+                            key={role}
+                            onSelect={(event) => {
+                              event.preventDefault()
+                              setGenerateRole(role)
+                            }}
+                          >
+                            {role}
+                          </DropdownMenuItem>
+                        ),
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
@@ -777,7 +806,9 @@ export default function AccessCodesPage(): JSX.Element {
                   </p>
                 </div>
 
-                <div className={cn(codeMode === 'custom' ? 'opacity-100' : 'opacity-0 md:opacity-0')}>
+                <div
+                  className={cn(codeMode === 'custom' ? 'opacity-100' : 'opacity-0 md:opacity-0')}
+                >
                   {codeMode === 'custom' ? (
                     <div className="transition-opacity">
                       <Label>Custom Access Code</Label>
@@ -836,7 +867,9 @@ export default function AccessCodesPage(): JSX.Element {
                   <div className="flex items-center justify-between gap-4">
                     <Label>Expiration Date</Label>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium text-muted-foreground">Enable expiry</span>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Enable expiry
+                      </span>
                       <Switch checked={expiryEnabled} onCheckedChange={setExpiryEnabled} />
                     </div>
                   </div>
@@ -870,7 +903,10 @@ export default function AccessCodesPage(): JSX.Element {
                           <Calendar className="h-4 w-4" aria-hidden />
                         </button>
                       </PopoverTrigger>
-                      <PopoverContent align="end" className="w-auto border-0 bg-transparent p-0 shadow-none">
+                      <PopoverContent
+                        align="end"
+                        className="w-auto border-0 bg-transparent p-0 shadow-none"
+                      >
                         <MiniCalendar
                           month={expiryCalendarMonth}
                           selected={parseDateMdy(expirationDate)}
@@ -965,7 +1001,9 @@ export default function AccessCodesPage(): JSX.Element {
                   <p className="mt-1 text-sm font-semibold text-foreground">{generateRole}</p>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Valid Until</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Valid Until
+                  </p>
                   <p className="mt-1 text-sm font-semibold text-foreground">
                     {expiryEnabled ? formatDateLongMdy(expirationDate) : 'No expiry'}
                   </p>
@@ -976,11 +1014,15 @@ export default function AccessCodesPage(): JSX.Element {
 
               <div className="grid gap-6 md:grid-cols-2">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Usage Limit</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Usage Limit
+                  </p>
                   <p className="mt-1 text-sm font-semibold text-foreground">{maxUses} Uses</p>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Initial Status</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Initial Status
+                  </p>
                   <div className="mt-2">
                     <StatusPill status={activeStatus ? 'Active' : 'Inactive'} />
                   </div>
@@ -990,8 +1032,8 @@ export default function AccessCodesPage(): JSX.Element {
               <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 px-4 py-3">
                 <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
                 <p className="text-xs text-muted-foreground">
-                  This code will be immediately available for redemption upon generation. An audit log entry will be
-                  created.
+                  This code will be immediately available for redemption upon generation. An audit
+                  log entry will be created.
                 </p>
               </div>
             </div>
@@ -1066,7 +1108,10 @@ export default function AccessCodesPage(): JSX.Element {
                     <ChevronDown className="h-4 w-4 opacity-60" aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)]">
+                <DropdownMenuContent
+                  align="start"
+                  className="w-[var(--radix-dropdown-menu-trigger-width)]"
+                >
                   {(['all', 'Student', 'Faculty', 'Department Head'] as const).map((role) => (
                     <DropdownMenuItem
                       key={role}
@@ -1092,7 +1137,10 @@ export default function AccessCodesPage(): JSX.Element {
                     <ChevronDown className="h-4 w-4 opacity-60" aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)]">
+                <DropdownMenuContent
+                  align="start"
+                  className="w-[var(--radix-dropdown-menu-trigger-width)]"
+                >
                   {(['all', 'Active', 'Used', 'Expired', 'Inactive'] as const).map((status) => (
                     <DropdownMenuItem
                       key={status}
@@ -1230,7 +1278,10 @@ export default function AccessCodesPage(): JSX.Element {
         </div>
       </div>
 
-      <Dialog open={detailsOpen} onOpenChange={(open) => (open ? setDetailsOpen(true) : closeDetails())}>
+      <Dialog
+        open={detailsOpen}
+        onOpenChange={(open) => (open ? setDetailsOpen(true) : closeDetails())}
+      >
         <DialogContent
           showCloseButton={false}
           className={cn(
@@ -1239,13 +1290,26 @@ export default function AccessCodesPage(): JSX.Element {
           )}
         >
           <div className={cn('flex flex-col gap-6', auditOpen ? 'sm:flex-row' : '')}>
-            <div className={cn('flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-sm', auditOpen ? 'sm:w-[560px]' : '')}>
+            <div
+              className={cn(
+                'flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-sm',
+                auditOpen ? 'sm:w-[560px]' : '',
+              )}
+            >
               <div className="flex items-start justify-between gap-6 border-b border-border px-6 py-5">
                 <div>
                   <DialogTitle className="text-base">Access Code Details</DialogTitle>
-                  <DialogDescription className="mt-1 text-xs">View and manage security credentials.</DialogDescription>
+                  <DialogDescription className="mt-1 text-xs">
+                    View and manage security credentials.
+                  </DialogDescription>
                 </div>
-                <Button type="button" variant="ghost" size="icon" aria-label="Close" onClick={closeDetails}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close"
+                  onClick={closeDetails}
+                >
                   <X className="h-4 w-4" aria-hidden />
                 </Button>
               </div>
@@ -1265,7 +1329,9 @@ export default function AccessCodesPage(): JSX.Element {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8"
-                            aria-label={revealedCodes[selected.id] ? 'Hide access code' : 'Reveal access code'}
+                            aria-label={
+                              revealedCodes[selected.id] ? 'Hide access code' : 'Reveal access code'
+                            }
                             onClick={() =>
                               setRevealedCodes((prev) => ({
                                 ...prev,
@@ -1299,19 +1365,25 @@ export default function AccessCodesPage(): JSX.Element {
                           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                             Assigned Role
                           </p>
-                          <p className="mt-1 text-sm font-semibold text-foreground">{selected.role}</p>
+                          <p className="mt-1 text-sm font-semibold text-foreground">
+                            {selected.role}
+                          </p>
                         </div>
                         <div>
                           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                             Created By
                           </p>
-                          <p className="mt-1 text-sm font-semibold text-foreground">{selected.createdBy}</p>
+                          <p className="mt-1 text-sm font-semibold text-foreground">
+                            {selected.createdBy}
+                          </p>
                         </div>
                         <div>
                           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                             Date Created
                           </p>
-                          <p className="mt-1 text-sm font-semibold text-foreground">{selected.createdAt}</p>
+                          <p className="mt-1 text-sm font-semibold text-foreground">
+                            {selected.createdAt}
+                          </p>
                         </div>
                         <div>
                           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1328,7 +1400,9 @@ export default function AccessCodesPage(): JSX.Element {
                       <div className="flex items-start justify-between gap-4">
                         <div>
                           <p className="text-sm font-semibold text-foreground">Usage Statistics</p>
-                          <p className="mt-1 text-xs text-muted-foreground">Redemptions tracked in real-time</p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Redemptions tracked in real-time
+                          </p>
                         </div>
                         <p className="text-sm font-semibold text-foreground">
                           {selected.usesCurrent} / {selected.usesLimit}
@@ -1336,11 +1410,16 @@ export default function AccessCodesPage(): JSX.Element {
                       </div>
                       <div className="mt-4">
                         <Progress
-                          value={Math.min(100, (selected.usesCurrent / Math.max(1, selected.usesLimit)) * 100)}
+                          value={Math.min(
+                            100,
+                            (selected.usesCurrent / Math.max(1, selected.usesLimit)) * 100,
+                          )}
                         />
                         <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                           <span>{selected.usesCurrent} utilized</span>
-                          <span>{Math.max(0, selected.usesLimit - selected.usesCurrent)} remaining</span>
+                          <span>
+                            {Math.max(0, selected.usesLimit - selected.usesCurrent)} remaining
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -1389,7 +1468,9 @@ export default function AccessCodesPage(): JSX.Element {
                 <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-5">
                   <div>
                     <p className="text-sm font-semibold text-foreground">Audit Log</p>
-                    <p className="mt-1 text-xs text-muted-foreground">History for code: {selected.code}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      History for code: {selected.code}
+                    </p>
                   </div>
                   <Button
                     type="button"
@@ -1405,11 +1486,16 @@ export default function AccessCodesPage(): JSX.Element {
                 <div className="max-h-[calc(100vh-12rem)] flex-1 overflow-y-auto px-5 py-5">
                   <div className="space-y-4">
                     {(AUDIT_LOGS[selected.id] ?? []).map((entry) => (
-                      <div key={entry.id} className="rounded-lg border border-border bg-background p-4">
+                      <div
+                        key={entry.id}
+                        className="rounded-lg border border-border bg-background p-4"
+                      >
                         <div className="flex items-start justify-between gap-4">
                           <div>
                             <p className="text-sm font-semibold text-foreground">{entry.title}</p>
-                            <p className="mt-1 text-xs text-muted-foreground">{entry.description}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {entry.description}
+                            </p>
                           </div>
                         </div>
                         <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
@@ -1431,7 +1517,10 @@ export default function AccessCodesPage(): JSX.Element {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={confirmDeactivateId != null} onOpenChange={(open) => (!open ? setConfirmDeactivateId(null) : undefined)}>
+      <Dialog
+        open={confirmDeactivateId != null}
+        onOpenChange={(open) => (!open ? setConfirmDeactivateId(null) : undefined)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Deactivate Access Code</DialogTitle>
