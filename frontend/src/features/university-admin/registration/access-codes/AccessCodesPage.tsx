@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import {
   Calendar,
   Check,
+  Clock,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -424,6 +425,7 @@ export default function AccessCodesPage(): JSX.Element {
   const [generateRole, setGenerateRole] = useState<AccessCodeRole>('Student')
   const [codeMode, setCodeMode] = useState<'auto' | 'custom'>('auto')
   const [customAccessCode, setCustomAccessCode] = useState('UCLM-STU-0001')
+  const [generatedCode, setGeneratedCode] = useState<string>('')
   const [maxUses, setMaxUses] = useState(50)
   const [expiryEnabled, setExpiryEnabled] = useState(true)
   const [expirationDate, setExpirationDate] = useState('12/31/2026')
@@ -507,7 +509,83 @@ export default function AccessCodesPage(): JSX.Element {
     setMode('list')
   }
 
+  const accessCodePreview =
+    codeMode === 'custom' ? customAccessCode : buildAutoAccessCodePreview(generateRole)
+
   if (mode === 'generate') {
+    if (generateStep === 3) {
+      const secureCode = generatedCode || accessCodePreview
+
+      return (
+        <section aria-label="Code successfully generated" className="py-12">
+          <div className="mx-auto w-full max-w-3xl rounded-2xl border border-border bg-background px-6 py-10 shadow-sm">
+            <div className="mx-auto flex max-w-md flex-col items-center text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                <Check className="h-6 w-6" aria-hidden />
+              </div>
+              <h2 className="mt-4 text-2xl font-semibold text-foreground">Code Successfully Generated</h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                The access code for {generateRole} has been created and is ready to share.
+              </p>
+
+              <div className="mt-7 w-full overflow-hidden rounded-xl border border-border bg-background">
+                <div className="flex items-center justify-between border-b border-border bg-muted/20 px-4 py-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Secure Code</p>
+                  <StatusPill status={activeStatus ? 'Active' : 'Inactive'} />
+                </div>
+                <div className="flex items-center justify-between gap-4 px-5 py-5">
+                  <p className="font-mono text-3xl font-semibold tracking-widest text-foreground">{secureCode}</p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-10 w-10"
+                    aria-label="Copy secure code"
+                    onClick={() => void handleCopy(secureCode)}
+                  >
+                    <Copy className="h-5 w-5" aria-hidden />
+                  </Button>
+                </div>
+              </div>
+
+              {expiryEnabled ? (
+                <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-700">
+                  <Clock className="h-4 w-4" aria-hidden />
+                  Expires in 24 hours
+                </div>
+              ) : null}
+
+              <div className="mt-8 w-full space-y-3">
+                <Button type="button" className="w-full justify-center gap-2" onClick={() => void handleCopy(secureCode)}>
+                  <Copy className="h-4 w-4" aria-hidden />
+                  Copy Code
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => {
+                    setGeneratedCode('')
+                    setGenerateStep(1)
+                  }}
+                >
+                  Generate Another
+                </Button>
+                <button
+                  type="button"
+                  className="mx-auto inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+                  onClick={cancelGenerate}
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden />
+                  Back to Registration Management
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )
+    }
+
     return (
       <section aria-label="Generate access code" className="space-y-6">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -774,7 +852,7 @@ export default function AccessCodesPage(): JSX.Element {
                     </div>
                     <div className="flex items-center px-6 py-2">
                       <p className="font-mono text-base font-semibold tracking-widest text-foreground">
-                        {codeMode === 'custom' ? customAccessCode : buildAutoAccessCodePreview(generateRole)}
+                        {accessCodePreview}
                       </p>
                     </div>
                   </div>
@@ -784,13 +862,7 @@ export default function AccessCodesPage(): JSX.Element {
                     size="icon"
                     className="mr-2 h-9 w-9"
                     aria-label="Copy access code"
-                    onClick={() =>
-                      void handleCopy(
-                        codeMode === 'custom'
-                          ? customAccessCode
-                          : buildAutoAccessCodePreview(generateRole),
-                      )
-                    }
+                    onClick={() => void handleCopy(accessCodePreview)}
                   >
                     <Copy className="h-4 w-4" aria-hidden />
                   </Button>
@@ -840,32 +912,19 @@ export default function AccessCodesPage(): JSX.Element {
               <Button type="button" variant="ghost" onClick={() => setGenerateStep(1)}>
                 Back
               </Button>
-              <Button type="button" className="min-w-44" onClick={() => setGenerateStep(3)}>
+              <Button
+                type="button"
+                className="min-w-44"
+                onClick={() => {
+                  setGeneratedCode(accessCodePreview)
+                  setGenerateStep(3)
+                }}
+              >
                 Generate Code
               </Button>
             </div>
           </div>
-        ) : (
-          <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
-            <div className="border-b border-border px-6 py-4">
-              <p className="text-sm font-semibold text-foreground">Result</p>
-              <p className="mt-1 text-xs text-muted-foreground">Result state UI will be implemented next.</p>
-            </div>
-            <div className="px-6 py-6">
-              <div className="rounded-md border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-                Placeholder
-              </div>
-            </div>
-            <div className="flex items-center justify-between border-t border-border px-6 py-4">
-              <Button type="button" variant="ghost" onClick={() => setGenerateStep(2)}>
-                Back
-              </Button>
-              <Button type="button" variant="outline" onClick={cancelGenerate}>
-                Done
-              </Button>
-            </div>
-          </div>
-        )}
+        ) : null}
       </section>
     )
   }
