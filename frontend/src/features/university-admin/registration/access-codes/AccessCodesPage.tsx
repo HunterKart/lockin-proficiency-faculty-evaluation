@@ -1,7 +1,18 @@
 import type { JSX } from 'react'
 import { useMemo, useState } from 'react'
 
-import { ChevronDown, Copy, Eye, EyeOff, MoreVertical, Plus, ShieldAlert } from 'lucide-react'
+import {
+  Calendar,
+  ChevronDown,
+  Copy,
+  Eye,
+  EyeOff,
+  Lock,
+  Minus,
+  MoreVertical,
+  Plus,
+  ShieldAlert,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -31,6 +42,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -54,6 +66,40 @@ type AccessCodeRecord = {
   usesLimit: number
   expiresAt: string | null
   createdAt: string
+}
+
+function GenerateStepper({ step }: { step: 1 | 2 }): JSX.Element {
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
+        <span
+          className={cn(
+            'flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold',
+            step === 1 ? 'bg-primary text-primary-foreground' : 'bg-primary/15 text-primary',
+          )}
+        >
+          1
+        </span>
+        <span className={cn('text-xs font-semibold', step === 1 ? 'text-foreground' : 'text-muted-foreground')}>
+          Configuration
+        </span>
+      </div>
+      <div className="h-px w-20 bg-border" aria-hidden />
+      <div className="flex items-center gap-2">
+        <span
+          className={cn(
+            'flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold',
+            step === 2 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+          )}
+        >
+          2
+        </span>
+        <span className={cn('text-xs font-semibold', step === 2 ? 'text-foreground' : 'text-muted-foreground')}>
+          Review
+        </span>
+      </div>
+    </div>
+  )
 }
 
 function maskAccessCode(code: string): string {
@@ -182,8 +228,19 @@ const SEED_CODES: AccessCodeRecord[] = [
   },
 ]
 
+const UNIVERSITY_NAME = 'University of Cebu Lapu-Lapu and Mandaue'
+
 export default function AccessCodesPage(): JSX.Element {
   const [mode, setMode] = useState<'list' | 'generate'>('list')
+
+  const [generateStep, setGenerateStep] = useState<1 | 2>(1)
+  const [generateRole, setGenerateRole] = useState<AccessCodeRole>('Student')
+  const [codeMode, setCodeMode] = useState<'auto' | 'custom'>('auto')
+  const [customAccessCode, setCustomAccessCode] = useState('UCLM-STU-0001')
+  const [maxUses, setMaxUses] = useState(50)
+  const [expiryEnabled, setExpiryEnabled] = useState(true)
+  const [expirationDate, setExpirationDate] = useState('')
+  const [activeStatus, setActiveStatus] = useState(true)
 
   const [records, setRecords] = useState<AccessCodeRecord[]>(SEED_CODES)
   const [search, setSearch] = useState('')
@@ -249,6 +306,15 @@ export default function AccessCodesPage(): JSX.Element {
     setConfirmDeactivateId(null)
   }
 
+  const openGenerate = () => {
+    setGenerateStep(1)
+    setMode('generate')
+  }
+
+  const cancelGenerate = () => {
+    setMode('list')
+  }
+
   if (mode === 'generate') {
     return (
       <section aria-label="Generate access code" className="space-y-6">
@@ -260,15 +326,213 @@ export default function AccessCodesPage(): JSX.Element {
             <p className="mt-1 text-sm text-muted-foreground">
               Create secure entry credentials for students and faculty members.
             </p>
+            <div className="mt-4">
+              <GenerateStepper step={generateStep} />
+            </div>
           </div>
-          <Button type="button" variant="outline" onClick={() => setMode('list')}>
-            Cancel
-          </Button>
         </header>
 
-        <div className="rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center text-sm text-muted-foreground">
-          Access Code generation UI (frontend-only) will render here.
-        </div>
+        {generateStep === 1 ? (
+          <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+            <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Configuration Details</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Review the configuration settings for this access code before proceeding.
+                </p>
+              </div>
+              <span className="shrink-0 rounded-md border border-border bg-muted/30 px-3 py-1 text-xs font-semibold text-muted-foreground">
+                ID: NEW-SESSION
+              </span>
+            </div>
+
+            <div className="space-y-6 px-6 py-6">
+              <div className="grid gap-6 md:grid-cols-2">
+                <div>
+                  <Label>University Context</Label>
+                  <div className="relative mt-2">
+                    <Input value={UNIVERSITY_NAME} disabled className="pr-10" />
+                    <Lock className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  </div>
+                </div>
+
+                <div>
+                  <Label>User Role</Label>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" className="mt-2 w-full justify-between">
+                        <span className="text-sm font-medium">{generateRole}</span>
+                        <ChevronDown className="h-4 w-4 opacity-60" aria-hidden />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="start"
+                      className="w-[var(--radix-dropdown-menu-trigger-width)]"
+                    >
+                      {(['Student', 'Faculty', 'Department Head'] as AccessCodeRole[]).map((role) => (
+                        <DropdownMenuItem
+                          key={role}
+                          onSelect={(event) => {
+                            event.preventDefault()
+                            setGenerateRole(role)
+                          }}
+                        >
+                          {role}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </div>
+
+              <div className="grid gap-6 md:grid-cols-2">
+                <div>
+                  <Label>Code Generation Mode</Label>
+                  <div className="mt-2 inline-flex overflow-hidden rounded-md border border-border bg-background">
+                    <button
+                      type="button"
+                      onClick={() => setCodeMode('auto')}
+                      className={cn(
+                        'px-4 py-2 text-xs font-semibold transition-colors',
+                        codeMode === 'auto'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-background text-muted-foreground hover:bg-muted',
+                      )}
+                    >
+                      Auto-generate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCodeMode('custom')}
+                      className={cn(
+                        'px-4 py-2 text-xs font-semibold transition-colors',
+                        codeMode === 'custom'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-background text-muted-foreground hover:bg-muted',
+                      )}
+                    >
+                      Custom
+                    </button>
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Access codes follow a secure pattern to ensure uniqueness.
+                  </p>
+                </div>
+
+                <div className={cn(codeMode === 'custom' ? 'opacity-100' : 'opacity-0 md:opacity-0')}>
+                  {codeMode === 'custom' ? (
+                    <div className="transition-opacity">
+                      <Label>Custom Access Code</Label>
+                      <Input
+                        value={customAccessCode}
+                        onChange={(event) => setCustomAccessCode(event.target.value)}
+                        className="mt-2 font-mono"
+                      />
+                    </div>
+                  ) : (
+                    <div className="hidden md:block" aria-hidden />
+                  )}
+                </div>
+              </div>
+
+              <div className="grid gap-6 md:grid-cols-2">
+                <div>
+                  <Label>Max Uses (Redemptions)</Label>
+                  <div className="mt-2 flex items-center overflow-hidden rounded-md border border-border bg-background">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-10 w-10 rounded-none"
+                      onClick={() => setMaxUses((prev) => Math.max(1, prev - 1))}
+                      aria-label="Decrease max uses"
+                    >
+                      <Minus className="h-4 w-4" aria-hidden />
+                    </Button>
+                    <div className="flex-1 border-x border-border px-3">
+                      <Input
+                        value={maxUses}
+                        onChange={(event) => {
+                          const next = Number(event.target.value)
+                          setMaxUses(Number.isFinite(next) ? Math.max(1, next) : 1)
+                        }}
+                        className="h-10 border-0 px-0 text-center focus-visible:ring-0"
+                        type="number"
+                        min={1}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-10 w-10 rounded-none"
+                      onClick={() => setMaxUses((prev) => Math.min(9999, prev + 1))}
+                      aria-label="Increase max uses"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-4">
+                    <Label>Expiration Date</Label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-muted-foreground">Enable expiry</span>
+                      <Switch checked={expiryEnabled} onCheckedChange={setExpiryEnabled} />
+                    </div>
+                  </div>
+                  <div className="relative mt-2">
+                    <Input
+                      placeholder="dd/mm/yyyy"
+                      value={expirationDate}
+                      onChange={(event) => setExpirationDate(event.target.value)}
+                      disabled={!expiryEnabled}
+                      className="pr-10"
+                    />
+                    <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border bg-muted/10 px-4 py-4">
+                <div className="flex items-center justify-between gap-6">
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">Active Status</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Make this code usable immediately upon creation.
+                    </p>
+                  </div>
+                  <Switch checked={activeStatus} onCheckedChange={setActiveStatus} />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <Button type="button" variant="ghost" onClick={cancelGenerate}>
+                  Cancel
+                </Button>
+                <Button type="button" onClick={() => setGenerateStep(2)}>
+                  Continue
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-border bg-background p-8 text-center shadow-sm">
+            <p className="text-sm font-semibold text-foreground">Review</p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Step 2 UI will be implemented next.
+            </p>
+            <div className="mt-6 flex items-center justify-center gap-3">
+              <Button type="button" variant="outline" onClick={() => setGenerateStep(1)}>
+                Back
+              </Button>
+              <Button type="button" variant="outline" onClick={cancelGenerate}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
       </section>
     )
   }
@@ -285,7 +549,7 @@ export default function AccessCodesPage(): JSX.Element {
             Manage and track secure entry tokens for faculty and students.
           </p>
         </div>
-        <Button type="button" className="gap-2" onClick={() => setMode('generate')}>
+        <Button type="button" className="gap-2" onClick={openGenerate}>
           <Plus className="h-4 w-4" aria-hidden />
           Generate Access Code
         </Button>
