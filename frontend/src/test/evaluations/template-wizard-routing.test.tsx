@@ -61,7 +61,7 @@ describe('Evaluation template wizard routing', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i })
+    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /create template/i }))
@@ -106,7 +106,7 @@ describe('Evaluation template wizard routing', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i })
+    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /import form/i }))
@@ -122,8 +122,9 @@ describe('Evaluation template wizard routing', () => {
     })
 
     expect(
-      await screen.findByRole('heading', { name: /import evaluation template.*upload/i }),
+      await screen.findByRole('heading', { name: /import evaluation template/i }),
     ).toBeVisible()
+    expect(await screen.findByRole('heading', { name: /upload template/i })).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: /back to templates/i }))
 

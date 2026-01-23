@@ -697,29 +697,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }))
     }, [exampleLikertGroups, examplePreview])
 
-    const handleDownloadExampleFile = useCallback(
-      async (format: TemplateExportFormat) => {
-        if (!onDownloadExample) {
-          toast.error('Sample download is unavailable right now. Please try again later.')
-          return
-        }
-        try {
-          const result = await onDownloadExample(format)
-          if (!result) {
-            throw new Error('No file returned from example download.')
-          }
-          triggerBlobDownload(result.blob, result.filename)
-          toast.success(`Downloaded ${format.toUpperCase()} example.`)
-        } catch (error) {
-          toast.error(
-            'Unable to download the example file. Please try again or choose a different format.',
-          )
-          logger.error('downloadTemplateExample failed', error)
-        }
-      },
-      [onDownloadExample],
-    )
-
     const handleOpenExampleDialog = useCallback(async () => {
       setExampleDialogOpen(true)
       if (examplePreview) {
@@ -743,6 +720,29 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         logger.error({ error, context: 'TemplateWizard:viewExample' })
       }
     }, [examplePreview, onFetchExamplePreview])
+
+    const handleDownloadExampleFile = useCallback(
+      async (format: TemplateExportFormat) => {
+        if (!onDownloadExample) {
+          toast.error('Sample download is unavailable right now. Please try again later.')
+          return
+        }
+        try {
+          const result = await onDownloadExample(format)
+          if (!result) {
+            throw new Error('No file returned from example download.')
+          }
+          triggerBlobDownload(result.blob, result.filename)
+          toast.success(`Downloaded ${format.toUpperCase()} example.`)
+        } catch (error) {
+          toast.error(
+            'Unable to download the example file. Please try again or choose a different format.',
+          )
+          logger.error('downloadTemplateExample failed', error)
+        }
+      },
+      [onDownloadExample],
+    )
 
     const handleImportFileSelection = useCallback(
       (files: File[]) => {
@@ -956,7 +956,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     }
 
     const isStep1Analyzing = isImportMode && step1Status === 'analyzing'
-    const isStep1Editable = isImportMode && (step1Status === 'analyzed' || step1Status === 'confirmed')
+    const isStep1Editable =
+      isImportMode && (step1Status === 'analyzed' || step1Status === 'confirmed')
     const isStep1Confirmed = isImportMode && step1Status === 'confirmed'
 
     function mapPreviewToDrafts(preview: TemplateImportPreviewResponse['data']) {
@@ -1270,7 +1271,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               setStepIndex(criteriaStepIndex)
             } else if (isQuestionValidationMessage(message)) {
               setServerQuestionErrors([message])
-              setStepIndex(/open[- ]ended/i.test(message) && openEndedStepIndex != null ? openEndedStepIndex : likertStepIndex)
+              setStepIndex(
+                /open[- ]ended/i.test(message) && openEndedStepIndex != null
+                  ? openEndedStepIndex
+                  : likertStepIndex,
+              )
             }
             return false
           }
@@ -1318,20 +1323,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const currentStep = steps[stepIndex]
     const showPromptErrors = stepIndex === likertStepIndex || stepIndex === openEndedStepIndex
-    const showCriteriaDraftAction = stepIndex === criteriaStepIndex
-    const showQuestionsDraftAction =
-      stepIndex === likertStepIndex || (openEndedStepIndex != null && stepIndex === openEndedStepIndex)
     const totalStepsLabel = steps.length
-    const canSaveDraftOnCriteria =
-      criteria.length >= MIN_CRITERIA && criteria.every((criterion) => criterion.title.trim())
-    const canSaveDraftOnQuestions = criteria.length >= MIN_CRITERIA && !hasDanglingLikertRefs
-    const isSaveDraftVisible = showCriteriaDraftAction || showQuestionsDraftAction
-    const canSaveDraft = showCriteriaDraftAction
-      ? canSaveDraftOnCriteria
-      : showQuestionsDraftAction
-        ? canSaveDraftOnQuestions
-        : false
-
     return (
       <div className="space-y-6">
         <div className="rounded-2xl border bg-card p-6 shadow-sm">
@@ -1345,17 +1337,17 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   ? 'Upload Template'
                   : mode === 'import' && stepIndex === 1
                     ? 'Modify Criteria'
-                  : mode === 'import' && stepIndex === 2
-                    ? 'Modify Likert Questions'
-                  : mode === 'import' && stepIndex === 3
-                    ? 'Modify Open-Ended Questions'
-                  : mode === 'import' && stepIndex === reviewStepIndex
-                    ? 'Preview of Evaluation Form'
-                  : mode === 'create'
-                    ? 'Create evaluation template'
-                    : mode === 'import'
-                      ? 'Import Evaluation Template'
-                      : 'Edit template'}
+                    : mode === 'import' && stepIndex === 2
+                      ? 'Modify Likert Questions'
+                      : mode === 'import' && stepIndex === 3
+                        ? 'Modify Open-Ended Questions'
+                        : mode === 'import' && stepIndex === reviewStepIndex
+                          ? 'Preview of Evaluation Form'
+                          : mode === 'create'
+                            ? 'Create evaluation template'
+                            : mode === 'import'
+                              ? 'Import Evaluation Template'
+                              : 'Edit template'}
                 {mode === 'import' &&
                 (stepIndex === 0 ||
                   stepIndex === 1 ||
@@ -1526,7 +1518,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             <X className="h-4 w-4" aria-hidden />
                           </button>
                           <div className="space-y-1 text-center">
-                            <p className="text-sm font-semibold text-foreground">Download Sample File</p>
+                            <p className="text-sm font-semibold text-foreground">
+                              Download Sample File
+                            </p>
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <Button
@@ -1542,7 +1536,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               </span>
                               <span className="text-left leading-tight">
                                 <span className="block text-xs font-semibold">XLSX</span>
-                                <span className="block text-[10px] text-muted-foreground">Excel format</span>
+                                <span className="block text-[10px] text-muted-foreground">
+                                  Excel format
+                                </span>
                               </span>
                             </Button>
                             <Button
@@ -1558,7 +1554,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               </span>
                               <span className="text-left leading-tight">
                                 <span className="block text-xs font-semibold">CSV</span>
-                                <span className="block text-[10px] text-muted-foreground">Comma-separated</span>
+                                <span className="block text-[10px] text-muted-foreground">
+                                  Comma-separated
+                                </span>
                               </span>
                             </Button>
                             <Button
@@ -1574,7 +1572,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               </span>
                               <span className="text-left leading-tight">
                                 <span className="block text-xs font-semibold">DOCX</span>
-                                <span className="block text-[10px] text-muted-foreground">Word format</span>
+                                <span className="block text-[10px] text-muted-foreground">
+                                  Word format
+                                </span>
                               </span>
                             </Button>
                             <Button
@@ -1590,22 +1590,39 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               </span>
                               <span className="text-left leading-tight">
                                 <span className="block text-xs font-semibold">PDF</span>
-                                <span className="block text-[10px] text-muted-foreground">Fixed layout</span>
+                                <span className="block text-[10px] text-muted-foreground">
+                                  Fixed layout
+                                </span>
                               </span>
                             </Button>
                           </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="w-full text-xs font-semibold uppercase tracking-wide text-primary"
+                            onClick={() => {
+                              setStartingPointOpen(false)
+                              void handleOpenExampleDialog()
+                            }}
+                          >
+                            View example layout
+                          </Button>
                         </div>
                       </PopoverContent>
-                  </Popover>
+                    </Popover>
 
                     {isStep1Editable ? (
                       <div className="rounded-lg bg-muted/10 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <h3 className="text-xl font-bold">Verify & Adjust</h3>
                           {step1Status === 'confirmed' ? (
-                            <span className="text-xs font-medium text-emerald-700">Saved Changes</span>
+                            <span className="text-xs font-medium text-emerald-700">
+                              Saved Changes
+                            </span>
                           ) : step1Status === 'analyzed' ? (
-                            <span className="text-xs font-medium text-emerald-700">Analysis complete</span>
+                            <span className="text-xs font-medium text-emerald-700">
+                              Analysis complete
+                            </span>
                           ) : null}
                         </div>
 
@@ -1622,13 +1639,17 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 />
                               </div>
                               <div>
-                                <Label htmlFor="verify-intended-evaluator">Intended Evaluator</Label>
+                                <Label htmlFor="verify-intended-evaluator">
+                                  Intended Evaluator
+                                </Label>
                                 <select
                                   id="verify-intended-evaluator"
                                   className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                                   value={intendedEvaluator}
                                   onChange={(event) =>
-                                    setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
+                                    setIntendedEvaluator(
+                                      event.target.value as typeof intendedEvaluator,
+                                    )
                                   }
                                 >
                                   <option value="student">Students</option>
@@ -1673,10 +1694,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               >
                                 <p className="font-medium">Import warnings</p>
                                 <p className="text-xs text-amber-900/80">
-                                  Review these warnings in the next steps as needed. You can continue after
-                                  confirming your changes.
+                                  Review these warnings in the next steps as needed. You can
+                                  continue after confirming your changes.
                                 </p>
-                                <ImportWarningList warnings={importWarnings} itemKeyPrefix="metadata-warning" />
+                                <ImportWarningList
+                                  warnings={importWarnings}
+                                  itemKeyPrefix="metadata-warning"
+                                />
                               </div>
                             ) : null}
                           </div>
@@ -1780,7 +1804,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <div className="flex-1 space-y-4">
                           <div className="grid gap-4 md:grid-cols-[1fr_180px]">
                             <div>
-                              <Label htmlFor={`${criterion.key}-title`}>Criterion {index + 1}</Label>
+                              <Label htmlFor={`${criterion.key}-title`}>
+                                Criterion {index + 1}
+                              </Label>
                               <Input
                                 id={`${criterion.key}-title`}
                                 value={criterion.title}
@@ -2006,7 +2032,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/30 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
                         <div>
                           <h4 className="text-sm font-semibold">Open-ended questions</h4>
-                          <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
+                          <p className="text-xs text-muted-foreground">
+                            Optional follow-up prompts
+                          </p>
                         </div>
                         <Button
                           type="button"
@@ -2030,10 +2058,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         return (
                           <div
                             key={question.key}
-                            className={cn(
-                              'p-4',
-                              index === 0 ? '' : 'border-t border-border/60',
-                            )}
+                            className={cn('p-4', index === 0 ? '' : 'border-t border-border/60')}
                           >
                             <div className="flex items-start justify-between gap-3">
                               <Label htmlFor={`${question.key}-prompt`} className="text-xs">
@@ -2141,13 +2166,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       return (
                         <div
                           key={question.key}
-                          className={cn(
-                            'p-4',
-                            index === 0 ? '' : 'border-t border-border/60',
-                          )}
+                          className={cn('p-4', index === 0 ? '' : 'border-t border-border/60')}
                         >
                           <div className="flex items-start justify-between gap-3">
-                            <Label htmlFor={`${question.key}-prompt`} className="text-xs font-medium">
+                            <Label
+                              htmlFor={`${question.key}-prompt`}
+                              className="text-xs font-medium"
+                            >
                               Open question {index + 1}
                             </Label>
                             <Button
@@ -2176,7 +2201,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             aria-invalid={promptHasError}
                           />
                           {promptHasError ? (
-                            <p className="mt-1 text-xs text-destructive">Question prompt is required.</p>
+                            <p className="mt-1 text-xs text-destructive">
+                              Question prompt is required.
+                            </p>
                           ) : null}
                           <div className="mt-2 flex items-center gap-2">
                             <Switch
@@ -2248,7 +2275,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           Likert scale
                         </dt>
-                        <dd className="mt-1 text-sm text-foreground">{likertScale.replace('_', '-')}</dd>
+                        <dd className="mt-1 text-sm text-foreground">
+                          {likertScale.replace('_', '-')}
+                        </dd>
                       </div>
                     </dl>
                   </div>
@@ -2258,7 +2287,18 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   {criteria.map((criterion, criterionIndex) => {
                     const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
                     const criterionTitle = criterion.title || 'Untitled criterion'
-                    const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+                    const romanNumerals = [
+                      'I',
+                      'II',
+                      'III',
+                      'IV',
+                      'V',
+                      'VI',
+                      'VII',
+                      'VIII',
+                      'IX',
+                      'X',
+                    ]
                     const romanIndex = romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
 
                     return (
@@ -2285,7 +2325,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             criterionQuestions.map((question) => {
                               const prompt = question.prompt?.trim() || 'Likert question'
                               return (
-                                <div key={question.key} className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center">
+                                <div
+                                  key={question.key}
+                                  className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center"
+                                >
                                   <div className="min-w-0 flex-1">
                                     <p className="text-sm text-foreground">
                                       {prompt}
@@ -2303,7 +2346,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                     aria-hidden="true"
                                   >
                                     {likertScaleOptions.map((option) => (
-                                      <div key={option.value} className="flex min-w-[64px] flex-col items-center text-center">
+                                      <div
+                                        key={option.value}
+                                        className="flex min-w-[64px] flex-col items-center text-center"
+                                      >
                                         <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
                                           {option.value}
                                         </div>
@@ -2335,7 +2381,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       <h3 className="text-base font-semibold uppercase tracking-wide text-foreground">
                         Open-Ended Questions
                       </h3>
-                      <span className="text-xs text-muted-foreground">1–{MAX_OPEN_ENDED} Questions</span>
+                      <span className="text-xs text-muted-foreground">
+                        1–{MAX_OPEN_ENDED} Questions
+                      </span>
                     </div>
 
                     <div className="divide-y">
@@ -2367,7 +2415,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         ))
                       ) : (
                         <div className="px-4 py-4">
-                          <p className="text-xs text-muted-foreground">No open-ended prompts yet.</p>
+                          <p className="text-xs text-muted-foreground">
+                            No open-ended prompts yet.
+                          </p>
                         </div>
                       )}
                     </div>
@@ -2498,8 +2548,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             <DialogHeader className="space-y-2">
               <DialogTitle>Importing Guidelines & Tips</DialogTitle>
               <DialogDescription>
-                A quick checklist to help your template parse cleanly. You can still adjust everything in Steps 2–4
-                after analysis.
+                A quick checklist to help your template parse cleanly. You can still adjust
+                everything in Steps 2–4 after analysis.
               </DialogDescription>
             </DialogHeader>
 
@@ -2511,8 +2561,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 <div className="rounded-lg border border-border/70 bg-muted/30 p-3">
                   <p className="text-sm font-semibold text-foreground">Recommended</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Prefer <span className="font-medium">XLSX</span> or <span className="font-medium">DOCX</span> for
-                    round-trip edits. These preserve sections and question types better than other formats.
+                    Prefer <span className="font-medium">XLSX</span> or{' '}
+                    <span className="font-medium">DOCX</span> for round-trip edits. These preserve
+                    sections and question types better than other formats.
                   </p>
                 </div>
               </section>
@@ -2529,13 +2580,15 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   <li className="flex gap-3">
                     <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
                     <span>
-                      Use clear headings and consistent wording to help the importer distinguish criteria and
-                      questions.
+                      Use clear headings and consistent wording to help the importer distinguish
+                      criteria and questions.
                     </span>
                   </li>
                   <li className="flex gap-3">
                     <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
-                    <span>Keep each criterion title as a heading so prompts stay grouped correctly.</span>
+                    <span>
+                      Keep each criterion title as a heading so prompts stay grouped correctly.
+                    </span>
                   </li>
                   <li className="flex gap-3">
                     <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
