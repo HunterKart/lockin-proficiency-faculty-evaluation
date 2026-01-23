@@ -3,12 +3,15 @@ import { useMemo, useState } from 'react'
 
 import {
   Calendar,
+  Check,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
   Copy,
   Eye,
   EyeOff,
+  Info,
+  Landmark,
   Lock,
   Minus,
   MoreVertical,
@@ -216,7 +219,22 @@ function MiniCalendar({
   )
 }
 
-function GenerateStepper({ step }: { step: 1 | 2 }): JSX.Element {
+function buildAutoAccessCodePreview(role: AccessCodeRole): string {
+  const suffix = role === 'Faculty' ? 'FAC' : role === 'Department Head' ? 'DH' : 'STU'
+  return `UCLM-${suffix}-0001`
+}
+
+function formatDateLongMdy(value: string): string {
+  const parsed = parseDateMdy(value)
+  if (!parsed) return 'No expiry'
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+function GenerateStepper({ step }: { step: 1 | 2 | 3 }): JSX.Element {
   return (
     <div className="flex items-center gap-3">
       <div className="flex items-center gap-2">
@@ -226,7 +244,7 @@ function GenerateStepper({ step }: { step: 1 | 2 }): JSX.Element {
             step === 1 ? 'bg-primary text-primary-foreground' : 'bg-primary/15 text-primary',
           )}
         >
-          1
+          {step > 1 ? <Check className="h-4 w-4" aria-hidden /> : 1}
         </span>
         <span className={cn('text-xs font-semibold', step === 1 ? 'text-foreground' : 'text-muted-foreground')}>
           Configuration
@@ -237,10 +255,14 @@ function GenerateStepper({ step }: { step: 1 | 2 }): JSX.Element {
         <span
           className={cn(
             'flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold',
-            step === 2 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+            step === 2
+              ? 'bg-primary text-primary-foreground'
+              : step > 2
+                ? 'bg-primary/15 text-primary'
+                : 'bg-muted text-muted-foreground',
           )}
         >
-          2
+          {step > 2 ? <Check className="h-4 w-4" aria-hidden /> : 2}
         </span>
         <span className={cn('text-xs font-semibold', step === 2 ? 'text-foreground' : 'text-muted-foreground')}>
           Review
@@ -266,9 +288,26 @@ async function copyToClipboard(value: string) {
       return true
     }
   } catch {
+    // Fall back below
+  }
+
+  try {
+    if (typeof document === 'undefined') return false
+    const textarea = document.createElement('textarea')
+    textarea.value = value
+    textarea.setAttribute('readonly', 'true')
+    textarea.style.position = 'fixed'
+    textarea.style.top = '-1000px'
+    textarea.style.left = '-1000px'
+    document.body.appendChild(textarea)
+    textarea.select()
+    textarea.setSelectionRange(0, textarea.value.length)
+    const ok = document.execCommand('copy')
+    document.body.removeChild(textarea)
+    return ok
+  } catch {
     return false
   }
-  return false
 }
 
 function StatusPill({ status }: { status: AccessCodeStatus }): JSX.Element {
@@ -381,13 +420,13 @@ const UNIVERSITY_NAME = 'University of Cebu Lapu-Lapu and Mandaue'
 export default function AccessCodesPage(): JSX.Element {
   const [mode, setMode] = useState<'list' | 'generate'>('list')
 
-  const [generateStep, setGenerateStep] = useState<1 | 2>(1)
+  const [generateStep, setGenerateStep] = useState<1 | 2 | 3>(1)
   const [generateRole, setGenerateRole] = useState<AccessCodeRole>('Student')
   const [codeMode, setCodeMode] = useState<'auto' | 'custom'>('auto')
   const [customAccessCode, setCustomAccessCode] = useState('UCLM-STU-0001')
   const [maxUses, setMaxUses] = useState(50)
   const [expiryEnabled, setExpiryEnabled] = useState(true)
-  const [expirationDate, setExpirationDate] = useState('')
+  const [expirationDate, setExpirationDate] = useState('12/31/2026')
   const [expiryCalendarOpen, setExpiryCalendarOpen] = useState(false)
   const [expiryCalendarMonth, setExpiryCalendarMonth] = useState(() => {
     const now = new Date()
@@ -703,18 +742,126 @@ export default function AccessCodesPage(): JSX.Element {
               </div>
             </div>
           </div>
+        ) : generateStep === 2 ? (
+          <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+            <div className="border-b border-border px-6 py-4">
+              <p className="text-sm font-semibold text-foreground">Review Configuration</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Please verify the details below before generating the access code.
+              </p>
+            </div>
+
+            <div className="space-y-6 px-6 py-6">
+              <div className="flex items-start gap-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Landmark className="h-5 w-5" aria-hidden />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Target Institution
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-foreground">{UNIVERSITY_NAME}</p>
+                </div>
+              </div>
+
+              <div className="mx-auto w-full max-w-md rounded-full border border-border bg-background">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-stretch">
+                    <div className="flex items-center rounded-l-full border-r border-border bg-muted/30 px-4 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Access Code
+                      </p>
+                    </div>
+                    <div className="flex items-center px-6 py-2">
+                      <p className="font-mono text-base font-semibold tracking-widest text-foreground">
+                        {codeMode === 'custom' ? customAccessCode : buildAutoAccessCodePreview(generateRole)}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="mr-2 h-9 w-9"
+                    aria-label="Copy access code"
+                    onClick={() =>
+                      void handleCopy(
+                        codeMode === 'custom'
+                          ? customAccessCode
+                          : buildAutoAccessCodePreview(generateRole),
+                      )
+                    }
+                  >
+                    <Copy className="h-4 w-4" aria-hidden />
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid gap-6 md:grid-cols-2">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Assigned Role
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-foreground">{generateRole}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Valid Until</p>
+                  <p className="mt-1 text-sm font-semibold text-foreground">
+                    {expiryEnabled ? formatDateLongMdy(expirationDate) : 'No expiry'}
+                  </p>
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="grid gap-6 md:grid-cols-2">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Usage Limit</p>
+                  <p className="mt-1 text-sm font-semibold text-foreground">{maxUses} Uses</p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Initial Status</p>
+                  <div className="mt-2">
+                    <StatusPill status={activeStatus ? 'Active' : 'Inactive'} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 px-4 py-3">
+                <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                <p className="text-xs text-muted-foreground">
+                  This code will be immediately available for redemption upon generation. An audit log entry will be
+                  created.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-border px-6 py-4">
+              <Button type="button" variant="ghost" onClick={() => setGenerateStep(1)}>
+                Back
+              </Button>
+              <Button type="button" className="min-w-44" onClick={() => setGenerateStep(3)}>
+                Generate Code
+              </Button>
+            </div>
+          </div>
         ) : (
-          <div className="overflow-hidden rounded-xl border border-border bg-background p-8 text-center shadow-sm">
-            <p className="text-sm font-semibold text-foreground">Review</p>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Step 2 UI will be implemented next.
-            </p>
-            <div className="mt-6 flex items-center justify-center gap-3">
-              <Button type="button" variant="outline" onClick={() => setGenerateStep(1)}>
+          <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+            <div className="border-b border-border px-6 py-4">
+              <p className="text-sm font-semibold text-foreground">Result</p>
+              <p className="mt-1 text-xs text-muted-foreground">Result state UI will be implemented next.</p>
+            </div>
+            <div className="px-6 py-6">
+              <div className="rounded-md border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+                Placeholder
+              </div>
+            </div>
+            <div className="flex items-center justify-between border-t border-border px-6 py-4">
+              <Button type="button" variant="ghost" onClick={() => setGenerateStep(2)}>
                 Back
               </Button>
               <Button type="button" variant="outline" onClick={cancelGenerate}>
-                Cancel
+                Done
               </Button>
             </div>
           </div>
