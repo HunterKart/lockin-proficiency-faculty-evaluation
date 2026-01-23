@@ -17,7 +17,7 @@ import {
   Minus,
   MoreVertical,
   Plus,
-  ShieldAlert,
+  X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -40,15 +40,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import {
   Table,
@@ -69,10 +62,21 @@ type AccessCodeRecord = {
   code: string
   role: AccessCodeRole
   status: AccessCodeStatus
+  createdBy: string
   usesCurrent: number
   usesLimit: number
   expiresAt: string | null
   createdAt: string
+}
+
+type AuditLogActor = 'System' | 'Admin' | 'User'
+
+type AuditLogEntry = {
+  id: string
+  title: string
+  description: string
+  timestamp: string
+  actor: AuditLogActor
 }
 
 function formatDateMdy(value: Date): string {
@@ -274,12 +278,12 @@ function GenerateStepper({ step }: { step: 1 | 2 | 3 }): JSX.Element {
 }
 
 function maskAccessCode(code: string): string {
-  const parts = code.split('-')
-  if (parts.length >= 3) {
-    return `${parts[0]}-••••-${parts[parts.length - 1]}`
-  }
-  if (code.length <= 6) return `${code.slice(0, 2)}••••`
+  if (code.length < 6) return '••••••'
   return `${code.slice(0, 2)}••••${code.slice(-2)}`
+}
+
+function maskSecureCodeDisplay(): string {
+  return '•••• •••• •••• ••••'
 }
 
 async function copyToClipboard(value: string) {
@@ -369,6 +373,7 @@ const SEED_CODES: AccessCodeRecord[] = [
     code: 'AC-STU-0882',
     role: 'Student',
     status: 'Active',
+    createdBy: 'University Admin',
     usesCurrent: 0,
     usesLimit: 1,
     expiresAt: 'Oct 12, 2024',
@@ -376,9 +381,10 @@ const SEED_CODES: AccessCodeRecord[] = [
   },
   {
     id: 'ac-2',
-    code: 'AC-FAC-0941',
+    code: 'AC-FAC-3411',
     role: 'Faculty',
     status: 'Active',
+    createdBy: 'University Admin',
     usesCurrent: 0,
     usesLimit: 1,
     expiresAt: 'Dec 20, 2024',
@@ -386,9 +392,10 @@ const SEED_CODES: AccessCodeRecord[] = [
   },
   {
     id: 'ac-3',
-    code: 'AC-STU-0105',
-    role: 'Student',
+    code: 'AC-DH-9021',
+    role: 'Department Head',
     status: 'Used',
+    createdBy: 'System',
     usesCurrent: 1,
     usesLimit: 1,
     expiresAt: 'Sep 05, 2024',
@@ -396,9 +403,10 @@ const SEED_CODES: AccessCodeRecord[] = [
   },
   {
     id: 'ac-4',
-    code: 'AC-DH-0332',
-    role: 'Department Head',
+    code: 'AC-STU-1443',
+    role: 'Student',
     status: 'Expired',
+    createdBy: 'System',
     usesCurrent: 0,
     usesLimit: 1,
     expiresAt: 'Aug 01, 2024',
@@ -406,15 +414,92 @@ const SEED_CODES: AccessCodeRecord[] = [
   },
   {
     id: 'ac-5',
-    code: 'AC-STU-0774',
-    role: 'Student',
+    code: 'AC-FAC-7760',
+    role: 'Faculty',
     status: 'Active',
+    createdBy: 'University Admin',
     usesCurrent: 0,
     usesLimit: 1,
     expiresAt: 'Nov 15, 2024',
     createdAt: 'Sep 10, 2024',
   },
 ]
+
+const AUDIT_LOGS: Record<string, AuditLogEntry[]> = {
+  'ac-1': [
+    {
+      id: 'ac-1-created',
+      title: 'Code Created',
+      description: 'Access code generated with configured limits and expiry.',
+      timestamp: 'Sep 01, 2024 • 09:12 AM',
+      actor: 'Admin',
+    },
+  ],
+  'ac-2': [
+    {
+      id: 'ac-2-created',
+      title: 'Code Created',
+      description: 'Access code generated with configured limits and expiry.',
+      timestamp: 'Sep 03, 2024 • 10:48 AM',
+      actor: 'Admin',
+    },
+    {
+      id: 'ac-2-updated',
+      title: 'Code Updated',
+      description: 'Usage limits updated.',
+      timestamp: 'Sep 04, 2024 • 01:15 PM',
+      actor: 'Admin',
+    },
+  ],
+  'ac-3': [
+    {
+      id: 'ac-3-created',
+      title: 'Code Created',
+      description: 'Access code generated with configured limits and expiry.',
+      timestamp: 'Aug 01, 2024 • 08:00 AM',
+      actor: 'System',
+    },
+    {
+      id: 'ac-3-registered',
+      title: 'User Registered',
+      description: 'User registered using this access code.',
+      timestamp: 'Aug 01, 2024 • 08:26 AM',
+      actor: 'User',
+    },
+    {
+      id: 'ac-3-max',
+      title: 'Code Reached Max Usage',
+      description: 'Access code reached its maximum redemption count.',
+      timestamp: 'Aug 01, 2024 • 08:26 AM',
+      actor: 'System',
+    },
+  ],
+  'ac-4': [
+    {
+      id: 'ac-4-created',
+      title: 'Code Created',
+      description: 'Access code generated with configured limits and expiry.',
+      timestamp: 'Jul 01, 2024 • 09:00 AM',
+      actor: 'System',
+    },
+    {
+      id: 'ac-4-expired',
+      title: 'Code Expired',
+      description: 'Access code expired and is no longer redeemable.',
+      timestamp: 'Aug 01, 2024 • 12:00 AM',
+      actor: 'System',
+    },
+  ],
+  'ac-5': [
+    {
+      id: 'ac-5-created',
+      title: 'Code Created',
+      description: 'Access code generated with configured limits and expiry.',
+      timestamp: 'Sep 10, 2024 • 02:40 PM',
+      actor: 'Admin',
+    },
+  ],
+}
 
 const UNIVERSITY_NAME = 'University of Cebu Lapu-Lapu and Mandaue'
 
@@ -445,6 +530,7 @@ export default function AccessCodesPage(): JSX.Element {
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const [auditOpen, setAuditOpen] = useState(false)
 
   const [confirmDeactivateId, setConfirmDeactivateId] = useState<string | null>(null)
 
@@ -477,12 +563,14 @@ export default function AccessCodesPage(): JSX.Element {
 
   const openDetails = (id: string) => {
     setSelectedId(id)
+    setAuditOpen(false)
     setDetailsOpen(true)
   }
 
   const closeDetails = () => {
     setDetailsOpen(false)
     setSelectedId(null)
+    setAuditOpen(false)
   }
 
   const handleCopy = async (value: string) => {
@@ -1142,101 +1230,206 @@ export default function AccessCodesPage(): JSX.Element {
         </div>
       </div>
 
-      <Sheet open={detailsOpen} onOpenChange={(open) => (open ? setDetailsOpen(true) : closeDetails())}>
-        <SheetContent className="sm:max-w-lg">
-          <SheetHeader>
-            <SheetTitle>Access Code Details</SheetTitle>
-            <SheetDescription>View usage, status, and expiration information.</SheetDescription>
-          </SheetHeader>
-
-          {selected ? (
-            <div className="space-y-5 px-4">
-              <div className="rounded-xl border border-border bg-muted/10 p-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Access Code
-                </p>
-                <div className="mt-3 flex items-center justify-between gap-3">
-                  <p className="font-mono text-lg font-semibold tracking-widest text-foreground">
-                    {revealedCodes[selected.id] ? selected.code : maskAccessCode(selected.code)}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="gap-2"
-                    onClick={() =>
-                      setRevealedCodes((prev) => ({ ...prev, [selected.id]: !(prev[selected.id] ?? false) }))
-                    }
-                  >
-                    {revealedCodes[selected.id] ? (
-                      <EyeOff className="h-4 w-4" aria-hidden />
-                    ) : (
-                      <Eye className="h-4 w-4" aria-hidden />
-                    )}
-                    {revealedCodes[selected.id] ? 'Hide' : 'Reveal'}
-                  </Button>
+      <Dialog open={detailsOpen} onOpenChange={(open) => (open ? setDetailsOpen(true) : closeDetails())}>
+        <DialogContent
+          showCloseButton={false}
+          className={cn(
+            'max-h-[calc(100vh-4rem)] overflow-visible border-0 bg-transparent p-0 shadow-none',
+            auditOpen ? 'sm:max-w-[980px]' : 'sm:max-w-[560px]',
+          )}
+        >
+          <div className={cn('flex flex-col gap-6', auditOpen ? 'sm:flex-row' : '')}>
+            <div className={cn('flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-sm', auditOpen ? 'sm:w-[560px]' : '')}>
+              <div className="flex items-start justify-between gap-6 border-b border-border px-6 py-5">
+                <div>
+                  <DialogTitle className="text-base">Access Code Details</DialogTitle>
+                  <DialogDescription className="mt-1 text-xs">View and manage security credentials.</DialogDescription>
                 </div>
+                <Button type="button" variant="ghost" size="icon" aria-label="Close" onClick={closeDetails}>
+                  <X className="h-4 w-4" aria-hidden />
+                </Button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <RolePill role={selected.role} />
-                <StatusPill status={selected.status} />
+              <div className="max-h-[calc(100vh-12rem)] flex-1 overflow-y-auto px-6 py-6">
+                {selected ? (
+                  <div className="space-y-6">
+                    <div>
+                      <p className="text-xs font-semibold text-foreground">Secure Access Code</p>
+                      <div className="mt-3 flex items-center justify-between gap-3 rounded-md border border-border bg-muted/10 px-4 py-3">
+                        <p className="font-mono text-sm font-semibold tracking-widest text-foreground">
+                          {revealedCodes[selected.id] ? selected.code : maskSecureCodeDisplay()}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label={revealedCodes[selected.id] ? 'Hide access code' : 'Reveal access code'}
+                            onClick={() =>
+                              setRevealedCodes((prev) => ({
+                                ...prev,
+                                [selected.id]: !(prev[selected.id] ?? false),
+                              }))
+                            }
+                          >
+                            {revealedCodes[selected.id] ? (
+                              <EyeOff className="h-4 w-4" aria-hidden />
+                            ) : (
+                              <Eye className="h-4 w-4" aria-hidden />
+                            )}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-8 gap-2"
+                            onClick={() => void handleCopy(selected.code)}
+                          >
+                            <Copy className="h-4 w-4" aria-hidden />
+                            Copy
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="text-xs font-semibold text-foreground">Configuration</p>
+                      <div className="mt-3 grid gap-y-4 gap-x-8 sm:grid-cols-2">
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Assigned Role
+                          </p>
+                          <p className="mt-1 text-sm font-semibold text-foreground">{selected.role}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Created By
+                          </p>
+                          <p className="mt-1 text-sm font-semibold text-foreground">{selected.createdBy}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Date Created
+                          </p>
+                          <p className="mt-1 text-sm font-semibold text-foreground">{selected.createdAt}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Expiry Date
+                          </p>
+                          <p className="mt-1 text-sm font-semibold text-foreground">
+                            {selected.expiresAt ?? 'No expiry'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">Usage Statistics</p>
+                          <p className="mt-1 text-xs text-muted-foreground">Redemptions tracked in real-time</p>
+                        </div>
+                        <p className="text-sm font-semibold text-foreground">
+                          {selected.usesCurrent} / {selected.usesLimit}
+                        </p>
+                      </div>
+                      <div className="mt-4">
+                        <Progress
+                          value={Math.min(100, (selected.usesCurrent / Math.max(1, selected.usesLimit)) * 100)}
+                        />
+                        <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                          <span>{selected.usesCurrent} utilized</span>
+                          <span>{Math.max(0, selected.usesLimit - selected.usesCurrent)} remaining</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+                      onClick={() => setAuditOpen(true)}
+                    >
+                      View Audit Log
+                      <ChevronRight className="h-4 w-4" aria-hidden />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-sm text-muted-foreground">No access code selected.</div>
+                )}
               </div>
 
-              <Separator />
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Usage</p>
-                  <p className="mt-1 text-sm font-semibold text-foreground">
-                    {selected.usesCurrent}/{selected.usesLimit}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Expiration
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-foreground">
-                    {selected.expiresAt ?? 'No expiry'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Created</p>
-                  <p className="mt-1 text-sm font-semibold text-foreground">{selected.createdAt}</p>
-                </div>
+              <div className="border-t border-border px-6 py-5">
+                {selected ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <Button type="button" variant="outline" className="w-full">
+                        Edit Limits
+                      </Button>
+                      <Button type="button" variant="outline" className="w-full">
+                        Extend Expiry
+                      </Button>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      className="w-full"
+                      onClick={() => setConfirmDeactivateId(selected.id)}
+                      disabled={selected.status !== 'Active'}
+                    >
+                      Deactivate Code
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             </div>
-          ) : (
-            <div className="px-4 text-sm text-muted-foreground">No access code selected.</div>
-          )}
 
-          <SheetFooter>
-            {selected ? (
-              <div className="flex w-full flex-col gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full justify-center gap-2"
-                  onClick={() => void handleCopy(selected.code)}
-                >
-                  <Copy className="h-4 w-4" aria-hidden />
-                  Copy Code
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  className="w-full justify-center gap-2"
-                  onClick={() => setConfirmDeactivateId(selected.id)}
-                  disabled={selected.status !== 'Active'}
-                >
-                  <ShieldAlert className="h-4 w-4" aria-hidden />
-                  Deactivate Code
-                </Button>
+            {auditOpen && selected ? (
+              <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-sm sm:w-[360px]">
+                <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-5">
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">Audit Log</p>
+                    <p className="mt-1 text-xs text-muted-foreground">History for code: {selected.code}</p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Close audit log"
+                    onClick={() => setAuditOpen(false)}
+                  >
+                    <X className="h-4 w-4" aria-hidden />
+                  </Button>
+                </div>
+
+                <div className="max-h-[calc(100vh-12rem)] flex-1 overflow-y-auto px-5 py-5">
+                  <div className="space-y-4">
+                    {(AUDIT_LOGS[selected.id] ?? []).map((entry) => (
+                      <div key={entry.id} className="rounded-lg border border-border bg-background p-4">
+                        <div className="flex items-start justify-between gap-4">
+                          <div>
+                            <p className="text-sm font-semibold text-foreground">{entry.title}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">{entry.description}</p>
+                          </div>
+                        </div>
+                        <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                          <span>{entry.timestamp}</span>
+                          <span>{entry.actor}</span>
+                        </div>
+                      </div>
+                    ))}
+                    {(AUDIT_LOGS[selected.id] ?? []).length === 0 ? (
+                      <div className="rounded-lg border border-border bg-muted/10 p-4 text-xs text-muted-foreground">
+                        No audit entries available.
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
               </div>
             ) : null}
-          </SheetFooter>
-        </SheetContent>
-      </Sheet>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={confirmDeactivateId != null} onOpenChange={(open) => (!open ? setConfirmDeactivateId(null) : undefined)}>
         <DialogContent>
