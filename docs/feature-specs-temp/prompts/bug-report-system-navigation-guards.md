@@ -56,6 +56,8 @@ To ensure consistent behavior, implementation must pair two mechanisms:
 - Manual signup draft is stored in memory (lost on refresh): `frontend/src/lib/manual-signup/draft.ts:34`
 - University registration only shows a passive warning (“Your entries are not saved…”): `frontend/src/routes/public/signup/register-university.tsx:1125`
 - Evaluation assignment uses local state and has no guards: `frontend/src/features/evaluations/admin/AssignmentPage.tsx:117`
+- Edit mode error banner appears when `templateId` is missing/invalid: `frontend/src/features/evaluations/admin/TemplateWizardPage.tsx:86`
+- Edit-mode template ID parsing requires a numeric string; invalid values become “missing identifier”: `frontend/src/features/evaluations/admin/TemplatesPage.tsx:90`
 
 ### Quick Reproduction Examples (Current Bugs)
 
@@ -70,6 +72,12 @@ To ensure consistent behavior, implementation must pair two mechanisms:
    - Result: URL can become `?view=home&templateMode=create` (and other wizard params can linger).
    - Clicking “Evaluation Form” can keep `templateMode` around, which prevents a clean restart of the evaluation form view.
 
+3) **Severe: returning from other pages can break edit mode**
+   - Go to `/university-admin/dashboard?view=evaluation_form` and open an existing template in **Edit** mode.
+   - Click another sidebar page (e.g., “Evaluation Assignment”), then click “Evaluation Form” again.
+   - Result: the app can land back on the edit wizard route but with a corrupted or unreadable `templateId`, which triggers the “Missing template identifier” error screen instead of returning to the templates list.
+   - Evidence screenshot: `temp/eval-form-edit-bug.png` (URL shows an odd `templateId=...` value, and the page shows “Missing template identifier. Return to the templates list and try again.”).
+
 ---
 
 ## 2. The Fix: Sidebar Routing Logic (Option B)
@@ -80,6 +88,7 @@ The current sidebar implementation blindly merges the *current* URL parameters i
 **Consequences:**
 1.  **Stuck in Modes:** If a user is in `?view=evaluation_form&templateMode=create` and clicks "Evaluation Form" in the sidebar to restart, the `templateMode` persists, trapping them in the wizard.
 2.  **Cross-View Contamination:** If a user is in the wizard and clicks "Home" (`?view=home`), the URL becomes `?view=home&templateMode=create`. This is messy and can cause bugs if they return to the evaluation view later.
+3.  **Broken Edit Return:** When leaving edit mode and coming back via the sidebar, the retained `templateMode` + `templateId` can result in a missing/invalid template identifier and show an error screen instead of the templates list.
 
 ### Recommended Fix: "Option B" (System-Wide Reset)
 Top-level navigation should represent a “clean state” by default. This repo already preserves “within-view” filters when switching between the Evaluation Templates list and the wizard (that behavior is handled inside the evaluation templates page). The sidebar does not need to carry over arbitrary query params to achieve that.
@@ -114,6 +123,7 @@ Even after the sidebar stops inheriting query params, the dashboard route’s re
   - Clicking “Home” results in `/university-admin/dashboard?view=home` (no `templateMode` remains).
   - Clicking “Evaluation Form” results in `/university-admin/dashboard?view=evaluation_form` unless the user explicitly enters wizard mode from the templates page controls.
 - Sidebar link generation does not inherit `templateMode`, `templateId`, or other “view-local” keys by default.
+- If the user leaves edit mode via the sidebar and returns to “Evaluation Form”, they land on the templates list (not an edit screen with “Missing template identifier”).
 
 ### B. Evaluation Form Wizard
 - [ ] **TemplateWizard.tsx**: Implement `useBlocker` from `@tanstack/react-router`.
