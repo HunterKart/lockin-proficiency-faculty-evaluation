@@ -6,7 +6,7 @@
 
 ## Executive Summary
 
-The application currently suffers from data loss risks during navigation. While some components handle browser refresh (`beforeunload`), they fail to intercept internal Single Page Application (SPA) navigation (e.g., clicking sidebar links, browser Back button).
+The application currently risks user data loss during navigation. One area (the Evaluation Template Wizard) protects browser refresh/tab close (`beforeunload`), but it does not consistently intercept internal Single Page Application (SPA) navigation (e.g., clicking sidebar links), which can cause immediate data loss.
 
 Additionally, the sidebar's link generation logic creates "sticky" states where query parameters from one view (like `templateMode=create`) accidentally contaminate other views or persist when the user intends to reset the current view.
 
@@ -16,7 +16,9 @@ This document defines the **System-Wide Navigation Guard Policy** and the **Side
 
 ## 1. The Policy: System-Wide Navigation Guards
 
-**Requirement:** Any screen that accepts user input must prevent accidental data loss from *both* system-level actions (Refresh/Close) and application-level actions (Sidebar/Back/Link clicks).
+**Requirement:** Any screen that accepts user input should prevent accidental data loss from:
+- **System-level actions**: browser refresh, tab close, browser quit.
+- **In-app navigation**: clicking sidebar links, dashboard logo, and other internal navigation.
 
 ### Scope of "Inputted Information"
 -   **Trigger:** Any "form-level" dirty state (inputs, selects, textareas, file uploads).
@@ -31,17 +33,42 @@ To ensure consistent behavior, implementation must pair two mechanisms:
 
 2.  **Router Guard (`useBlocker`)**:
     -   **Purpose:** Protects against internal SPA navigation (Sidebar clicks, Back button, Logo click).
-    -   **Behavior:** Custom application Dialog (shadcn/ui `AlertDialog`).
-    -   **UI Standard:** Must use a consistent "Unsaved Changes" dialog with a **concise yet descriptive warning** (e.g., "You have unsaved changes. If you leave this page, your progress will be lost.") to ensure users clearly understand the consequence of proceeding.
+    -   **Behavior:** Custom application confirmation dialog.
+    -   **UI Standard:** Use a consistent “Unsaved Changes” dialog with clear copy, such as:
+        - “You have unsaved changes. If you leave this page, your progress will be lost.”
+
+> Note: The current Evaluation Template Wizard already has an “Unsaved Changes” dialog implemented using the project’s `Dialog` component, not `AlertDialog`. For consistency and minimal churn, the recommended approach is to reuse/extract that existing pattern rather than introducing a second dialog style.
 
 ### Identified Gaps (To Be Fixed)
 
 | Feature Area | Status | Missing Protection |
 | :--- | :--- | :--- |
 | **Evaluation Form Wizard** | ⚠️ Partial | Has `beforeunload`, but **missing `useBlocker`**. Sidebar/Back clicks cause immediate data loss. |
-| **Manual University Signup** | ⚠️ Partial | Steps 1-3 have a "post-refresh" discard warning but **no active navigation blocking**. Needs both `beforeunload` and `useBlocker`. |
+| **Manual University Signup** | ⚠️ Partial | Steps 1–3 store progress in an in-memory draft, so **normal in-app navigation does not immediately wipe data**, but **refresh/tab close does**. Needs `beforeunload` (and optionally a blocker for internal route changes if added later). |
 | **University Registration** | ⚠️ Confirmed | Missing both `beforeunload` and `useBlocker`. Relies on a passive warning banner. |
 | **Evaluation Assignment** | ⚠️ Confirmed | Uses local state (`formState`) but lacks any navigation protection. |
+
+### Evidence (Current Code)
+- Wizard has `beforeunload`: `frontend/src/features/evaluations/admin/TemplateWizard.tsx:836`
+- Wizard unsaved-changes dialog exists (triggered by wizard exit controls): `frontend/src/features/evaluations/admin/TemplateWizard.tsx:2928`
+- Sidebar inherits query params by default: `frontend/src/components/layout/RoleSidebar.tsx:118`
+- Router redirects can preserve search params for invalid/missing view: `frontend/src/routes/router.tsx:184`
+- Manual signup draft is stored in memory (lost on refresh): `frontend/src/lib/manual-signup/draft.ts:34`
+- University registration only shows a passive warning (“Your entries are not saved…”): `frontend/src/routes/public/signup/register-university.tsx:1125`
+- Evaluation assignment uses local state and has no guards: `frontend/src/features/evaluations/admin/AssignmentPage.tsx:117`
+
+### Quick Reproduction Examples (Current Bugs)
+
+1) **Evaluation Template Wizard: internal navigation loses work**
+   - Go to `/university-admin/dashboard?view=evaluation_form`.
+   - Click “Create template”, type a template name.
+   - Click a different sidebar item (e.g., “Home”).
+   - Result: navigation happens immediately and the wizard’s “Unsaved Changes” dialog does not appear.
+
+2) **Sidebar query param “stickiness”**
+   - While in the wizard (`?view=evaluation_form&templateMode=create`), click “Home” in the sidebar.
+   - Result: URL can become `?view=home&templateMode=create` (and other wizard params can linger).
+   - Clicking “Evaluation Form” can keep `templateMode` around, which prevents a clean restart of the evaluation form view.
 
 ---
 
@@ -55,14 +82,18 @@ The current sidebar implementation blindly merges the *current* URL parameters i
 2.  **Cross-View Contamination:** If a user is in the wizard and clicks "Home" (`?view=home`), the URL becomes `?view=home&templateMode=create`. This is messy and can cause bugs if they return to the evaluation view later.
 
 ### Recommended Fix: "Option B" (System-Wide Reset)
-Top-level navigation should represent a "Clean State" unless explicitly designed otherwise.
+Top-level navigation should represent a “clean state” by default. This repo already preserves “within-view” filters when switching between the Evaluation Templates list and the wizard (that behavior is handled inside the evaluation templates page). The sidebar does not need to carry over arbitrary query params to achieve that.
 
 **Implementation Plan:**
 -   **File:** `frontend/src/components/layout/RoleSidebar.tsx`
 -   **Action:** Update `buildViewSearch` to **stop inheriting current parameters**.
 -   **New Logic:**
-    -   Sidebar links (and the "Proficiency" Logo) should strictly point to `{ view: targetView }`.
-    -   Specific exceptions (if any) must be whitelisted, not inherited by default.
+    -   Sidebar links (and the “Proficiency” Logo) should strictly point to `{ view: targetView }`.
+    -   Do **not** preserve unknown query params by default.
+    -   If the product later requires preserving specific keys across top-level navigation, add an explicit allowlist (small and intentional), not “inherit everything”.
+
+### Known Nuance (Follow-up Candidate)
+Even after the sidebar stops inheriting query params, the dashboard route’s redirect logic currently preserves existing search params when it repairs missing/invalid `view`. That is useful for some flows, but it can also keep unrelated keys around. If “clean URLs” becomes a broader goal, consider pruning known “view-local” keys (like `templateMode`) when redirecting to `view=home`.
 
 ---
 
@@ -74,21 +105,73 @@ Top-level navigation should represent a "Clean State" unless explicitly designed
 - [ ] **RoleSidebar.tsx**: Change `buildViewSearch` to create clean links (remove `...currentSearch`).
 - [ ] **RoleSidebar.tsx**: Ensure the "Proficiency" logo also resets params (acts as "Return to Dashboard").
 
+**Expected Behavior**
+- Clicking any sidebar navigation item moves to the requested `view` without carrying over unrelated query params from the current view.
+- The dashboard logo behaves the same way (clean navigation to `view=home`).
+
+**Acceptance Criteria (Done When)**
+- Starting from `/university-admin/dashboard?view=evaluation_form&templateMode=create`:
+  - Clicking “Home” results in `/university-admin/dashboard?view=home` (no `templateMode` remains).
+  - Clicking “Evaluation Form” results in `/university-admin/dashboard?view=evaluation_form` unless the user explicitly enters wizard mode from the templates page controls.
+- Sidebar link generation does not inherit `templateMode`, `templateId`, or other “view-local” keys by default.
+
 ### B. Evaluation Form Wizard
 - [ ] **TemplateWizard.tsx**: Implement `useBlocker` from `@tanstack/react-router`.
 - [ ] **TemplateWizard.tsx**: Hook `useBlocker` to the existing `hasUnsavedChanges` state.
-- [ ] **TemplateWizard.tsx**: Show the existing "Unsaved Changes" dialog when blocked.
+- [ ] **TemplateWizard.tsx**: Show the existing “Unsaved Changes” dialog when blocked (reuse the current dialog pattern).
+- [ ] **TemplateWizard.tsx**: Ensure “Save as draft and exit” is available in the footer starting at Step 1 (see `bug-report-evaluation-form-save-draft.md`).
+
+**Expected Behavior**
+- If the user has unsaved changes, in-app navigation attempts (sidebar click, browser back, internal route change) show the existing “Leave the template builder?” dialog instead of navigating immediately.
+
+**Acceptance Criteria (Done When)**
+- With `hasUnsavedChanges=true`:
+  - Attempting to navigate away via the sidebar does not navigate immediately.
+  - The “Leave the template builder?” dialog appears.
+  - “Continue editing” cancels the navigation.
+  - “Leave without saving” proceeds with navigation and discards changes.
+  - “Save as draft and leave” saves via `intent='save_draft'` and then proceeds with navigation on success.
+- Browser refresh/tab close still triggers the native `beforeunload` confirmation.
+- The wizard footer offers “Save as draft and exit” starting at Step 1 so users do not have to “try leaving” to discover draft saving.
+- The wizard footer “Save as draft and exit” action is disabled until the template name is provided (non-empty after trimming) and there are unsaved changes to save. Default dropdown values do not count as enabling input.
+- The “Save as draft and leave” button inside the unsaved-changes dialog follows the same rule (disabled until template name is present).
+- Edit mode supports “Save as draft” and will set the template back to Draft on save (intentional workflow behavior).
 
 ### C. Manual University Signup
 - [ ] **Signup Routes** (`frontend/src/routes/public/signup/*.tsx`):
     -   Identify the form components for Steps 1, 2, and 3.
-    -   Add `useBlocker` logic to detect dirty state.
-    -   Implement `beforeunload` listener for these steps.
-    -   Ensure the "Unsaved Changes" dialog matches the Evaluation Wizard's design.
+    -   Implement `beforeunload` listener for these steps (because progress is in-memory and refresh/close loses it).
+    -   Optional: add a route blocker only if/when these pages gain internal navigation that can discard state.
+
+**Expected Behavior**
+- If the user has entered information in Steps 1–3, refreshing or closing the tab warns them that progress will be lost.
+
+**Acceptance Criteria (Done When)**
+- After typing into Step 1 / Step 2 / Step 3:
+  - Refresh/tab close triggers the native browser `beforeunload` confirmation.
+  - The warning is only active when there is actual user-entered progress (not on an untouched form).
 
 ### D. Consistent UI
-- [ ] **Shared Component**: Ensure the "Unsaved Changes" dialog is reusable (or standard `AlertDialog`) so Manual Signup and Evaluation Wizard look identical. Define standard copy that clearly warns: "If you leave, your progress will be lost."
+- [ ] **Shared Component**: Extract a reusable “Unsaved Changes” dialog component (based on the existing wizard dialog) so guarded pages share the same wording and actions. Keep copy simple: “You have unsaved changes. If you leave, your progress will be lost.”
+
+**Expected Behavior**
+- All guarded pages display the same confirmation dialog pattern and wording.
+
+**Acceptance Criteria (Done When)**
+- Pages that implement route blocking share one reusable dialog component (or a shared helper) rather than re-implementing copy and button sets.
+- Copy is consistent and user-friendly (no jargon).
 
 ### E. Other Forms (To Be Scheduled)
 - [ ] **University Registration**: Add `useBlocker` and `beforeunload` to `frontend/src/routes/public/signup/register-university.tsx`.
 - [ ] **Evaluation Assignment**: Add `useBlocker` and `beforeunload` to `frontend/src/features/evaluations/admin/AssignmentPage.tsx`.
+
+**Expected Behavior**
+- University registration and evaluation assignment flows warn on refresh/close and block internal navigation when user input would be lost.
+
+**Acceptance Criteria (Done When)**
+- In `register-university.tsx`:
+  - If the form has been edited, refresh/tab close triggers `beforeunload`.
+  - If the user attempts to navigate away (router navigation), a confirmation dialog appears and prevents immediate navigation.
+- In `AssignmentPage.tsx`:
+  - If the schedule form state differs from its initial state, refresh/tab close triggers `beforeunload`.
+  - Sidebar navigation attempts show a confirmation dialog and prevent immediate navigation.
