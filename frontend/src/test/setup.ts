@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import httpAdapter from 'axios/lib/adapters/http.js'
-import { afterAll, afterEach, beforeAll } from 'vitest'
+import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 
 import { apiClient } from '@/api/client'
 import { resetServerState, server } from './msw/server'
@@ -14,7 +14,23 @@ if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {}
 }
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+const actWarningPattern = /not wrapped in act\(\.\.\.\)/i
+let consoleErrorSpy: ReturnType<typeof vi.spyOn> | null = null
+
+beforeAll(() => {
+  const originalConsoleError = console.error
+  consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation((...args) => {
+    const message = args.map(String).join(' ')
+    if (actWarningPattern.test(message)) {
+      originalConsoleError(...args)
+      throw new Error(
+        'React act warning detected in tests. Wrap state-updating calls in act(...) or use userEvent.',
+      )
+    }
+    originalConsoleError(...args)
+  })
+  server.listen({ onUnhandledRequest: 'error' })
+})
 afterEach(() => {
   server.resetHandlers()
   resetServerState()
@@ -28,7 +44,10 @@ afterEach(() => {
     overlay.removeAttribute('style')
   }
 })
-afterAll(() => server.close())
+afterAll(() => {
+  server.close()
+  consoleErrorSpy?.mockRestore()
+})
 
 // jsdom: polyfill matchMedia for components that use responsive hooks
 // Some environments define the property but not as a function.

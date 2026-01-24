@@ -1889,7 +1889,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     value={Math.min(100, Math.max(0, totalWeight))}
                     className={cn(
                       weightTotalValid && combinedCriteriaErrors.length === 0
-                        ? 'bg-emerald-100 [&_[data-slot=progress-indicator]]:bg-emerald-600'
+                        ? 'bg-emerald-100 **:data-[slot=progress-indicator]:bg-emerald-600'
                         : 'bg-muted',
                     )}
                   />
@@ -2699,17 +2699,21 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           <TableBody>
                             {exampleTableRows.map((row) => (
                               <TableRow key={`${row.question_text}-${row.order_index}`}>
-                                <TableCell className="break-words text-muted-foreground">
+                                <TableCell className="wrap-break-word text-muted-foreground">
                                   {row.criterion_code}
                                 </TableCell>
-                                <TableCell className="break-words">{row.criterion_label}</TableCell>
+                                <TableCell className="wrap-break-word">
+                                  {row.criterion_label}
+                                </TableCell>
                                 <TableCell>{row.weight_pct ?? '—'}</TableCell>
-                                <TableCell className="break-words">{row.question_text}</TableCell>
-                                <TableCell className="break-words capitalize">
+                                <TableCell className="wrap-break-word">
+                                  {row.question_text}
+                                </TableCell>
+                                <TableCell className="wrap-break-word capitalize">
                                   {row.type.replace('_', ' ')}
                                 </TableCell>
                                 <TableCell>{row.is_required ? 'Yes' : 'No'}</TableCell>
-                                <TableCell className="break-words text-muted-foreground">
+                                <TableCell className="wrap-break-word text-muted-foreground">
                                   {row.placeholder || '—'}
                                 </TableCell>
                                 <TableCell className="text-right">{row.order_index}</TableCell>
