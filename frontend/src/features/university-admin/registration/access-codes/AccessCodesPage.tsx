@@ -1733,7 +1733,9 @@ export default function AccessCodesPage(): JSX.Element {
                       type="button"
                       className={cn(
                         'h-11 rounded-lg border border-border bg-background text-sm font-semibold text-foreground transition-colors hover:bg-muted',
-                        extendQuickSelect === '30' ? 'border-primary bg-primary/10 text-primary' : '',
+                        extendQuickSelect === '30'
+                          ? 'border-primary bg-primary/10 text-primary'
+                          : '',
                       )}
                       onClick={() => {
                         const base = currentExpiryDate ?? new Date()
@@ -1748,7 +1750,9 @@ export default function AccessCodesPage(): JSX.Element {
                       type="button"
                       className={cn(
                         'h-11 rounded-lg border border-border bg-background text-sm font-semibold text-foreground transition-colors hover:bg-muted',
-                        extendQuickSelect === '90' ? 'border-primary bg-primary/10 text-primary' : '',
+                        extendQuickSelect === '90'
+                          ? 'border-primary bg-primary/10 text-primary'
+                          : '',
                       )}
                       onClick={() => {
                         const base = currentExpiryDate ?? new Date()

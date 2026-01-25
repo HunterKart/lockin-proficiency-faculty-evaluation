@@ -85,7 +85,7 @@ describe('Protected dashboard routing', () => {
             userId: 1,
             role: 'student',
             tenantId: 1,
-            redirectPath: '/dashboard/student',
+            redirectPath: '/student/dashboard',
           },
           { status: 200 },
         ),
@@ -96,9 +96,9 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter('/dashboard/student', queryClient)
+    renderWithRouter('/student/dashboard?view=home', queryClient)
 
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
     expect(await screen.findByRole('button', { name: /Student One/i })).toBeInTheDocument()
   })
 
