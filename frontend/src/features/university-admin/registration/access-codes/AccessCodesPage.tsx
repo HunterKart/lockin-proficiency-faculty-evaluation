@@ -1628,7 +1628,7 @@ export default function AccessCodesPage(): JSX.Element {
             </div>
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter className="gap-2 sm:gap-3">
             <Button type="button" variant="outline" onClick={() => setEditUsageOpen(false)}>
               Cancel
             </Button>
@@ -1812,7 +1812,7 @@ export default function AccessCodesPage(): JSX.Element {
             )
           })()}
 
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter className="gap-2 sm:gap-3">
             <Button type="button" variant="outline" onClick={() => setExtendExpiryOpen(false)}>
               Cancel
             </Button>
@@ -1843,7 +1843,7 @@ export default function AccessCodesPage(): JSX.Element {
             </DialogDescription>
           </DialogHeader>
           <Separator />
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter className="gap-2 sm:gap-3">
             <Button type="button" variant="outline" onClick={() => setConfirmDeactivateId(null)}>
               Cancel
             </Button>
