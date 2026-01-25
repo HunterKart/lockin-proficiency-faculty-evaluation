@@ -2,6 +2,13 @@ import { createRef } from 'react'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import {
+  Router,
+  RouterContextProvider,
+  Route,
+  createMemoryHistory,
+  createRootRoute,
+} from '@tanstack/react-router'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { TemplateDetail } from '@/api/evaluations/templates'
@@ -17,21 +24,36 @@ function renderWizard(overrides: Partial<TemplateWizardProps> = {}) {
   const onCancel = overrideOnCancel ?? vi.fn()
   const user = userEvent.setup()
   const wizardRef = createRef<TemplateWizardHandle>()
+  const rootRoute = createRootRoute({
+    component: () => null,
+  })
+  const wizardRoute = new Route({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => null,
+  })
+  const router = new Router({
+    routeTree: rootRoute.addChildren([wizardRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
   render(
-    <div>
-      <button type="button" onClick={() => wizardRef.current?.requestExit()}>
-        Request exit
-      </button>
-      <TemplateWizard
-        ref={wizardRef}
-        mode="create"
-        initialTemplate={undefined}
-        isSubmitting={false}
-        onSubmit={onSubmit}
-        onCancel={onCancel}
-        {...restOverrides}
-      />
-    </div>,
+    <RouterContextProvider router={router}>
+      <div>
+        <button type="button" onClick={() => wizardRef.current?.requestExit()}>
+          Request exit
+        </button>
+        <TemplateWizard
+          ref={wizardRef}
+          mode="create"
+          initialTemplate={undefined}
+          isSubmitting={false}
+          onSubmit={onSubmit}
+          onCancel={onCancel}
+          {...restOverrides}
+        />
+      </div>
+    </RouterContextProvider>,
   )
   return { onSubmit, onCancel, user, wizardRef }
 }
@@ -1277,6 +1299,31 @@ describe('TemplateWizard removal confirmations', () => {
 })
 
 describe('TemplateWizard unsaved changes guard', () => {
+  it('shows draft actions only after name is provided', async () => {
+    const { user } = renderWizard()
+
+    expect(
+      screen.queryByRole('button', { name: /save as draft and exit/i }),
+    ).not.toBeInTheDocument()
+
+    const evaluatorSelect = screen.getByLabelText(/intended evaluator/i)
+    await user.selectOptions(evaluatorSelect, 'department_head')
+
+    const dialogWithoutName = await openUnsavedChangesDialog(user)
+    expect(
+      within(dialogWithoutName).queryByRole('button', { name: /save as draft and leave/i }),
+    ).not.toBeInTheDocument()
+    await user.click(within(dialogWithoutName).getByRole('button', { name: /continue editing/i }))
+
+    await user.type(screen.getByLabelText(/template name/i), 'Draft ready template')
+    expect(screen.getByRole('button', { name: /save as draft and exit/i })).toBeEnabled()
+
+    const dialogWithName = await openUnsavedChangesDialog(user)
+    expect(
+      within(dialogWithName).getByRole('button', { name: /save as draft and leave/i }),
+    ).toBeEnabled()
+  })
+
   it('prompts before exiting and allows leaving without saving', async () => {
     const { user, onCancel, onSubmit } = renderWizard()
 

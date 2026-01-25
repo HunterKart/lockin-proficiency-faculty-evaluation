@@ -17,6 +17,7 @@ This plan exists to fix both issues with a small, consistent policy that can be 
 **Important (explicit inclusion):** This plan also **includes** the wizard’s missing “Save as draft and exit” footer action from `bug-report-evaluation-form-save-draft.md`. It is intentionally planned and shipped together with navigation guards because:
 - the draft-save action is currently hidden behind an exit dialog, and
 - without SPA navigation blocking, users can lose work without ever seeing that dialog.
+**Adjusted UX note (intentional deviation):** The footer “Save as draft and exit” action is **hidden until eligible** (instead of always visible/disabled). This was an approved UX refinement during implementation.
 
 ## 2) Problem statement (plain language)
 
@@ -94,14 +95,14 @@ For any page with user-entered input:
 - Refresh/tab close → browser-native “Leave site?” prompt only when there is real user-entered progress.
 - Sidebar/logo/back/internal route change → show our “Unsaved Changes” dialog and do not navigate until the user confirms.
 
-### C. Wizard “save draft” is always discoverable
-The wizard footer offers **“Save as draft and exit” starting at Step 1** (and stays visible throughout the wizard), disabled until:
+### C. Wizard “save draft” appears only when eligible
+The wizard footer offers **“Save as draft and exit” starting at Step 1** once eligibility is met (and stays visible while eligible), **hidden otherwise**. Eligibility requires:
 - template name is non-empty (after trimming), and
 - there are unsaved changes to save.
 
 Additional guardrails from the bug reports:
 - Default dropdown values alone should not enable draft saving.
-- The “Save as draft and leave” button inside the unsaved-changes dialog follows the same enable/disable rule (name present + unsaved changes).
+- The “Save as draft and leave” button inside the unsaved-changes dialog follows the same eligibility rule (hidden unless name present + unsaved changes).
 
 ## 6) Implementation approach (what we will change)
 
@@ -164,12 +165,12 @@ Goals:
   - Continue editing → cancels the pending navigation
   - Leave without saving → proceeds with navigation
   - Save as draft and leave → saves draft, then proceeds with navigation (to the originally clicked target)
-- Add a visible footer “Save as draft and exit” action from Step 1 (and keep it available on every step).
+- Add a footer “Save as draft and exit” action that appears when eligible (hidden otherwise) from Step 1 onward.
 
 Draft save rules (from `bug-report-evaluation-form-save-draft.md`):
 - Applies to create, import, and edit wizard modes.
-- Footer “Save as draft and exit” is disabled until template name is non-empty (trimmed) **and** there are unsaved changes to save.
-- Exit-dialog “Save as draft and leave” follows the same rule (and should not be clickable for an empty/meaningless draft).
+- Footer “Save as draft and exit” is **hidden** until template name is non-empty (trimmed) **and** there are unsaved changes to save.
+- Exit-dialog “Save as draft and leave” follows the same rule (hidden unless eligible).
 - In edit mode, saving with `intent='save_draft'` is allowed and intentionally sets the template back to Draft.
 
 Import-mode guardrail (approved):
@@ -280,44 +281,50 @@ Recommendation: **Provide a clean test opt-out** in the shared hook so unit test
 This checklist is intentionally organized into phases. Complete each phase (including quick validation) before moving to the next.
 
 ### Phase 1 — Shared guard + dialog (foundation)
-- [ ] Create `frontend/src/hooks/use-navigation-guard.ts` to encapsulate `beforeunload` + TanStack Router blocking (resolver pattern).
-- [ ] Create `frontend/src/components/common/UnsavedChangesDialog.tsx` (generic dialog UI, based on the wizard’s current dialog style).
-- [ ] Ensure the shared “Save & leave” path follows the required timing rules (save first, then proceed; failure stays put).
-- [ ] Ensure the shared guard can be disabled in tests (default to `import.meta.env.TEST`) to avoid jsdom/flaky behavior.
+- [x] Create `frontend/src/hooks/use-navigation-guard.ts` to encapsulate `beforeunload` + TanStack Router blocking (resolver pattern).
+- [x] Create `frontend/src/components/common/UnsavedChangesDialog.tsx` (generic dialog UI, based on the wizard’s current dialog style).
+- [x] Ensure the shared “Save & leave” path follows the required timing rules (save first, then proceed; failure stays put).
+- [x] Ensure the shared guard can be disabled in tests (default to `import.meta.env.TEST`) to avoid jsdom/flaky behavior.
 
 ### Phase 2 — Sidebar + routing hygiene (stop sticky URLs)
-- [ ] Update `frontend/src/components/layout/RoleSidebar.tsx` to stop inheriting current search params.
-- [ ] Ensure logo click uses the same clean search behavior (acts as “Return to Dashboard”).
-- [ ] Review `frontend/src/routes/router.tsx` redirect behavior for missing/invalid `view` and prune known view-local keys on redirect to home.
+- [x] Update `frontend/src/components/layout/RoleSidebar.tsx` to stop inheriting current search params.
+- [x] Ensure logo click uses the same clean search behavior (acts as “Return to Dashboard”).
+- [x] Review `frontend/src/routes/router.tsx` redirect behavior for missing/invalid `view` and prune known view-local keys on redirect to home.
 
 ### Phase 3 — Template Wizard (highest complexity integration)
-- [ ] Implement route blocking in `frontend/src/features/evaluations/admin/TemplateWizard.tsx` using the existing `hasUnsavedChanges`.
-- [ ] Refactor the existing wizard unsaved dialog so it can resolve a pending navigation attempt (cancel/proceed).
-- [ ] Add footer “Save as draft and exit” starting at Step 1 (and keep it on every step), with the disable rules from the bug report.
-- [ ] Apply the same enable/disable rules to the dialog’s “Save as draft and leave” button (name present + unsaved changes).
-- [ ] Ensure draft saving works for edit mode and intentionally returns the template to Draft status.
-- [ ] Ensure successful draft save resets wizard “dirty” state (baseline snapshot update) to prevent repeat prompts.
-- [ ] In import mode, additionally require “file selected” before enabling any draft-save action (footer or dialog).
+- [x] Implement route blocking in `frontend/src/features/evaluations/admin/TemplateWizard.tsx` using the existing `hasUnsavedChanges`.
+- [x] Refactor the existing wizard unsaved dialog so it can resolve a pending navigation attempt (cancel/proceed).
+- [x] Add footer “Save as draft and exit” starting at Step 1 **only when eligible** (hidden otherwise), based on the draft rules from the bug report.
+- [x] Apply the same eligibility rules to the dialog’s “Save as draft and leave” action (hidden unless eligible).
+- [x] Ensure draft saving works for edit mode and intentionally returns the template to Draft status.
+- [x] Ensure successful draft save resets wizard “dirty” state (baseline snapshot update) to prevent repeat prompts.
+- [x] In import mode, additionally require “file selected” before enabling any draft-save action (footer or dialog).
+
+### Addendum — Toast motion polish
+- [x] Add a gentle toast slide-in/out animation (slide left on enter, right on exit) with responsive offsets and reduced-motion fallback.
+
+### Addendum — Manual signup discard guard
+- [x] Block external navigation on Steps 1–3 and use “Leave and discard inputs” (clears manual signup draft on leave).
 
 ### Phase 4 — Other guarded forms (apply shared policy)
-- [ ] Add `beforeunload` guards for manual signup steps:
+- [x] Add `beforeunload` guards for manual signup steps:
   - `frontend/src/routes/public/signup/verify-invitation.tsx`
   - `frontend/src/routes/public/signup/account-details.tsx`
   - `frontend/src/routes/public/signup/set-password.tsx`
-- [ ] Add `beforeunload` + router blocking to:
+- [x] Add `beforeunload` + router blocking to:
   - `frontend/src/routes/public/signup/register-university.tsx`
   - `frontend/src/features/evaluations/admin/AssignmentPage.tsx`
   - (AssignmentPage) define a small explicit list of non-`formState` submission-impacting flags (if any) that should trigger the guard, and ensure UI-only state does not.
 
 ### Phase 5 — Tests + validation (prove no regressions)
-- [ ] Add/extend Vitest coverage for:
+- [x] Add/extend Vitest coverage for:
   - sidebar query-param reset behavior
   - wizard blocking on sidebar navigation
-  - wizard footer “Save as draft and exit” enable/disable rules (name required + unsaved changes)
-  - wizard exit dialog “Save as draft and leave” enable/disable rules
+  - wizard footer “Save as draft and exit” eligibility/visibility rules (hidden unless name required + unsaved changes)
+  - wizard exit dialog “Save as draft and leave” eligibility/visibility rules
   - “Save as draft and leave” proceeds to the originally clicked destination (and does not proceed if saving fails)
   - AssignmentPage guard only triggers on submission-impacting changes (not on UI-only state)
-- [ ] Run the repo’s standard gate at the final checkpoint: `make ci` (and `cd frontend && npm run build`).
+- [x] Run the repo’s standard gate at the final checkpoint: `make ci` (and `cd frontend && npm run build`).
 
 ## 9) What we are not doing yet (non-goals)
 

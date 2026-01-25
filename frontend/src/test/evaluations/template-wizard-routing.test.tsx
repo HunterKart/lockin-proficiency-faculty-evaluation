@@ -1,10 +1,10 @@
-import { createMemoryHistory } from '@tanstack/react-router'
+import { createBrowserHistory, createMemoryHistory } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
@@ -24,9 +24,18 @@ function getSearchFromHref(href: string) {
   return result
 }
 
+function createBrowserHistoryWithEntry(entry: string) {
+  window.history.replaceState({}, '', entry)
+  return createBrowserHistory()
+}
+
 describe('Evaluation template wizard routing', () => {
   beforeEach(() => {
     resetServerState()
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
   })
 
   function mockUniversityAdminSession() {
@@ -269,5 +278,218 @@ describe('Evaluation template wizard routing', () => {
         templateStatus: 'active',
       })
     })
+  })
+
+  it('cleans wizard params when navigating via the sidebar', async () => {
+    mockUniversityAdminSession()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: [
+        '/university-admin/dashboard?view=evaluation_form&templateMode=create&templateStatus=draft&templateSearch=Science',
+      ],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: /new evaluation template/i }, { timeout: 5000 })
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /^dashboard$/i }))
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/university-admin/dashboard')
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'home',
+      })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateMode')
+    })
+  })
+
+  it('resets view-local params when switching to Evaluation Form from another view', async () => {
+    mockUniversityAdminSession()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: [
+        '/university-admin/dashboard?view=evaluation_assignment&templateMode=edit&templateId=999',
+      ],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: /scheduled & active windows/i }, { timeout: 5000 })
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('link', { name: /evaluation form/i }))
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/university-admin/dashboard')
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+      })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateMode')
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateId')
+    })
+  })
+
+  it('blocks sidebar navigation when the wizard is dirty and proceeds to the target after leaving', async () => {
+    vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
+    mockUniversityAdminSession()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createBrowserHistoryWithEntry(
+      '/university-admin/dashboard?view=evaluation_form',
+    )
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /create template/i }))
+    await screen.findByRole('heading', { name: /new evaluation template/i })
+    await user.type(screen.getByLabelText(/template name/i), 'Dirty template')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /save as draft and exit/i })).toBeEnabled()
+    })
+
+    await user.click(screen.getByRole('link', { name: /evaluation assignment/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
+    expect(dialog).toBeVisible()
+    expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+      view: 'evaluation_form',
+    })
+
+    await user.click(within(dialog).getByRole('button', { name: /leave without saving/i }))
+
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_assignment',
+      })
+    })
+  })
+
+  it('saves draft and navigates to the originally clicked destination', async () => {
+    vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
+    mockUniversityAdminSession()
+    const draftRequests: unknown[] = []
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/evaluations/templates`, async ({ request }) => {
+        const payload = await request.json()
+        draftRequests.push(payload)
+        return HttpResponse.json(
+          {
+            id: 100,
+            code: 'TMP-100',
+            name: payload.name ?? 'Draft template',
+            status: 'draft',
+            intended_evaluator: payload.intended_evaluator ?? 'student',
+            likert_scale: payload.likert_scale ?? '5_point',
+            version: 1,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            activation_ready: false,
+            activation_blockers: [],
+            criteria: payload.criteria ?? [],
+            questions: payload.questions ?? [],
+            assigned_counts: null,
+          },
+          { status: 201 },
+        )
+      }),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createBrowserHistoryWithEntry(
+      '/university-admin/dashboard?view=evaluation_form',
+    )
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /create template/i }))
+    await screen.findByRole('heading', { name: /new evaluation template/i })
+    await user.type(screen.getByLabelText(/template name/i), 'Sidebar draft')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /save as draft and exit/i })).toBeEnabled()
+    })
+
+    await user.click(screen.getByRole('link', { name: /evaluation assignment/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
+    await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
+
+    await waitFor(() => {
+      expect(draftRequests.length).toBe(1)
+    })
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_assignment',
+      })
+    })
+  })
+
+  it('does not navigate away when draft saving fails', async () => {
+    vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
+    mockUniversityAdminSession()
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/evaluations/templates`, () =>
+        HttpResponse.json(
+          {
+            error: { code: 'TEMPLATE_VALIDATION_ERROR', message: 'Invalid template data.' },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createBrowserHistoryWithEntry(
+      '/university-admin/dashboard?view=evaluation_form',
+    )
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /create template/i }))
+    await screen.findByRole('heading', { name: /new evaluation template/i })
+    await user.type(screen.getByLabelText(/template name/i), 'Sidebar draft failure')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /save as draft and exit/i })).toBeEnabled()
+    })
+
+    await user.click(screen.getByRole('link', { name: /evaluation assignment/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
+    await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
+
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+      })
+    })
+    expect(screen.getByRole('dialog', { name: /leave the template builder/i })).toBeInTheDocument()
   })
 })

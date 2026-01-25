@@ -350,6 +350,9 @@ export default function TemplatesPage() {
     }
     setLastSubmittedTemplate(null)
     closeWizard(true)
+    if (payload.intent === 'save_draft') {
+      toast.success('Evaluation Form Draft saved')
+    }
     return detail
   }
 

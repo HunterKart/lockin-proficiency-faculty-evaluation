@@ -2,6 +2,7 @@ import type { FormEvent, JSX } from 'react'
 import { useCallback, useMemo, useState } from 'react'
 
 import { useNavigate, useRouterState } from '@tanstack/react-router'
+import type { ShouldBlockFn } from '@tanstack/react-router'
 import { useMutation } from '@tanstack/react-query'
 import axios from 'axios'
 
@@ -10,6 +11,8 @@ import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell
 import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import {
   getManualSignupDraft,
   resetManualSignupDraft,
@@ -58,6 +61,18 @@ export default function VerifyInvitationRoute(): JSX.Element {
   const trimmedCode = accessCode.trim()
   const shouldShowTurnstile = Boolean(SITE_KEY) && !IS_TEST_ENV
   const canSubmit = trimmedCode.length > 0 && (!shouldShowTurnstile || turnstileToken)
+  const hasUnsavedProgress = trimmedCode.length > 0
+
+  const shouldBlockNavigation = useCallback<ShouldBlockFn>(
+    ({ next }) => !next.pathname.startsWith('/signup/university'),
+    [],
+  )
+
+  const navigationGuard = useNavigationGuard({
+    isDirty: hasUnsavedProgress,
+    enableBlocker: true,
+    shouldBlockFn: shouldBlockNavigation,
+  })
 
   const verifyMutation = useMutation({
     mutationFn: verifyManualSignupAccessCode,
@@ -187,6 +202,21 @@ export default function VerifyInvitationRoute(): JSX.Element {
           </button>
         </p>
       </form>
+      <UnsavedChangesDialog
+        open={navigationGuard.isBlocked}
+        onOpenChange={(open) => {
+          if (!open) {
+            navigationGuard.reset?.()
+          }
+        }}
+        onContinue={() => navigationGuard.reset?.()}
+        onLeave={() => {
+          resetManualSignupDraft()
+          navigationGuard.proceed?.()
+        }}
+        continueLabel="Continue Editing"
+        leaveLabel="Leave and discard inputs"
+      />
     </UniversitySignupShell>
   )
 }

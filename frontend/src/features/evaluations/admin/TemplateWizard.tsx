@@ -35,6 +35,7 @@ import type {
   TemplateQuestionInput,
   TemplateUpsertPayload,
 } from '@/api/evaluations/templates'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import { Dropzone } from '@/components/form/Dropzone'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -64,6 +65,7 @@ import {
 import { EvaluationLikertQuestion, EvaluationOpenQuestion } from '@/features/evaluations/components'
 import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { logger } from '@/lib/logger'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -472,6 +474,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
     const [unsavedPromptOpen, setUnsavedPromptOpen] = useState(false)
     const [isSavingDraftToExit, setIsSavingDraftToExit] = useState(false)
+    const allowNavigationRef = useRef(false)
     const baselineSnapshotRef = useRef<string>('')
     const [examplePreview, setExamplePreview] = useState<TemplateImportPreview | null>(null)
     const [exampleDialogOpen, setExampleDialogOpen] = useState(false)
@@ -500,6 +503,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       isImportMode &&
       (importWarnings.length > 0 || hasOpenEndedWarning || hasGeneralGroupingWarning)
     const reviewWarningAriaDescribedBy = importWarnings.length > 0 ? reviewWarningListId : undefined
+    const shouldBlockNavigation = useCallback(() => !allowNavigationRef.current, [])
+    const navigationGuard = useNavigationGuard({
+      isDirty: hasUnsavedChanges,
+      shouldBlockFn: shouldBlockNavigation,
+    })
 
     const setInlineImportError = useCallback((message: string | null) => {
       if (!message) {
@@ -824,6 +832,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         }),
       [criteria, intendedEvaluator, likertScale, name, questions],
     )
+    const hasDraftName = name.trim().length > 0
+    const hasImportFile = Boolean(importFile)
+    const canSaveDraft =
+      hasDraftName && hasUnsavedChanges && (!isImportMode || (isImportMode && hasImportFile))
+    const isDraftActionDisabled = isSubmitting || isImporting || isSavingDraftToExit
 
     useEffect(() => {
       if (!baselineSnapshotRef.current) {
@@ -832,20 +845,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }
       setHasUnsavedChanges(currentSnapshot !== baselineSnapshotRef.current)
     }, [currentSnapshot])
-
-    useEffect(() => {
-      if (typeof window === 'undefined') {
-        return
-      }
-      const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-        if (hasUnsavedChanges) {
-          event.preventDefault()
-          event.returnValue = ''
-        }
-      }
-      window.addEventListener('beforeunload', handleBeforeUnload)
-      return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-    }, [hasUnsavedChanges])
 
     useEffect(() => {
       if (!exampleDialogOpen) {
@@ -1285,6 +1284,35 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }
     }
 
+    const allowNavigationOnce = useCallback((action: () => void) => {
+      allowNavigationRef.current = true
+      try {
+        action()
+      } finally {
+        window.setTimeout(() => {
+          allowNavigationRef.current = false
+        }, 0)
+      }
+    }, [])
+
+    const handleContinueEditing = useCallback(() => {
+      if (navigationGuard.isBlocked) {
+        navigationGuard.reset?.()
+      }
+      setUnsavedPromptOpen(false)
+    }, [navigationGuard])
+
+    const handleUnsavedPromptOpenChange = useCallback(
+      (open: boolean) => {
+        if (open) {
+          setUnsavedPromptOpen(true)
+          return
+        }
+        handleContinueEditing()
+      },
+      [handleContinueEditing],
+    )
+
     const handleAttemptExit = useCallback(() => {
       if (hasUnsavedChanges) {
         setUnsavedPromptOpen(true)
@@ -1294,18 +1322,54 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     }, [hasUnsavedChanges, onCancel])
 
     async function handleSaveDraftAndExit() {
+      if (!canSaveDraft || isDraftActionDisabled) return
       setIsSavingDraftToExit(true)
-      const success = await handleSubmit('save_draft')
-      setIsSavingDraftToExit(false)
-      if (success) {
-        setUnsavedPromptOpen(false)
-        onCancel()
+      try {
+        const success = await handleSubmit('save_draft')
+        if (success) {
+          setUnsavedPromptOpen(false)
+          allowNavigationOnce(onCancel)
+        }
+      } finally {
+        setIsSavingDraftToExit(false)
+      }
+    }
+
+    async function handleSaveDraftAndLeave() {
+      if (!canSaveDraft || isDraftActionDisabled) return
+      setIsSavingDraftToExit(true)
+      try {
+        if (navigationGuard.isBlocked) {
+          setUnsavedPromptOpen(true)
+          await navigationGuard.proceedAfterSave(async () => {
+            const success = await handleSubmit('save_draft')
+            if (!success) {
+              throw new Error('save_draft_failed')
+            }
+          })
+          setUnsavedPromptOpen(false)
+          return
+        }
+        const success = await handleSubmit('save_draft')
+        if (success) {
+          setUnsavedPromptOpen(false)
+          onCancel()
+        }
+      } catch {
+        setUnsavedPromptOpen(true)
+      } finally {
+        setIsSavingDraftToExit(false)
       }
     }
 
     function handleLeaveWithoutSaving() {
+      if (navigationGuard.isBlocked) {
+        navigationGuard.proceed?.()
+        setUnsavedPromptOpen(false)
+        return
+      }
       setUnsavedPromptOpen(false)
-      onCancel()
+      allowNavigationOnce(onCancel)
     }
 
     useImperativeHandle(
@@ -2496,6 +2560,16 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               </div>
             ) : null}
             <div className="flex flex-wrap gap-2">
+              {canSaveDraft ? (
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={handleSaveDraftAndExit}
+                  disabled={isDraftActionDisabled}
+                >
+                  {isSavingDraftToExit ? 'Saving draft…' : 'Save as draft and exit'}
+                </Button>
+              ) : null}
               {stepIndex > 0 ? (
                 <Button variant="outline" onClick={goToPreviousStep} type="button">
                   Back
@@ -2925,49 +2999,22 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             </DialogFooter>
           </DialogContent>
         </Dialog>
-        <Dialog open={unsavedPromptOpen} onOpenChange={setUnsavedPromptOpen}>
-          <DialogContent showCloseButton={false} className="sm:max-w-xl">
-            <DialogHeader className="space-y-3 text-left">
-              <DialogTitle className="text-2xl">Leave the template builder?</DialogTitle>
-              <DialogDescription>
-                You have unsaved changes. Save them as a draft or leave without saving to discard
-                your edits. Your progress will be preserved only if you save a draft.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground">
-              Changes made in the Details, Criteria, and Questions steps will be lost if you
-              continue without saving. Saving as a draft lets you return later and finish
-              configuring this template.
-            </div>
-            <DialogFooter className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full sm:w-auto"
-                onClick={() => setUnsavedPromptOpen(false)}
-              >
-                Continue editing
-              </Button>
-              <Button
-                type="button"
-                variant="default"
-                className="w-full sm:w-auto"
-                onClick={handleSaveDraftAndExit}
-                disabled={isSavingDraftToExit || isSubmitting}
-              >
-                {isSavingDraftToExit || isSubmitting ? 'Saving draft…' : 'Save as draft and leave'}
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                className="w-full sm:w-auto"
-                onClick={handleLeaveWithoutSaving}
-              >
-                Leave without saving
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <UnsavedChangesDialog
+          open={unsavedPromptOpen || navigationGuard.isBlocked}
+          onOpenChange={handleUnsavedPromptOpenChange}
+          title="Leave the template builder?"
+          description="You have unsaved changes. Save them as a draft or leave without saving to discard your edits. Your progress will be preserved only if you save a draft."
+          details="Changes made in the Details, Criteria, and Questions steps will be lost if you continue without saving. Saving as a draft lets you return later and finish configuring this template."
+          continueLabel="Continue editing"
+          saveLabel="Save as draft and leave"
+          savingLabel="Saving draft…"
+          leaveLabel="Leave without saving"
+          onContinue={handleContinueEditing}
+          onSaveAndLeave={canSaveDraft ? handleSaveDraftAndLeave : undefined}
+          onLeave={handleLeaveWithoutSaving}
+          isSaving={isSavingDraftToExit || isSubmitting}
+          isSaveDisabled={isDraftActionDisabled}
+        />
       </div>
     )
   },

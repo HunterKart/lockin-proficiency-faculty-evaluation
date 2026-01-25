@@ -398,3 +398,57 @@ pre {
     opacity var(--theme-transition-duration) var(--theme-transition-ease),
     visibility 0s linear var(--theme-transition-duration);
 }
+
+.toaster[data-sonner-toaster] {
+  --toast-slide-distance: clamp(8px, 2vw, 16px);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast] {
+  --toast-x-offset: 0px;
+}
+
+.toaster[data-sonner-toaster][data-x-position='right'] [data-sonner-toast] {
+  --toast-x-offset: var(--toast-slide-distance);
+}
+
+.toaster[data-sonner-toaster][data-x-position='left'] [data-sonner-toast] {
+  --toast-x-offset: calc(var(--toast-slide-distance) * -1);
+}
+
+.toaster[data-sonner-toaster][data-x-position='center'] [data-sonner-toast] {
+  --toast-x-offset: 0px;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-mounted='true'] {
+  --toast-x-offset: 0px;
+}
+
+.toaster[data-sonner-toaster][data-x-position='right']
+  [data-sonner-toast][data-removed='true'][data-swipe-out='false'] {
+  --toast-x-offset: var(--toast-slide-distance);
+}
+
+.toaster[data-sonner-toaster][data-x-position='left']
+  [data-sonner-toast][data-removed='true'][data-swipe-out='false'] {
+  --toast-x-offset: calc(var(--toast-slide-distance) * -1);
+}
+
+.toaster[data-sonner-toaster][data-x-position='center']
+  [data-sonner-toast][data-removed='true'][data-swipe-out='false'] {
+  --toast-x-offset: 0px;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-front='true'][data-swipe-out='false'] {
+  --y: translateY(calc(var(--lift) * var(--offset, 0px)));
+}
+
+.toaster[data-sonner-toaster]
+  [data-sonner-toast]:not([data-swiping='true']):not([data-swipe-out='true']) {
+  transform: var(--y) translateX(var(--toast-x-offset));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toaster[data-sonner-toaster] [data-sonner-toast] {
+    --toast-x-offset: 0px;
+  }
+}

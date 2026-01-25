@@ -7,6 +7,7 @@ import { sessionQueryOptions, UnauthorizedError } from '@/api/auth'
 import PublicFooter from '@/components/layout/PublicFooter'
 import PublicHeader from '@/components/layout/PublicHeader'
 import TermsModal from '@/components/legal/TermsModal'
+import { Toaster } from '@/components/ui/sonner'
 import {
   clearAuthSessionCache,
   clearLogoutPending,
@@ -199,6 +200,7 @@ export default function AppShell() {
       {!isAuthRoute && !isDashboardRoute ? (
         <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />
       ) : null}
+      <Toaster />
     </div>
   )
 }

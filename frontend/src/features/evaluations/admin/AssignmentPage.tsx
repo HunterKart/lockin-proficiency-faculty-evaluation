@@ -12,6 +12,7 @@ import type {
 import type { TemplateSummary } from '@/api/evaluations/templates'
 import type { SchoolYearRecord } from '@/api/academic'
 import { Button } from '@/components/ui/button'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import {
   Dialog,
   DialogContent,
@@ -32,6 +33,7 @@ import {
 } from '@/hooks/useAcademicReferences'
 import { useEvaluationAssignments, useTemplateUsage } from '@/hooks/useEvaluationAssignments'
 import { useEvaluationTemplates } from '@/hooks/useEvaluationTemplates'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { cn } from '@/lib/utils'
 import { logger } from '@/lib/logger'
 
@@ -133,6 +135,28 @@ export default function AssignmentPage() {
   const [showSchoolYearManager, setShowSchoolYearManager] = useState(false)
   const managerSectionRef = useRef<HTMLDivElement | null>(null)
   const managerCTARef = useRef<HTMLDivElement | null>(null)
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (allowCrossRoleTemplates || forcedMismatchRoles.size > 0) {
+      return true
+    }
+    return (
+      formState.schoolYearId !== INITIAL_FORM_STATE.schoolYearId ||
+      formState.termId !== INITIAL_FORM_STATE.termId ||
+      formState.modalityId !== INITIAL_FORM_STATE.modalityId ||
+      formState.assessmentPeriod !== INITIAL_FORM_STATE.assessmentPeriod ||
+      formState.startAt !== INITIAL_FORM_STATE.startAt ||
+      formState.endAt !== INITIAL_FORM_STATE.endAt ||
+      formState.studentTemplateId !== INITIAL_FORM_STATE.studentTemplateId ||
+      formState.departmentTemplateId !== INITIAL_FORM_STATE.departmentTemplateId
+    )
+  }, [formState, allowCrossRoleTemplates, forcedMismatchRoles])
+
+  const navigationGuard = useNavigationGuard({
+    isDirty: hasUnsavedChanges,
+    enableBeforeUnload: true,
+    enableBlocker: true,
+  })
 
   useEffect(() => {
     if (showSchoolYearManager && managerSectionRef.current) {
@@ -644,6 +668,16 @@ export default function AssignmentPage() {
             setPendingMismatches(null)
             buildSnapshot(assignments)
           }}
+        />
+        <UnsavedChangesDialog
+          open={navigationGuard.isBlocked}
+          onOpenChange={(open) => {
+            if (!open) {
+              navigationGuard.reset?.()
+            }
+          }}
+          onContinue={() => navigationGuard.reset?.()}
+          onLeave={() => navigationGuard.proceed?.()}
         />
       </div>
 

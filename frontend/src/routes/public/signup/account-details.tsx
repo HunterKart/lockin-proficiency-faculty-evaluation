@@ -3,13 +3,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import type { ShouldBlockFn } from '@tanstack/react-router'
 import axios from 'axios'
 
 import { confirmManualSignupDetails, listManualSignupPrograms } from '@/api/manual-signup'
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { getManualSignupDraft, setManualSignupDraftStep2 } from '@/lib/manual-signup/draft'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
+import {
+  getManualSignupDraft,
+  resetManualSignupDraft,
+  setManualSignupDraftStep2,
+} from '@/lib/manual-signup/draft'
 import { generateUsernameSuggestion, sanitizeUsernameInput } from '@/lib/strings/acronym'
 import { publicPaths } from '@/routes/paths'
 
@@ -47,6 +54,27 @@ export default function AccountDetailsRoute(): JSX.Element {
   const role = step1?.role
   const isStudent = role === 'student'
   const draftMissing = !step1?.ticket
+
+  const hasUnsavedProgress =
+    !draftMissing &&
+    (schoolId.trim().length > 0 ||
+      email.trim().length > 0 ||
+      firstName.trim().length > 0 ||
+      lastName.trim().length > 0 ||
+      username.trim().length > 0 ||
+      typeof departmentId === 'number' ||
+      typeof programId === 'number')
+
+  const shouldBlockNavigation = useCallback<ShouldBlockFn>(
+    ({ next }) => !next.pathname.startsWith('/signup/university'),
+    [],
+  )
+
+  const navigationGuard = useNavigationGuard({
+    isDirty: hasUnsavedProgress,
+    enableBlocker: true,
+    shouldBlockFn: shouldBlockNavigation,
+  })
 
   useEffect(() => {
     if (!step1) return
@@ -326,6 +354,21 @@ export default function AccountDetailsRoute(): JSX.Element {
           {confirmMutation.isPending ? 'Saving...' : 'Continue'}
         </Button>
       </form>
+      <UnsavedChangesDialog
+        open={navigationGuard.isBlocked}
+        onOpenChange={(open) => {
+          if (!open) {
+            navigationGuard.reset?.()
+          }
+        }}
+        onContinue={() => navigationGuard.reset?.()}
+        onLeave={() => {
+          resetManualSignupDraft()
+          navigationGuard.proceed?.()
+        }}
+        continueLabel="Continue Editing"
+        leaveLabel="Leave and discard inputs"
+      />
     </UniversitySignupShell>
   )
 }
