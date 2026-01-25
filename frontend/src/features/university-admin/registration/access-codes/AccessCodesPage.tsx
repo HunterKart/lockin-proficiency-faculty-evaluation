@@ -16,7 +16,6 @@ import {
   Landmark,
   Lock,
   Minus,
-  MoreVertical,
   Plus,
   X,
 } from 'lucide-react'
@@ -35,7 +34,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -1228,14 +1226,26 @@ export default function AccessCodesPage(): JSX.Element {
                 <TableHead>Status</TableHead>
                 <TableHead>Usage</TableHead>
                 <TableHead>Expiration</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="w-10" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {filtered.map((record) => {
                 const isRevealed = revealedCodes[record.id] ?? false
                 return (
-                  <TableRow key={record.id}>
+                  <TableRow
+                    key={record.id}
+                    role="button"
+                    tabIndex={0}
+                    className="cursor-pointer transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => openDetails(record.id)}
+                    onKeyDown={(event) => {
+                      if (event.currentTarget !== event.target) return
+                      if (event.key !== 'Enter' && event.key !== ' ') return
+                      event.preventDefault()
+                      openDetails(record.id)
+                    }}
+                  >
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <span className="font-mono text-sm font-semibold tracking-wide text-foreground">
@@ -1246,9 +1256,10 @@ export default function AccessCodesPage(): JSX.Element {
                           variant="ghost"
                           size="sm"
                           className="h-8 px-2"
-                          onClick={() =>
+                          onClick={(event) => {
+                            event.stopPropagation()
                             setRevealedCodes((prev) => ({ ...prev, [record.id]: !isRevealed }))
-                          }
+                          }}
                           aria-label={isRevealed ? 'Hide access code' : 'Reveal access code'}
                         >
                           {isRevealed ? (
@@ -1276,41 +1287,7 @@ export default function AccessCodesPage(): JSX.Element {
                       </span>
                     </TableCell>
                     <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" aria-label="Row actions">
-                            <MoreVertical className="h-4 w-4" aria-hidden />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            onSelect={(event) => {
-                              event.preventDefault()
-                              openDetails(record.id)
-                            }}
-                          >
-                            View
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={(event) => {
-                              event.preventDefault()
-                              void handleCopy(record.code)
-                            }}
-                          >
-                            Copy
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            className="text-destructive"
-                            onSelect={(event) => {
-                              event.preventDefault()
-                              setConfirmDeactivateId(record.id)
-                            }}
-                          >
-                            Deactivate
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
                     </TableCell>
                   </TableRow>
                 )

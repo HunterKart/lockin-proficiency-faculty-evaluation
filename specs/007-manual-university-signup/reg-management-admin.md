@@ -64,17 +64,17 @@ UI elements
   - Status
   - Usage (current / limit)
   - Expiration (date or “No expiry”)
-  - Row actions (3-dot menu)
+  - Minimal chevron indicator (row opens details)
 
-Row actions
+Row interaction
 
-- View → opens **Access Code Details** modal
-- Copy → copies the full code and shows a toast
-- Deactivate → opens a confirm dialog; after confirm, UI marks status as `Inactive`
+- Clicking anywhere on a table row opens **Access Code Details** modal (this is the “View” action).
+- Rows are keyboard focusable; pressing Enter/Space opens details.
+- Exception: clicking the reveal (eye) button in the Access Code cell does not open the details modal.
 
 Important
 
-- Copy should not create audit events.
+- There is no row-level Copy/Deactivate action on the list; those actions live inside Access Code Details.
 
 ### 1.2 Generate Access Code (3 steps)
 
