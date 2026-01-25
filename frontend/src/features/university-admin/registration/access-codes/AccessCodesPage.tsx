@@ -111,6 +111,17 @@ function addMonths(date: Date, delta: number): Date {
   return new Date(date.getFullYear(), date.getMonth() + delta, 1)
 }
 
+function addDays(date: Date, delta: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta)
+}
+
+function parseLongDate(value: string | null): Date | null {
+  if (!value) return null
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return null
+  return parsed
+}
+
 function monthKey(date: Date): string {
   return `${date.getFullYear()}-${date.getMonth()}`
 }
@@ -403,7 +414,7 @@ const SEED_CODES: AccessCodeRecord[] = [
     createdBy: 'University Admin',
     usesCurrent: 12,
     usesLimit: 50,
-    expiresAt: 'Dec 20, 2024',
+    expiresAt: 'Dec 31, 2024',
     createdAt: 'Sep 03, 2024',
   },
   {
@@ -552,6 +563,18 @@ export default function AccessCodesPage(): JSX.Element {
   const [editUsageLimit, setEditUsageLimit] = useState('50')
   const [editUnlimitedUses, setEditUnlimitedUses] = useState(false)
 
+  const [extendExpiryOpen, setExtendExpiryOpen] = useState(false)
+  const [extendNewExpiry, setExtendNewExpiry] = useState('')
+  const [extendNoExpiry, setExtendNoExpiry] = useState(false)
+  const [extendQuickSelect, setExtendQuickSelect] = useState<'30' | '90' | 'none' | 'no-expiry'>(
+    'none',
+  )
+  const [extendCalendarOpen, setExtendCalendarOpen] = useState(false)
+  const [extendCalendarMonth, setExtendCalendarMonth] = useState(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), 1)
+  })
+
   const [confirmDeactivateId, setConfirmDeactivateId] = useState<string | null>(null)
 
   const selected = useMemo(
@@ -592,6 +615,7 @@ export default function AccessCodesPage(): JSX.Element {
     setSelectedId(null)
     setAuditOpen(false)
     setEditUsageOpen(false)
+    setExtendExpiryOpen(false)
   }
 
   const openEditUsage = () => {
@@ -599,6 +623,16 @@ export default function AccessCodesPage(): JSX.Element {
     setEditUnlimitedUses(false)
     setEditUsageLimit(String(selected.usesLimit || 50))
     setEditUsageOpen(true)
+  }
+
+  const openExtendExpiry = () => {
+    if (!selected) return
+    const current = parseLongDate(selected.expiresAt)
+    const initial = current ? formatDateMdy(addDays(current, 30)) : ''
+    setExtendNoExpiry(false)
+    setExtendQuickSelect('30')
+    setExtendNewExpiry(initial)
+    setExtendExpiryOpen(true)
   }
 
   const handleCopy = async (value: string) => {
@@ -1463,7 +1497,12 @@ export default function AccessCodesPage(): JSX.Element {
                       >
                         Edit Limits
                       </Button>
-                      <Button type="button" variant="outline" className="w-full">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full"
+                        onClick={openExtendExpiry}
+                      >
                         Extend Expiry
                       </Button>
                     </div>
@@ -1601,6 +1640,192 @@ export default function AccessCodesPage(): JSX.Element {
               }}
             >
               Save Changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={extendExpiryOpen} onOpenChange={setExtendExpiryOpen}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader className="text-left">
+            <DialogTitle>Extend Expiration Date</DialogTitle>
+          </DialogHeader>
+
+          {(() => {
+            const currentExpiryDate = selected ? parseLongDate(selected.expiresAt) : null
+            const badgeMonth = currentExpiryDate
+              ? currentExpiryDate.toLocaleString('en-US', { month: 'short' }).toUpperCase()
+              : '—'
+            const badgeDay = currentExpiryDate
+              ? String(currentExpiryDate.getDate()).padStart(2, '0')
+              : '—'
+            const currentExpiryLabel = currentExpiryDate
+              ? currentExpiryDate.toLocaleDateString('en-US', {
+                  month: 'long',
+                  day: 'numeric',
+                  year: 'numeric',
+                })
+              : 'No expiry'
+
+            return (
+              <div className="space-y-6">
+                <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-12 w-12 flex-col items-center justify-center rounded-lg border border-border bg-blue-50 text-blue-700">
+                      <span className="text-[10px] font-semibold tracking-wide">{badgeMonth}</span>
+                      <span className="text-base font-semibold leading-none">{badgeDay}</span>
+                    </div>
+                    <div className="flex-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Current Expiry
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-foreground">
+                        {currentExpiryLabel}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>New Expiration Date</Label>
+                  <div className="relative">
+                    <Popover open={extendCalendarOpen} onOpenChange={setExtendCalendarOpen}>
+                      <PopoverTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Open calendar"
+                          disabled={extendNoExpiry}
+                          className={cn(
+                            'absolute left-2.5 top-1/2 -translate-y-1/2 rounded-md p-2 transition-colors',
+                            extendNoExpiry
+                              ? 'cursor-not-allowed text-muted-foreground/50'
+                              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                          )}
+                          onClick={() => {
+                            if (extendNoExpiry) return
+                            setExtendQuickSelect('none')
+                            const parsed = parseDateMdy(extendNewExpiry)
+                            const base = parsed ?? currentExpiryDate ?? new Date()
+                            setExtendCalendarMonth(new Date(base.getFullYear(), base.getMonth(), 1))
+                          }}
+                        >
+                          <Calendar className="h-4 w-4" aria-hidden />
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        align="start"
+                        className="w-auto border-0 bg-transparent p-0 shadow-none"
+                      >
+                        <MiniCalendar
+                          month={extendCalendarMonth}
+                          selected={parseDateMdy(extendNewExpiry)}
+                          onMonthChange={(next) => setExtendCalendarMonth(next)}
+                          onSelect={(date) => {
+                            setExtendNoExpiry(false)
+                            setExtendQuickSelect('none')
+                            setExtendNewExpiry(formatDateMdy(date))
+                            setExtendCalendarOpen(false)
+                          }}
+                        />
+                      </PopoverContent>
+                    </Popover>
+                    <Input
+                      value={extendNoExpiry ? 'No Expiry' : extendNewExpiry}
+                      onChange={(event) => {
+                        setExtendNoExpiry(false)
+                        setExtendQuickSelect('none')
+                        setExtendNewExpiry(event.target.value)
+                      }}
+                      placeholder="01/30/2025"
+                      disabled={extendNoExpiry}
+                      className={cn(
+                        'h-12 pl-11 text-sm font-semibold',
+                        extendNoExpiry ? 'bg-muted/40 text-muted-foreground' : undefined,
+                      )}
+                      inputMode="numeric"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Quick Select
+                  </p>
+                  <div className="grid grid-cols-3 gap-3">
+                    <button
+                      type="button"
+                      className={cn(
+                        'h-11 rounded-lg border border-border bg-background text-sm font-semibold text-foreground transition-colors hover:bg-muted',
+                        extendQuickSelect === '30' ? 'border-primary bg-primary/10 text-primary' : '',
+                      )}
+                      onClick={() => {
+                        const base = currentExpiryDate ?? new Date()
+                        setExtendNoExpiry(false)
+                        setExtendQuickSelect('30')
+                        setExtendNewExpiry(formatDateMdy(addDays(base, 30)))
+                      }}
+                    >
+                      + 30 Days
+                    </button>
+                    <button
+                      type="button"
+                      className={cn(
+                        'h-11 rounded-lg border border-border bg-background text-sm font-semibold text-foreground transition-colors hover:bg-muted',
+                        extendQuickSelect === '90' ? 'border-primary bg-primary/10 text-primary' : '',
+                      )}
+                      onClick={() => {
+                        const base = currentExpiryDate ?? new Date()
+                        setExtendNoExpiry(false)
+                        setExtendQuickSelect('90')
+                        setExtendNewExpiry(formatDateMdy(addDays(base, 90)))
+                      }}
+                    >
+                      + 90 Days
+                    </button>
+                    <button
+                      type="button"
+                      className={cn(
+                        'h-11 rounded-lg border border-border bg-background text-sm font-semibold text-foreground transition-colors hover:bg-muted',
+                        extendQuickSelect === 'no-expiry'
+                          ? 'border-primary bg-primary/10 text-primary'
+                          : '',
+                      )}
+                      onClick={() => {
+                        setExtendNoExpiry(true)
+                        setExtendQuickSelect('no-expiry')
+                        setExtendNewExpiry('')
+                      }}
+                    >
+                      No Expiry
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-4 text-blue-700">
+                  <Info className="mt-0.5 h-5 w-5" aria-hidden />
+                  <p className="text-sm">
+                    Extending the expiry date will grant users additional time to redeem this access
+                    code. All usage limits will remain the same.
+                  </p>
+                </div>
+              </div>
+            )
+          })()}
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button type="button" variant="outline" onClick={() => setExtendExpiryOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="gap-2"
+              onClick={() => {
+                toast.success('Expiry updated.')
+                setExtendExpiryOpen(false)
+              }}
+            >
+              Confirm Extension
+              <Check className="h-4 w-4" aria-hidden />
             </Button>
           </DialogFooter>
         </DialogContent>

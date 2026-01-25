@@ -35,6 +35,7 @@ Change log (template)
 Recent changes
 
 - 2026-01-25: Added “Edit Code Usage” modal (opened from Access Code Details → Edit Limits).
+- 2026-01-25: Added “Extend Expiration Date” modal (opened from Access Code Details → Extend Expiry).
 
 ## 1) Screens / UI flows
 
@@ -190,6 +191,40 @@ Body
 Save behavior (frontend-only)
 
 - Save Changes shows a success toast (e.g., “Changes saved”) and closes the modal.
+- Conceptually this is a “Code Updated” lifecycle event, but the frontend does **not** write audit logs.
+
+#### 2.4.2 Extend Expiry → “Extend Expiration Date” modal
+
+Opens
+
+- From Access Code Details modal → click “Extend Expiry”
+
+Modal
+
+- Title: “Extend Expiration Date”
+- Close actions: X button (top-right) or Cancel
+
+Body
+
+- Current expiry summary card (read-only)
+  - calendar-style date badge (month/day)
+  - label: “CURRENT EXPIRY”
+  - value: long date (e.g., “December 31, 2024”)
+- New Expiration Date
+  - date input field (editable)
+  - calendar icon on the left
+  - clicking the calendar icon opens a pop-out calendar; selecting a date fills the input
+  - when “No Expiry” is selected, the calendar trigger is disabled
+- Quick Select
+  - “+ 30 Days” (adds 30 days from current expiry)
+  - “+ 90 Days” (adds 90 days from current expiry)
+  - “No Expiry” (sets no-expiry state)
+- Informational notice (non-dismissible)
+  - “Extending the expiry date will grant users additional time to redeem this access code. All usage limits will remain the same.”
+
+Save behavior (frontend-only)
+
+- Confirm Extension shows a success toast (e.g., “Expiry updated”) and closes the modal.
 - Conceptually this is a “Code Updated” lifecycle event, but the frontend does **not** write audit logs.
 
 Rules
