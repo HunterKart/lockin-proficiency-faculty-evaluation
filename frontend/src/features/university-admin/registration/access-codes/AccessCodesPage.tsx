@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 
 import {
   Calendar,
+  BarChart3,
   Check,
   Clock,
   ChevronLeft,
@@ -400,8 +401,8 @@ const SEED_CODES: AccessCodeRecord[] = [
     role: 'Faculty',
     status: 'Active',
     createdBy: 'University Admin',
-    usesCurrent: 0,
-    usesLimit: 1,
+    usesCurrent: 12,
+    usesLimit: 50,
     expiresAt: 'Dec 20, 2024',
     createdAt: 'Sep 03, 2024',
   },
@@ -547,6 +548,10 @@ export default function AccessCodesPage(): JSX.Element {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [auditOpen, setAuditOpen] = useState(false)
 
+  const [editUsageOpen, setEditUsageOpen] = useState(false)
+  const [editUsageLimit, setEditUsageLimit] = useState('50')
+  const [editUnlimitedUses, setEditUnlimitedUses] = useState(false)
+
   const [confirmDeactivateId, setConfirmDeactivateId] = useState<string | null>(null)
 
   const selected = useMemo(
@@ -586,6 +591,14 @@ export default function AccessCodesPage(): JSX.Element {
     setDetailsOpen(false)
     setSelectedId(null)
     setAuditOpen(false)
+    setEditUsageOpen(false)
+  }
+
+  const openEditUsage = () => {
+    if (!selected) return
+    setEditUnlimitedUses(false)
+    setEditUsageLimit(String(selected.usesLimit || 50))
+    setEditUsageOpen(true)
   }
 
   const handleCopy = async (value: string) => {
@@ -1442,7 +1455,12 @@ export default function AccessCodesPage(): JSX.Element {
                 {selected ? (
                   <div className="space-y-3">
                     <div className="grid grid-cols-2 gap-3">
-                      <Button type="button" variant="outline" className="w-full">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full"
+                        onClick={openEditUsage}
+                      >
                         Edit Limits
                       </Button>
                       <Button type="button" variant="outline" className="w-full">
@@ -1514,6 +1532,77 @@ export default function AccessCodesPage(): JSX.Element {
               </div>
             ) : null}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editUsageOpen} onOpenChange={setEditUsageOpen}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader className="text-left">
+            <DialogTitle>Edit Code Usage</DialogTitle>
+            <DialogDescription>
+              Set the maximum number of times this code can be used.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-6">
+            <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/20">
+                    <BarChart3 className="h-5 w-5 text-muted-foreground" aria-hidden />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">Current code usage</p>
+                  </div>
+                </div>
+                <p className="text-sm font-semibold text-foreground">
+                  {selected ? `${selected.usesCurrent} uses` : '—'}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>New Usage Limit</Label>
+              <Input
+                value={editUsageLimit}
+                onChange={(event) => {
+                  const next = event.target.value.replace(/[^0-9]/g, '')
+                  setEditUsageLimit(next)
+                }}
+                inputMode="numeric"
+                disabled={editUnlimitedUses}
+                className={cn(
+                  'h-12 text-base font-semibold',
+                  editUnlimitedUses ? 'bg-muted/40 text-muted-foreground' : undefined,
+                )}
+              />
+            </div>
+
+            <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Unlimited uses</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Code can be redeemed an infinite number of times
+                </p>
+              </div>
+              <Switch checked={editUnlimitedUses} onCheckedChange={setEditUnlimitedUses} />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button type="button" variant="outline" onClick={() => setEditUsageOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                toast.success('Changes saved.')
+                setEditUsageOpen(false)
+              }}
+            >
+              Save Changes
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

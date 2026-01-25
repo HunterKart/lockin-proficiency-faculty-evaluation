@@ -16,6 +16,26 @@ Primary frontend implementation
 
 ---
 
+## 0) Update policy (living doc)
+
+This file is the **living backend-sync reference** for all University Admin → Registration Management → Access Codes UI work.
+
+Rules
+
+- When the Access Codes UI changes (new modals, actions, fields, validations, status rules, audit log scope), update this document.
+- If a change affects data shape or API behavior, update **Section 4 (Data model)** and **Section 5 (Proposed endpoints)**.
+
+Change log (template)
+
+- Date:
+- Change:
+- UI impact:
+- Data/API impact:
+
+Recent changes
+
+- 2026-01-25: Added “Edit Code Usage” modal (opened from Access Code Details → Edit Limits).
+
 ## 1) Screens / UI flows
 
 ### 1.1 Access Codes list page
@@ -144,6 +164,33 @@ Buttons
 - Edit Limits
 - Extend Expiry
 - Deactivate Code (destructive)
+
+#### 2.4.1 Edit Limits → “Edit Code Usage” modal
+
+Opens
+
+- From Access Code Details modal → click “Edit Limits”
+
+Modal
+
+- Title: “Edit Code Usage”
+- Subtitle: “Set the maximum number of times this code can be used.”
+- Close actions: X button (top-right) or Cancel
+
+Body
+
+- Current usage summary card (read-only)
+  - “Current code usage”
+  - value shown as “{usesCurrent} uses”
+- New Usage Limit
+  - number-only input
+- Unlimited uses
+  - toggle that disables the New Usage Limit input when ON
+
+Save behavior (frontend-only)
+
+- Save Changes shows a success toast (e.g., “Changes saved”) and closes the modal.
+- Conceptually this is a “Code Updated” lifecycle event, but the frontend does **not** write audit logs.
 
 Rules
 
