@@ -299,6 +299,9 @@ This checklist is intentionally organized into phases. Complete each phase (incl
 - [x] Ensure draft saving works for edit mode and intentionally returns the template to Draft status.
 - [x] Ensure successful draft save resets wizard “dirty” state (baseline snapshot update) to prevent repeat prompts.
 - [x] In import mode, additionally require “file selected” before enabling any draft-save action (footer or dialog).
+- [x] Split create/edit wizard “Questions” into two dedicated steps (“Likert Questions” + “Open-Ended Questions”) to stay consistent with import mode and reduce user confusion.
+- [x] Ensure “Save template” (activate intent) exits back to the templates list on success and shows a toast indicating success or failure.
+- [x] Fix the critical “Save template triggers unsaved-changes dialog and creates duplicates” bug by ensuring successful save paths bypass the blocker and navigate only after save completion.
 
 ### Addendum — Toast motion polish
 - [x] Add a gentle toast slide-in/out animation (slide left on enter, right on exit) with responsive offsets and reduced-motion fallback.
@@ -323,8 +326,57 @@ This checklist is intentionally organized into phases. Complete each phase (incl
   - wizard footer “Save as draft and exit” eligibility/visibility rules (hidden unless name required + unsaved changes)
   - wizard exit dialog “Save as draft and leave” eligibility/visibility rules
   - “Save as draft and leave” proceeds to the originally clicked destination (and does not proceed if saving fails)
+  - “Save template” exits without triggering the unsaved-changes dialog and does not double-submit (duplicate templates)
   - AssignmentPage guard only triggers on submission-impacting changes (not on UI-only state)
 - [x] Run the repo’s standard gate at the final checkpoint: `make ci` (and `cd frontend && npm run build`).
+
+## 10) Post-implementation addendum (2026-01-27)
+
+This section documents the specific high-severity issues discovered during initial QA, the root cause, and the concrete adjustments shipped so the plan stays aligned with actual behavior.
+
+### A) Critical bug: “Save template” triggered the unsaved-changes dialog and created duplicates
+
+**Observed behavior (create mode):**
+- At the final “Review” step, clicking **Save template** showed the wizard’s “Leave the template builder?” dialog (as if the user tried to navigate away).
+- Despite the dialog, the template was already created in the database.
+- Clicking **Save template** again could create another copy (duplicate) with the same content but different IDs.
+
+**Root cause (frontend sequencing + guard interaction):**
+- The wizard was marking itself “clean” after submit, but the *exit navigation* path was still being treated as a guarded navigation.
+- The template list page (`TemplatesPage`) previously auto-closed the wizard on submit. Combined with the wizard’s blocker, this could surface the unsaved dialog during a legitimate post-save exit, leaving the user on the wizard screen even though the backend had already persisted the template.
+- With the wizard still on-screen, the user could re-click **Save template**, causing another create request and producing duplicates.
+
+**Fix shipped (save-first, then allow-navigation):**
+- The wizard now owns the activate flow via an explicit handler that:
+  1) calls `handleSubmit('activate')`,
+  2) shows a success/error toast based on result,
+  3) exits to the templates list **only on true success** by using a one-shot “allow navigation” bypass for the blocker.
+- Draft-save flows now also exit via the same one-shot bypass (instead of navigating while the blocker is still armed).
+- The template list page no longer force-closes the wizard on submit; the wizard is the single source of truth for when it should exit.
+
+**Key files touched:**
+- Wizard logic + save/exit sequencing: `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+- Template list no longer auto-closes on submit: `frontend/src/features/evaluations/admin/TemplatesPage.tsx`
+- Regression test for “save exits without unsaved dialog”: `frontend/src/test/evaluations/template-wizard-routing.test.tsx`
+
+### B) Create/Edit parity: dedicated Open-Ended Questions step
+
+**Observed behavior:**
+- Import mode had a dedicated **Open-Ended Questions** step.
+- Create/Edit mode previously mixed open-ended questions into the same step as rating questions, which caused confusion during QA and made the wizard feel inconsistent across modes.
+
+**Fix shipped:**
+- Create/Edit mode now mirrors import mode with a dedicated **Likert Questions** step and a dedicated **Open-Ended Questions** step.
+- Review remains the final step for all modes.
+
+**Key file touched:**
+- Step structure + rendering: `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+
+### C) User feedback: activation toasts and exit behavior
+
+**Requirement implemented:**
+- After a successful **Save template / Import template / Update template** (activate intent), the wizard exits back to the templates list and shows a toast indicating the outcome.
+- If activation is blocked and the template stays in Draft (activation blockers), the wizard remains on the review surface to show blockers and a toast indicates that it was saved as Draft.
 
 ## 9) What we are not doing yet (non-goals)
 

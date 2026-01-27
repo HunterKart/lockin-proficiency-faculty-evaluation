@@ -280,6 +280,78 @@ describe('Evaluation template wizard routing', () => {
     })
   })
 
+  it('saves the template and returns to the list without showing the unsaved dialog', async () => {
+    mockUniversityAdminSession()
+    const createRequests: unknown[] = []
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/evaluations/templates`, async ({ request }) => {
+        const payload = await request.json()
+        createRequests.push(payload)
+        return HttpResponse.json(
+          {
+            id: 101,
+            code: 'TMP-101',
+            name: payload.name ?? 'New template',
+            status: 'active',
+            intended_evaluator: payload.intended_evaluator ?? 'student',
+            likert_scale: payload.likert_scale ?? '5_point',
+            version: 1,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            activation_ready: true,
+            activation_blockers: [],
+            criteria: payload.criteria ?? [],
+            questions: payload.questions ?? [],
+            assigned_counts: null,
+          },
+          { status: 201 },
+        )
+      }),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: ['/university-admin/dashboard?view=evaluation_form'],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+
+    await user.click(screen.getByRole('button', { name: /create template/i }))
+    await screen.findByRole('heading', { name: /new evaluation template/i })
+    await user.type(screen.getByLabelText(/template name/i), 'Saved template')
+
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+
+    await user.click(screen.getByRole('button', { name: /save template/i }))
+
+    await waitFor(() => {
+      expect(createRequests.length).toBe(1)
+    })
+
+    expect(
+      screen.queryByRole('dialog', { name: /leave the template builder/i }),
+    ).not.toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/university-admin/dashboard')
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+      })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateMode')
+    })
+  })
+
   it('cleans wizard params when navigating via the sidebar', async () => {
     mockUniversityAdminSession()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

@@ -284,6 +284,7 @@ async function navigateToPreviewStep(
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
+  await user.click(screen.getByRole('button', { name: /^next$/i }))
 }
 
 describe('TemplateWizard import mode', () => {
@@ -1233,10 +1234,10 @@ describe('TemplateWizard question step validation', () => {
     const { user } = renderWizard()
     await navigateToQuestionsStep(user)
 
-    const requiredSwitches = screen.getAllByRole('switch', { name: /required/i })
-    expect(requiredSwitches.length).toBeGreaterThan(0)
+    const likertSwitches = screen.getAllByRole('switch', { name: /required/i })
+    expect(likertSwitches.length).toBeGreaterThan(0)
 
-    const likertRequired = requiredSwitches.find((toggle) =>
+    const likertRequired = likertSwitches.find((toggle) =>
       toggle.getAttribute('id')?.startsWith('criterion-'),
     )
     expect(likertRequired).toBeTruthy()
@@ -1244,7 +1245,10 @@ describe('TemplateWizard question step validation', () => {
     await user.click(likertRequired as HTMLElement)
     expect(likertRequired).toHaveAttribute('aria-checked', 'false')
 
-    const openRequired = requiredSwitches.find((toggle) =>
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+
+    const openSwitches = screen.getAllByRole('switch', { name: /required/i })
+    const openRequired = openSwitches.find((toggle) =>
       toggle.getAttribute('id')?.startsWith('open-'),
     )
     expect(openRequired).toBeTruthy()
@@ -1438,7 +1442,7 @@ describe('TemplateWizard backend validation handling', () => {
     const messages = await screen.findAllByText(/Question prompt is required/i)
     expect(messages.length).toBeGreaterThan(0)
     expect(
-      screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Questions/i }),
+      screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Likert Questions/i }),
     ).toBeInTheDocument()
   })
 

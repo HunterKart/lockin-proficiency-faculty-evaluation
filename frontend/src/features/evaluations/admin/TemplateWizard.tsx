@@ -433,7 +433,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       () =>
         isImportMode
           ? ['Upload', 'Criteria', 'Likert Questions', 'Open-Ended Questions', 'Review']
-          : ['Details', 'Criteria', 'Questions', 'Review'],
+          : ['Details', 'Criteria', 'Likert Questions', 'Open-Ended Questions', 'Review'],
       [isImportMode],
     )
     const [stepIndex, setStepIndex] = useState(0)
@@ -1187,12 +1187,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const canProceedFromLikert = likertStepErrors.length === 0 && likertPromptErrors.size === 0
     const canProceedFromOpenEnded =
       openEndedStepErrors.length === 0 && openEndedPromptErrors.size === 0
-    const combinedQuestionErrors = isImportMode
-      ? combinedLikertErrors
-      : [...serverQuestionErrors, ...likertStepErrors, ...openEndedStepErrors]
-    const canProceedFromQuestions = isImportMode
-      ? canProceedFromLikert
-      : canProceedFromLikert && canProceedFromOpenEnded
     const openEndedLimitReached = openEndedQuestions.length >= MAX_OPEN_ENDED
     const likertScaleOptions = getLikertScaleOptions(likertScale)
 
@@ -1237,7 +1231,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         if (intent === 'activate' && shouldShowReviewWarningBlock && !acknowledgeWarnings) {
           setFormError('Review and acknowledge the import warnings before activating.')
           setStepIndex(reviewStepIndex)
-          return false
+          return { success: false }
         }
         const payload = buildPayload(intent)
         const snapshotAtSubmit = currentSnapshot
@@ -1258,7 +1252,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         } else if (intent === 'activate') {
           setActivationBlockers([])
         }
-        return true
+        return { success: true, detail: result }
       } catch (error) {
         if (isAxiosError<ApiErrorResponse>(error)) {
           const apiError = error.response?.data?.error
@@ -1270,17 +1264,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               setStepIndex(criteriaStepIndex)
             } else if (isQuestionValidationMessage(message)) {
               setServerQuestionErrors([message])
-              setStepIndex(
-                /open[- ]ended/i.test(message) && openEndedStepIndex != null
-                  ? openEndedStepIndex
-                  : likertStepIndex,
-              )
+              setStepIndex(/open[- ]ended/i.test(message) ? openEndedStepIndex : likertStepIndex)
             }
-            return false
+            return { success: false }
           }
         }
         setFormError('Something went wrong while saving the template. Please try again.')
-        return false
+        return { success: false }
       }
     }
 
@@ -1325,8 +1315,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       if (!canSaveDraft || isDraftActionDisabled) return
       setIsSavingDraftToExit(true)
       try {
-        const success = await handleSubmit('save_draft')
-        if (success) {
+        const result = await handleSubmit('save_draft')
+        if (result.success) {
+          toast.success('Evaluation Form Draft saved')
           setUnsavedPromptOpen(false)
           allowNavigationOnce(onCancel)
         }
@@ -1341,19 +1332,23 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       try {
         if (navigationGuard.isBlocked) {
           setUnsavedPromptOpen(true)
-          await navigationGuard.proceedAfterSave(async () => {
-            const success = await handleSubmit('save_draft')
-            if (!success) {
+          const proceeded = await navigationGuard.proceedAfterSave(async () => {
+            const result = await handleSubmit('save_draft')
+            if (!result.success) {
               throw new Error('save_draft_failed')
             }
           })
+          if (proceeded) {
+            toast.success('Evaluation Form Draft saved')
+          }
           setUnsavedPromptOpen(false)
           return
         }
-        const success = await handleSubmit('save_draft')
-        if (success) {
+        const result = await handleSubmit('save_draft')
+        if (result.success) {
+          toast.success('Evaluation Form Draft saved')
           setUnsavedPromptOpen(false)
-          onCancel()
+          allowNavigationOnce(onCancel)
         }
       } catch {
         setUnsavedPromptOpen(true)
@@ -1372,6 +1367,23 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       allowNavigationOnce(onCancel)
     }
 
+    async function handleActivateAndExit() {
+      if (isSubmitting || isImporting || isSavingDraftToExit) return
+      const result = await handleSubmit('activate')
+      if (!result.success) {
+        toast.error('Unable to save the template. Review the errors and try again.')
+        return
+      }
+      const detail = result.detail
+      if (detail && 'status' in detail && detail.status !== 'active') {
+        toast.error('Template saved as Draft. Resolve the blockers before activating.')
+        return
+      }
+      const actionLabel = mode === 'create' ? 'created' : mode === 'import' ? 'imported' : 'updated'
+      toast.success(`Evaluation form template ${actionLabel}.`)
+      allowNavigationOnce(onCancel)
+    }
+
     useImperativeHandle(
       forwardedRef,
       () => ({
@@ -1382,8 +1394,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const criteriaStepIndex = 1
     const likertStepIndex = 2
-    const openEndedStepIndex = isImportMode ? 3 : null
-    const reviewStepIndex = isImportMode ? 4 : 3
+    const openEndedStepIndex = 3
+    const reviewStepIndex = 4
 
     const currentStep = steps[stepIndex]
     const showPromptErrors = stepIndex === likertStepIndex || stepIndex === openEndedStepIndex
@@ -1974,11 +1986,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
             {stepIndex === likertStepIndex && (
               <section className="space-y-6">
-                {combinedQuestionErrors.length > 0 ? (
+                {combinedLikertErrors.length > 0 ? (
                   <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                     <p className="font-medium">Complete the missing question requirements:</p>
                     <ul className="mt-2 list-disc space-y-1 pl-5">
-                      {combinedQuestionErrors.map((error) => (
+                      {combinedLikertErrors.map((error) => (
                         <li key={error}>{error}</li>
                       ))}
                     </ul>
@@ -1986,8 +1998,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     Provide at least three rating questions per criterion (maximum of{' '}
-                    {MAX_LIKERT_QUESTIONS} each). Templates may also include up to {MAX_OPEN_ENDED}{' '}
-                    open-ended prompts.
+                    {MAX_LIKERT_QUESTIONS} each). You’ll add optional open-ended prompts in the next
+                    step.
                   </p>
                 )}
                 <div className="space-y-4">
@@ -2089,100 +2101,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     )
                   })}
                 </div>
-
-                {!isImportMode ? (
-                  <div className="space-y-3 border-t pt-4">
-                    <div className="overflow-hidden rounded-lg border border-border/70 bg-muted/20">
-                      <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/30 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div>
-                          <h4 className="text-sm font-semibold">Open-ended questions</h4>
-                          <p className="text-xs text-muted-foreground">
-                            Optional follow-up prompts
-                          </p>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={addOpenEndedQuestion}
-                          disabled={openEndedLimitReached}
-                        >
-                          <Plus className="mr-2 h-4 w-4" aria-hidden />
-                          Add Questions
-                        </Button>
-                      </div>
-                      {openEndedLimitReached ? (
-                        <p className="border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
-                          Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
-                        </p>
-                      ) : null}
-                      {openEndedQuestions.map((question, index) => {
-                        const promptHasError =
-                          showPromptErrors && openEndedPromptErrors.has(question.key)
-                        return (
-                          <div
-                            key={question.key}
-                            className={cn('p-4', index === 0 ? '' : 'border-t border-border/60')}
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <Label htmlFor={`${question.key}-prompt`} className="text-xs">
-                                Open question {index + 1}
-                              </Label>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                                onClick={() => removeQuestion(question.key)}
-                                aria-label="Remove question"
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden />
-                                <span className="sr-only">Remove question</span>
-                              </Button>
-                            </div>
-                            <Textarea
-                              id={`${question.key}-prompt`}
-                              value={question.prompt}
-                              onChange={(event) =>
-                                updateQuestion(
-                                  questions.findIndex((item) => item.key === question.key),
-                                  { prompt: event.target.value },
-                                )
-                              }
-                              className="mt-2"
-                              placeholder="Invite qualitative feedback"
-                              aria-invalid={promptHasError}
-                            />
-                            {promptHasError ? (
-                              <p className="mt-1 text-xs text-destructive">
-                                Question prompt is required.
-                              </p>
-                            ) : null}
-                            <div className="mt-2 flex items-center gap-2">
-                              <Switch
-                                id={`${question.key}-required`}
-                                checked={question.isRequired}
-                                onCheckedChange={(checked) =>
-                                  updateQuestion(
-                                    questions.findIndex((item) => item.key === question.key),
-                                    { isRequired: checked },
-                                  )
-                                }
-                              />
-                              <Label htmlFor={`${question.key}-required`} className="text-xs">
-                                Required
-                              </Label>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ) : null}
               </section>
             )}
 
-            {openEndedStepIndex != null && stepIndex === openEndedStepIndex && (
+            {stepIndex === openEndedStepIndex && (
               <section className="space-y-6">
                 {combinedOpenEndedErrors.length > 0 ? (
                   <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
@@ -2251,7 +2173,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               <span className="sr-only">Remove question</span>
                             </Button>
                           </div>
-                          <Input
+                          <Textarea
                             id={`${question.key}-prompt`}
                             value={question.prompt}
                             onChange={(event) =>
@@ -2585,8 +2507,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       : stepIndex === criteriaStepIndex
                         ? !canProceedFromCriteria
                         : stepIndex === likertStepIndex
-                          ? !canProceedFromQuestions
-                          : openEndedStepIndex != null && stepIndex === openEndedStepIndex
+                          ? !canProceedFromLikert
+                          : stepIndex === openEndedStepIndex
                             ? !canProceedFromOpenEnded
                             : false
                   }
@@ -2596,7 +2518,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               ) : (
                 <Button
                   type="button"
-                  onClick={() => handleSubmit('activate')}
+                  onClick={handleActivateAndExit}
                   disabled={
                     isSubmitting ||
                     isImporting ||
@@ -3004,7 +2926,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           onOpenChange={handleUnsavedPromptOpenChange}
           title="Leave the template builder?"
           description="You have unsaved changes. Save them as a draft or leave without saving to discard your edits. Your progress will be preserved only if you save a draft."
-          details="Changes made in the Details, Criteria, and Questions steps will be lost if you continue without saving. Saving as a draft lets you return later and finish configuring this template."
+          details="Changes made in the Details, Criteria, Likert Questions, and Open-Ended Questions steps will be lost if you continue without saving. Saving as a draft lets you return later and finish configuring this template."
           continueLabel="Continue editing"
           saveLabel="Save as draft and leave"
           savingLabel="Saving draft…"
