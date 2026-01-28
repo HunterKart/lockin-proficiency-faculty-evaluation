@@ -12,7 +12,6 @@ import {
   updateTemplate,
   exportTemplate,
   downloadTemplateExample,
-  fetchTemplateExamplePreview,
   exportTemplatesBatch,
   archiveTemplatesBatch,
   unarchiveTemplatesBatch,
@@ -153,10 +152,6 @@ export function useTemplateImportMutations() {
     mutationFn: ({ format }: { format?: TemplateExportFormat }) => downloadTemplateExample(format),
   })
 
-  const examplePreviewMutation = useMutation({
-    mutationFn: fetchTemplateExamplePreview,
-  })
-
   return {
     importPreview: previewMutation.mutateAsync,
     importAnalyze: analyzeMutation.mutateAsync,
@@ -165,9 +160,7 @@ export function useTemplateImportMutations() {
     isImporting:
       previewMutation.isPending || analyzeMutation.isPending || confirmMutation.isPending,
     downloadExample: downloadExampleMutation.mutateAsync,
-    fetchExamplePreview: examplePreviewMutation.mutateAsync,
     isDownloadingExample: downloadExampleMutation.isPending,
-    isFetchingExamplePreview: examplePreviewMutation.isPending,
     isFetchingMetadata: metadataMutation.isPending,
   }
 }

@@ -147,6 +147,36 @@ describe('Evaluation template wizard routing', () => {
     })
   })
 
+  it('shows a low-weight helper when a criterion weight is below 5%', async () => {
+    mockUniversityAdminSession()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: ['/university-admin/dashboard?view=evaluation_form&templateStatus=draft'],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /create template/i }))
+    await screen.findByRole('heading', { name: /new evaluation template/i })
+
+    await user.type(screen.getByLabelText(/template name/i), 'Low weight helper')
+    await user.click(screen.getByRole('button', { name: /next/i }))
+
+    const weightInputs = await screen.findAllByLabelText(/weight %/i)
+    await user.clear(weightInputs[0])
+    await user.type(weightInputs[0], '4')
+
+    expect(
+      await screen.findByText(/weights below 5% are uncommon, but still allowed/i),
+    ).toBeVisible()
+  })
+
   it('preloads and renders template data when deep-linking via query params', async () => {
     mockUniversityAdminSession()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

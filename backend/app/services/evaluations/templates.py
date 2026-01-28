@@ -41,9 +41,9 @@ ARCHIVE_CONFIRMATION_SUFFIX = 'ARCHIVE TEMPLATE'
 SOFT_DELETE_DAYS = 30
 WEIGHT_TARGET = Decimal('100.00')
 WEIGHT_TOLERANCE = Decimal('0.01')
-MAX_OPEN_ENDED = 3
+MAX_OPEN_ENDED = 5
 MIN_LIKERT_PER_CRITERION = 3
-MAX_LIKERT_PER_CRITERION = 20
+MAX_LIKERT_PER_CRITERION = 25
 BATCH_LIMIT = 50
 
 
@@ -635,7 +635,7 @@ class TemplatesService(BaseEvaluationService):
                 count = question_counts.get(question.criterion_id, 0) + 1
                 if count > MAX_LIKERT_PER_CRITERION:
                     raise TemplateValidationError(
-                        'Likert questions per criterion cannot exceed twenty entries.'
+                        'Likert questions per criterion cannot exceed 25 entries.'
                     )
                 question_counts[question.criterion_id] = count
             else:
@@ -645,7 +645,7 @@ class TemplatesService(BaseEvaluationService):
             questions.append(model)
 
         if open_ended_count > MAX_OPEN_ENDED:
-            raise TemplateValidationError('Open-ended questions cannot exceed three entries.')
+            raise TemplateValidationError('Open-ended questions cannot exceed 5 entries.')
 
         activation_blockers = self._build_activation_blockers(question_counts, criterion_lookup)
         if activation_blockers:

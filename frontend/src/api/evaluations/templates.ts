@@ -447,13 +447,6 @@ export async function downloadTemplateExample(
   return { blob: response.data, filename }
 }
 
-export async function fetchTemplateExamplePreview(): Promise<TemplateImportPreview> {
-  const response = await apiClient.get<TemplateImportPreviewResponse>(
-    '/api/v1/evaluations/templates/import/example/preview',
-  )
-  return response.data.data
-}
-
 export async function exportTemplatesBatch(params: {
   template_ids: number[]
   format: TemplateExportFormat

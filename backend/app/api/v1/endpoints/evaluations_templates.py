@@ -462,20 +462,6 @@ async def download_import_example(
     return response
 
 
-@router.get('/import/example/preview', response_model=TemplateImportPreviewResponse)
-async def get_import_example_preview(
-    request: Request,
-    user: SessionUser,
-    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
-    examples: TemplateExampleFactory = Depends(get_template_example_factory),  # noqa: B008
-) -> TemplateImportPreviewResponse | Response:
-    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
-    if access_denied is not None:
-        return access_denied
-    preview = examples.build_preview_data()
-    return TemplateImportPreviewResponse(data=preview)
-
-
 @router.post('/import/confirm', response_model=TemplateRead, status_code=status.HTTP_201_CREATED)
 async def import_template_confirm(
     request: Request,

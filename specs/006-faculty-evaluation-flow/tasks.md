@@ -56,7 +56,7 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 
 **Goal**: Allow University Admins to create, edit, activate, and archive reusable evaluation templates with a clear lifecycle and validation rules.
 
-**Independent Test**: Using only evaluation template screens and APIs, an admin can create a valid template (with 1–10 criteria whose weights total 100 and at least three but no more than twenty questions per criterion), see it marked Active, edit it back to Draft when rules are broken, and archive it with a typed confirmation phrase while respecting assigned-lock constraints.
+**Independent Test**: Using only evaluation template screens and APIs, an admin can create a valid template (with 1–10 criteria whose weights total 100 and at least three but no more than twenty-five questions per criterion), see it marked Active, edit it back to Draft when rules are broken, and archive it with a typed confirmation phrase while respecting assigned-lock constraints.
 
 ### Tests for User Story 1
 

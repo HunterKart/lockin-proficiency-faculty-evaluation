@@ -21,9 +21,7 @@ type TemplateWizardPageProps = {
   onImportAnalyze?: TemplateWizardProps['onImportAnalyze']
   onImportMetadata?: TemplateWizardProps['onImportMetadata']
   onDownloadExample?: TemplateWizardProps['onDownloadExample']
-  onFetchExamplePreview?: TemplateWizardProps['onFetchExamplePreview']
   isDownloadingExample?: boolean
-  isFetchingExamplePreview?: boolean
   onCancel: () => void
   lastSubmittedTemplate?: TemplateDetail | null
 }
@@ -38,9 +36,7 @@ function TemplateWizardPage({
   onImportAnalyze,
   onImportMetadata,
   onDownloadExample,
-  onFetchExamplePreview,
   isDownloadingExample = false,
-  isFetchingExamplePreview = false,
   onCancel,
   lastSubmittedTemplate,
 }: TemplateWizardPageProps) {
@@ -115,9 +111,7 @@ function TemplateWizardPage({
           onImportAnalyze={onImportAnalyze}
           onImportMetadata={onImportMetadata}
           onDownloadExample={onDownloadExample}
-          onFetchExamplePreview={onFetchExamplePreview}
           isDownloadingExample={isDownloadingExample}
-          isFetchingExamplePreview={isFetchingExamplePreview}
           onCancel={onCancel}
         />
       ) : null}

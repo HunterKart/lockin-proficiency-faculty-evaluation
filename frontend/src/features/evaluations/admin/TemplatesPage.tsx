@@ -447,14 +447,8 @@ export default function TemplatesPage() {
             ? (format) => importMutations.downloadExample({ format })
             : undefined
         }
-        onFetchExamplePreview={
-          templateMode === 'import' ? importMutations.fetchExamplePreview : undefined
-        }
         isDownloadingExample={
           templateMode === 'import' ? importMutations.isDownloadingExample : false
-        }
-        isFetchingExamplePreview={
-          templateMode === 'import' ? importMutations.isFetchingExamplePreview : false
         }
         onCancel={handleWizardCancel}
         lastSubmittedTemplate={lastSubmittedTemplate}

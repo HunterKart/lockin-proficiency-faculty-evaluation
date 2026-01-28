@@ -653,43 +653,6 @@ export function getEvaluationHandlers(): HttpHandler[] {
         },
       })
     }),
-    http.get(`${API_BASE_URL}/evaluations/templates/import/example/preview`, () =>
-      HttpResponse.json({
-        data: {
-          criteria: [
-            {
-              id: 1,
-              title: 'Example Criterion',
-              description: 'Shows how Likert sections render.',
-              weight_pct: 40,
-              order_index: 0,
-            },
-          ],
-          questions: [
-            {
-              id: 10,
-              criterion_id: 1,
-              type: 'likert',
-              prompt: 'How clear were the lectures?',
-              placeholder: null,
-              is_required: true,
-              order_index: 0,
-            },
-            {
-              id: 11,
-              criterion_id: null,
-              type: 'open_ended',
-              prompt: 'Share improvement ideas',
-              placeholder: 'Optional suggestions',
-              is_required: false,
-              order_index: 1,
-            },
-          ],
-          warnings: [],
-          suggested_name: 'Example evaluation template',
-        },
-      }),
-    ),
     http.post(`${API_BASE_URL}/evaluations/templates/import/analyze`, async ({ request }) => {
       const formData = await request.formData()
       const suggestedName = (formData.get('template_name') as string | null) ?? null

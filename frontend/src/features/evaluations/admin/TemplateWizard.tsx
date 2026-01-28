@@ -26,15 +26,12 @@ import { TemplateImportAnalyzeError } from '@/api/evaluations/templates'
 import type {
   IntendedEvaluator,
   LikertScale,
-  TemplateCriterionInput,
   TemplateDetail,
   TemplateExampleDownloadResult,
   TemplateExportFormat,
   TemplateImportMetadataResponse,
   TemplateImportProgressEvent,
-  TemplateImportPreview,
   TemplateImportPreviewResponse,
-  TemplateQuestionInput,
   TemplateUpsertPayload,
 } from '@/api/evaluations/templates'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
@@ -55,16 +52,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { EvaluationLikertQuestion, EvaluationOpenQuestion } from '@/features/evaluations/components'
 import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
@@ -75,10 +62,10 @@ import { toast } from 'sonner'
 const MIN_CRITERIA = 1
 const MAX_CRITERIA = 10
 const WEIGHT_TOLERANCE = 0.01
+const MIN_CRITERION_WEIGHT_WARNING = 5
 const MIN_LIKERT_QUESTIONS = 3
-const MAX_LIKERT_QUESTIONS = 20
-const MAX_OPEN_ENDED = 3
-const EXAMPLE_LIKERT_SCALE: LikertScale = '5_point'
+const MAX_LIKERT_QUESTIONS = 25
+const MAX_OPEN_ENDED = 5
 const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
 const OPEN_ENDED_WARNING_PATTERN = /(open[- ]ended|comments?|remarks?|suggestions?)/i
 
@@ -379,9 +366,7 @@ export type TemplateWizardProps = {
   onDownloadExample?: (
     format?: TemplateExportFormat,
   ) => Promise<TemplateExampleDownloadResult | void | undefined>
-  onFetchExamplePreview?: () => Promise<TemplateImportPreview | void | undefined>
   isDownloadingExample?: boolean
-  isFetchingExamplePreview?: boolean
   onCancel: () => void
 }
 
@@ -427,9 +412,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       onImportAnalyze,
       onImportMetadata,
       onDownloadExample,
-      onFetchExamplePreview,
       isDownloadingExample = false,
-      isFetchingExamplePreview = false,
       onCancel,
     },
     forwardedRef,
@@ -478,12 +461,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [isSavingDraftToExit, setIsSavingDraftToExit] = useState(false)
     const allowNavigationRef = useRef(false)
     const baselineSnapshotRef = useRef<string>('')
-    const [examplePreview, setExamplePreview] = useState<TemplateImportPreview | null>(null)
-    const [exampleDialogOpen, setExampleDialogOpen] = useState(false)
-    const [examplePreviewError, setExamplePreviewError] = useState<string | null>(null)
-    const [examplePreviewFormat, setExamplePreviewFormat] = useState<'tabular' | 'docx' | 'pdf'>(
-      'tabular',
-    )
     const [guidelinesOpen, setGuidelinesOpen] = useState(false)
     const [startingPointOpen, setStartingPointOpen] = useState(false)
     const importErrorId = useId()
@@ -632,104 +609,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       return map
     }, [criteria, questions])
 
-    const exampleLikertGroups = useMemo(() => {
-      if (!examplePreview) return []
-      const generalCriterion: TemplateCriterionInput = {
-        id: -9999,
-        title: 'General',
-        description: null,
-        weight_pct: 0,
-        order_index: 9999,
-      }
-      const map = new Map<
-        number | null,
-        { criterion: TemplateCriterionInput; questions: TemplateQuestionInput[] }
-      >()
-      for (const criterion of [...examplePreview.criteria].sort(
-        (a, b) => a.order_index - b.order_index,
-      )) {
-        const key = typeof criterion.id === 'number' ? criterion.id : criterion.order_index
-        map.set(key, { criterion, questions: [] })
-      }
-      map.set(null, { criterion: generalCriterion, questions: [] })
-      examplePreview.questions
-        .filter((question) => question.type === 'likert')
-        .forEach((question) => {
-          const key = typeof question.criterion_id === 'number' ? question.criterion_id : null
-          const group = map.get(key)
-          if (group) {
-            group.questions.push(question)
-          } else {
-            map.get(null)?.questions.push(question)
-          }
-        })
-      return Array.from(map.values()).filter((group) => group.questions.length > 0)
-    }, [examplePreview])
-
-    const exampleOpenQuestions = useMemo(
-      () => (examplePreview?.questions ?? []).filter((question) => question.type === 'open_ended'),
-      [examplePreview],
-    )
-
-    const exampleTableRows = useMemo(() => {
-      if (!examplePreview) return []
-      const criteriaById = new Map<number | null, TemplateCriterionInput>()
-      examplePreview.criteria.forEach((criterion) => {
-        if (typeof criterion.id === 'number') {
-          criteriaById.set(criterion.id, criterion)
-        }
-      })
-      return examplePreview.questions.map((question, index) => {
-        const criterion =
-          question.criterion_id != null ? (criteriaById.get(question.criterion_id) ?? null) : null
-        const label = criterion?.title ?? 'General'
-        return {
-          criterion_code: label,
-          criterion_label: label,
-          weight_pct: criterion?.weight_pct ?? null,
-          question_text: question.prompt,
-          type: question.type,
-          is_required: question.is_required,
-          placeholder: question.placeholder ?? '',
-          order_index: question.order_index ?? index,
-        }
-      })
-    }, [examplePreview])
-
-    const exampleDocSections = useMemo(() => {
-      if (!examplePreview) return []
-      return exampleLikertGroups.map((group) => ({
-        title: group.criterion.title || 'General',
-        description: group.criterion.description,
-        weight: group.criterion.weight_pct,
-        questions: group.questions,
-      }))
-    }, [exampleLikertGroups, examplePreview])
-
-    const handleOpenExampleDialog = useCallback(async () => {
-      setExampleDialogOpen(true)
-      if (examplePreview) {
-        setExamplePreviewError(null)
-        return
-      }
-      if (!onFetchExamplePreview) {
-        setExamplePreviewError('Example preview is unavailable. Download the sample file instead.')
-        return
-      }
-      setExamplePreviewError(null)
-      try {
-        const preview = await onFetchExamplePreview()
-        if (preview) {
-          setExamplePreview(preview)
-        }
-      } catch (error) {
-        setExamplePreviewError(
-          'Unable to load the example layout. Download the sample file instead.',
-        )
-        logger.error({ error, context: 'TemplateWizard:viewExample' })
-      }
-    }, [examplePreview, onFetchExamplePreview])
-
     const handleDownloadExampleFile = useCallback(
       async (format: TemplateExportFormat) => {
         if (!onDownloadExample) {
@@ -846,6 +725,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       hasUnsavedChanges &&
       (!isImportMode || (isImportMode && hasImportFile && step1Status === 'analyzed'))
     const isDraftActionDisabled = isSubmitting || isImporting || isSavingDraftToExit
+    const hasExitActions = stepIndex === 0 || canSaveDraft
 
     useEffect(() => {
       if (!baselineSnapshotRef.current) {
@@ -859,12 +739,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }
       setHasUnsavedChanges(isSnapshotDirty)
     }, [currentSnapshot, hasDraftName, isImportMode, step1Status])
-
-    useEffect(() => {
-      if (!exampleDialogOpen) {
-        setExamplePreviewFormat('tabular')
-      }
-    }, [exampleDialogOpen])
 
     useEffect(() => {
       setServerCriteriaErrors([])
@@ -1161,7 +1035,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }
     })
     if (openEndedQuestions.length > MAX_OPEN_ENDED) {
-      openEndedStepErrors.push('Only three open-ended questions are allowed.')
+      openEndedStepErrors.push(`Only ${MAX_OPEN_ENDED} open-ended questions are allowed.`)
     }
     questions.forEach((question) => {
       if (!question.prompt.trim()) {
@@ -1666,17 +1540,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               </span>
                             </Button>
                           </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            className="w-full text-xs font-semibold uppercase tracking-wide text-primary"
-                            onClick={() => {
-                              setStartingPointOpen(false)
-                              void handleOpenExampleDialog()
-                            }}
-                          >
-                            View example layout
-                          </Button>
                         </div>
                       </PopoverContent>
                     </Popover>
@@ -1850,73 +1713,85 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   </p>
                 ) : null}
                 <div className="space-y-4">
-                  {criteria.map((criterion, index) => (
-                    <div
-                      key={criterion.key}
-                      className="rounded-lg border border-border/70 bg-muted/20 p-4"
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex-1 space-y-4">
-                          <div className="grid gap-4 md:grid-cols-[1fr_180px]">
-                            <div>
-                              <Label htmlFor={`${criterion.key}-title`}>
-                                Criterion {index + 1}
-                              </Label>
-                              <Input
-                                id={`${criterion.key}-title`}
-                                value={criterion.title}
-                                onChange={(event) =>
-                                  updateCriterion(index, { title: event.target.value })
-                                }
-                                className="mt-2"
-                              />
+                  {criteria.map((criterion, index) => {
+                    const showLowWeightWarning =
+                      Number.isFinite(criterion.weight) &&
+                      criterion.weight > 0 &&
+                      criterion.weight < MIN_CRITERION_WEIGHT_WARNING
+                    return (
+                      <div
+                        key={criterion.key}
+                        className="rounded-lg border border-border/70 bg-muted/20 p-4"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="flex-1 space-y-4">
+                            <div className="grid gap-4 md:grid-cols-[1fr_180px]">
+                              <div>
+                                <Label htmlFor={`${criterion.key}-title`}>
+                                  Criterion {index + 1}
+                                </Label>
+                                <Input
+                                  id={`${criterion.key}-title`}
+                                  value={criterion.title}
+                                  onChange={(event) =>
+                                    updateCriterion(index, { title: event.target.value })
+                                  }
+                                  className="mt-2"
+                                />
+                              </div>
+                              <div>
+                                <Label htmlFor={`${criterion.key}-weight`}>Weight %</Label>
+                                <Input
+                                  id={`${criterion.key}-weight`}
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={criterion.weight}
+                                  onChange={(event) =>
+                                    updateCriterion(index, { weight: Number(event.target.value) })
+                                  }
+                                  className="mt-2"
+                                />
+                                {showLowWeightWarning ? (
+                                  <p className="mt-2 text-xs text-amber-700">
+                                    Weights below {MIN_CRITERION_WEIGHT_WARNING}% are uncommon, but
+                                    still allowed.
+                                  </p>
+                                ) : null}
+                              </div>
                             </div>
+
                             <div>
-                              <Label htmlFor={`${criterion.key}-weight`}>Weight %</Label>
-                              <Input
-                                id={`${criterion.key}-weight`}
-                                type="number"
-                                min={0}
-                                max={100}
-                                value={criterion.weight}
+                              <Label htmlFor={`${criterion.key}-description`}>Description</Label>
+                              <Textarea
+                                id={`${criterion.key}-description`}
+                                value={criterion.description}
                                 onChange={(event) =>
-                                  updateCriterion(index, { weight: Number(event.target.value) })
+                                  updateCriterion(index, { description: event.target.value })
                                 }
                                 className="mt-2"
+                                placeholder="Add context or examples evaluators should consider"
                               />
                             </div>
                           </div>
 
-                          <div>
-                            <Label htmlFor={`${criterion.key}-description`}>Description</Label>
-                            <Textarea
-                              id={`${criterion.key}-description`}
-                              value={criterion.description}
-                              onChange={(event) =>
-                                updateCriterion(index, { description: event.target.value })
-                              }
-                              className="mt-2"
-                              placeholder="Add context or examples evaluators should consider"
-                            />
-                          </div>
+                          {criteriaCount > MIN_CRITERIA ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                              onClick={() => promptCriterionRemoval(criterion.key)}
+                              aria-label="Remove"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden />
+                              <span className="sr-only">Remove</span>
+                            </Button>
+                          ) : null}
                         </div>
-
-                        {criteriaCount > MIN_CRITERIA ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                            onClick={() => promptCriterionRemoval(criterion.key)}
-                            aria-label="Remove"
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden />
-                            <span className="sr-only">Remove</span>
-                          </Button>
-                        ) : null}
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
 
                 <div className="space-y-3 border-t pt-4">
@@ -1993,10 +1868,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <div className="flex flex-col gap-2 border-b border-border/60 pb-2 sm:flex-row sm:items-start sm:justify-between">
                           <div>
                             <h4 className="text-xl font-bold leading-tight">{criterion.title}</h4>
-                            <p className="text-xs leading-snug text-muted-foreground">
-                              Provide at least {MIN_LIKERT_QUESTIONS} rating questions for this
-                              criterion.
-                            </p>
                           </div>
                           <div className="flex flex-col items-start gap-1 sm:items-end">
                             <Button
@@ -2450,27 +2321,29 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             className={cn(
               'flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center',
               stepIndex === 0 ? 'mt-6' : 'mt-8',
-              stepIndex === 0 ? 'sm:justify-between' : 'sm:justify-end',
+              hasExitActions ? 'sm:justify-between' : 'sm:justify-end',
             )}
           >
-            {stepIndex === 0 ? (
+            {hasExitActions ? (
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" type="button" onClick={handleAttemptExit}>
-                  Cancel
-                </Button>
+                {stepIndex === 0 ? (
+                  <Button variant="outline" type="button" onClick={handleAttemptExit}>
+                    Cancel
+                  </Button>
+                ) : null}
+                {canSaveDraft ? (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    onClick={handleSaveDraftAndExit}
+                    disabled={isDraftActionDisabled}
+                  >
+                    {isSavingDraftToExit ? 'Saving draft…' : 'Save as draft and exit'}
+                  </Button>
+                ) : null}
               </div>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              {canSaveDraft ? (
-                <Button
-                  variant="outline"
-                  type="button"
-                  onClick={handleSaveDraftAndExit}
-                  disabled={isDraftActionDisabled}
-                >
-                  {isSavingDraftToExit ? 'Saving draft…' : 'Save as draft and exit'}
-                </Button>
-              ) : null}
               {stepIndex > 0 ? (
                 <Button variant="outline" onClick={goToPreviousStep} type="button">
                   Back
@@ -2623,253 +2496,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 Delete criterion
               </Button>
             </DialogFooter>
-          </DialogContent>
-        </Dialog>
-        <Dialog open={exampleDialogOpen} onOpenChange={setExampleDialogOpen}>
-          <DialogContent className="w-[96vw] max-w-[1400px]">
-            <DialogHeader>
-              <DialogTitle>Example Template Layout</DialogTitle>
-              <DialogDescription>
-                Review how the downloadable sample is structured for each format before uploading,
-                then preview how it appears to evaluators.
-              </DialogDescription>
-            </DialogHeader>
-            {isFetchingExamplePreview && !examplePreview ? (
-              <p className="text-sm text-muted-foreground">Loading example layout…</p>
-            ) : examplePreviewError ? (
-              <p className="text-sm text-destructive">{examplePreviewError}</p>
-            ) : examplePreview ? (
-              <div className="max-h-[75vh] space-y-6 overflow-y-auto pr-2">
-                <div className="space-y-4">
-                  <Tabs
-                    value={examplePreviewFormat}
-                    onValueChange={(value) =>
-                      setExamplePreviewFormat(value as 'tabular' | 'docx' | 'pdf')
-                    }
-                  >
-                    <TabsList className="grid w-full grid-cols-3">
-                      <TabsTrigger value="tabular">CSV/XLSX</TabsTrigger>
-                      <TabsTrigger value="docx">DOCX</TabsTrigger>
-                      <TabsTrigger value="pdf">PDF</TabsTrigger>
-                    </TabsList>
-                    <TabsContent value="tabular" className="space-y-3 pt-4">
-                      <p className="text-sm text-muted-foreground">
-                        Match these canonical columns in your CSV or XLSX file. Orders and headers
-                        mirror the importer/exporter schema.
-                      </p>
-                      <div className="rounded-md border">
-                        <Table className="table-fixed">
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead className="w-[14%]">Criterion code</TableHead>
-                              <TableHead className="w-[16%]">Criterion label</TableHead>
-                              <TableHead className="w-[8%]">Weight %</TableHead>
-                              <TableHead className="w-[26%]">Question prompt</TableHead>
-                              <TableHead className="w-[10%]">Type</TableHead>
-                              <TableHead className="w-[8%]">Required</TableHead>
-                              <TableHead className="w-[12%]">Placeholder</TableHead>
-                              <TableHead className="w-[6%] text-right">Order index</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {exampleTableRows.map((row) => (
-                              <TableRow key={`${row.question_text}-${row.order_index}`}>
-                                <TableCell className="wrap-break-word text-muted-foreground">
-                                  {row.criterion_code}
-                                </TableCell>
-                                <TableCell className="wrap-break-word">
-                                  {row.criterion_label}
-                                </TableCell>
-                                <TableCell>{row.weight_pct ?? '—'}</TableCell>
-                                <TableCell className="wrap-break-word">
-                                  {row.question_text}
-                                </TableCell>
-                                <TableCell className="wrap-break-word capitalize">
-                                  {row.type.replace('_', ' ')}
-                                </TableCell>
-                                <TableCell>{row.is_required ? 'Yes' : 'No'}</TableCell>
-                                <TableCell className="wrap-break-word text-muted-foreground">
-                                  {row.placeholder || '—'}
-                                </TableCell>
-                                <TableCell className="text-right">{row.order_index}</TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        `criterion_label` is the primary display column; `criterion_code` is
-                        available for short identifiers or integrations.
-                      </p>
-                    </TabsContent>
-                    <TabsContent value="docx" className="space-y-4 pt-4">
-                      <p className="text-sm text-muted-foreground">
-                        DOCX exports render headings for each criterion with bullet lists for
-                        questions. Use this as a structural preview; styling follows your word
-                        processor.
-                      </p>
-                      <div className="space-y-4 rounded-md border bg-muted/30 p-4">
-                        <h4 className="text-base font-semibold text-foreground">
-                          {examplePreview.suggested_name || 'Evaluation Template'}
-                        </h4>
-                        {exampleDocSections.map((section) => (
-                          <div key={section.title} className="space-y-2">
-                            <p className="text-sm font-semibold">
-                              {section.title}{' '}
-                              {section.weight ? (
-                                <span className="font-normal text-muted-foreground">
-                                  ({section.weight}%)
-                                </span>
-                              ) : null}
-                            </p>
-                            {section.description ? (
-                              <p className="text-xs text-muted-foreground">{section.description}</p>
-                            ) : null}
-                            <ul className="list-disc space-y-1 pl-4 text-sm">
-                              {section.questions.map((question) => (
-                                <li key={question.id}>
-                                  {question.prompt}{' '}
-                                  {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">
-                                      (Required)
-                                    </span>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ))}
-                        {exampleOpenQuestions.length > 0 ? (
-                          <div className="space-y-2">
-                            <p className="text-sm font-semibold">Open-ended questions</p>
-                            <ul className="list-disc space-y-1 pl-4 text-sm">
-                              {exampleOpenQuestions.map((question) => (
-                                <li key={question.id}>
-                                  {question.prompt}{' '}
-                                  {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">
-                                      (Required)
-                                    </span>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ) : null}
-                        <p className="text-xs text-muted-foreground">
-                          Actual formatting depends on the viewer (Word, Pages, etc.) but structure
-                          remains consistent.
-                        </p>
-                      </div>
-                    </TabsContent>
-                    <TabsContent value="pdf" className="space-y-4 pt-4">
-                      <p className="text-sm text-muted-foreground">
-                        PDFs mirror the same headings and bullet lists rendered via the backend PDF
-                        generator. This preview illustrates hierarchy before sharing the download.
-                      </p>
-                      <div className="space-y-3 rounded-md border bg-muted/30 p-4 text-sm">
-                        <p className="font-semibold">
-                          {examplePreview.suggested_name || 'Evaluation Template'}
-                        </p>
-                        {exampleDocSections.flatMap((section) => (
-                          <div key={`pdf-${section.title}`} className="space-y-1">
-                            <p className="font-medium">{section.title}</p>
-                            <ul className="list-disc space-y-1 pl-4">
-                              {section.questions.map((question) => (
-                                <li key={`pdf-${section.title}-${question.id}`}>
-                                  {question.prompt}{' '}
-                                  {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">
-                                      (Required)
-                                    </span>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ))}
-                        {exampleOpenQuestions.length > 0 ? (
-                          <div className="space-y-1">
-                            <p className="font-medium">Open-ended questions</p>
-                            <ul className="list-disc space-y-1 pl-4">
-                              {exampleOpenQuestions.map((question) => (
-                                <li key={`pdf-open-${question.id}`}>
-                                  {question.prompt}{' '}
-                                  {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">
-                                      (Required)
-                                    </span>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ) : null}
-                      </div>
-                    </TabsContent>
-                  </Tabs>
-                </div>
-                <div className="space-y-4 border-t pt-4">
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">Evaluator preview</p>
-                    <p className="text-xs text-muted-foreground">
-                      Preview how the sample renders inside the evaluator experience, independent of
-                      the file format.
-                    </p>
-                  </div>
-                  <div className="space-y-6">
-                    {exampleLikertGroups.map((group) => (
-                      <div
-                        key={group.criterion.id ?? group.criterion.order_index}
-                        className="space-y-3"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            {group.criterion.title}
-                          </p>
-                          {group.criterion.description ? (
-                            <p className="text-xs text-muted-foreground">
-                              {group.criterion.description}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div className="space-y-4">
-                          {group.questions.map((question) => (
-                            <EvaluationLikertQuestion
-                              key={question.id}
-                              prompt={question.prompt}
-                              likertScale={EXAMPLE_LIKERT_SCALE}
-                              required={question.is_required}
-                              readOnly
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                    {exampleOpenQuestions.length > 0 ? (
-                      <div className="space-y-4">
-                        <p className="text-sm font-semibold text-foreground">
-                          Open-ended questions
-                        </p>
-                        {exampleOpenQuestions.map((question) => (
-                          <EvaluationOpenQuestion
-                            key={question.id}
-                            prompt={question.prompt}
-                            placeholder={question.placeholder}
-                            required={question.is_required}
-                            readOnly
-                          />
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Download the sample file to review the recommended format.
-              </p>
-            )}
           </DialogContent>
         </Dialog>
         <Dialog

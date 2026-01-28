@@ -190,7 +190,24 @@ async def test_create_template_enforces_likert_question_ceiling(
     await login_admin(api_client, admin_context)
     payload = build_template_payload(
         name='Too Many Questions',
-        likert_counts=[21, 3, 3],
+        likert_counts=[26, 3, 3],
+    )
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_payload = response.json()
+    assert error_payload['error']['code'] == 'TEMPLATE_VALIDATION_ERROR'
+
+
+@pytest.mark.asyncio
+async def test_create_template_enforces_open_ended_question_ceiling(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(
+        name='Too Many Open-Ended',
+        open_ended_questions=6,
     )
 
     response = await api_client.post('/api/v1/evaluations/templates', json=payload)
@@ -236,21 +253,6 @@ async def test_download_import_example_handles_doc_and_pdf_formats(
         assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
         payload = response.json()
         assert payload['error']['code'] == 'TEMPLATE_EXPORT_FORMAT_UNAVAILABLE'
-
-
-@pytest.mark.asyncio
-async def test_import_example_preview_returns_structure(
-    api_client: AsyncClient,
-    admin_context: AdminContext,
-) -> None:
-    await login_admin(api_client, admin_context)
-    response = await api_client.get('/api/v1/evaluations/templates/import/example/preview')
-    assert response.status_code == status.HTTP_200_OK
-    payload = response.json()
-    data = payload['data']
-    assert data['suggested_name']
-    assert len(data['criteria']) >= 1
-    assert len(data['questions']) >= 1
 
 
 @pytest.mark.asyncio
