@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import io
+import json
 from typing import Annotated, Literal
 
 from fastapi import (
@@ -51,6 +53,7 @@ from app.services.evaluations.template_exporter import TemplateExporter
 from app.services.evaluations.template_importer import (
     TemplateImporter,
     TemplateImportParseError,
+    TemplateImportProgress,
     TemplateImportSizeError,
     TemplateImportUnsupportedType,
     parse_column_mapping,
@@ -261,6 +264,125 @@ async def import_template_preview(
             request_id=request_id,
         )
     return TemplateImportPreviewResponse(data=preview)
+
+
+@router.post('/import/analyze')
+async def import_template_analyze(
+    request: Request,
+    user: SessionUser,
+    intended_evaluator: Annotated[IntendedEvaluator, Form()],
+    likert_scale: Annotated[LikertScale, Form()],
+    file: Annotated[UploadFile, File(...)],
+    column_mapping: Annotated[str | None, Form()] = None,
+    template_name: Annotated[str | None, Form()] = None,
+    importer: TemplateImporter = Depends(get_template_importer),  # noqa: B008
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+) -> Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        mapping = parse_column_mapping(column_mapping)
+    except ValueError as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='IMPORT_MAPPING_INVALID',
+            message=str(exc),
+            request_id=request_id,
+        )
+
+    queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+
+    def emit_progress(progress: TemplateImportProgress) -> None:
+        queue.put_nowait(
+            {
+                'type': 'progress',
+                'step': progress.step,
+                'percent': progress.percent,
+                'message': progress.message,
+            }
+        )
+
+    async def run_preview() -> None:
+        try:
+            emit_progress(
+                TemplateImportProgress(step='start', percent=1, message='Starting the analysis')
+            )
+            preview = await importer.build_preview(
+                file=file,
+                intended_evaluator=intended_evaluator,
+                likert_scale=likert_scale,
+                column_mapping=mapping or {},
+                suggested_name=template_name,
+                progress_cb=emit_progress,
+            )
+            emit_progress(
+                TemplateImportProgress(step='complete', percent=100, message='Analysis complete')
+            )
+            queue.put_nowait({'type': 'result', 'data': preview.model_dump()})
+        except TemplateImportUnsupportedType as exc:
+            queue.put_nowait(
+                {
+                    'type': 'error',
+                    'error': {
+                        'code': 'IMPORT_UNSUPPORTED_TYPE',
+                        'message': str(exc),
+                        'requestId': request_id,
+                    },
+                }
+            )
+        except TemplateImportSizeError as exc:
+            queue.put_nowait(
+                {
+                    'type': 'error',
+                    'error': {
+                        'code': 'IMPORT_SIZE_EXCEEDED',
+                        'message': str(exc),
+                        'requestId': request_id,
+                    },
+                }
+            )
+        except TemplateImportParseError as exc:
+            queue.put_nowait(
+                {
+                    'type': 'error',
+                    'error': {
+                        'code': 'IMPORT_PARSE_ERROR',
+                        'message': str(exc),
+                        'requestId': request_id,
+                    },
+                }
+            )
+        finally:
+            queue.put_nowait(None)
+
+    async def event_stream():
+        task = asyncio.create_task(run_preview())
+        try:
+            while True:
+                if await request.is_disconnected():
+                    task.cancel()
+                    break
+                item = await queue.get()
+                if item is None:
+                    break
+                yield json.dumps(item).encode() + b'\n'
+        finally:
+            if not task.done():
+                task.cancel()
+
+    headers = {
+        'Cache-Control': 'no-cache',
+        'X-Accel-Buffering': 'no',
+    }
+    if request_id:
+        headers['x-request-id'] = str(request_id)
+    return StreamingResponse(
+        event_stream(),
+        media_type='application/x-ndjson',
+        headers=headers,
+    )
 
 
 @router.post('/import/metadata', response_model=TemplateImportMetadataResponse)

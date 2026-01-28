@@ -440,6 +440,7 @@ export default function TemplatesPage() {
         isImporting={templateMode === 'import' ? importMutations.isImporting : false}
         onSubmit={handleWizardSubmit}
         onImportPreview={templateMode === 'import' ? importMutations.importPreview : undefined}
+        onImportAnalyze={templateMode === 'import' ? importMutations.importAnalyze : undefined}
         onImportMetadata={templateMode === 'import' ? importMutations.importMetadata : undefined}
         onDownloadExample={
           templateMode === 'import'

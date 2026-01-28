@@ -4,7 +4,7 @@ import csv
 import io
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -147,6 +147,45 @@ class _ParsedContent:
 
 
 @dataclass(slots=True)
+class TemplateImportProgress:
+    step: str
+    percent: int
+    message: str | None = None
+
+
+ProgressCallback = Callable[[TemplateImportProgress], None]
+
+
+@dataclass(slots=True)
+class _ProgressTracker:
+    callback: ProgressCallback | None
+    last_percent: int = -1
+
+    def update(self, percent: float, *, step: str, message: str | None = None) -> None:
+        if not self.callback:
+            return
+        clamped = max(0, min(100, int(round(percent))))
+        if clamped <= self.last_percent:
+            return
+        self.last_percent = clamped
+        self.callback(TemplateImportProgress(step=step, percent=clamped, message=message))
+
+
+@dataclass(slots=True)
+class _ProgressStage:
+    tracker: _ProgressTracker
+    start: float
+    end: float
+    step: str
+    message: str | None = None
+
+    def update_ratio(self, ratio: float, message: str | None = None) -> None:
+        bounded = max(0.0, min(1.0, ratio))
+        percent = self.start + (self.end - self.start) * bounded
+        self.tracker.update(percent, step=self.step, message=message or self.message)
+
+
+@dataclass(slots=True)
 class _MetadataHints:
     template_name: str | None = None
     intended_evaluator: IntendedEvaluator | None = None
@@ -178,14 +217,18 @@ class TemplateImporter:
         likert_scale: LikertScale,
         column_mapping: dict[str, str] | None = None,
         suggested_name: str | None = None,
+        progress_cb: ProgressCallback | None = None,
     ) -> TemplateImportPreviewData:
         _ = (intended_evaluator, likert_scale)  # Reserved for future metadata enrichment
+        tracker = _ProgressTracker(callback=progress_cb)
+        tracker.update(2, step='validate', message='Validating the upload')
         if hasattr(file, 'file') and isinstance(getattr(file, 'file', None), io.BytesIO):
             raw = file.file.getvalue()
         else:
             raw = await file.read()
         if not raw:
             raise TemplateImportParseError('Uploaded file is empty.')
+        tracker.update(6, step='read', message='Reading the file contents')
         if len(raw) > self.max_bytes:
             max_size_mb = self.settings.template_import_max_file_mb
             raise TemplateImportSizeError(
@@ -194,7 +237,15 @@ class TemplateImporter:
 
         ext = Path(file.filename or '').suffix.lower().lstrip('.')
         normalized_mapping = self._normalize_mapping(column_mapping or {})
-        parsed = self._parse_by_type(raw, ext, normalized_mapping)
+        tracker.update(12, step='detect', message='Detecting the file structure')
+        parse_stage = _ProgressStage(
+            tracker=tracker,
+            start=15,
+            end=60,
+            step='parse',
+            message='Parsing the file contents',
+        )
+        parsed = self._parse_by_type(raw, ext, normalized_mapping, progress=parse_stage)
         rows = parsed.rows
         warnings = list(parsed.warnings)
         structural_warnings = list(parsed.structural_warnings)
@@ -207,9 +258,11 @@ class TemplateImporter:
                 f'File has too many rows ({len(rows)}). Maximum allowed is {self.max_rows}.'
             )
 
+        tracker.update(70, step='normalize', message='Normalizing detected rows')
         normalized = self._normalize_rows(rows)
         warnings.extend(normalized.warnings)
         structural_warnings.extend(normalized.structural_warnings)
+        tracker.update(82, step='structure', message='Building the template preview')
         (
             criteria_inputs,
             question_inputs,
@@ -236,6 +289,7 @@ class TemplateImporter:
             or (Path(file.filename or '').stem or None)
         )
 
+        tracker.update(95, step='finalize', message='Finalizing the preview')
         unique_warnings = list(dict.fromkeys(warnings))
         unique_structural_warnings = list(dict.fromkeys(structural_warnings))
 
@@ -269,29 +323,45 @@ class TemplateImporter:
         return {key.lower(): value.lower() for key, value in mapping.items()}
 
     def _parse_by_type(
-        self, raw: bytes, ext: str, column_mapping: dict[str, str]
+        self,
+        raw: bytes,
+        ext: str,
+        column_mapping: dict[str, str],
+        *,
+        progress: _ProgressStage | None = None,
     ) -> _ParsedContent:
         if ext in {'csv'}:
-            return self._parse_csv(raw, column_mapping)
+            return self._parse_csv(raw, column_mapping, progress=progress)
         if ext in {'xlsx', 'xls'}:
-            return self._parse_xlsx(raw, column_mapping)
+            return self._parse_xlsx(raw, column_mapping, progress=progress)
         if ext == 'docx':
-            return self._parse_docx(raw)
+            return self._parse_docx(raw, progress=progress)
         if ext == 'pdf':
-            return self._parse_pdf(raw)
+            return self._parse_pdf(raw, progress=progress)
         raise TemplateImportUnsupportedType(
             'Unsupported file type. Please upload XLSX, CSV, DOCX, or PDF files.'
         )
 
-    def _parse_csv(self, raw: bytes, column_mapping: dict[str, str]) -> _ParsedContent:
+    def _parse_csv(
+        self,
+        raw: bytes,
+        column_mapping: dict[str, str],
+        *,
+        progress: _ProgressStage | None = None,
+    ) -> _ParsedContent:
         stream = io.StringIO(raw.decode(errors='ignore'))
         reader = csv.reader(stream)
+        total_rows = max(1, raw.count(b'\n'))
+        processed = 0
         metadata: dict[str, str] = {}
         header_row: list[str] | None = None
         data_rows: list[dict[str, str]] = []
         warnings: list[str] = []
         structural_warnings: list[str] = []
         for row in reader:
+            processed += 1
+            if progress:
+                progress.update_ratio(processed / total_rows)
             if not row or not any(str(cell).strip() for cell in row):
                 continue
             normalized_row = [str(cell or '').strip() for cell in row]
@@ -341,7 +411,13 @@ class TemplateImporter:
             rows=rows, warnings=warnings, structural_warnings=structural_warnings, metadata=metadata
         )
 
-    def _parse_xlsx(self, raw: bytes, column_mapping: dict[str, str]) -> _ParsedContent:
+    def _parse_xlsx(
+        self,
+        raw: bytes,
+        column_mapping: dict[str, str],
+        *,
+        progress: _ProgressStage | None = None,
+    ) -> _ParsedContent:
         workbook = load_workbook(io.BytesIO(raw), data_only=True, read_only=True)
         if self._looks_like_canonical_workbook(workbook):
             return self._parse_canonical_workbook(workbook, column_mapping)
@@ -351,11 +427,16 @@ class TemplateImporter:
         parsed_rows: list[_ParsedRow] = []
         data_parsed = False
         for sheet in workbook.worksheets:
+            total_rows = max(1, sheet.max_row or 1)
+            processed_rows = 0
             rows_iter = sheet.iter_rows(values_only=True)
             try:
                 headers = next(rows_iter)
             except StopIteration:
                 continue
+            processed_rows += 1
+            if progress:
+                progress.update_ratio(processed_rows / total_rows)
             header_values = [str(value or '').strip() for value in headers]
             if len(header_values) >= 2 and self._looks_like_metadata_header(header_values[:2]):
                 metadata.update(self._extract_metadata_sheet(sheet))
@@ -367,6 +448,9 @@ class TemplateImporter:
                 continue
             dict_rows: list[dict[str, str | None]] = []
             for row in rows_iter:
+                processed_rows += 1
+                if progress:
+                    progress.update_ratio(processed_rows / total_rows)
                 row_dict: dict[str, str | None] = {}
                 for idx, value in enumerate(row):
                     canon_key = header_map.get(idx)
@@ -394,7 +478,12 @@ class TemplateImporter:
             metadata=metadata,
         )
 
-    def _parse_docx(self, raw: bytes) -> _ParsedContent:
+    def _parse_docx(
+        self,
+        raw: bytes,
+        *,
+        progress: _ProgressStage | None = None,
+    ) -> _ParsedContent:
         try:
             from docx import Document  # type: ignore
         except ImportError as exc:  # pragma: no cover - dependency missing
@@ -403,6 +492,8 @@ class TemplateImporter:
             ) from exc
 
         document = Document(io.BytesIO(raw))
+        total_paragraphs = max(1, len(document.paragraphs))
+        processed = 0
         version_subject = (document.core_properties.subject or '').strip()
         warnings: list[str] = []
         structural_warnings: list[str] = []
@@ -422,6 +513,9 @@ class TemplateImporter:
         low_confidence_headings: set[str] = set()
 
         for para in document.paragraphs:
+            processed += 1
+            if progress:
+                progress.update_ratio(processed / total_paragraphs)
             text = (para.text or '').strip()
             if not text:
                 continue
@@ -764,7 +858,12 @@ class TemplateImporter:
             metadata=metadata,
         )
 
-    def _parse_pdf(self, raw: bytes) -> _ParsedContent:
+    def _parse_pdf(
+        self,
+        raw: bytes,
+        *,
+        progress: _ProgressStage | None = None,
+    ) -> _ParsedContent:
         reader = PdfReader(io.BytesIO(raw))
         warnings: list[str] = []
         structural_warnings: list[str] = []
@@ -857,7 +956,12 @@ class TemplateImporter:
             current_question_parts = []
             current_question_required = None
 
+        total_pages = max(1, len(reader.pages))
+        processed_pages = 0
         for page in reader.pages:
+            processed_pages += 1
+            if progress:
+                progress.update_ratio(processed_pages / total_pages)
             text = page.extract_text() or ''
             for line in text.splitlines():
                 cleaned = line.strip()

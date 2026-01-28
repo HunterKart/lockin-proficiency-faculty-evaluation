@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from typing import Any
 
@@ -250,6 +251,47 @@ async def test_import_example_preview_returns_structure(
     assert data['suggested_name']
     assert len(data['criteria']) >= 1
     assert len(data['questions']) >= 1
+
+
+@pytest.mark.asyncio
+async def test_import_analyze_streams_progress_and_result(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    csv_payload = (
+        'criterion_label,weight_pct,question_text,type,is_required,order_index\n'
+        'Teaching,100,How clear were the lectures?,likert,true,1\n'
+    )
+    data = {
+        'intended_evaluator': 'student',
+        'likert_scale': '5_point',
+        'template_name': 'Streaming Import',
+    }
+    files = {'file': ('template.csv', csv_payload, 'text/csv')}
+
+    async with api_client.stream(
+        'POST',
+        '/api/v1/evaluations/templates/import/analyze',
+        data=data,
+        files=files,
+    ) as response:
+        assert response.status_code == status.HTTP_200_OK
+        content_type = response.headers.get('content-type', '')
+        assert content_type.startswith('application/x-ndjson')
+
+        events: list[dict[str, Any]] = []
+        async for line in response.aiter_lines():
+            if line.strip():
+                events.append(json.loads(line))
+
+    assert any(event.get('type') == 'progress' for event in events)
+    results = [event for event in events if event.get('type') == 'result']
+    assert results
+    result_data = results[-1]['data']
+    assert result_data['suggested_name']
+    assert len(result_data['criteria']) >= 1
+    assert len(result_data['questions']) >= 1
 
 
 @pytest.mark.asyncio

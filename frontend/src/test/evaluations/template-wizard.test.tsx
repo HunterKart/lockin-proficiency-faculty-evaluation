@@ -64,8 +64,9 @@ async function openUnsavedChangesDialog(user: ReturnType<(typeof userEvent)['set
 }
 
 async function advanceImportWizardToReview(user: ReturnType<(typeof userEvent)['setup']>) {
-  await user.click(screen.getByRole('button', { name: /confirm changes/i }))
-  await user.click(screen.getByRole('button', { name: /^next$/i }))
+  const nextButton = screen.getByRole('button', { name: /^next$/i })
+  await waitFor(() => expect(nextButton).toBeEnabled())
+  await user.click(nextButton)
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   const addButtons = screen.getAllByRole('button', { name: /^add questions$/i })
   const primaryAddButton = addButtons[0]
@@ -244,6 +245,36 @@ describe('TemplateWizard draft behaviour', () => {
     expect(likertSelect.value).toBe('7_point')
   })
 
+  it('prompts before exit when metadata suggests a name before analysis', async () => {
+    const onImportMetadata = vi.fn().mockResolvedValue({
+      data: {
+        suggested_name: 'Metadata Template',
+        detected_intended_evaluator: 'student',
+        detected_likert_scale: '5_point',
+        warnings: [],
+      },
+    })
+    const onCancel = vi.fn()
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportMetadata,
+      onCancel,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(fileInput, new File(['question_text'], 'import.xlsx'))
+    await waitFor(() => expect(onImportMetadata).toHaveBeenCalled())
+
+    expect(
+      screen.queryByRole('button', { name: /save as draft and exit/i }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /request exit/i }))
+    const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(within(dialog).getByRole('button', { name: /leave without saving/i })).toBeVisible()
+  })
+
   it('allows saving a draft on the questions step even when likert counts are below minimums', async () => {
     const { onSubmit, user } = renderWizard()
 
@@ -352,9 +383,7 @@ describe('TemplateWizard import mode', () => {
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
     const nextAfterAnalysis = screen.getByRole('button', { name: /^next$/i })
-    expect(nextAfterAnalysis).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: /confirm changes/i }))
-    expect(nextAfterAnalysis).toBeEnabled()
+    await waitFor(() => expect(nextAfterAnalysis).toBeEnabled())
 
     await user.click(nextAfterAnalysis)
     expect(screen.getByText(/criteria \(1\)/i)).toBeVisible()
@@ -383,6 +412,73 @@ describe('TemplateWizard import mode', () => {
 
     await user.click(screen.getByLabelText(/reviewed these warnings/i))
     expect(submitButton).toBeEnabled()
+  })
+
+  it('treats analyzed imports as unsaved progress and offers draft actions', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 1',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+          {
+            id: -12,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 2',
+            placeholder: null,
+            is_required: true,
+            order_index: 1,
+          },
+          {
+            id: -13,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 3',
+            placeholder: null,
+            is_required: true,
+            order_index: 2,
+          },
+        ],
+        warnings: [],
+        suggested_name: 'Import draft candidate',
+        detected_intended_evaluator: 'student',
+        detected_likert_scale: '5_point',
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(fileInput, new File(['question_text'], 'import.csv', { type: 'text/csv' }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /save as draft and exit/i })).toBeEnabled()
+    })
+
+    await user.click(screen.getByRole('button', { name: /request exit/i }))
+    const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
+    expect(within(dialog).getByRole('button', { name: /save as draft and leave/i })).toBeVisible()
   })
 
   it('does not show a structural warnings modal during import analysis', async () => {
@@ -434,10 +530,7 @@ describe('TemplateWizard import mode', () => {
     ).not.toBeInTheDocument()
 
     const nextButton = screen.getByRole('button', { name: /^next$/i, hidden: true })
-    expect(nextButton).toBeDisabled()
-
-    await user.click(screen.getByRole('button', { name: /confirm changes/i }))
-    expect(nextButton).toBeEnabled()
+    await waitFor(() => expect(nextButton).toBeEnabled())
   })
 
   it('keeps the import wizard on the upload step after analyzing a DOCX with structural warnings', async () => {
@@ -638,8 +731,9 @@ describe('TemplateWizard import mode', () => {
     expect(
       screen.queryByRole('dialog', { name: /Import warnings detected/i }),
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /confirm changes/i }))
-    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    await waitFor(() => expect(nextButton).toBeEnabled())
+    await user.click(nextButton)
     expect(screen.getByText(/criteria \(1\)/i)).toBeVisible()
   })
 
@@ -911,9 +1005,9 @@ describe('TemplateWizard import mode', () => {
     expect(metadataItems[1].textContent).toContain(mediumWarning)
     expect(metadataItems[2].textContent).toContain(infoWarning)
 
-    await user.click(screen.getByRole('button', { name: /confirm changes/i }))
-
-    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    await waitFor(() => expect(nextButton).toBeEnabled())
+    await user.click(nextButton)
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))

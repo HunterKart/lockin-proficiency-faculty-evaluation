@@ -18,6 +18,7 @@ type TemplateWizardPageProps = {
     payload: TemplateUpsertPayload,
   ) => Promise<TemplateDetail | void> | TemplateDetail | void
   onImportPreview?: TemplateWizardProps['onImportPreview']
+  onImportAnalyze?: TemplateWizardProps['onImportAnalyze']
   onImportMetadata?: TemplateWizardProps['onImportMetadata']
   onDownloadExample?: TemplateWizardProps['onDownloadExample']
   onFetchExamplePreview?: TemplateWizardProps['onFetchExamplePreview']
@@ -34,6 +35,7 @@ function TemplateWizardPage({
   isImporting = false,
   onSubmit,
   onImportPreview,
+  onImportAnalyze,
   onImportMetadata,
   onDownloadExample,
   onFetchExamplePreview,
@@ -110,6 +112,7 @@ function TemplateWizardPage({
           isImporting={isImporting}
           onSubmit={handleSubmit}
           onImportPreview={onImportPreview}
+          onImportAnalyze={onImportAnalyze}
           onImportMetadata={onImportMetadata}
           onDownloadExample={onDownloadExample}
           onFetchExamplePreview={onFetchExamplePreview}

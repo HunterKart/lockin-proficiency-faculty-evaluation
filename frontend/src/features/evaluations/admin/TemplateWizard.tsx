@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react'
 
+import { TemplateImportAnalyzeError } from '@/api/evaluations/templates'
 import type {
   IntendedEvaluator,
   LikertScale,
@@ -30,6 +31,7 @@ import type {
   TemplateExampleDownloadResult,
   TemplateExportFormat,
   TemplateImportMetadataResponse,
+  TemplateImportProgressEvent,
   TemplateImportPreview,
   TemplateImportPreviewResponse,
   TemplateQuestionInput,
@@ -125,6 +127,8 @@ type TemplateImportPreviewParams = {
   likert_scale: LikertScale
   column_mapping: Record<string, string>
   template_name?: string | null
+  onProgress?: (event: TemplateImportProgressEvent) => void
+  signal?: AbortSignal
 }
 
 type WarningSeverity = 'info' | 'medium' | 'high'
@@ -370,6 +374,7 @@ export type TemplateWizardProps = {
     payload: TemplateUpsertPayload,
   ) => Promise<TemplateDetail | void> | TemplateDetail | void
   onImportPreview?: (params: TemplateImportPreviewParams) => Promise<TemplateImportPreviewResponse>
+  onImportAnalyze?: (params: TemplateImportPreviewParams) => Promise<TemplateImportPreviewResponse>
   onImportMetadata?: (params: { file: File }) => Promise<TemplateImportMetadataResponse>
   onDownloadExample?: (
     format?: TemplateExportFormat,
@@ -419,6 +424,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       isImporting = false,
       onSubmit,
       onImportPreview,
+      onImportAnalyze,
       onImportMetadata,
       onDownloadExample,
       onFetchExamplePreview,
@@ -439,16 +445,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [stepIndex, setStepIndex] = useState(0)
 
     const [step1Status, setStep1Status] = useState<
-      'idle' | 'fileSelected' | 'analyzing' | 'analyzed' | 'confirmed' | 'error'
+      'idle' | 'fileSelected' | 'analyzing' | 'analyzed' | 'error'
     >('idle')
     const [analysisProgress, setAnalysisProgress] = useState(0)
-    const analysisIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+    const [analysisStepLabel, setAnalysisStepLabel] = useState<string | null>(null)
+    const analysisAbortRef = useRef<AbortController | null>(null)
     const metadataRequestIdRef = useRef(0)
-    const [confirmedMetadata, setConfirmedMetadata] = useState<{
-      name: string
-      intendedEvaluator: IntendedEvaluator
-      likertScale: LikertScale
-    } | null>(null)
     const [name, setName] = useState('')
     const [intendedEvaluator, setIntendedEvaluator] = useState<
       'student' | 'department_head' | 'shared'
@@ -529,8 +531,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setHasGeneratedPreview(false)
       setImportWarnings([])
       setAcknowledgeWarnings(false)
-      setConfirmedMetadata(null)
       setAnalysisProgress(0)
+      setAnalysisStepLabel(null)
     }, [])
 
     useEffect(() => {
@@ -570,7 +572,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setInlineImportError(null)
         setStep1Status('idle')
         setAnalysisProgress(0)
-        setConfirmedMetadata(null)
         baselineSnapshotRef.current = serializeWizardState({
           name: '',
           intendedEvaluator: 'student',
@@ -755,6 +756,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const handleImportFileSelection = useCallback(
       (files: File[]) => {
         if (!files.length) return
+        if (analysisAbortRef.current) {
+          analysisAbortRef.current.abort()
+          analysisAbortRef.current = null
+        }
         const [file] = files
         const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
         if (!['csv', 'xlsx', 'docx', 'pdf'].includes(extension)) {
@@ -776,7 +781,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setInlineImportError(null)
         setStep1Status('fileSelected')
         setAnalysisProgress(0)
-        setConfirmedMetadata(null)
         markPreviewStale()
 
         if (onImportMetadata) {
@@ -808,12 +812,15 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const handleRemoveImportFile = useCallback(() => {
       metadataRequestIdRef.current += 1
+      if (analysisAbortRef.current) {
+        analysisAbortRef.current.abort()
+        analysisAbortRef.current = null
+      }
       setImportFile(null)
       setImportFileExtension(null)
       setInlineImportError(null)
       setStep1Status('idle')
       setAnalysisProgress(0)
-      setConfirmedMetadata(null)
       markPreviewStale()
     }, [markPreviewStale, setInlineImportError])
 
@@ -835,7 +842,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const hasDraftName = name.trim().length > 0
     const hasImportFile = Boolean(importFile)
     const canSaveDraft =
-      hasDraftName && hasUnsavedChanges && (!isImportMode || (isImportMode && hasImportFile))
+      hasDraftName &&
+      hasUnsavedChanges &&
+      (!isImportMode || (isImportMode && hasImportFile && step1Status === 'analyzed'))
     const isDraftActionDisabled = isSubmitting || isImporting || isSavingDraftToExit
 
     useEffect(() => {
@@ -843,8 +852,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         baselineSnapshotRef.current = currentSnapshot
         return
       }
-      setHasUnsavedChanges(currentSnapshot !== baselineSnapshotRef.current)
-    }, [currentSnapshot])
+      const isSnapshotDirty = currentSnapshot !== baselineSnapshotRef.current
+      if (isImportMode && step1Status !== 'analyzed' && !hasDraftName) {
+        setHasUnsavedChanges(false)
+        return
+      }
+      setHasUnsavedChanges(isSnapshotDirty)
+    }, [currentSnapshot, hasDraftName, isImportMode, step1Status])
 
     useEffect(() => {
       if (!exampleDialogOpen) {
@@ -955,9 +969,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     }
 
     const isStep1Analyzing = isImportMode && step1Status === 'analyzing'
-    const isStep1Editable =
-      isImportMode && (step1Status === 'analyzed' || step1Status === 'confirmed')
-    const isStep1Confirmed = isImportMode && step1Status === 'confirmed'
+    const isStep1Editable = isImportMode && step1Status === 'analyzed'
 
     function mapPreviewToDrafts(preview: TemplateImportPreviewResponse['data']) {
       const mappedCriteria = preview.criteria.map((criterion, index) => {
@@ -993,7 +1005,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     }
 
     async function handleGeneratePreview() {
-      if (!onImportPreview) {
+      const previewFn = onImportAnalyze ?? onImportPreview
+      if (!previewFn) {
         setInlineImportError('Import preview is unavailable right now.')
         return
       }
@@ -1001,7 +1014,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setInlineImportError('Choose a file to import before generating a preview.')
         return
       }
-      const analysisMinimumMs = import.meta.env.MODE === 'test' ? 0 : 3000
+      if (analysisAbortRef.current) {
+        analysisAbortRef.current.abort()
+      }
+      analysisAbortRef.current = new AbortController()
+      const abortController = analysisAbortRef.current
+      const analysisMinimumMs = import.meta.env.MODE === 'test' ? 0 : 900
       const analysisStartedAt = Date.now()
       setInlineImportError(null)
       setFormError(null)
@@ -1010,24 +1028,23 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setActivationBlockers([])
       setStep1Status('analyzing')
       setIsPreviewing(true)
-      setAnalysisProgress(8)
-      if (analysisIntervalRef.current) {
-        clearInterval(analysisIntervalRef.current)
-      }
-      analysisIntervalRef.current = setInterval(() => {
-        setAnalysisProgress((prev) => {
-          if (prev >= 92) return prev
-          return Math.min(92, prev + Math.max(1, Math.round((92 - prev) / 10)))
-        })
-      }, 180)
+      setAnalysisProgress(0)
+      setAnalysisStepLabel('Preparing analysis…')
       try {
         const nextName = name.trim() || null
-        const response = await onImportPreview({
+        const response = await previewFn({
           file: importFile,
           intended_evaluator: intendedEvaluator,
           likert_scale: likertScale,
           column_mapping: {},
           template_name: nextName,
+          onProgress: (event) => {
+            setAnalysisProgress((prev) => Math.max(prev, event.percent))
+            if (event.message) {
+              setAnalysisStepLabel(event.message)
+            }
+          },
+          signal: abortController.signal,
         })
         const preview = response.data
         const { mappedCriteria, mappedQuestions } = mapPreviewToDrafts(preview)
@@ -1044,7 +1061,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setHasGeneratedPreview(true)
         setAcknowledgeWarnings(false)
         setStepIndex(0)
-        setConfirmedMetadata(null)
 
         const elapsedMs = Date.now() - analysisStartedAt
         const remainingMs = Math.max(0, analysisMinimumMs - elapsedMs)
@@ -1055,16 +1071,17 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         }
 
         setAnalysisProgress(100)
+        setAnalysisStepLabel('Analysis complete')
         setStep1Status('analyzed')
-        baselineSnapshotRef.current = serializeWizardState({
-          name: resolvedName,
-          intendedEvaluator: nextIntendedEvaluator,
-          likertScale: nextLikertScale,
-          criteria: mappedCriteria,
-          questions: mappedQuestions,
-        })
-        setHasUnsavedChanges(false)
       } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+          return
+        }
+        if (error instanceof TemplateImportAnalyzeError) {
+          showFatalImportError(error.message)
+          setStep1Status('error')
+          return
+        }
         if (isAxiosError<ApiErrorResponse>(error)) {
           const apiError = error.response?.data?.error
           if (apiError?.message) {
@@ -1077,31 +1094,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setStep1Status('error')
       } finally {
         setIsPreviewing(false)
-        if (analysisIntervalRef.current) {
-          clearInterval(analysisIntervalRef.current)
-          analysisIntervalRef.current = null
+        if (analysisAbortRef.current === abortController) {
+          analysisAbortRef.current = null
         }
       }
     }
-
-    function handleConfirmChanges() {
-      setConfirmedMetadata({ name, intendedEvaluator, likertScale })
-      setStep1Status('confirmed')
-    }
-
-    useEffect(() => {
-      if (!isImportMode) return
-      if (step1Status !== 'confirmed') return
-      if (!confirmedMetadata) return
-
-      const isDirty =
-        confirmedMetadata.name !== name ||
-        confirmedMetadata.intendedEvaluator !== intendedEvaluator ||
-        confirmedMetadata.likertScale !== likertScale
-      if (isDirty) {
-        setStep1Status('analyzed')
-      }
-    }, [confirmedMetadata, intendedEvaluator, isImportMode, likertScale, name, step1Status])
 
     function goToNextStep() {
       setStepIndex((prev) => Math.min(prev + 1, steps.length - 1))
@@ -1139,7 +1136,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const canProceedFromDetails = Boolean(name.trim())
     const canProceedFromFirstStep = isImportMode
-      ? hasGeneratedPreview && step1Status === 'confirmed'
+      ? hasGeneratedPreview && step1Status === 'analyzed'
       : canProceedFromDetails
     const canProceedFromCriteria = criteriaStepErrors.length === 0
     const hasDanglingLikertRefs = questions.some(
@@ -1519,7 +1516,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     {isStep1Analyzing ? (
                       <div className="mt-10 mx-auto w-full max-w-sm space-y-2">
                         <div className="flex items-center justify-between text-xs text-muted-foreground">
-                          <span>Analyzing…</span>
+                          <span>{analysisStepLabel ?? 'Analyzing…'}</span>
                           <span>{analysisProgress}%</span>
                         </div>
                         <Progress value={analysisProgress} />
@@ -1536,8 +1533,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           !importFile ||
                           step1Status === 'idle' ||
                           step1Status === 'analyzing' ||
-                          step1Status === 'analyzed' ||
-                          step1Status === 'confirmed'
+                          step1Status === 'analyzed'
                         }
                       >
                         {isPreviewing || isImporting ? (
@@ -1550,13 +1546,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         )}
                       </Button>
                       <p className="text-xs text-muted-foreground">
-                        {step1Status === 'confirmed'
-                          ? 'Changes confirmed — proceed to the next step.'
-                          : step1Status === 'analyzed'
-                            ? 'Review the detected fields, adjust if needed, then confirm changes.'
-                            : step1Status === 'fileSelected'
-                              ? 'Analyze the file to populate the verification fields.'
-                              : 'Analyze the file to detect template info and warnings.'}
+                        {step1Status === 'analyzed'
+                          ? 'Review the detected fields, adjust if needed, then continue to the next step.'
+                          : step1Status === 'fileSelected'
+                            ? 'Analyze the file to populate the verification fields.'
+                            : 'Analyze the file to detect template info and warnings.'}
                       </p>
                     </div>
 
@@ -1691,11 +1685,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       <div className="rounded-lg bg-muted/10 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <h3 className="text-xl font-bold">Verify & Adjust</h3>
-                          {step1Status === 'confirmed' ? (
-                            <span className="text-xs font-medium text-emerald-700">
-                              Saved Changes
-                            </span>
-                          ) : step1Status === 'analyzed' ? (
+                          {step1Status === 'analyzed' ? (
                             <span className="text-xs font-medium text-emerald-700">
                               Analysis complete
                             </span>
@@ -1750,18 +1740,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               </div>
                             </div>
 
-                            <div className="flex flex-col items-center justify-center gap-3 text-center">
-                              <Button
-                                type="button"
-                                onClick={handleConfirmChanges}
-                                disabled={isStep1Confirmed || isPreviewing || isImporting}
-                              >
-                                {isStep1Confirmed ? 'Saved Changes' : 'Confirm Changes'}
-                              </Button>
-                            </div>
-
-                            {(step1Status === 'analyzed' || step1Status === 'confirmed') &&
-                            importWarnings.length > 0 ? (
+                            {step1Status === 'analyzed' && importWarnings.length > 0 ? (
                               <div
                                 role="status"
                                 aria-live="polite"
@@ -1770,8 +1749,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               >
                                 <p className="font-medium">Import warnings</p>
                                 <p className="text-xs text-amber-900/80">
-                                  Review these warnings in the next steps as needed. You can
-                                  continue after confirming your changes.
+                                  Review these warnings in the next steps as needed before saving
+                                  the template.
                                 </p>
                                 <ImportWarningList
                                   warnings={importWarnings}

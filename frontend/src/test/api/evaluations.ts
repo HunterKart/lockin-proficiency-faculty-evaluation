@@ -690,6 +690,59 @@ export function getEvaluationHandlers(): HttpHandler[] {
         },
       }),
     ),
+    http.post(`${API_BASE_URL}/evaluations/templates/import/analyze`, async ({ request }) => {
+      const formData = await request.formData()
+      const suggestedName = (formData.get('template_name') as string | null) ?? null
+      const encoder = new TextEncoder()
+      const body = new ReadableStream({
+        start(controller) {
+          const progress = {
+            type: 'progress',
+            step: 'parse',
+            percent: 42,
+            message: 'Parsing the file contents',
+          }
+          const result = {
+            type: 'result',
+            data: {
+              criteria: [
+                {
+                  id: -1,
+                  title: 'Imported Criterion',
+                  description: null,
+                  weight_pct: 100,
+                  order_index: 0,
+                },
+              ],
+              questions: [
+                {
+                  id: -11,
+                  criterion_id: -1,
+                  type: 'likert',
+                  prompt: 'Imported rating question',
+                  placeholder: null,
+                  is_required: true,
+                  order_index: 0,
+                },
+              ],
+              warnings: ['Weights normalized to 100%.'],
+              suggested_name: suggestedName || 'Imported Template',
+              detected_intended_evaluator: 'student',
+              detected_likert_scale: '5_point',
+            },
+          }
+          controller.enqueue(encoder.encode(`${JSON.stringify(progress)}\n`))
+          controller.enqueue(encoder.encode(`${JSON.stringify(result)}\n`))
+          controller.close()
+        },
+      })
+      return new HttpResponse(body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/x-ndjson',
+        },
+      })
+    }),
     http.post(`${API_BASE_URL}/evaluations/templates/import/preview`, async ({ request }) => {
       const formData = await request.formData()
       const suggestedName = (formData.get('template_name') as string | null) ?? null
