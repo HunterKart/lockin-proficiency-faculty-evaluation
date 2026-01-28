@@ -480,7 +480,7 @@ export default function TemplatesPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b pt-2">
+      <div className="flex flex-wrap gap-2 border-b pb-3 pt-2">
         {STATUS_TABS.map((tab) => (
           <button
             key={tab.value}
