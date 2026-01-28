@@ -57,7 +57,7 @@ export function UnsavedChangesDialog({
             {details}
           </div>
         ) : null}
-        <DialogFooter className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+        <DialogFooter className="flex flex-col gap-3 sm:flex-row sm:justify-center">
           <Button
             type="button"
             variant="outline"

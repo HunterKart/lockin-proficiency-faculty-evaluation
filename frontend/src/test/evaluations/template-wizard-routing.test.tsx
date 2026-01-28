@@ -234,7 +234,7 @@ describe('Evaluation template wizard routing', () => {
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
     expect(within(dialog).getByText(/unsaved changes/i)).toBeVisible()
 
-    await user.click(within(dialog).getByRole('button', { name: /leave without saving/i }))
+    await user.click(within(dialog).getByRole('button', { name: /discard changes/i }))
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/university-admin/dashboard')
@@ -296,7 +296,7 @@ describe('Evaluation template wizard routing', () => {
     await user.click(screen.getByRole('button', { name: /back to templates/i }))
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
 
-    await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
+    await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
 
     await waitFor(() => {
       expect(draftRequests.length).toBe(1)
@@ -474,7 +474,7 @@ describe('Evaluation template wizard routing', () => {
       view: 'evaluation_form',
     })
 
-    await user.click(within(dialog).getByRole('button', { name: /leave without saving/i }))
+    await user.click(within(dialog).getByRole('button', { name: /discard changes/i }))
 
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
@@ -536,7 +536,7 @@ describe('Evaluation template wizard routing', () => {
     await user.click(screen.getByRole('link', { name: /evaluation assignment/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
-    await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
+    await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
 
     await waitFor(() => {
       expect(draftRequests.length).toBe(1)
@@ -585,7 +585,7 @@ describe('Evaluation template wizard routing', () => {
     await user.click(screen.getByRole('link', { name: /evaluation assignment/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
-    await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
+    await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
 
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({

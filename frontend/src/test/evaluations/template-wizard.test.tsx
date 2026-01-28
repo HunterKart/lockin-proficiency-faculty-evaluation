@@ -160,7 +160,7 @@ describe('TemplateWizard draft behaviour', () => {
     })
 
     const dialog = await openUnsavedChangesDialog(user)
-    await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
+    await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -272,7 +272,7 @@ describe('TemplateWizard draft behaviour', () => {
     await user.click(screen.getByRole('button', { name: /request exit/i }))
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
     expect(onCancel).not.toHaveBeenCalled()
-    expect(within(dialog).getByRole('button', { name: /leave without saving/i })).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: /discard changes/i })).toBeVisible()
   })
 
   it('allows saving a draft on the questions step even when likert counts are below minimums', async () => {
@@ -288,7 +288,7 @@ describe('TemplateWizard draft behaviour', () => {
     }
 
     const dialog = await openUnsavedChangesDialog(user)
-    await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
+    await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -478,7 +478,7 @@ describe('TemplateWizard import mode', () => {
 
     await user.click(screen.getByRole('button', { name: /request exit/i }))
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
-    expect(within(dialog).getByRole('button', { name: /save as draft and leave/i })).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: /save as draft/i })).toBeVisible()
   })
 
   it('does not show a structural warnings modal during import analysis', async () => {
@@ -1409,7 +1409,7 @@ describe('TemplateWizard unsaved changes guard', () => {
 
     const dialogWithoutName = await openUnsavedChangesDialog(user)
     expect(
-      within(dialogWithoutName).queryByRole('button', { name: /save as draft and leave/i }),
+      within(dialogWithoutName).queryByRole('button', { name: /save as draft/i }),
     ).not.toBeInTheDocument()
     await user.click(within(dialogWithoutName).getByRole('button', { name: /continue editing/i }))
 
@@ -1418,7 +1418,7 @@ describe('TemplateWizard unsaved changes guard', () => {
 
     const dialogWithName = await openUnsavedChangesDialog(user)
     expect(
-      within(dialogWithName).getByRole('button', { name: /save as draft and leave/i }),
+      within(dialogWithName).getByRole('button', { name: /save as draft/i }),
     ).toBeEnabled()
   })
 
@@ -1433,7 +1433,7 @@ describe('TemplateWizard unsaved changes guard', () => {
     const dialog = await openUnsavedChangesDialog(user)
     expect(dialog).toBeVisible()
 
-    await user.click(within(dialog).getByRole('button', { name: /leave without saving/i }))
+    await user.click(within(dialog).getByRole('button', { name: /discard changes/i }))
 
     await waitFor(() => {
       expect(onCancel).toHaveBeenCalledTimes(1)
@@ -1451,7 +1451,7 @@ describe('TemplateWizard unsaved changes guard', () => {
 
     const dialog = await openUnsavedChangesDialog(user)
 
-    await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
+    await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
