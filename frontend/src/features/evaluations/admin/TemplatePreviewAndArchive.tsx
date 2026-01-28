@@ -13,7 +13,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { EvaluationLikertQuestion, EvaluationOpenQuestion } from '@/features/evaluations/components'
+import { Textarea } from '@/components/ui/textarea'
+import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
 
 type TemplatePreviewAndArchiveProps = {
   previewTemplate: TemplateDetail | null
@@ -76,25 +77,25 @@ export function TemplatePreviewAndArchive({
       <Dialog open={previewOpen} onOpenChange={(open) => !open && onClosePreview()}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader className="text-left">
-            <DialogTitle className="text-2xl">
-              {previewTemplate?.name ?? 'Loading template…'}
-            </DialogTitle>
-            {previewTemplate ? (
-              <DialogDescription>
-                Preview how evaluators will experience this template before you archive or reuse it.
-              </DialogDescription>
-            ) : null}
-            {previewTemplate ? (
-              <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-start justify-between gap-4 pr-14">
+              <DialogTitle className="text-2xl">
+                {previewTemplate?.name ?? 'Loading template…'}
+              </DialogTitle>
+              {previewTemplate ? (
                 <Button
                   variant="outline"
-                  size="sm"
                   onClick={() => onExportTemplate?.(previewTemplate)}
                   disabled={isExporting}
+                  className="mt-0.5 shrink-0 px-5 py-2 text-sm"
                 >
                   {isExporting ? 'Exporting…' : 'Export'}
                 </Button>
-              </div>
+              ) : null}
+            </div>
+            {previewTemplate ? (
+              <DialogDescription>
+                Preview how evaluators will experience this template.
+              </DialogDescription>
             ) : null}
           </DialogHeader>
           {previewTemplate ? (
@@ -204,6 +205,7 @@ export function TemplatePreviewAndArchive({
 function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
   type TemplateQuestion = TemplateDetail['questions'][number]
   const likertByCriterion = new Map<number, TemplateQuestion[]>()
+  const likertScaleOptions = getLikertScaleOptions(template.likert_scale)
   template.criteria.forEach((criterion) => {
     likertByCriterion.set(criterion.id, [])
   })
@@ -223,82 +225,153 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
 
   return (
     <div className="space-y-6 text-sm">
-      <div className="rounded-2xl border p-6 shadow-sm">
-        <dl className="grid gap-4 sm:grid-cols-2">
+      <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20">
+        <div className="border-b border-border/50 bg-muted/30 px-4 py-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Template summary
+          </h3>
+        </div>
+        <dl className="grid gap-4 px-4 py-4 sm:grid-cols-2">
           <div>
-            <dt className="text-xs uppercase text-muted-foreground">Intended evaluator</dt>
-            <dd className="capitalize">{template.intended_evaluator.replace('_', ' ')}</dd>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Intended evaluator
+            </dt>
+            <dd className="mt-1 text-sm capitalize text-foreground">
+              {template.intended_evaluator.replace('_', ' ')}
+            </dd>
           </div>
           <div>
-            <dt className="text-xs uppercase text-muted-foreground">Likert scale</dt>
-            <dd>{template.likert_scale.replace('_', '-')}</dd>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Likert scale
+            </dt>
+            <dd className="mt-1 text-sm text-foreground">
+              {template.likert_scale.replace('_', '-')}
+            </dd>
           </div>
           <div>
-            <dt className="text-xs uppercase text-muted-foreground">Status</dt>
-            <dd className="capitalize">{template.status}</dd>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</dt>
+            <dd className="mt-1 text-sm capitalize text-foreground">{template.status}</dd>
           </div>
           <div>
-            <dt className="text-xs uppercase text-muted-foreground">Version</dt>
-            <dd>v{template.version}</dd>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Version</dt>
+            <dd className="mt-1 text-sm text-foreground">v{template.version}</dd>
           </div>
         </dl>
       </div>
       <div className="space-y-6">
-        {template.criteria.map((criterion) => {
+        {template.criteria.map((criterion, criterionIndex) => {
           const criterionQuestions = likertByCriterion.get(criterion.id) ?? []
+          const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+          const romanIndex = romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
+          const criterionTitle = criterion.title || 'Untitled criterion'
+
           return (
-            <div key={criterion.id} className="rounded-2xl border p-6 shadow-sm">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <h4 className="text-lg font-semibold">{criterion.title}</h4>
-                  {criterion.description ? (
-                    <p className="text-xs text-muted-foreground">{criterion.description}</p>
-                  ) : null}
-                </div>
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Weight: {criterion.weight_pct}%
-                </span>
+            <section
+              key={criterion.id}
+              className="overflow-hidden rounded-xl border border-border/60 bg-background"
+              aria-label={criterionTitle}
+            >
+              <div className="border-b border-border/50 bg-muted/10 px-4 py-3">
+                <h3 className="text-sm font-semibold text-foreground">
+                  <span>{romanIndex}. </span>
+                  <span className="uppercase">{criterionTitle}</span>
+                  <span> ({criterion.weight_pct}%)</span>
+                </h3>
+                {criterion.description ? (
+                  <p className="mt-1 text-xs text-muted-foreground">{criterion.description}</p>
+                ) : null}
               </div>
-              <div className="mt-4 space-y-4">
+
+              <div className="divide-y">
                 {criterionQuestions.length > 0 ? (
                   criterionQuestions.map((question) => (
-                    <EvaluationLikertQuestion
+                    <div
                       key={question.id}
-                      prompt={question.prompt}
-                      required={question.is_required}
-                      likertScale={template.likert_scale}
-                      readOnly
-                    />
+                      className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm text-foreground">
+                          {question.prompt}
+                          {question.is_required ? (
+                            <span className="text-destructive">*</span>
+                          ) : null}
+                        </p>
+                      </div>
+
+                      <div
+                        className="grid gap-4"
+                        style={{
+                          gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
+                        }}
+                        aria-hidden="true"
+                      >
+                        {likertScaleOptions.map((option) => (
+                          <div
+                            key={option.value}
+                            className="flex min-w-[64px] flex-col items-center text-center"
+                          >
+                            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
+                              {option.value}
+                            </div>
+                            <p className="mt-1 text-[10px] leading-tight text-muted-foreground">
+                              {option.label}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   ))
                 ) : (
-                  <p className="text-xs text-muted-foreground">No rating questions yet.</p>
+                  <div className="px-4 py-4">
+                    <p className="text-xs text-muted-foreground">No rating questions yet.</p>
+                  </div>
                 )}
               </div>
-            </div>
+            </section>
           )
         })}
       </div>
-      <div className="rounded-2xl border p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <h4 className="text-lg font-semibold">Open-ended questions</h4>
-          <span className="text-xs text-muted-foreground">{openEndedQuestions.length} of 3</span>
+      <section className="overflow-hidden rounded-xl border border-border/60 bg-background">
+        <div className="flex items-center justify-between border-b border-border/50 bg-muted/10 px-4 py-3">
+          <h3 className="text-base font-semibold uppercase tracking-wide text-foreground">
+            Open-Ended Questions
+          </h3>
         </div>
-        <div className="mt-4 space-y-4">
+
+        <div className="divide-y">
           {openEndedQuestions.length > 0 ? (
             openEndedQuestions.map((question) => (
-              <EvaluationOpenQuestion
-                key={question.id}
-                prompt={question.prompt}
-                placeholder={question.placeholder}
-                required={question.is_required}
-                readOnly
-              />
+              <div key={question.id} className="px-4 py-4">
+                <div className="flex items-start justify-between gap-4">
+                  <p className="text-sm text-foreground">
+                    {question.prompt?.trim() || 'Open-ended question'}
+                    {question.is_required ? (
+                      <span className="text-destructive">*</span>
+                    ) : null}
+                  </p>
+                  {!question.is_required ? (
+                    <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Optional
+                    </span>
+                  ) : null}
+                </div>
+                <Textarea
+                  value=""
+                  readOnly
+                  disabled
+                  aria-label={question.prompt?.trim() || 'Open-ended question'}
+                  placeholder="Feel free to share your thoughts or experiences."
+                  className="mt-3 min-h-[120px] rounded-lg border border-border bg-background placeholder:text-muted-foreground disabled:bg-background disabled:opacity-100"
+                />
+              </div>
             ))
           ) : (
-            <p className="text-xs text-muted-foreground">No open-ended prompts included.</p>
+            <div className="px-4 py-4">
+              <p className="text-xs text-muted-foreground">No open-ended prompts included.</p>
+            </div>
           )}
         </div>
-      </div>
+      </section>
     </div>
   )
 }

@@ -64,7 +64,7 @@ describe('TemplatePreviewAndArchive', () => {
     expect(dialog.className).toContain('sm:max-w-4xl')
     expect(dialog.className).toContain('max-h-[90vh]')
     expect(screen.getByText(/intended evaluator/i)).toBeVisible()
-    expect(screen.getByText(/weight: 100%/i)).toBeVisible()
+    expect(screen.getByText(/\(100%\)/i)).toBeVisible()
     expect(screen.getByText(/open-ended questions/i)).toBeVisible()
   })
 
