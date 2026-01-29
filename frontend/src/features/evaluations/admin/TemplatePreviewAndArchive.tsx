@@ -14,6 +14,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { questionPromptClass } from '@/features/evaluations/components/question-prompt'
 import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
 
 type TemplatePreviewAndArchiveProps = {
@@ -280,7 +281,7 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
                       className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-start"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm text-foreground text-pretty text-justify leading-relaxed sm:pr-4">
+                        <p className={`${questionPromptClass} sm:pr-4`}>
                           {question.prompt}
                           {question.is_required ? (
                             <span className="text-destructive">*</span>
@@ -333,7 +334,7 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
             openEndedQuestions.map((question) => (
               <div key={question.id} className="px-4 py-4">
                 <div className="flex items-start justify-between gap-4">
-                  <p className="text-sm text-foreground text-pretty text-justify leading-relaxed">
+                  <p className={questionPromptClass}>
                     {question.prompt?.trim() || 'Open-ended question'}
                     {question.is_required ? <span className="text-destructive">*</span> : null}
                   </p>

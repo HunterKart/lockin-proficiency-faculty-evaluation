@@ -60,6 +60,7 @@ import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { logger } from '@/lib/logger'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { questionPromptClass } from '@/features/evaluations/components/question-prompt'
 
 const MIN_CRITERIA = 1
 const MAX_CRITERIA = 10
@@ -2758,7 +2759,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                   className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-start"
                                 >
                                   <div className="min-w-0 flex-1">
-                                    <p className="text-sm text-foreground text-pretty text-justify leading-relaxed sm:pr-4">
+                                    <p className={cn(questionPromptClass, 'sm:pr-4')}>
                                       {prompt}
                                       {question.isRequired ? (
                                         <span className="text-destructive">*</span>
@@ -2819,7 +2820,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         openEndedQuestions.map((question) => (
                           <div key={question.key} className="px-4 py-4">
                             <div className="flex items-start justify-between gap-4">
-                              <p className="text-sm text-foreground text-pretty text-justify leading-relaxed">
+                              <p className={questionPromptClass}>
                                 {question.prompt?.trim() || 'Open-ended question'}
                                 {question.isRequired ? (
                                   <span className="text-destructive">*</span>
