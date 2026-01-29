@@ -99,7 +99,9 @@ describe('Protected dashboard routing', () => {
     renderWithRouter('/student/dashboard?view=home', queryClient)
 
     await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
-    expect(await screen.findByRole('button', { name: /ID:\s*/i }, { timeout: 5000 })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: /ID:\s*/i }, { timeout: 5000 }),
+    ).toBeInTheDocument()
   })
 
   it('redirects users to their primary role dashboard when visiting another role path', async () => {

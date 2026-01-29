@@ -515,7 +515,11 @@ export default function EmailVerificationRoute(): JSX.Element {
               </Button>
               <p className="text-xs text-muted-foreground">{resendLabel}</p>
               {resendError ? (
-                <p className="auth-error-in text-xs text-destructive" role="status" aria-live="polite">
+                <p
+                  className="auth-error-in text-xs text-destructive"
+                  role="status"
+                  aria-live="polite"
+                >
                   {resendError}
                 </p>
               ) : null}
@@ -568,7 +572,11 @@ export default function EmailVerificationRoute(): JSX.Element {
                 <p className="text-xs text-muted-foreground">{emailChangeLabel}</p>
               ) : null}
               {changeError ? (
-                <p className="auth-error-in text-xs text-destructive" role="status" aria-live="polite">
+                <p
+                  className="auth-error-in text-xs text-destructive"
+                  role="status"
+                  aria-live="polite"
+                >
                   {changeError}
                 </p>
               ) : null}

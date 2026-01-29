@@ -87,7 +87,6 @@ export default function LoginRoute(): JSX.Element {
   const shouldRestoreFocusRef = useRef(true)
   const signupConfirmTimeoutRef = useRef<number | null>(null)
 
-
   useEffect(() => {
     return () => {
       if (signupConfirmTimeoutRef.current !== null) {

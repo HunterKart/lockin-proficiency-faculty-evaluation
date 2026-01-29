@@ -59,9 +59,7 @@ export default function ManageProfile(): JSX.Element {
   }
 
   if (!profile) {
-    return (
-      <p className="text-sm text-muted-foreground">Loading profile…</p>
-    )
+    return <p className="text-sm text-muted-foreground">Loading profile…</p>
   }
 
   const initials = (() => {
