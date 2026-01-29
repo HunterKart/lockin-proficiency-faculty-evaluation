@@ -55,6 +55,10 @@ class TemplateValidationError(TemplateError):
     """Raised when the payload fails business validation rules."""
 
 
+class TemplateNameConflict(TemplateError):
+    """Raised when a template name already exists for the university."""
+
+
 class TemplateNotFoundError(TemplateError):
     """Raised when a template cannot be located for the tenant."""
 
@@ -221,6 +225,24 @@ class TemplatesService(BaseEvaluationService):
         self._attach_activation_status(template)
         return template
 
+    async def _ensure_unique_name(
+        self,
+        *,
+        university_id: int,
+        name: str,
+        exclude_template_id: int | None = None,
+    ) -> None:
+        normalized = name.strip()
+        stmt = select(EvaluationTemplate.id).where(
+            EvaluationTemplate.university_id == university_id,
+            func.lower(EvaluationTemplate.name) == normalized.lower(),
+        )
+        if exclude_template_id is not None:
+            stmt = stmt.where(EvaluationTemplate.id != exclude_template_id)
+        exists = await self.session.scalar(stmt.limit(1))
+        if exists is not None:
+            raise TemplateNameConflict('Template name already exists. Choose a different name.')
+
     async def create_template(
         self,
         *,
@@ -229,11 +251,13 @@ class TemplatesService(BaseEvaluationService):
         payload: TemplateCreateRequest,
     ) -> EvaluationTemplate:
         allow_partial = payload.intent == 'save_draft'
+        normalized_name = payload.name.strip()
+        await self._ensure_unique_name(university_id=university_id, name=normalized_name)
         structure = self._prepare_structure(payload, allow_partial=allow_partial)
         template = EvaluationTemplate(
             university_id=university_id,
             code=self._generate_code(),
-            name=payload.name.strip(),
+            name=normalized_name,
             intended_evaluator=payload.intended_evaluator,
             likert_scale=payload.likert_scale,
             status=(
@@ -274,8 +298,14 @@ class TemplatesService(BaseEvaluationService):
         await self.session.refresh(template, attribute_names=['criteria', 'questions'])
 
         allow_partial = payload.intent == 'save_draft'
+        normalized_name = payload.name.strip()
+        await self._ensure_unique_name(
+            university_id=university_id,
+            name=normalized_name,
+            exclude_template_id=template.id,
+        )
         structure = self._prepare_structure(payload, allow_partial=allow_partial)
-        template.name = payload.name.strip()
+        template.name = normalized_name
         template.intended_evaluator = payload.intended_evaluator
         template.likert_scale = payload.likert_scale
         template.status = (

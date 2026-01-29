@@ -62,6 +62,7 @@ from app.services.evaluations.templates import (
     TemplateArchiveConfirmationError,
     TemplateListResult,
     TemplateLockedError,
+    TemplateNameConflict,
     TemplateNotFoundError,
     TemplateSummaryRow,
     TemplateValidationError,
@@ -197,6 +198,13 @@ async def create_template(
             university_id=user.university_id,
             user_id=user.id,
             payload=payload,
+        )
+    except TemplateNameConflict as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='TEMPLATE_NAME_CONFLICT',
+            message=str(exc),
+            request_id=request_id,
         )
     except TemplateValidationError as exc:
         return error_response(
@@ -480,6 +488,13 @@ async def import_template_confirm(
             user_id=user.id,
             payload=create_payload,
         )
+    except TemplateNameConflict as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='TEMPLATE_NAME_CONFLICT',
+            message=str(exc),
+            request_id=request_id,
+        )
     except TemplateValidationError as exc:
         return error_response(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -649,6 +664,13 @@ async def update_template(
         return error_response(
             status_code=status.HTTP_409_CONFLICT,
             code='TEMPLATE_LOCKED',
+            message=str(exc),
+            request_id=request_id,
+        )
+    except TemplateNameConflict as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='TEMPLATE_NAME_CONFLICT',
             message=str(exc),
             request_id=request_id,
         )

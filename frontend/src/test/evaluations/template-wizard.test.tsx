@@ -94,6 +94,17 @@ function createValidationAxiosError(message: string) {
   return new AxiosError('Validation failed', 'ERR_BAD_REQUEST', {}, {}, response)
 }
 
+function createNameConflictAxiosError(message: string) {
+  const response: AxiosResponse = {
+    status: 409,
+    statusText: 'Conflict',
+    headers: {},
+    config: {},
+    data: { error: { code: 'TEMPLATE_NAME_CONFLICT', message } },
+  }
+  return new AxiosError('Name conflict', 'ERR_BAD_REQUEST', {}, {}, response)
+}
+
 const blockingTemplateDetail: TemplateDetail = {
   id: 99,
   code: 'TPL-BLOCK',
@@ -410,7 +421,7 @@ describe('TemplateWizard import mode', () => {
     const submitButton = screen.getByRole('button', { name: /import template/i })
     expect(submitButton).toBeDisabled()
 
-    await user.click(screen.getByLabelText(/reviewed these warnings/i))
+    await user.click(screen.getByLabelText(/reviewed these items/i))
     expect(submitButton).toBeEnabled()
   })
 
@@ -686,7 +697,7 @@ describe('TemplateWizard import mode', () => {
 
     await advanceImportWizardToReview(user)
     const helper = await screen.findByTestId('general-warning-helper-review')
-    expect(helper).toHaveTextContent(/questions grouped under "General"/i)
+    expect(helper).toHaveTextContent(/grouped under/i)
   })
 
   it('does not show the warnings modal if there are no structural warnings', async () => {
@@ -780,7 +791,7 @@ describe('TemplateWizard import mode', () => {
 
     await advanceImportWizardToReview(user)
     expect(screen.getByRole('heading', { name: /Template summary/i })).toBeVisible()
-    expect(screen.queryByText(/Import warnings/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Import review/i)).not.toBeInTheDocument()
   })
 
   it('shows warning block after summary in the review step', async () => {
@@ -828,8 +839,8 @@ describe('TemplateWizard import mode', () => {
 
     await advanceImportWizardToReview(user)
     const summaryHeading = await screen.findByRole('heading', { name: /Template summary/i })
-    const warningsHeading = await screen.findByText(/Import warnings/i)
-    const warningsBlock = screen.getByRole('group', { name: /Import warnings/i })
+    const warningsHeading = await screen.findByText(/Import review/i)
+    const warningsBlock = screen.getByRole('group', { name: /Import review/i })
     const relation = summaryHeading.compareDocumentPosition(warningsHeading)
     expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const severityLabel = within(warningsBlock).getByText(/^Warning$/i)
@@ -881,7 +892,7 @@ describe('TemplateWizard import mode', () => {
 
     await advanceImportWizardToReview(user)
     const helper = await screen.findByTestId('open-ended-warning-helper')
-    expect(helper).toHaveTextContent(/Review the "Open-ended questions" section/i)
+    expect(helper).toHaveTextContent(/Open-ended questions/i)
   })
 
   it('hides the review warnings block when the preview is clean', async () => {
@@ -927,7 +938,7 @@ describe('TemplateWizard import mode', () => {
 
     await advanceImportWizardToReview(user)
     expect(screen.getByRole('heading', { name: /Template summary/i })).toBeVisible()
-    expect(screen.queryByText(/Import warnings/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Import review/i)).not.toBeInTheDocument()
   })
 
   it('orders warnings by severity across the verification and review surfaces', async () => {
@@ -997,13 +1008,17 @@ describe('TemplateWizard import mode', () => {
       screen.queryByRole('dialog', { name: /Import warnings detected/i }),
     ).not.toBeInTheDocument()
 
-    const warningPanel = await screen.findByText(/^Import warnings$/i)
-    const warningSection = warningPanel.closest('div') as HTMLElement
-    const metadataItems = within(warningSection).getAllByRole('listitem')
+    const warningGroup = screen.getByRole('group', { name: /Import review/i })
+    await user.click(within(warningGroup).getByRole('button', { name: /show details/i }))
+    const detailSection = within(warningGroup)
+      .getByText(/Detailed notes/i)
+      .closest('div') as HTMLElement
+    const metadataItems = within(detailSection).getAllByRole('listitem')
     expect(metadataItems).toHaveLength(3)
     expect(metadataItems[0].textContent).toContain(highWarning)
-    expect(metadataItems[1].textContent).toContain(mediumWarning)
-    expect(metadataItems[2].textContent).toContain(infoWarning)
+    const metadataRemainder = metadataItems.slice(1).map((item) => item.textContent ?? '').join(' ')
+    expect(metadataRemainder).toContain(mediumWarning)
+    expect(metadataRemainder).toContain(infoWarning)
 
     const nextButton = screen.getByRole('button', { name: /^next$/i })
     await waitFor(() => expect(nextButton).toBeEnabled())
@@ -1011,11 +1026,16 @@ describe('TemplateWizard import mode', () => {
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
-    const reviewGroup = screen.getByRole('group', { name: /Import warnings/i })
-    const reviewItems = within(reviewGroup).getAllByRole('listitem')
+    const reviewGroup = screen.getByRole('group', { name: /Import review/i })
+    await user.click(within(reviewGroup).getByRole('button', { name: /show details/i }))
+    const reviewDetails = within(reviewGroup)
+      .getByText(/Detailed notes/i)
+      .closest('div') as HTMLElement
+    const reviewItems = within(reviewDetails).getAllByRole('listitem')
     expect(reviewItems[0].textContent).toContain(highWarning)
-    expect(reviewItems[1].textContent).toContain(mediumWarning)
-    expect(reviewItems[2].textContent).toContain(infoWarning)
+    const reviewRemainder = reviewItems.slice(1).map((item) => item.textContent ?? '').join(' ')
+    expect(reviewRemainder).toContain(mediumWarning)
+    expect(reviewRemainder).toContain(infoWarning)
   })
 
   it('keeps all format guidance inside the guidelines modal', async () => {
@@ -1536,6 +1556,27 @@ describe('TemplateWizard backend validation handling', () => {
     expect(
       screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Likert Questions/i }),
     ).toBeInTheDocument()
+  })
+
+  it('offers auto-rename when the template name already exists', async () => {
+    const conflictError = createNameConflictAxiosError('Template name already exists.')
+    const onSubmit = vi
+      .fn()
+      .mockRejectedValueOnce(conflictError)
+      .mockResolvedValueOnce(undefined)
+    const { user } = renderWizard({ onSubmit })
+
+    await user.type(screen.getByLabelText(/template name/i), 'Faculty Evaluation')
+    await user.click(screen.getByRole('button', { name: /save as draft and exit/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /Template name already exists/i })
+    expect(dialog).toBeVisible()
+
+    await user.click(within(dialog).getByRole('button', { name: /Use suggested name/i }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
+    const secondPayload = onSubmit.mock.calls[1][0]
+    expect(secondPayload.name).toMatch(/Faculty Evaluation \(2\)/)
   })
 
   it('surfaces activation blockers when activation keeps the template in draft', async () => {

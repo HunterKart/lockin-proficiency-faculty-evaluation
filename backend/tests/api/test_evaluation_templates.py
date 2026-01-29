@@ -139,6 +139,53 @@ async def test_create_template_returns_active_when_valid(
 
 
 @pytest.mark.asyncio
+async def test_create_template_rejects_duplicate_name_case_insensitive(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(name='Faculty Evaluation')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert created.status_code == status.HTTP_201_CREATED
+
+    duplicate_payload = build_template_payload(name='faculty evaluation')
+    conflict = await api_client.post('/api/v1/evaluations/templates', json=duplicate_payload)
+    assert conflict.status_code == status.HTTP_409_CONFLICT
+    body = conflict.json()
+    assert body['error']['code'] == 'TEMPLATE_NAME_CONFLICT'
+
+
+@pytest.mark.asyncio
+async def test_update_template_rejects_duplicate_name(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    first = await api_client.post(
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(name='Template Alpha'),
+    )
+    second = await api_client.post(
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(name='Template Beta'),
+    )
+    assert first.status_code == status.HTTP_201_CREATED
+    assert second.status_code == status.HTTP_201_CREATED
+
+    second_body = second.json()
+    update_payload = build_template_payload(name='Template Alpha')
+    update_payload['version'] = second_body['version']
+
+    conflict = await api_client.put(
+        f"/api/v1/evaluations/templates/{second_body['id']}",
+        json=update_payload,
+    )
+    assert conflict.status_code == status.HTTP_409_CONFLICT
+    body = conflict.json()
+    assert body['error']['code'] == 'TEMPLATE_NAME_CONFLICT'
+
+
+@pytest.mark.asyncio
 async def test_create_template_supports_variable_criteria_counts(
     api_client: AsyncClient,
     admin_context: AdminContext,
