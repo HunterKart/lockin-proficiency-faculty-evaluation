@@ -16,6 +16,11 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { questionPromptClass } from '@/features/evaluations/components/question-prompt'
 import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
+import {
+  templateLikertOptionsClass,
+  templateLikertRowClass,
+  templateLikertRowSpacerClass,
+} from '@/features/evaluations/components/template-preview-layout'
 
 type TemplatePreviewAndArchiveProps = {
   previewTemplate: TemplateDetail | null
@@ -72,7 +77,7 @@ export function TemplatePreviewAndArchive({
   return (
     <>
       <Dialog open={previewOpen} onOpenChange={(open) => !open && onClosePreview()}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
           <DialogHeader className="text-left">
             <div className="flex items-start justify-between gap-4 pr-14">
               <DialogTitle className="text-2xl">
@@ -276,10 +281,7 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
               <div className="divide-y">
                 {criterionQuestions.length > 0 ? (
                   criterionQuestions.map((question) => (
-                    <div
-                      key={question.id}
-                      className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-start"
-                    >
+                    <div key={question.id} className={templateLikertRowClass}>
                       <div className="min-w-0 flex-1">
                         <p className={`${questionPromptClass} sm:pr-4`}>
                           {question.prompt}
@@ -289,8 +291,10 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
                         </p>
                       </div>
 
+                      <div aria-hidden="true" className={templateLikertRowSpacerClass} />
+
                       <div
-                        className="grid gap-4 self-start"
+                        className={templateLikertOptionsClass}
                         style={{
                           gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
                         }}

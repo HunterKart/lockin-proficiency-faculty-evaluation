@@ -61,6 +61,11 @@ import { logger } from '@/lib/logger'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { questionPromptClass } from '@/features/evaluations/components/question-prompt'
+import {
+  templateLikertOptionsClass,
+  templateLikertRowClass,
+  templateLikertRowSpacerClass,
+} from '@/features/evaluations/components/template-preview-layout'
 
 const MIN_CRITERIA = 1
 const MAX_CRITERIA = 10
@@ -1556,119 +1561,151 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       ? buildAutoRenameCandidate(nameConflict.baseName, nameConflict.nextIndex)
       : ''
 
-    function buildPayload(
-      intent: WizardIntent,
-      overrides?: { name?: string },
-    ): TemplateUpsertPayload {
-      const criteriaPayload = criteria.map((criterion, index) => ({
-        id: typeof criterion.id === 'number' ? criterion.id : null,
-        title: criterion.title.trim(),
-        description: criterion.description.trim() || null,
-        weight_pct: Number(criterion.weight),
-        order_index: index,
-      }))
-      const questionsPayload = questions.map((question, index) => ({
-        id: typeof question.id === 'number' ? question.id : null,
-        criterion_id: question.criterionKey
-          ? (criterionIdMap.get(question.criterionKey) ?? null)
-          : null,
-        type: question.type,
-        prompt: question.prompt.trim(),
-        placeholder: question.placeholder.trim() || null,
-        is_required: question.isRequired,
-        order_index: index,
-      }))
-      return {
-        name: (overrides?.name ?? name).trim(),
-        intended_evaluator: intendedEvaluator,
-        likert_scale: likertScale,
-        criteria: criteriaPayload,
-        questions: questionsPayload,
-        version: initialTemplate?.version,
-        intent,
-      }
-    }
+    const criteriaStepIndex = 1
+    const likertStepIndex = 2
+    const openEndedStepIndex = 3
+    const reviewStepIndex = 4
 
-    async function handleSubmit(
-      intent: WizardIntent = 'activate',
-      options?: { nameOverride?: string; suppressNameConflict?: boolean },
-    ) {
-      try {
-        setFormError(null)
-        setServerCriteriaErrors([])
-        setServerQuestionErrors([])
-        if (intent !== 'activate') {
-          setActivationBlockers([])
+    const buildPayload = useCallback(
+      (intent: WizardIntent, overrides?: { name?: string }): TemplateUpsertPayload => {
+        const criteriaPayload = criteria.map((criterion, index) => ({
+          id: typeof criterion.id === 'number' ? criterion.id : null,
+          title: criterion.title.trim(),
+          description: criterion.description.trim() || null,
+          weight_pct: Number(criterion.weight),
+          order_index: index,
+        }))
+        const questionsPayload = questions.map((question, index) => ({
+          id: typeof question.id === 'number' ? question.id : null,
+          criterion_id: question.criterionKey
+            ? (criterionIdMap.get(question.criterionKey) ?? null)
+            : null,
+          type: question.type,
+          prompt: question.prompt.trim(),
+          placeholder: question.placeholder.trim() || null,
+          is_required: question.isRequired,
+          order_index: index,
+        }))
+        return {
+          name: (overrides?.name ?? name).trim(),
+          intended_evaluator: intendedEvaluator,
+          likert_scale: likertScale,
+          criteria: criteriaPayload,
+          questions: questionsPayload,
+          version: initialTemplate?.version,
+          intent,
         }
-        if (intent === 'activate' && shouldShowReviewWarningBlock && !acknowledgeWarnings) {
-          setFormError('Review and acknowledge the import items before activating.')
-          setStepIndex(reviewStepIndex)
-          return { success: false }
-        }
-        const effectiveName = (options?.nameOverride ?? name).trim()
-        const payload = buildPayload(intent, { name: effectiveName })
-        const snapshotAtSubmit = serializeWizardState({
-          name: effectiveName,
-          intendedEvaluator,
-          likertScale,
-          criteria,
-          questions,
-        })
-        const result = await onSubmit(payload)
-        baselineSnapshotRef.current = snapshotAtSubmit
-        setHasUnsavedChanges(false)
-        setNameError(null)
-        if (options?.nameOverride && options.nameOverride.trim() !== name.trim()) {
-          updateName(options.nameOverride)
-        }
-        if (
-          intent === 'activate' &&
-          result &&
-          'status' in result &&
-          result.status !== 'active' &&
-          Array.isArray(result.activation_blockers) &&
-          result.activation_blockers.length > 0
-        ) {
-          setActivationBlockers(result.activation_blockers)
-          setFormError('Template saved as Draft. Resolve the blockers below before activating.')
-          setStepIndex(reviewStepIndex)
-        } else if (intent === 'activate') {
-          setActivationBlockers([])
-        }
-        return { success: true, detail: result }
-      } catch (error) {
-        if (isAxiosError<ApiErrorResponse>(error)) {
-          const apiError = error.response?.data?.error
-          if (apiError?.code === 'TEMPLATE_NAME_CONFLICT') {
-            const message =
-              apiError.message ?? 'Template name already exists. Choose a different name.'
-            const conflictName = (options?.nameOverride ?? name).trim()
-            const { baseName, nextIndex } = buildAutoRenameBase(conflictName)
-            setNameError(message)
-            setNameCheckStatus('conflict')
-            lastNameCheckedRef.current = conflictName.toLowerCase()
-            if (!options?.suppressNameConflict) {
-              setNameConflict({ intent, baseName, nextIndex })
-            }
-            return { success: false, nameConflict: true }
+      },
+      [
+        criteria,
+        criterionIdMap,
+        initialTemplate?.version,
+        intendedEvaluator,
+        likertScale,
+        name,
+        questions,
+      ],
+    )
+
+    const handleSubmit = useCallback(
+      async (
+        intent: WizardIntent = 'activate',
+        options?: { nameOverride?: string; suppressNameConflict?: boolean },
+      ) => {
+        try {
+          setFormError(null)
+          setServerCriteriaErrors([])
+          setServerQuestionErrors([])
+          if (intent !== 'activate') {
+            setActivationBlockers([])
           }
-          if (apiError?.code === 'TEMPLATE_VALIDATION_ERROR') {
-            const message = apiError.message || 'Template validation failed.'
-            setFormError(message)
-            if (isCriteriaValidationMessage(message)) {
-              setServerCriteriaErrors([message])
-              setStepIndex(criteriaStepIndex)
-            } else if (isQuestionValidationMessage(message)) {
-              setServerQuestionErrors([message])
-              setStepIndex(/open[- ]ended/i.test(message) ? openEndedStepIndex : likertStepIndex)
-            }
+          if (intent === 'activate' && shouldShowReviewWarningBlock && !acknowledgeWarnings) {
+            setFormError('Review and acknowledge the import items before activating.')
+            setStepIndex(reviewStepIndex)
             return { success: false }
           }
+          const effectiveName = (options?.nameOverride ?? name).trim()
+          const payload = buildPayload(intent, { name: effectiveName })
+          const snapshotAtSubmit = serializeWizardState({
+            name: effectiveName,
+            intendedEvaluator,
+            likertScale,
+            criteria,
+            questions,
+          })
+          const result = await onSubmit(payload)
+          baselineSnapshotRef.current = snapshotAtSubmit
+          setHasUnsavedChanges(false)
+          setNameError(null)
+          if (options?.nameOverride && options.nameOverride.trim() !== name.trim()) {
+            updateName(options.nameOverride)
+          }
+          if (
+            intent === 'activate' &&
+            result &&
+            'status' in result &&
+            result.status !== 'active' &&
+            Array.isArray(result.activation_blockers) &&
+            result.activation_blockers.length > 0
+          ) {
+            setActivationBlockers(result.activation_blockers)
+            setFormError('Template saved as Draft. Resolve the blockers below before activating.')
+            setStepIndex(reviewStepIndex)
+          } else if (intent === 'activate') {
+            setActivationBlockers([])
+          }
+          return { success: true, detail: result }
+        } catch (error) {
+          if (isAxiosError<ApiErrorResponse>(error)) {
+            const apiError = error.response?.data?.error
+            if (apiError?.code === 'TEMPLATE_NAME_CONFLICT') {
+              const message =
+                apiError.message ?? 'Template name already exists. Choose a different name.'
+              const conflictName = (options?.nameOverride ?? name).trim()
+              const { baseName, nextIndex } = buildAutoRenameBase(conflictName)
+              setNameError(message)
+              setNameCheckStatus('conflict')
+              lastNameCheckedRef.current = conflictName.toLowerCase()
+              if (!options?.suppressNameConflict) {
+                setNameConflict({ intent, baseName, nextIndex })
+              }
+              return { success: false, nameConflict: true }
+            }
+            if (apiError?.code === 'TEMPLATE_VALIDATION_ERROR') {
+              const message = apiError.message || 'Template validation failed.'
+              setFormError(message)
+              if (isCriteriaValidationMessage(message)) {
+                setServerCriteriaErrors([message])
+                setStepIndex(criteriaStepIndex)
+              } else if (isQuestionValidationMessage(message)) {
+                setServerQuestionErrors([message])
+                setStepIndex(/open[- ]ended/i.test(message) ? openEndedStepIndex : likertStepIndex)
+              }
+              return { success: false }
+            }
+          }
+          setFormError('Something went wrong while saving the template. Please try again.')
+          return { success: false }
         }
-        setFormError('Something went wrong while saving the template. Please try again.')
-        return { success: false }
-      }
-    }
+      },
+      [
+        acknowledgeWarnings,
+        buildPayload,
+        criteria,
+        criteriaStepIndex,
+        intendedEvaluator,
+        lastNameCheckedRef,
+        likertScale,
+        likertStepIndex,
+        name,
+        onSubmit,
+        openEndedStepIndex,
+        questions,
+        reviewStepIndex,
+        shouldShowReviewWarningBlock,
+        updateName,
+      ],
+    )
 
     const handleNameConflictEdit = useCallback(() => {
       setNameConflict(null)
@@ -1824,11 +1861,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }),
       [handleAttemptExit],
     )
-
-    const criteriaStepIndex = 1
-    const likertStepIndex = 2
-    const openEndedStepIndex = 3
-    const reviewStepIndex = 4
 
     const currentStep = steps[stepIndex]
     const showPromptErrors = stepIndex === likertStepIndex || stepIndex === openEndedStepIndex
@@ -2754,10 +2786,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             criterionQuestions.map((question) => {
                               const prompt = question.prompt?.trim() || 'Likert question'
                               return (
-                                <div
-                                  key={question.key}
-                                  className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-start"
-                                >
+                                <div key={question.key} className={templateLikertRowClass}>
                                   <div className="min-w-0 flex-1">
                                     <p className={cn(questionPromptClass, 'sm:pr-4')}>
                                       {prompt}
@@ -2768,7 +2797,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                   </div>
 
                                   <div
-                                    className="grid gap-4 self-start"
+                                    aria-hidden="true"
+                                    className={templateLikertRowSpacerClass}
+                                  />
+
+                                  <div
+                                    className={templateLikertOptionsClass}
                                     style={{
                                       gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
                                     }}
