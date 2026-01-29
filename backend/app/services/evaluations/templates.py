@@ -243,6 +243,25 @@ class TemplatesService(BaseEvaluationService):
         if exists is not None:
             raise TemplateNameConflict('Template name already exists. Choose a different name.')
 
+    async def is_name_available(
+        self,
+        *,
+        university_id: int,
+        name: str,
+        exclude_template_id: int | None = None,
+    ) -> bool:
+        normalized = name.strip()
+        if not normalized:
+            return False
+        stmt = select(EvaluationTemplate.id).where(
+            EvaluationTemplate.university_id == university_id,
+            func.lower(EvaluationTemplate.name) == normalized.lower(),
+        )
+        if exclude_template_id is not None:
+            stmt = stmt.where(EvaluationTemplate.id != exclude_template_id)
+        exists = await self.session.scalar(stmt.limit(1))
+        return exists is None
+
     async def create_template(
         self,
         *,

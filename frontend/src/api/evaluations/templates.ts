@@ -116,6 +116,10 @@ export type TemplateImportMetadataResponse = {
   data: TemplateImportMetadata
 }
 
+export type TemplateNameCheckResponse = {
+  available: boolean
+}
+
 export type TemplateImportConfirmPayload = TemplateUpsertPayload & {
   source?: 'import'
 }
@@ -172,6 +176,21 @@ export async function listTemplates(params: TemplateListParams): Promise<Templat
   const response = await apiClient.get<TemplateListResponse>('/api/v1/evaluations/templates', {
     params: query,
   })
+  return response.data
+}
+
+export async function checkTemplateName(params: {
+  name: string
+  excludeId?: number | null
+}): Promise<TemplateNameCheckResponse> {
+  const query: Record<string, string> = { name: params.name }
+  if (typeof params.excludeId === 'number') {
+    query.exclude_id = String(params.excludeId)
+  }
+  const response = await apiClient.get<TemplateNameCheckResponse>(
+    '/api/v1/evaluations/templates/name-check',
+    { params: query },
+  )
   return response.data
 }
 

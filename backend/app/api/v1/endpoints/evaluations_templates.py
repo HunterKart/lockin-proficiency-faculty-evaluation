@@ -32,6 +32,7 @@ from app.schemas.evaluations.templates import (
     TemplateImportConfirmRequest,
     TemplateImportMetadataResponse,
     TemplateImportPreviewResponse,
+    TemplateNameCheckResponse,
     TemplatePage,
     TemplateRead,
     TemplatesBatchArchivePhraseRequest,
@@ -180,6 +181,25 @@ async def list_templates(
         data=[_to_summary(row) for row in result.items],
         pagination=pagination,
     )
+
+
+@router.get('/name-check', response_model=TemplateNameCheckResponse)
+async def check_template_name(
+    request: Request,
+    user: SessionUser,
+    name: Annotated[str, Query(min_length=1, max_length=255)],
+    exclude_id: Annotated[int | None, Query(alias='exclude_id')] = None,
+    service: TemplatesService = Depends(get_templates_service),  # noqa: B008
+) -> TemplateNameCheckResponse | Response:
+    access_denied = await _ensure_admin_access(request=request, user=user, service=service)
+    if access_denied is not None:
+        return access_denied
+    available = await service.is_name_available(
+        university_id=user.university_id,
+        name=name,
+        exclude_template_id=exclude_id,
+    )
+    return TemplateNameCheckResponse(available=available)
 
 
 @router.post('', response_model=TemplateRead, status_code=status.HTTP_201_CREATED)

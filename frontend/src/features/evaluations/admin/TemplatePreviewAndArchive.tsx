@@ -30,8 +30,6 @@ type TemplatePreviewAndArchiveProps = {
   onCloseUnarchive: () => void
   onConfirmArchive: (templateId: number, confirmationPhrase: string) => Promise<void>
   onConfirmUnarchive: (templateId: number) => Promise<void>
-  onExportTemplate?: (template: TemplateDetail) => Promise<void> | void
-  isExporting?: boolean
 }
 
 export function TemplatePreviewAndArchive({
@@ -43,8 +41,6 @@ export function TemplatePreviewAndArchive({
   unarchiveOpen,
   isArchiving = false,
   isUnarchiving = false,
-  isExporting = false,
-  onExportTemplate,
   onClosePreview,
   onCloseArchive,
   onCloseUnarchive,
@@ -81,16 +77,6 @@ export function TemplatePreviewAndArchive({
               <DialogTitle className="text-2xl">
                 {previewTemplate?.name ?? 'Loading template…'}
               </DialogTitle>
-              {previewTemplate ? (
-                <Button
-                  variant="outline"
-                  onClick={() => onExportTemplate?.(previewTemplate)}
-                  disabled={isExporting}
-                  className="mt-0.5 shrink-0 px-5 py-2 text-sm"
-                >
-                  {isExporting ? 'Exporting…' : 'Export'}
-                </Button>
-              ) : null}
             </div>
             {previewTemplate ? (
               <DialogDescription>
@@ -291,10 +277,10 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
                   criterionQuestions.map((question) => (
                     <div
                       key={question.id}
-                      className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center"
+                      className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-start"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm text-foreground">
+                        <p className="text-sm text-foreground text-pretty text-justify leading-relaxed sm:pr-4">
                           {question.prompt}
                           {question.is_required ? (
                             <span className="text-destructive">*</span>
@@ -303,7 +289,7 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
                       </div>
 
                       <div
-                        className="grid gap-4"
+                        className="grid gap-4 self-start"
                         style={{
                           gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
                         }}
@@ -347,7 +333,7 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
             openEndedQuestions.map((question) => (
               <div key={question.id} className="px-4 py-4">
                 <div className="flex items-start justify-between gap-4">
-                  <p className="text-sm text-foreground">
+                  <p className="text-sm text-foreground text-pretty text-justify leading-relaxed">
                     {question.prompt?.trim() || 'Open-ended question'}
                     {question.is_required ? <span className="text-destructive">*</span> : null}
                   </p>

@@ -35,8 +35,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { TemplateExportFormat } from '@/api/evaluations/templates'
@@ -752,8 +754,6 @@ export default function TemplatesPage() {
         onCloseUnarchive={() => setUnarchiveTemplateId(null)}
         onConfirmArchive={handleArchiveConfirm}
         onConfirmUnarchive={handleUnarchiveConfirm}
-        onExportTemplate={(template) => handleExport(template)}
-        isExporting={exportMutation.isPending || exportingTemplateId === previewTemplateId}
       />
       <Dialog
         open={bulkArchiveOpen}
@@ -892,16 +892,20 @@ function RowActionsMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuLabel>More actions</DropdownMenuLabel>
-        {EXPORT_FORMATS.map((fmt) => (
-          <DropdownMenuItem
-            key={fmt}
-            onClick={() => onExport(template, fmt)}
-            disabled={disableExport}
-          >
-            Export as {fmt.toUpperCase()}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger disabled={disableExport}>Export template</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            {EXPORT_FORMATS.map((fmt) => (
+              <DropdownMenuItem
+                key={fmt}
+                onClick={() => onExport(template, fmt)}
+                disabled={disableExport}
+              >
+                Export as {fmt.toUpperCase()}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={onArchive} disabled={disabled}>
           Archive

@@ -759,6 +759,19 @@ export function getEvaluationHandlers(): HttpHandler[] {
       evaluationState.templates.unshift(detail)
       return HttpResponse.json(detail, { status: 201 })
     }),
+    http.get(`${API_BASE_URL}/evaluations/templates/name-check`, ({ request }) => {
+      const url = new URL(request.url)
+      const name = (url.searchParams.get('name') ?? '').trim().toLowerCase()
+      const excludeIdParam = url.searchParams.get('exclude_id')
+      const excludeId = excludeIdParam ? Number(excludeIdParam) : null
+      const hasConflict = evaluationState.templates.some((template) => {
+        if (excludeId != null && template.id === excludeId) {
+          return false
+        }
+        return template.name.toLowerCase() === name
+      })
+      return HttpResponse.json({ available: !hasConflict }, { status: 200 })
+    }),
     http.get(`${API_BASE_URL}/evaluations/templates`, ({ request }) => {
       const url = new URL(request.url)
       const statusFilter = url.searchParams.get('status')

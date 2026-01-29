@@ -156,6 +156,32 @@ async def test_create_template_rejects_duplicate_name_case_insensitive(
 
 
 @pytest.mark.asyncio
+async def test_name_check_endpoint_flags_conflicts_and_honors_exclusions(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(name='Faculty Evaluation')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert created.status_code == status.HTTP_201_CREATED
+    created_body = created.json()
+
+    conflict = await api_client.get(
+        '/api/v1/evaluations/templates/name-check',
+        params={'name': 'Faculty Evaluation'},
+    )
+    assert conflict.status_code == status.HTTP_200_OK
+    assert conflict.json()['available'] is False
+
+    allowed = await api_client.get(
+        '/api/v1/evaluations/templates/name-check',
+        params={'name': 'Faculty Evaluation', 'exclude_id': created_body['id']},
+    )
+    assert allowed.status_code == status.HTTP_200_OK
+    assert allowed.json()['available'] is True
+
+
+@pytest.mark.asyncio
 async def test_update_template_rejects_duplicate_name(
     api_client: AsyncClient,
     admin_context: AdminContext,
@@ -177,7 +203,7 @@ async def test_update_template_rejects_duplicate_name(
     update_payload['version'] = second_body['version']
 
     conflict = await api_client.put(
-        f"/api/v1/evaluations/templates/{second_body['id']}",
+        f'/api/v1/evaluations/templates/{second_body["id"]}',
         json=update_payload,
     )
     assert conflict.status_code == status.HTTP_409_CONFLICT

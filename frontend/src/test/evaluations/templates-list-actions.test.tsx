@@ -72,8 +72,11 @@ describe('TemplatesPage actions layout', () => {
         name: /More actions for Student Faculty Evaluation/i,
       }),
     )
-    expect(await screen.findByRole('menuitem', { name: /export as xlsx/i })).toBeVisible()
+    const exportMenu = await screen.findByRole('menuitem', { name: /export template/i })
+    expect(exportMenu).toBeVisible()
     expect(await screen.findByRole('menuitem', { name: /archive/i })).toBeVisible()
+    await user.hover(exportMenu)
+    expect(await screen.findByRole('menuitem', { name: /export as xlsx/i })).toBeVisible()
     await user.keyboard('{Escape}')
 
     // Bulk selection bar appears and bulk export remains usable

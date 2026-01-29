@@ -35,6 +35,10 @@ class TemplateImportMetadataResponse(BaseModel):
     data: TemplateImportMetadata
 
 
+class TemplateNameCheckResponse(BaseModel):
+    available: bool
+
+
 class TemplateImportConfirmRequest(BaseModel):
     """Payload used to confirm an imported template."""
 

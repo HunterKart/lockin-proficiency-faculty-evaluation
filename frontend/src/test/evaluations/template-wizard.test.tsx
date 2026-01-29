@@ -1016,7 +1016,10 @@ describe('TemplateWizard import mode', () => {
     const metadataItems = within(detailSection).getAllByRole('listitem')
     expect(metadataItems).toHaveLength(3)
     expect(metadataItems[0].textContent).toContain(highWarning)
-    const metadataRemainder = metadataItems.slice(1).map((item) => item.textContent ?? '').join(' ')
+    const metadataRemainder = metadataItems
+      .slice(1)
+      .map((item) => item.textContent ?? '')
+      .join(' ')
     expect(metadataRemainder).toContain(mediumWarning)
     expect(metadataRemainder).toContain(infoWarning)
 
@@ -1033,7 +1036,10 @@ describe('TemplateWizard import mode', () => {
       .closest('div') as HTMLElement
     const reviewItems = within(reviewDetails).getAllByRole('listitem')
     expect(reviewItems[0].textContent).toContain(highWarning)
-    const reviewRemainder = reviewItems.slice(1).map((item) => item.textContent ?? '').join(' ')
+    const reviewRemainder = reviewItems
+      .slice(1)
+      .map((item) => item.textContent ?? '')
+      .join(' ')
     expect(reviewRemainder).toContain(mediumWarning)
     expect(reviewRemainder).toContain(infoWarning)
   })
@@ -1525,6 +1531,28 @@ describe('TemplateWizard preview rendering', () => {
     expect(within(requiredPrompt).getByText('*')).toBeInTheDocument()
     expect(screen.getByText(/open-ended questions/i)).toBeInTheDocument()
   })
+
+  it('shows duplicate name warnings on details and review steps', async () => {
+    const { user } = renderWizard()
+    await user.type(screen.getByLabelText(/template name/i), 'Student Faculty Evaluation')
+
+    const firstWarning = await screen.findByRole('group', {
+      name: /Template name already exists/i,
+    })
+    expect(firstWarning).toBeVisible()
+
+    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    await waitFor(() => expect(nextButton).toBeEnabled())
+    await user.click(nextButton)
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+
+    const reviewWarning = await screen.findByRole('group', {
+      name: /Template name already exists/i,
+    })
+    expect(reviewWarning).toBeVisible()
+  })
 })
 
 describe('TemplateWizard backend validation handling', () => {
@@ -1560,10 +1588,7 @@ describe('TemplateWizard backend validation handling', () => {
 
   it('offers auto-rename when the template name already exists', async () => {
     const conflictError = createNameConflictAxiosError('Template name already exists.')
-    const onSubmit = vi
-      .fn()
-      .mockRejectedValueOnce(conflictError)
-      .mockResolvedValueOnce(undefined)
+    const onSubmit = vi.fn().mockRejectedValueOnce(conflictError).mockResolvedValueOnce(undefined)
     const { user } = renderWizard({ onSubmit })
 
     await user.type(screen.getByLabelText(/template name/i), 'Faculty Evaluation')

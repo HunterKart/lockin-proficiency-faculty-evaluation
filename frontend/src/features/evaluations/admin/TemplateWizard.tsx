@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react'
 
-import { TemplateImportAnalyzeError } from '@/api/evaluations/templates'
+import { TemplateImportAnalyzeError, checkTemplateName } from '@/api/evaluations/templates'
 import type {
   IntendedEvaluator,
   LikertScale,
@@ -39,11 +39,7 @@ import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import { Dropzone } from '@/components/form/Dropzone'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -289,18 +285,16 @@ const IMPORT_WARNING_RULES: ImportWarningRule[] = [
   {
     key: 'format_mismatch',
     severity: 'high',
-    title: 'File format differs from the latest export',
-    summary:
-      'We imported the file, but the layout does not match the current Proficiency export format.',
-    action: 'If possible, re-export from Proficiency or review sections carefully.',
+    title: 'Export format mismatch',
+    summary: 'This file does not match the latest Proficiency export layout.',
+    action: 'Re-export from Proficiency or review each section.',
     patterns: [/does not match the current system-generated export format/i],
   },
   {
     key: 'missing_export_marker',
     severity: 'medium',
-    title: 'Source format not confirmed',
-    summary:
-      'We could not verify that this file was exported from Proficiency, so we used best-effort rules.',
+    title: 'Source not confirmed',
+    summary: 'We could not confirm this file came from Proficiency.',
     action: 'Review the structure before saving.',
     patterns: [/export_format_version/i, /best-effort heuristics/i],
   },
@@ -308,40 +302,40 @@ const IMPORT_WARNING_RULES: ImportWarningRule[] = [
     key: 'no_text',
     severity: 'high',
     title: 'No readable text detected',
-    summary: 'We could not read text from the file, so the preview may be incomplete.',
-    action: 'Try another file or export again.',
+    summary: 'We could not read any text from this file.',
+    action: 'Try another file or re-export.',
     patterns: [/no readable text was found/i],
   },
   {
     key: 'no_headings',
     severity: 'high',
-    title: 'No section headings detected',
-    summary: 'Questions were grouped together because headings were missing.',
-    action: 'Add section headings or review the “General” criterion.',
+    title: 'Missing section headings',
+    summary: 'Headings were missing, so questions were grouped together.',
+    action: 'Add headings or review the “General” section.',
     patterns: [/no headings or questions were detected/i, /no section titles were found/i],
   },
   {
     key: 'general_grouping',
     severity: 'medium',
     title: 'Questions grouped under “General”',
-    summary: 'Some questions did not map to a section and were placed in “General”.',
-    action: 'Review that section and move questions if needed.',
+    summary: 'Some questions did not map to a section.',
+    action: 'Move them to the correct criterion.',
     patterns: [/grouped under "general"/i, /general criterion/i, /orphaned questions/i],
   },
   {
     key: 'weights_over',
     severity: 'high',
     title: 'Weights exceed 100%',
-    summary: 'Some weights add up to more than 100%, so they need manual review.',
-    action: 'Adjust criterion weights to total 100%.',
+    summary: 'Imported weights add up to more than 100%.',
+    action: 'Adjust weights to total 100%.',
     patterns: [/weights? from the source sum to more than 100%/i],
   },
   {
     key: 'weights_adjusted',
     severity: 'medium',
-    title: 'Weights adjusted during import',
+    title: 'Weights adjusted',
     summary: 'We normalized or split weights to reach 100%.',
-    action: 'Review criterion weights before saving.',
+    action: 'Review the criterion weights.',
     patterns: [
       /weights were missing/i,
       /weights? totaled/i,
@@ -356,46 +350,46 @@ const IMPORT_WARNING_RULES: ImportWarningRule[] = [
     severity: 'high',
     title: 'Column headers missing',
     summary: 'We could not detect column titles in the file.',
-    action: 'Add headers like Criterion, Weight, Question, and Type.',
+    action: 'Add headers (Criterion, Weight, Question, Type).',
     patterns: [/no csv header row was detected/i],
   },
   {
     key: 'missing_rows',
     severity: 'high',
-    title: 'No data rows found',
-    summary: 'The file had headers but no question rows.',
-    action: 'Ensure the file includes question rows and retry.',
+    title: 'No question rows found',
+    summary: 'The file has headers but no questions.',
+    action: 'Add question rows and try again.',
     patterns: [/no data rows were found/i],
   },
   {
     key: 'question_types',
     severity: 'info',
     title: 'Question types inferred',
-    summary: 'Some question types were auto-fixed to keep the import moving.',
+    summary: 'Some question types were inferred.',
     action: 'Review rating and open-ended questions.',
     patterns: [/question_type/i, /unknown question type/i, /auto-healed/i],
   },
   {
     key: 'skipped_rows',
     severity: 'info',
-    title: 'Some rows were skipped',
-    summary: 'Rows without question text were ignored.',
-    action: 'Check the source file for empty prompts.',
+    title: 'Blank rows skipped',
+    summary: 'Rows without question text were skipped.',
+    action: 'Fill in missing prompts.',
     patterns: [/skipped one or more rows without a question prompt/i],
   },
   {
     key: 'metadata',
     severity: 'info',
-    title: 'Metadata needs review',
-    summary: 'We could not interpret all metadata fields.',
-    action: 'Confirm the template details before saving.',
+    title: 'Metadata needs confirmation',
+    summary: 'Some metadata could not be read.',
+    action: 'Confirm the template details.',
     patterns: [/unable to interpret intended evaluator/i, /unable to interpret likert scale/i],
   },
   {
     key: 'open_ended',
     severity: 'info',
-    title: 'Open-ended prompts need review',
-    summary: 'Some open-ended prompts may need adjustments.',
+    title: 'Open-ended prompts to review',
+    summary: 'Some open-ended prompts may need edits.',
     action: 'Review the Open-ended Questions step.',
     patterns: [/(open[- ]ended|comments?|remarks?|suggestions?)/i],
   },
@@ -443,7 +437,7 @@ function summarizeImportWarnings(entries: ImportWarningEntry[]): ImportWarningSu
         key,
         severity,
         title: rule?.title ?? 'Additional notes',
-        summary: rule?.summary ?? 'Review the detailed notes below.',
+        summary: rule?.summary ?? 'Review the details below.',
         action: rule?.action,
         count: 1,
       })
@@ -506,14 +500,12 @@ function warningPanelTone(severity: WarningSeverity) {
         'border-destructive/40 bg-destructive/10 dark:border-destructive/50 dark:bg-destructive/15',
       icon: 'text-destructive',
       iconBg: 'bg-destructive/10 dark:bg-destructive/20',
-      badge:
-        'border-destructive/40 text-destructive dark:border-destructive/60 dark:text-red-200',
+      badge: 'border-destructive/40 text-destructive dark:border-destructive/60 dark:text-red-200',
     }
   }
   if (severity === 'medium') {
     return {
-      container:
-        'border-amber-200/70 bg-amber-50/80 dark:border-amber-500/30 dark:bg-amber-500/10',
+      container: 'border-amber-200/70 bg-amber-50/80 dark:border-amber-500/30 dark:bg-amber-500/10',
       icon: 'text-amber-700 dark:text-amber-200',
       iconBg: 'bg-amber-100/80 dark:bg-amber-500/20',
       badge: 'border-amber-300/70 text-amber-900 dark:border-amber-400/40 dark:text-amber-200',
@@ -611,7 +603,12 @@ function ImportWarningPanel({
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className={cn('mt-0.5 flex h-9 w-9 items-center justify-center rounded-full', tone.iconBg)}>
+          <div
+            className={cn(
+              'mt-0.5 flex h-9 w-9 items-center justify-center rounded-full',
+              tone.iconBg,
+            )}
+          >
             <AlertTriangle className={cn('h-4 w-4', tone.icon)} aria-hidden />
           </div>
           <div>
@@ -675,9 +672,7 @@ function ImportWarningPanel({
                 {item.count > 1 ? ` (${item.count})` : ''}
               </p>
               <p className="text-xs text-muted-foreground">{item.summary}</p>
-              {item.action ? (
-                <p className="text-xs text-muted-foreground">{item.action}</p>
-              ) : null}
+              {item.action ? <p className="text-xs text-muted-foreground">{item.action}</p> : null}
             </div>
           </li>
         ))}
@@ -876,6 +871,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [isPreviewing, setIsPreviewing] = useState(false)
     const [formError, setFormError] = useState<string | null>(null)
     const [nameError, setNameError] = useState<string | null>(null)
+    const [nameCheckStatus, setNameCheckStatus] = useState<
+      'idle' | 'checking' | 'available' | 'conflict' | 'error'
+    >('idle')
     const [nameConflict, setNameConflict] = useState<NameConflictState | null>(null)
     const [isAutoRenaming, setIsAutoRenaming] = useState(false)
     const [criterionRemovalTarget, setCriterionRemovalTarget] =
@@ -891,12 +889,44 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [guidelinesOpen, setGuidelinesOpen] = useState(false)
     const [startingPointOpen, setStartingPointOpen] = useState(false)
     const nameInputRef = useRef<HTMLInputElement | null>(null)
+    const nameCheckRequestIdRef = useRef(0)
+    const lastNameCheckedRef = useRef('')
     const importErrorId = useId()
     const importWarningListId = useId()
     const reviewWarningListId = useId()
+    const nameWarningListId = useId()
     const importWarningSummary = useMemo(
       () => summarizeImportWarnings(importWarnings),
       [importWarnings],
+    )
+    const hasNameConflictWarning = nameCheckStatus === 'conflict'
+    const nameConflictSummary = useMemo<ImportWarningSummary[]>(
+      () =>
+        hasNameConflictWarning
+          ? [
+              {
+                key: 'name_conflict',
+                severity: 'high',
+                title: 'Template name already exists',
+                summary: 'This name is already used in your templates.',
+                action: 'Choose a different name to avoid save errors.',
+                count: 1,
+              },
+            ]
+          : [],
+      [hasNameConflictWarning],
+    )
+    const nameConflictWarnings = useMemo<ImportWarningEntry[]>(
+      () =>
+        hasNameConflictWarning
+          ? [
+              {
+                message: `A template named “${name.trim() || 'this name'}” already exists.`,
+                severity: 'high',
+              },
+            ]
+          : [],
+      [hasNameConflictWarning, name],
     )
     const hasGeneralGroupingWarning = useMemo(
       () => importWarningSummary.some((warning) => warning.key === 'general_grouping'),
@@ -934,6 +964,36 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setNameError(null)
       setNameConflict(null)
     }, [])
+
+    useEffect(() => {
+      const trimmedName = name.trim()
+      if (!trimmedName) {
+        setNameCheckStatus('idle')
+        lastNameCheckedRef.current = ''
+        return
+      }
+      const normalizedName = trimmedName.toLowerCase()
+      if (normalizedName === lastNameCheckedRef.current) {
+        return
+      }
+      const requestId = ++nameCheckRequestIdRef.current
+      setNameCheckStatus('checking')
+      const timer = window.setTimeout(async () => {
+        try {
+          const response = await checkTemplateName({
+            name: trimmedName,
+            excludeId: initialTemplate?.id ?? undefined,
+          })
+          if (nameCheckRequestIdRef.current !== requestId) return
+          lastNameCheckedRef.current = normalizedName
+          setNameCheckStatus(response.available ? 'available' : 'conflict')
+        } catch {
+          if (nameCheckRequestIdRef.current !== requestId) return
+          setNameCheckStatus('error')
+        }
+      }, 300)
+      return () => window.clearTimeout(timer)
+    }, [initialTemplate?.id, name])
 
     const markPreviewStale = useCallback(() => {
       setHasGeneratedPreview(false)
@@ -1584,6 +1644,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             const conflictName = (options?.nameOverride ?? name).trim()
             const { baseName, nextIndex } = buildAutoRenameBase(conflictName)
             setNameError(message)
+            setNameCheckStatus('conflict')
+            lastNameCheckedRef.current = conflictName.toLowerCase()
             if (!options?.suppressNameConflict) {
               setNameConflict({ intent, baseName, nextIndex })
             }
@@ -2112,13 +2174,23 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               </div>
                             </div>
 
-                            {step1Status === 'analyzed' &&
-                            importWarningSummary.length > 0 ? (
+                            {hasNameConflictWarning ? (
+                              <ImportWarningPanel
+                                summary={nameConflictSummary}
+                                warnings={nameConflictWarnings}
+                                heading="Template name already exists"
+                                description="Choose a different name to avoid save errors."
+                                listId={nameWarningListId}
+                                ariaLive="polite"
+                              />
+                            ) : null}
+
+                            {step1Status === 'analyzed' && importWarningSummary.length > 0 ? (
                               <ImportWarningPanel
                                 summary={importWarningSummary}
                                 warnings={importWarnings}
                                 heading="Import review"
-                                description="We grouped similar items so you can review quickly. Adjust them in the next steps if needed."
+                                description="We grouped similar items for quick review. Fix them in the next steps if needed."
                                 listId={importWarningListId}
                                 ariaLive="polite"
                               />
@@ -2162,6 +2234,16 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <p className="mt-2 text-xs text-destructive">{nameError}</p>
                       ) : null}
                     </div>
+                    {hasNameConflictWarning ? (
+                      <ImportWarningPanel
+                        summary={nameConflictSummary}
+                        warnings={nameConflictWarnings}
+                        heading="Template name already exists"
+                        description="Choose a different name to avoid save errors."
+                        listId={nameWarningListId}
+                        ariaLive="polite"
+                      />
+                    ) : null}
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
                         <Label htmlFor="intended-evaluator">Intended evaluator</Label>
@@ -2673,10 +2755,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               return (
                                 <div
                                   key={question.key}
-                                  className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center"
+                                  className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-start"
                                 >
                                   <div className="min-w-0 flex-1">
-                                    <p className="text-sm text-foreground">
+                                    <p className="text-sm text-foreground text-pretty text-justify leading-relaxed sm:pr-4">
                                       {prompt}
                                       {question.isRequired ? (
                                         <span className="text-destructive">*</span>
@@ -2685,7 +2767,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                   </div>
 
                                   <div
-                                    className="grid gap-4"
+                                    className="grid gap-4 self-start"
                                     style={{
                                       gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
                                     }}
@@ -2737,7 +2819,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         openEndedQuestions.map((question) => (
                           <div key={question.key} className="px-4 py-4">
                             <div className="flex items-start justify-between gap-4">
-                              <p className="text-sm text-foreground">
+                              <p className="text-sm text-foreground text-pretty text-justify leading-relaxed">
                                 {question.prompt?.trim() || 'Open-ended question'}
                                 {question.isRequired ? (
                                   <span className="text-destructive">*</span>
@@ -2769,13 +2851,23 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     </div>
                   </section>
                 </section>
+                {hasNameConflictWarning ? (
+                  <ImportWarningPanel
+                    summary={nameConflictSummary}
+                    warnings={nameConflictWarnings}
+                    heading="Template name already exists"
+                    description="Choose a different name to avoid save errors."
+                    listId={nameWarningListId}
+                    ariaLive="polite"
+                  />
+                ) : null}
                 {shouldShowReviewWarningBlock ? (
                   <div className="space-y-3">
                     <ImportWarningPanel
                       summary={importWarningSummary}
                       warnings={importWarnings}
                       heading="Import review"
-                      description="Review these items before saving the template."
+                      description="Review these items before saving."
                       listId={reviewWarningListId}
                       ariaLive="polite"
                       showAcknowledgement
@@ -2788,7 +2880,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         data-testid="open-ended-warning-helper"
                       >
                         Some items reference open-ended prompts. Review the “Open-ended questions”
-                        section above to adjust those responses before continuing.
+                        section above.
                       </p>
                     ) : null}
                     {hasGeneralGroupingWarning ? (
@@ -2796,8 +2888,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         className="text-xs font-medium text-muted-foreground"
                         data-testid="general-warning-helper-review"
                       >
-                        Some items mention questions grouped under “General”. Review that section
-                        in the criteria step before activating the template.
+                        Some items mention questions grouped under “General”. Review that section in
+                        the criteria step.
                       </p>
                     ) : null}
                   </div>
@@ -3032,9 +3124,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   {name.trim() || 'Untitled template'}
                 </span>{' '}
                 already exists. To keep names unique, you can save this as{' '}
-                <span className="font-semibold text-foreground">
-                  {nameConflictSuggestion}
-                </span>{' '}
+                <span className="font-semibold text-foreground">{nameConflictSuggestion}</span>{' '}
                 instead.
               </DialogDescription>
             </DialogHeader>
@@ -3048,7 +3138,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               <Button type="button" variant="outline" onClick={handleNameConflictEdit}>
                 Edit name
               </Button>
-              <Button type="button" onClick={handleNameConflictAutoRename} disabled={isAutoRenaming}>
+              <Button
+                type="button"
+                onClick={handleNameConflictAutoRename}
+                disabled={isAutoRenaming}
+              >
                 {isAutoRenaming ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
