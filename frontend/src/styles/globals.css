@@ -61,6 +61,10 @@
   --spacing: 0.25rem;
   --theme-transition-duration: 320ms;
   --theme-transition-ease: cubic-bezier(0.33, 1, 0.68, 1);
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+  --motion-slow: 220ms;
+  --motion-ease-standard: ease-in-out;
 }
 
 .dark {
@@ -212,8 +216,26 @@ pre {
 }
 
 .page-transition {
-  animation: page-fade-in 220ms ease-in-out;
+  animation: page-fade-in var(--motion-slow) var(--motion-ease-standard);
   will-change: opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .page-transition,
+  .auth-logo-float,
+  .auth-logo-shadow {
+    animation: none !important;
+  }
 }
 
 .auth-logo-float {

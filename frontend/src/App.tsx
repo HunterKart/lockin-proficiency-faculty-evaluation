@@ -178,7 +178,10 @@ export default function AppShell() {
     <div className="flex min-h-screen flex-col bg-background font-sans text-foreground">
       {!isAuthRoute && !isDashboardRoute ? <PublicHeader /> : null}
       <main className={`flex-1 ${isAuthRoute ? 'bg-muted/20' : ''}`}>
-        <div key={transitionKey} className="page-transition">
+        <div
+          key={isDashboardRoute ? undefined : transitionKey}
+          className={isDashboardRoute ? '' : 'page-transition'}
+        >
           {shouldGateDashboard ? (
             <div className="px-4 py-10 text-center text-sm text-muted-foreground">
               Checking your session…
