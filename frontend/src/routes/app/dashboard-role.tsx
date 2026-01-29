@@ -33,7 +33,7 @@ export default function DashboardRoleView({ initialSession }: DashboardRoleViewP
   const location = useRouterState({ select: (s) => s.location })
 
   return (
-    <section className="space-y-4 rounded-3xl border border-border bg-background p-6 shadow-sm">
+    <section className="space-y-4">
       {(() => {
         const search = searchToObject(location.search)
         if (typeof search.notice !== 'undefined' && String(search.notice) === 'invalid_view') {

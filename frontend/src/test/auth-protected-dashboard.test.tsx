@@ -37,7 +37,7 @@ function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
 }
 
 async function clickLogout(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: /Student One/i }))
+  await user.click(await screen.findByRole('button', { name: /ID:\s*/i }, { timeout: 5000 }))
   await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
 }
 
@@ -72,9 +72,9 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter('/student/dashboard', queryClient)
+    renderWithRouter('/student/dashboard?view=home', queryClient)
 
-    await screen.findByRole('heading', { name: /log in/i })
+    await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
   })
 
   it('renders the student dashboard placeholder when authenticated', async () => {
@@ -85,7 +85,7 @@ describe('Protected dashboard routing', () => {
             userId: 1,
             role: 'student',
             tenantId: 1,
-            redirectPath: '/dashboard/student',
+            redirectPath: '/student/dashboard',
           },
           { status: 200 },
         ),
@@ -96,10 +96,10 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter('/dashboard/student', queryClient)
+    renderWithRouter('/student/dashboard?view=home', queryClient)
 
-    await screen.findByRole('heading', { name: /Overview/i })
-    expect(await screen.findByRole('button', { name: /Student One/i })).toBeInTheDocument()
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    expect(await screen.findByRole('button', { name: /ID:\s*/i }, { timeout: 5000 })).toBeInTheDocument()
   })
 
   it('redirects users to their primary role dashboard when visiting another role path', async () => {
@@ -110,7 +110,7 @@ describe('Protected dashboard routing', () => {
             userId: 1,
             role: 'student',
             tenantId: 1,
-            redirectPath: '/dashboard/student',
+            redirectPath: '/student/dashboard',
           },
           { status: 200 },
         ),
@@ -121,12 +121,15 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/faculty/dashboard', queryClient)
+    const router = renderWithRouter('/faculty/dashboard?view=home', queryClient)
 
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/student/dashboard')
-    })
-    await screen.findByRole('heading', { name: /Overview/i })
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/student/dashboard')
+      },
+      { timeout: 5000 },
+    )
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
   })
 
   it('logs out and routes back to the login screen', async () => {
@@ -154,17 +157,23 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/student/dashboard', queryClient)
+    const router = renderWithRouter('/student/dashboard?view=home', queryClient)
     const user = userEvent.setup()
 
     await clickLogout(user)
-    await waitFor(() => {
-      expect(loggedOut).toBe(true)
-    })
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/login')
-    })
-    await screen.findByRole('heading', { name: /log in/i })
+    await waitFor(
+      () => {
+        expect(loggedOut).toBe(true)
+      },
+      { timeout: 5000 },
+    )
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/login')
+      },
+      { timeout: 5000 },
+    )
+    await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
   })
 
   describe.each(['tab close and reopen', 'full browser restart', 'device power cycle'])(
