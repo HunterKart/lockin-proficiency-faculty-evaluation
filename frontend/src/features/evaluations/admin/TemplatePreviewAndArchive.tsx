@@ -249,11 +249,15 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</dt>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Status
+            </dt>
             <dd className="mt-1 text-sm capitalize text-foreground">{template.status}</dd>
           </div>
           <div>
-            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Version</dt>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Version
+            </dt>
             <dd className="mt-1 text-sm text-foreground">v{template.version}</dd>
           </div>
         </dl>
@@ -345,9 +349,7 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
                 <div className="flex items-start justify-between gap-4">
                   <p className="text-sm text-foreground">
                     {question.prompt?.trim() || 'Open-ended question'}
-                    {question.is_required ? (
-                      <span className="text-destructive">*</span>
-                    ) : null}
+                    {question.is_required ? <span className="text-destructive">*</span> : null}
                   </p>
                   {!question.is_required ? (
                     <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">

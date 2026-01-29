@@ -1417,9 +1417,7 @@ describe('TemplateWizard unsaved changes guard', () => {
     expect(screen.getByRole('button', { name: /save as draft and exit/i })).toBeEnabled()
 
     const dialogWithName = await openUnsavedChangesDialog(user)
-    expect(
-      within(dialogWithName).getByRole('button', { name: /save as draft/i }),
-    ).toBeEnabled()
+    expect(within(dialogWithName).getByRole('button', { name: /save as draft/i })).toBeEnabled()
   })
 
   it('prompts before exiting and allows leaving without saving', async () => {
