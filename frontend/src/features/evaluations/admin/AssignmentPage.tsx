@@ -455,7 +455,7 @@ export default function AssignmentPage() {
               </div>
             </div>
           </div>
-          <div>
+          <div className="rounded-xl border border-border bg-card p-5">
             <div className="mb-4">
               <p className="text-sm uppercase tracking-wide text-muted-foreground">
                 New assignment
