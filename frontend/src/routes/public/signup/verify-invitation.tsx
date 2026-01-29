@@ -151,7 +151,7 @@ export default function VerifyInvitationRoute(): JSX.Element {
           </p>
           {statusMessage ? (
             <p
-              className="text-sm leading-relaxed text-destructive"
+              className="auth-error-in text-sm leading-relaxed text-destructive"
               role="status"
               aria-live="polite"
             >

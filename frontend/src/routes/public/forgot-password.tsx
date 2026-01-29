@@ -207,7 +207,7 @@ export default function ForgotPasswordRoute(): JSX.Element {
               onChange={handleEmailChange}
             />
             {errorMessage ? (
-              <p className="text-sm text-destructive" role="alert">
+              <p className="auth-error-in text-sm text-destructive" role="alert">
                 {errorMessage}
               </p>
             ) : null}

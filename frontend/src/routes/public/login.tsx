@@ -460,7 +460,7 @@ export default function LoginRoute(): JSX.Element {
             if (!alertText) return null
             return (
               <div
-                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                className="auth-error-in rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
                 role="status"
                 aria-live="polite"
               >
@@ -525,7 +525,11 @@ export default function LoginRoute(): JSX.Element {
               />
             </div>
             {pinError ? (
-              <p className="text-sm font-medium text-destructive" role="alert" aria-live="polite">
+              <p
+                className="auth-error-in text-sm font-medium text-destructive"
+                role="alert"
+                aria-live="polite"
+              >
                 {pinError}
               </p>
             ) : null}

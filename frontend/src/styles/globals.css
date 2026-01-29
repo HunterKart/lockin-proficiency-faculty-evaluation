@@ -65,6 +65,7 @@
   --motion-normal: 180ms;
   --motion-slow: 220ms;
   --motion-ease-standard: ease-in-out;
+  --motion-ease-out: ease-out;
 }
 
 .dark {
@@ -220,6 +221,11 @@ pre {
   will-change: opacity;
 }
 
+.dashboard-nav-transition {
+  animation: page-fade-in var(--motion-fast) var(--motion-ease-out);
+  will-change: opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -232,6 +238,7 @@ pre {
   }
 
   .page-transition,
+  .dashboard-nav-transition,
   .auth-logo-float,
   .auth-logo-shadow {
     animation: none !important;
@@ -331,13 +338,26 @@ pre {
 @keyframes page-fade-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
   }
+}
+
+@keyframes auth-error-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.auth-error-in {
+  animation: auth-error-in var(--motion-fast) var(--motion-ease-out);
+  will-change: opacity;
 }
 
 @layer base {

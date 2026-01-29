@@ -317,12 +317,12 @@ export default function ResetPasswordRoute(): JSX.Element {
             />
           </div>
           {confirmErrorMessage ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p className="auth-error-in text-sm text-destructive" role="alert">
               {confirmErrorMessage}
             </p>
           ) : null}
           {formErrorMessage ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p className="auth-error-in text-sm text-destructive" role="alert">
               {formErrorMessage}
             </p>
           ) : null}

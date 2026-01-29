@@ -31,17 +31,20 @@ export default function DashboardRoleView({ initialSession }: DashboardRoleViewP
     enabled: false,
   })
   const location = useRouterState({ select: (s) => s.location })
+  const search = searchToObject(location.search)
+  const viewKey = typeof search.view === 'string' && search.view.length > 0 ? search.view : 'home'
 
   return (
     <section className="space-y-4">
       {(() => {
-        const search = searchToObject(location.search)
         if (typeof search.notice !== 'undefined' && String(search.notice) === 'invalid_view') {
           return <UnauthorizedNotice />
         }
         return null
       })()}
-      <DashboardViewSwitch role={session.role} />
+      <div key={viewKey} className="dashboard-nav-transition">
+        <DashboardViewSwitch role={session.role} />
+      </div>
     </section>
   )
 }
