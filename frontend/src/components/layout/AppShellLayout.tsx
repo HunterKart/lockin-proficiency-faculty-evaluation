@@ -162,7 +162,9 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
               {logoutNotice}
             </p>
           ) : null}
-          <div className="p-3 sm:p-4">{children}</div>
+          <div className="p-3 sm:p-4">
+            <div className="mx-auto w-full max-w-7xl">{children}</div>
+          </div>
         </SidebarInset>
       </SidebarProvider>
     </NotificationsOverlayProvider>
