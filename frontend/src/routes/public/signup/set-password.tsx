@@ -3,13 +3,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import type { ShouldBlockFn } from '@tanstack/react-router'
 import axios from 'axios'
 
 import { createManualSignupAccount } from '@/api/manual-signup'
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { getManualSignupDraft, setManualSignupDraftStep3 } from '@/lib/manual-signup/draft'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
+import {
+  getManualSignupDraft,
+  resetManualSignupDraft,
+  setManualSignupDraftStep3,
+} from '@/lib/manual-signup/draft'
 import { publicPaths } from '@/routes/paths'
 
 export default function SetPasswordRoute(): JSX.Element {
@@ -22,6 +29,20 @@ export default function SetPasswordRoute(): JSX.Element {
   const [confirmPassword, setConfirmPassword] = useState(draft.step3?.confirmPassword ?? '')
   const [formError, setFormError] = useState<string | null>(null)
   const draftMissing = !step1 || !step2
+
+  const hasUnsavedProgress =
+    !draftMissing && (password.trim().length > 0 || confirmPassword.trim().length > 0)
+
+  const shouldBlockNavigation = useCallback<ShouldBlockFn>(
+    ({ next }) => !next.pathname.startsWith('/signup/university'),
+    [],
+  )
+
+  const navigationGuard = useNavigationGuard({
+    isDirty: hasUnsavedProgress,
+    enableBlocker: true,
+    shouldBlockFn: shouldBlockNavigation,
+  })
 
   useEffect(() => {
     if (!step1 || !step2) return
@@ -126,11 +147,13 @@ export default function SetPasswordRoute(): JSX.Element {
             autoComplete="new-password"
             disabled={draftMissing}
           />
-          {mismatch ? <p className="text-sm text-destructive">Passwords do not match.</p> : null}
+          {mismatch ? (
+            <p className="auth-error-in text-sm text-destructive">Passwords do not match.</p>
+          ) : null}
         </div>
 
         {formError ? (
-          <p className="text-sm text-destructive" role="status" aria-live="polite">
+          <p className="auth-error-in text-sm text-destructive" role="status" aria-live="polite">
             {formError}
           </p>
         ) : null}
@@ -144,6 +167,21 @@ export default function SetPasswordRoute(): JSX.Element {
           {createAccountMutation.isPending ? 'Creating...' : 'Create Account'}
         </Button>
       </form>
+      <UnsavedChangesDialog
+        open={navigationGuard.isBlocked}
+        onOpenChange={(open) => {
+          if (!open) {
+            navigationGuard.reset?.()
+          }
+        }}
+        onContinue={() => navigationGuard.reset?.()}
+        onLeave={() => {
+          resetManualSignupDraft()
+          navigationGuard.proceed?.()
+        }}
+        continueLabel="Continue Editing"
+        leaveLabel="Leave and discard inputs"
+      />
     </UniversitySignupShell>
   )
 }

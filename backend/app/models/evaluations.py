@@ -93,6 +93,11 @@ class EvaluationTemplate(Base):
             'code',
             name='uq_evaluation_templates_university_code',
         ),
+        UniqueConstraint(
+            'university_id',
+            'name',
+            name='uq_evaluation_templates_university_name',
+        ),
     )
 
     id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)

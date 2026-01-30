@@ -99,6 +99,12 @@ export type TemplateImportPreviewResponse = {
   data: TemplateImportPreview
 }
 
+export type TemplateImportProgressEvent = {
+  step: string
+  percent: number
+  message?: string | null
+}
+
 export type TemplateImportMetadata = {
   suggested_name?: string | null
   detected_intended_evaluator?: IntendedEvaluator | null
@@ -110,8 +116,26 @@ export type TemplateImportMetadataResponse = {
   data: TemplateImportMetadata
 }
 
+export type TemplateNameCheckResponse = {
+  available: boolean
+}
+
 export type TemplateImportConfirmPayload = TemplateUpsertPayload & {
   source?: 'import'
+}
+
+export class TemplateImportAnalyzeError extends Error {
+  status?: number
+  code?: string
+  requestId?: string
+
+  constructor(message: string, options?: { status?: number; code?: string; requestId?: string }) {
+    super(message)
+    this.name = 'TemplateImportAnalyzeError'
+    this.status = options?.status
+    this.code = options?.code
+    this.requestId = options?.requestId
+  }
 }
 
 export type TemplateExportFormat = 'csv' | 'xlsx' | 'docx' | 'pdf'
@@ -152,6 +176,21 @@ export async function listTemplates(params: TemplateListParams): Promise<Templat
   const response = await apiClient.get<TemplateListResponse>('/api/v1/evaluations/templates', {
     params: query,
   })
+  return response.data
+}
+
+export async function checkTemplateName(params: {
+  name: string
+  excludeId?: number | null
+}): Promise<TemplateNameCheckResponse> {
+  const query: Record<string, string> = { name: params.name }
+  if (typeof params.excludeId === 'number') {
+    query.exclude_id = String(params.excludeId)
+  }
+  const response = await apiClient.get<TemplateNameCheckResponse>(
+    '/api/v1/evaluations/templates/name-check',
+    { params: query },
+  )
   return response.data
 }
 
@@ -197,6 +236,8 @@ export async function importTemplatePreview(params: {
   likert_scale: LikertScale
   column_mapping?: Record<string, string>
   template_name?: string | null
+  onProgress?: (event: TemplateImportProgressEvent) => void
+  signal?: AbortSignal
 }): Promise<TemplateImportPreviewResponse> {
   const formData = new FormData()
   formData.append('file', params.file)
@@ -216,6 +257,167 @@ export async function importTemplatePreview(params: {
     },
   )
   return response.data
+}
+
+type ImportAnalyzeEvent =
+  | { type: 'progress'; step: string; percent: number; message?: string | null }
+  | { type: 'result'; data: TemplateImportPreview }
+  | {
+      type: 'error'
+      error: { code?: string | null; message?: string | null; requestId?: string | null }
+    }
+
+function resolveApiBase(): string {
+  const fromClient = apiClient.defaults.baseURL
+  if (fromClient && fromClient.trim().length > 0) {
+    return fromClient.replace(/\/$/, '')
+  }
+  return 'http://localhost:8000'
+}
+
+function buildImportFormData(params: {
+  file: File
+  intended_evaluator: IntendedEvaluator
+  likert_scale: LikertScale
+  column_mapping?: Record<string, string>
+  template_name?: string | null
+}): FormData {
+  const formData = new FormData()
+  formData.append('file', params.file)
+  formData.append('intended_evaluator', params.intended_evaluator)
+  formData.append('likert_scale', params.likert_scale)
+  if (params.column_mapping) {
+    formData.append('column_mapping', JSON.stringify(params.column_mapping))
+  }
+  if (params.template_name) {
+    formData.append('template_name', params.template_name)
+  }
+  return formData
+}
+
+function parseApiErrorMessage(payload: unknown): { message?: string; code?: string } {
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    'error' in payload &&
+    payload.error &&
+    typeof payload.error === 'object'
+  ) {
+    const errorValue = payload.error as { message?: string; code?: string }
+    return { message: errorValue.message, code: errorValue.code }
+  }
+  return {}
+}
+
+export async function importTemplateAnalyze(params: {
+  file: File
+  intended_evaluator: IntendedEvaluator
+  likert_scale: LikertScale
+  column_mapping?: Record<string, string>
+  template_name?: string | null
+  onProgress?: (event: TemplateImportProgressEvent) => void
+  signal?: AbortSignal
+}): Promise<TemplateImportPreviewResponse> {
+  const formData = buildImportFormData(params)
+  const response = await fetch(`${resolveApiBase()}/api/v1/evaluations/templates/import/analyze`, {
+    method: 'POST',
+    body: formData,
+    credentials: 'include',
+    signal: params.signal,
+  })
+  const requestId =
+    response.headers.get('x-request-id') ?? response.headers.get('X-Request-Id') ?? undefined
+  if (!response.ok) {
+    let payload: unknown
+    try {
+      payload = await response.clone().json()
+    } catch {
+      payload = null
+    }
+    const errorInfo = parseApiErrorMessage(payload)
+    throw new TemplateImportAnalyzeError(
+      errorInfo.message ?? 'Unable to analyze the uploaded file.',
+      {
+        status: response.status,
+        code: errorInfo.code,
+        requestId,
+      },
+    )
+  }
+
+  const handleProgress = params.onProgress
+  let previewData: TemplateImportPreview | null = null
+
+  const processEvent = (event: ImportAnalyzeEvent) => {
+    if (event.type === 'progress') {
+      if (handleProgress) {
+        handleProgress({
+          step: event.step,
+          percent: Math.max(0, Math.min(100, Math.round(event.percent))),
+          message: event.message ?? null,
+        })
+      }
+      return
+    }
+    if (event.type === 'result') {
+      previewData = event.data
+      return
+    }
+    if (event.type === 'error') {
+      throw new TemplateImportAnalyzeError(
+        event.error.message ?? 'Unable to analyze the uploaded file.',
+        {
+          status: response.status,
+          code: event.error.code ?? undefined,
+          requestId: event.error.requestId ?? requestId,
+        },
+      )
+    }
+  }
+
+  if (!response.body) {
+    const text = await response.text()
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .forEach((line) => {
+        processEvent(JSON.parse(line) as ImportAnalyzeEvent)
+      })
+  } else {
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    try {
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed) continue
+          processEvent(JSON.parse(trimmed) as ImportAnalyzeEvent)
+        }
+      }
+      const tail = buffer.trim()
+      if (tail) {
+        processEvent(JSON.parse(tail) as ImportAnalyzeEvent)
+      }
+    } finally {
+      reader.releaseLock()
+    }
+  }
+
+  if (!previewData) {
+    throw new TemplateImportAnalyzeError('Import analysis did not return a preview.', {
+      status: response.status,
+      requestId,
+    })
+  }
+
+  return { data: previewData }
 }
 
 export async function importTemplateMetadata(params: {
@@ -262,13 +464,6 @@ export async function downloadTemplateExample(
   const fallback = `evaluation-template-example.${fmt}`
   const filename = resolveFilename(response.headers['content-disposition'], fallback)
   return { blob: response.data, filename }
-}
-
-export async function fetchTemplateExamplePreview(): Promise<TemplateImportPreview> {
-  const response = await apiClient.get<TemplateImportPreviewResponse>(
-    '/api/v1/evaluations/templates/import/example/preview',
-  )
-  return response.data.data
 }
 
 export async function exportTemplatesBatch(params: {

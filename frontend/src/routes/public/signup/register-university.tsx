@@ -63,9 +63,11 @@ import {
 } from '@/lib/strings/acronym'
 import { normalizeWebsiteInput } from '@/lib/urls'
 import { useDebouncedValue } from '@/hooks/use-debounce'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { cn } from '@/lib/utils'
 import { optionalTextField, requiredTextField } from '@/lib/validation'
 import { toast } from 'sonner'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 
 const PhoneInputField = lazy(async () => {
   const module = await import('@/components/ui/phone-input')
@@ -955,6 +957,17 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const cachedStatus = queryClient.getQueryData<{ allowed?: boolean }>(STATUS_QUERY_KEY)
   const cachedBlockedDuringError = statusError && cachedStatus?.allowed === false
   const hasSubmissionResult = Boolean(result)
+  const hasUnsavedChanges =
+    !hasSubmissionResult &&
+    !blockingStatus &&
+    !cachedBlockedDuringError &&
+    (form.formState.isDirty || attachments.length > 0)
+
+  const navigationGuard = useNavigationGuard({
+    isDirty: hasUnsavedChanges,
+    enableBeforeUnload: true,
+    enableBlocker: true,
+  })
   const countdownSeconds = Math.ceil(countdownMs / 1000)
   const progressValue = ((POST_SUBMIT_REDIRECT_MS - countdownMs) / POST_SUBMIT_REDIRECT_MS) * 100
 
@@ -1116,7 +1129,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                 <div
                   role="alert"
                   aria-live="assertive"
-                  className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                  className="auth-error-in rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                 >
                   {formError}
                 </div>
@@ -1536,7 +1549,11 @@ export default function RegisterUniversityRoute(): JSX.Element {
                       onFiles={addFiles}
                     />
                     {attachmentError ? (
-                      <p className="text-sm text-destructive" role="alert" aria-live="assertive">
+                      <p
+                        className="auth-error-in text-sm text-destructive"
+                        role="alert"
+                        aria-live="assertive"
+                      >
                         {attachmentError}
                       </p>
                     ) : (
@@ -1968,6 +1985,18 @@ export default function RegisterUniversityRoute(): JSX.Element {
         </div>
       </div>
 
+      <UnsavedChangesDialog
+        open={navigationGuard.isBlocked}
+        onOpenChange={(open) => {
+          if (!open) {
+            navigationGuard.reset?.()
+          }
+        }}
+        onContinue={() => navigationGuard.reset?.()}
+        onLeave={() => navigationGuard.proceed?.()}
+        continueLabel="Continue Editing"
+        leaveLabel="Leave and discard inputs"
+      />
       <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />
       <Dialog open={Boolean(result)} modal>
         <DialogContent showCloseButton={false} className="sm:max-w-lg">

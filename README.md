@@ -26,7 +26,7 @@ Inspired by the flexibility of tools like Google Forms, this feature provides Un
     -   **Step 2: Build the Form:**
         -   **Criteria & Weighting:** Structure the evaluation by defining high-level criteria and assigning each a decimal weight. A non-blocking validator provides real-time feedback to help ensure the total weight sums to 100%; this basically refers to when an admin tries to click proceed but the weight doesn't properly equate to a 100, it will warn them and have them correct it, no sort of auto-adjusting mechanism will be in place as that was proven to be annoying and difficult by the stakeholders.
         -   **Quantitative Questions:** Add Likert-scale questions under each criterion. These are required by default, but their status can be toggled.
-        -   **Qualitative Questions:** Include up to three optional, open-ended questions for general feedback, which are always placed at the end of the form.
+        -   **Qualitative Questions:** Include up to five optional, open-ended questions for general feedback, which are always placed at the end of the form.
     -   **Step 3: Preview:** Review the complete form exactly as an evaluator will see it, allowing for final checks before saving.
     -   **Step 4: Save & Confirm:** Upon saving, a confirmation modal appears. Confirming creates the template. The editing process follows the same workflow with pre-filled data.
 

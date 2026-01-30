@@ -9,32 +9,41 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Info } from 'lucide-react'
 
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  FileText,
+  HelpCircle,
+  Info,
+  Loader2,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react'
+
+import { TemplateImportAnalyzeError, checkTemplateName } from '@/api/evaluations/templates'
 import type {
   IntendedEvaluator,
   LikertScale,
-  TemplateCriterionInput,
   TemplateDetail,
   TemplateExampleDownloadResult,
   TemplateExportFormat,
   TemplateImportMetadataResponse,
-  TemplateImportPreview,
+  TemplateImportProgressEvent,
   TemplateImportPreviewResponse,
-  TemplateQuestionInput,
   TemplateUpsertPayload,
 } from '@/api/evaluations/templates'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import { Dropzone } from '@/components/form/Dropzone'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Progress } from '@/components/ui/progress'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -45,36 +54,56 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { EvaluationLikertQuestion, EvaluationOpenQuestion } from '@/features/evaluations/components'
+import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { logger } from '@/lib/logger'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { questionPromptClass } from '@/features/evaluations/components/question-prompt'
+import {
+  templateLikertOptionsClass,
+  templateLikertRowClass,
+  templateLikertRowSpacerClass,
+} from '@/features/evaluations/components/template-preview-layout'
 
 const MIN_CRITERIA = 1
 const MAX_CRITERIA = 10
 const WEIGHT_TOLERANCE = 0.01
+const MIN_CRITERION_WEIGHT_WARNING = 5
 const MIN_LIKERT_QUESTIONS = 3
-const MAX_LIKERT_QUESTIONS = 20
-const MAX_OPEN_ENDED = 3
-const EXAMPLE_LIKERT_SCALE: LikertScale = '5_point'
+const MAX_LIKERT_QUESTIONS = 25
+const MAX_OPEN_ENDED = 5
 const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
-const OPEN_ENDED_WARNING_PATTERN = /(open[- ]ended|comments?|remarks?|suggestions?)/i
-const EXAMPLE_FORMATS: Array<{ value: TemplateExportFormat; label: string }> = [
-  { value: 'xlsx', label: 'Download XLSX sample' },
-  { value: 'csv', label: 'Download CSV sample' },
-  { value: 'docx', label: 'Download DOCX sample' },
-  { value: 'pdf', label: 'Download PDF sample' },
-]
+const WARNING_SEVERITY_ORDER: Record<WarningSeverity, number> = {
+  high: 0,
+  medium: 1,
+  info: 2,
+}
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes)) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+const TEMPLATE_NAME_SUFFIX_PATTERN = /\s*\((\d+)\)\s*$/
+
+function buildAutoRenameBase(name: string): { baseName: string; nextIndex: number } {
+  const trimmed = name.trim()
+  const match = trimmed.match(TEMPLATE_NAME_SUFFIX_PATTERN)
+  if (!match) {
+    return { baseName: trimmed, nextIndex: 2 }
+  }
+  const baseName = trimmed.replace(TEMPLATE_NAME_SUFFIX_PATTERN, '').trim()
+  const nextIndex = Number(match[1] ?? 1) + 1
+  return { baseName, nextIndex: Number.isFinite(nextIndex) ? nextIndex : 2 }
+}
+
+function buildAutoRenameCandidate(baseName: string, index: number): string {
+  return `${baseName} (${index})`
+}
 
 type DraftCriterion = {
   key: string
@@ -112,8 +141,10 @@ type TemplateImportPreviewParams = {
   file: File
   intended_evaluator: IntendedEvaluator
   likert_scale: LikertScale
-  column_mapping?: Record<string, string>
+  column_mapping: Record<string, string>
   template_name?: string | null
+  onProgress?: (event: TemplateImportProgressEvent) => void
+  signal?: AbortSignal
 }
 
 type WarningSeverity = 'info' | 'medium' | 'high'
@@ -121,6 +152,24 @@ type WarningSeverity = 'info' | 'medium' | 'high'
 type ImportWarningEntry = {
   message: string
   severity: WarningSeverity
+}
+
+type ImportWarningSummary = {
+  key: string
+  severity: WarningSeverity
+  title: string
+  summary: string
+  action?: string
+  count: number
+}
+
+type ImportWarningRule = {
+  key: string
+  severity: WarningSeverity
+  title: string
+  summary: string
+  action?: string
+  patterns: RegExp[]
 }
 
 type WarningListProps = {
@@ -138,16 +187,13 @@ type ImportErrorState = {
   showModal: boolean
 }
 
-const CANONICAL_MAPPING_FIELDS: { key: string; label: string }[] = [
-  { key: 'criterion_label', label: 'Criterion label' },
-  { key: 'weight_pct', label: 'Weight %' },
-  { key: 'question_text', label: 'Question prompt' },
-  { key: 'type', label: 'Question type' },
-  { key: 'is_required', label: 'Required flag' },
-  { key: 'placeholder', label: 'Placeholder' },
-]
-
 type WizardIntent = 'activate' | 'save_draft'
+
+type NameConflictState = {
+  intent: WizardIntent
+  baseName: string
+  nextIndex: number
+}
 
 type ApiErrorResponse = {
   error?: {
@@ -226,12 +272,133 @@ const WARNING_SEVERITY_RULES: Array<{ severity: WarningSeverity; pattern: RegExp
   { severity: 'high', pattern: /no readable text was found/i },
   { severity: 'high', pattern: /no headings or questions were detected/i },
   { severity: 'high', pattern: /no section titles were found/i },
+  { severity: 'high', pattern: /no csv header row was detected/i },
+  { severity: 'high', pattern: /no data rows were found/i },
   { severity: 'high', pattern: /weights? from the source sum to more than 100%/i },
-  { severity: 'high', pattern: /grouped under "general"/i },
   { severity: 'medium', pattern: /export_format_version/i },
   { severity: 'medium', pattern: /best-effort heuristics/i },
+  { severity: 'medium', pattern: /grouped under "general"/i },
   { severity: 'medium', pattern: /general criterion/i },
-  { severity: 'medium', pattern: /auto-created to group orphaned questions/i },
+  { severity: 'medium', pattern: /orphaned questions/i },
+  { severity: 'medium', pattern: /weights were missing/i },
+  { severity: 'medium', pattern: /weights? totaled/i },
+  { severity: 'medium', pattern: /normalized to 100%/i },
+  { severity: 'medium', pattern: /split 100% evenly/i },
+  { severity: 'medium', pattern: /assigned weight/i },
+]
+
+const IMPORT_WARNING_RULES: ImportWarningRule[] = [
+  {
+    key: 'format_mismatch',
+    severity: 'high',
+    title: 'Export format mismatch',
+    summary: 'This file does not match the latest Proficiency export layout.',
+    action: 'Re-export from Proficiency or review each section.',
+    patterns: [/does not match the current system-generated export format/i],
+  },
+  {
+    key: 'missing_export_marker',
+    severity: 'medium',
+    title: 'Source not confirmed',
+    summary: 'We could not confirm this file came from Proficiency.',
+    action: 'Review the structure before saving.',
+    patterns: [/export_format_version/i, /best-effort heuristics/i],
+  },
+  {
+    key: 'no_text',
+    severity: 'high',
+    title: 'No readable text detected',
+    summary: 'We could not read any text from this file.',
+    action: 'Try another file or re-export.',
+    patterns: [/no readable text was found/i],
+  },
+  {
+    key: 'no_headings',
+    severity: 'high',
+    title: 'Missing section headings',
+    summary: 'Headings were missing, so questions were grouped together.',
+    action: 'Add headings or review the “General” section.',
+    patterns: [/no headings or questions were detected/i, /no section titles were found/i],
+  },
+  {
+    key: 'general_grouping',
+    severity: 'medium',
+    title: 'Questions grouped under “General”',
+    summary: 'Some questions did not map to a section.',
+    action: 'Move them to the correct criterion.',
+    patterns: [/grouped under "general"/i, /general criterion/i, /orphaned questions/i],
+  },
+  {
+    key: 'weights_over',
+    severity: 'high',
+    title: 'Weights exceed 100%',
+    summary: 'Imported weights add up to more than 100%.',
+    action: 'Adjust weights to total 100%.',
+    patterns: [/weights? from the source sum to more than 100%/i],
+  },
+  {
+    key: 'weights_adjusted',
+    severity: 'medium',
+    title: 'Weights adjusted',
+    summary: 'We normalized or split weights to reach 100%.',
+    action: 'Review the criterion weights.',
+    patterns: [
+      /weights were missing/i,
+      /weights? totaled/i,
+      /normalized to 100%/i,
+      /split 100% evenly/i,
+      /assigned weight/i,
+      /remaining budget/i,
+    ],
+  },
+  {
+    key: 'missing_headers',
+    severity: 'high',
+    title: 'Column headers missing',
+    summary: 'We could not detect column titles in the file.',
+    action: 'Add headers (Criterion, Weight, Question, Type).',
+    patterns: [/no csv header row was detected/i],
+  },
+  {
+    key: 'missing_rows',
+    severity: 'high',
+    title: 'No question rows found',
+    summary: 'The file has headers but no questions.',
+    action: 'Add question rows and try again.',
+    patterns: [/no data rows were found/i],
+  },
+  {
+    key: 'question_types',
+    severity: 'info',
+    title: 'Question types inferred',
+    summary: 'Some question types were inferred.',
+    action: 'Review rating and open-ended questions.',
+    patterns: [/question_type/i, /unknown question type/i, /auto-healed/i],
+  },
+  {
+    key: 'skipped_rows',
+    severity: 'info',
+    title: 'Blank rows skipped',
+    summary: 'Rows without question text were skipped.',
+    action: 'Fill in missing prompts.',
+    patterns: [/skipped one or more rows without a question prompt/i],
+  },
+  {
+    key: 'metadata',
+    severity: 'info',
+    title: 'Metadata needs confirmation',
+    summary: 'Some metadata could not be read.',
+    action: 'Confirm the template details.',
+    patterns: [/unable to interpret intended evaluator/i, /unable to interpret likert scale/i],
+  },
+  {
+    key: 'open_ended',
+    severity: 'info',
+    title: 'Open-ended prompts to review',
+    summary: 'Some open-ended prompts may need edits.',
+    action: 'Review the Open-ended Questions step.',
+    patterns: [/(open[- ]ended|comments?|remarks?|suggestions?)/i],
+  },
 ]
 
 function classifyWarningSeverity(message: string): WarningSeverity {
@@ -243,15 +410,73 @@ function classifyWarningSeverity(message: string): WarningSeverity {
   return 'info'
 }
 
-function mapWarningEntries(messages: string[] | undefined): ImportWarningEntry[] {
-  if (!messages || messages.length === 0) {
+function mapWarningEntries(
+  messages: string[] | undefined,
+  structuralWarnings?: string[] | undefined,
+): ImportWarningEntry[] {
+  const combined = [...(messages ?? []), ...(structuralWarnings ?? [])]
+  if (combined.length === 0) {
     return []
   }
-  const entries = messages.map((message) => ({
+  const unique = Array.from(new Set(combined))
+  const entries = unique.map((message) => ({
     message,
     severity: classifyWarningSeverity(message),
   }))
   return sortWarningEntries(entries)
+}
+
+function summarizeImportWarnings(entries: ImportWarningEntry[]): ImportWarningSummary[] {
+  if (entries.length === 0) {
+    return []
+  }
+  const grouped = new Map<string, ImportWarningSummary>()
+  entries.forEach((entry) => {
+    const rule = IMPORT_WARNING_RULES.find((item) =>
+      item.patterns.some((pattern) => pattern.test(entry.message)),
+    )
+    const key = rule?.key ?? 'other'
+    const severity = rule?.severity ?? entry.severity
+    const existing = grouped.get(key)
+    if (!existing) {
+      grouped.set(key, {
+        key,
+        severity,
+        title: rule?.title ?? 'Additional notes',
+        summary: rule?.summary ?? 'Review the details below.',
+        action: rule?.action,
+        count: 1,
+      })
+      return
+    }
+    existing.count += 1
+    if (WARNING_SEVERITY_ORDER[severity] < WARNING_SEVERITY_ORDER[existing.severity]) {
+      existing.severity = severity
+    }
+  })
+  return Array.from(grouped.values()).sort(
+    (a, b) => WARNING_SEVERITY_ORDER[a.severity] - WARNING_SEVERITY_ORDER[b.severity],
+  )
+}
+
+function countWarningSummaries(summary: ImportWarningSummary[]) {
+  return summary.reduce(
+    (acc, item) => {
+      acc[item.severity] += 1
+      return acc
+    },
+    { high: 0, medium: 0, info: 0 },
+  )
+}
+
+function resolveWarningTone(summary: ImportWarningSummary[]): WarningSeverity {
+  if (summary.some((item) => item.severity === 'high')) {
+    return 'high'
+  }
+  if (summary.some((item) => item.severity === 'medium')) {
+    return 'medium'
+  }
+  return 'info'
 }
 
 function warningSeverityLabel(severity: WarningSeverity): string {
@@ -266,12 +491,48 @@ function warningSeverityLabel(severity: WarningSeverity): string {
 
 function warningSeverityClass(severity: WarningSeverity): string {
   if (severity === 'high') {
-    return 'text-destructive'
+    return 'text-destructive dark:text-red-200'
   }
   if (severity === 'medium') {
-    return 'text-amber-900'
+    return 'text-amber-900 dark:text-amber-200'
   }
   return 'text-muted-foreground'
+}
+
+function warningPanelTone(severity: WarningSeverity) {
+  if (severity === 'high') {
+    return {
+      container:
+        'border-destructive/40 bg-destructive/10 dark:border-destructive/50 dark:bg-destructive/15',
+      icon: 'text-destructive',
+      iconBg: 'bg-destructive/10 dark:bg-destructive/20',
+      badge: 'border-destructive/40 text-destructive dark:border-destructive/60 dark:text-red-200',
+    }
+  }
+  if (severity === 'medium') {
+    return {
+      container: 'border-amber-200/70 bg-amber-50/80 dark:border-amber-500/30 dark:bg-amber-500/10',
+      icon: 'text-amber-700 dark:text-amber-200',
+      iconBg: 'bg-amber-100/80 dark:bg-amber-500/20',
+      badge: 'border-amber-300/70 text-amber-900 dark:border-amber-400/40 dark:text-amber-200',
+    }
+  }
+  return {
+    container: 'border-border/70 bg-muted/30',
+    icon: 'text-muted-foreground',
+    iconBg: 'bg-muted',
+    badge: 'border-border/70 text-muted-foreground',
+  }
+}
+
+function warningBadgeLabel(severity: WarningSeverity, count: number): string {
+  if (severity === 'high') {
+    return `${count} critical`
+  }
+  if (severity === 'medium') {
+    return `${count} needs review`
+  }
+  return `${count} note${count === 1 ? '' : 's'}`
 }
 
 function ImportWarningList({
@@ -308,6 +569,163 @@ function ImportWarningList({
         </li>
       ))}
     </ul>
+  )
+}
+
+type ImportWarningPanelProps = {
+  summary: ImportWarningSummary[]
+  warnings: ImportWarningEntry[]
+  heading: string
+  description: string
+  listId?: string
+  ariaLive?: 'off' | 'polite' | 'assertive'
+  showAcknowledgement?: boolean
+  acknowledgeWarnings?: boolean
+  onAcknowledgeChange?: (checked: boolean) => void
+}
+
+function ImportWarningPanel({
+  summary,
+  warnings,
+  heading,
+  description,
+  listId,
+  ariaLive,
+  showAcknowledgement = false,
+  acknowledgeWarnings = false,
+  onAcknowledgeChange,
+}: ImportWarningPanelProps) {
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  if (summary.length === 0) {
+    return null
+  }
+  const tone = warningPanelTone(resolveWarningTone(summary))
+  const counts = countWarningSummaries(summary)
+  return (
+    <div
+      role="group"
+      aria-labelledby={listId ? `${listId}-heading` : undefined}
+      className={cn('space-y-4 rounded-xl border p-4', tone.container)}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div
+            className={cn(
+              'mt-0.5 flex h-9 w-9 items-center justify-center rounded-full',
+              tone.iconBg,
+            )}
+          >
+            <AlertTriangle className={cn('h-4 w-4', tone.icon)} aria-hidden />
+          </div>
+          <div>
+            <p
+              id={listId ? `${listId}-heading` : undefined}
+              className="text-sm font-semibold text-foreground"
+            >
+              {heading}
+            </p>
+            <p className="text-xs text-muted-foreground">{description}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {counts.high > 0 ? (
+            <span
+              className={cn(
+                'rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide',
+                warningPanelTone('high').badge,
+              )}
+            >
+              {warningBadgeLabel('high', counts.high)}
+            </span>
+          ) : null}
+          {counts.medium > 0 ? (
+            <span
+              className={cn(
+                'rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide',
+                warningPanelTone('medium').badge,
+              )}
+            >
+              {warningBadgeLabel('medium', counts.medium)}
+            </span>
+          ) : null}
+          {counts.info > 0 ? (
+            <span
+              className={cn(
+                'rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide',
+                warningPanelTone('info').badge,
+              )}
+            >
+              {warningBadgeLabel('info', counts.info)}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <ul className="space-y-3">
+        {summary.map((item) => (
+          <li key={item.key} className="flex items-start gap-3">
+            <span
+              className={cn(
+                'mt-0.5 w-16 shrink-0 text-left text-[11px] font-semibold uppercase tracking-wide',
+                warningSeverityClass(item.severity),
+              )}
+            >
+              {warningSeverityLabel(item.severity)}
+            </span>
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">
+                {item.title}
+                {item.count > 1 ? ` (${item.count})` : ''}
+              </p>
+              <p className="text-xs text-muted-foreground">{item.summary}</p>
+              {item.action ? <p className="text-xs text-muted-foreground">{item.action}</p> : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <CollapsibleTrigger
+          type="button"
+          className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition hover:text-foreground"
+        >
+          {detailsOpen ? 'Hide details' : 'Show details'}
+          <ChevronDown
+            className={cn('h-3.5 w-3.5 transition-transform', detailsOpen ? 'rotate-180' : '')}
+            aria-hidden
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pt-3">
+          <div className="rounded-lg border border-border/60 bg-background/60 p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Detailed notes
+            </p>
+            <ImportWarningList
+              warnings={warnings}
+              itemKeyPrefix={`${listId ?? 'warning'}-detail`}
+              listId={listId}
+              ariaLive={ariaLive}
+              className="mt-3 space-y-2"
+              messageClassName="text-xs text-muted-foreground"
+            />
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+
+      {showAcknowledgement ? (
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="acknowledge-warnings"
+            checked={acknowledgeWarnings}
+            onChange={(event) => onAcknowledgeChange?.(event.target.checked)}
+            aria-describedby={listId}
+          />
+          <Label htmlFor="acknowledge-warnings" className="text-xs font-medium text-foreground">
+            I have reviewed these items and accept the imported structure.
+          </Label>
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -368,13 +786,12 @@ export type TemplateWizardProps = {
     payload: TemplateUpsertPayload,
   ) => Promise<TemplateDetail | void> | TemplateDetail | void
   onImportPreview?: (params: TemplateImportPreviewParams) => Promise<TemplateImportPreviewResponse>
+  onImportAnalyze?: (params: TemplateImportPreviewParams) => Promise<TemplateImportPreviewResponse>
   onImportMetadata?: (params: { file: File }) => Promise<TemplateImportMetadataResponse>
   onDownloadExample?: (
     format?: TemplateExportFormat,
   ) => Promise<TemplateExampleDownloadResult | void | undefined>
-  onFetchExamplePreview?: () => Promise<TemplateImportPreview | void | undefined>
   isDownloadingExample?: boolean
-  isFetchingExamplePreview?: boolean
   onCancel: () => void
 }
 
@@ -417,11 +834,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       isImporting = false,
       onSubmit,
       onImportPreview,
+      onImportAnalyze,
       onImportMetadata,
       onDownloadExample,
-      onFetchExamplePreview,
       isDownloadingExample = false,
-      isFetchingExamplePreview = false,
       onCancel,
     },
     forwardedRef,
@@ -430,11 +846,19 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const steps = useMemo(
       () =>
         isImportMode
-          ? ['Upload', 'Criteria', 'Questions', 'Review']
-          : ['Details', 'Criteria', 'Questions', 'Review'],
+          ? ['Upload', 'Criteria', 'Likert Questions', 'Open-Ended Questions', 'Review']
+          : ['Details', 'Criteria', 'Likert Questions', 'Open-Ended Questions', 'Review'],
       [isImportMode],
     )
     const [stepIndex, setStepIndex] = useState(0)
+
+    const [step1Status, setStep1Status] = useState<
+      'idle' | 'fileSelected' | 'analyzing' | 'analyzed' | 'error'
+    >('idle')
+    const [analysisProgress, setAnalysisProgress] = useState(0)
+    const [analysisStepLabel, setAnalysisStepLabel] = useState<string | null>(null)
+    const analysisAbortRef = useRef<AbortController | null>(null)
+    const metadataRequestIdRef = useRef(0)
     const [name, setName] = useState('')
     const [intendedEvaluator, setIntendedEvaluator] = useState<
       'student' | 'department_head' | 'shared'
@@ -446,16 +870,18 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
     const [importFile, setImportFile] = useState<File | null>(null)
     const [importFileExtension, setImportFileExtension] = useState<string | null>(null)
-    const [columnMapping, setColumnMapping] = useState<Record<string, string>>({})
     const [importWarnings, setImportWarnings] = useState<ImportWarningEntry[]>([])
-    const [structuralWarnings, setStructuralWarnings] = useState<string[]>([])
-    const [warningDialogOpen, setWarningDialogOpen] = useState(false)
-    const [hasPendingWarningGate, setHasPendingWarningGate] = useState(false)
     const [hasGeneratedPreview, setHasGeneratedPreview] = useState(false)
     const [acknowledgeWarnings, setAcknowledgeWarnings] = useState(false)
     const [importError, setImportError] = useState<ImportErrorState | null>(null)
     const [isPreviewing, setIsPreviewing] = useState(false)
     const [formError, setFormError] = useState<string | null>(null)
+    const [nameError, setNameError] = useState<string | null>(null)
+    const [nameCheckStatus, setNameCheckStatus] = useState<
+      'idle' | 'checking' | 'available' | 'conflict' | 'error'
+    >('idle')
+    const [nameConflict, setNameConflict] = useState<NameConflictState | null>(null)
+    const [isAutoRenaming, setIsAutoRenaming] = useState(false)
     const [criterionRemovalTarget, setCriterionRemovalTarget] =
       useState<CriterionRemovalTarget | null>(null)
     const [serverCriteriaErrors, setServerCriteriaErrors] = useState<string[]>([])
@@ -464,36 +890,64 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
     const [unsavedPromptOpen, setUnsavedPromptOpen] = useState(false)
     const [isSavingDraftToExit, setIsSavingDraftToExit] = useState(false)
+    const allowNavigationRef = useRef(false)
     const baselineSnapshotRef = useRef<string>('')
-    const [metadataStatus, setMetadataStatus] = useState<'idle' | 'loading' | 'success' | 'error'>(
-      'idle',
-    )
-    const [metadataMessage, setMetadataMessage] = useState<string | null>(null)
-    const [examplePreview, setExamplePreview] = useState<TemplateImportPreview | null>(null)
-    const [exampleDialogOpen, setExampleDialogOpen] = useState(false)
-    const [examplePreviewError, setExamplePreviewError] = useState<string | null>(null)
-    const [examplePreviewFormat, setExamplePreviewFormat] = useState<'tabular' | 'docx' | 'pdf'>(
-      'tabular',
-    )
+    const [guidelinesOpen, setGuidelinesOpen] = useState(false)
+    const [startingPointOpen, setStartingPointOpen] = useState(false)
+    const nameInputRef = useRef<HTMLInputElement | null>(null)
+    const nameCheckRequestIdRef = useRef(0)
+    const lastNameCheckedRef = useRef('')
     const importErrorId = useId()
     const importWarningListId = useId()
     const reviewWarningListId = useId()
-    const hasGeneralGroupingWarning = useMemo(
-      () =>
-        structuralWarnings.some((warning) => {
-          const normalized = warning.toLowerCase()
-          return normalized.includes('general') || normalized.includes('heading')
-        }),
-      [structuralWarnings],
-    )
-    const hasOpenEndedWarning = useMemo(
-      () => importWarnings.some((warning) => OPEN_ENDED_WARNING_PATTERN.test(warning.message)),
+    const nameWarningListId = useId()
+    const importWarningSummary = useMemo(
+      () => summarizeImportWarnings(importWarnings),
       [importWarnings],
     )
-    const shouldShowReviewWarningBlock =
-      isImportMode &&
-      (importWarnings.length > 0 || hasOpenEndedWarning || hasGeneralGroupingWarning)
-    const reviewWarningAriaDescribedBy = importWarnings.length > 0 ? reviewWarningListId : undefined
+    const hasNameConflictWarning = nameCheckStatus === 'conflict'
+    const nameConflictSummary = useMemo<ImportWarningSummary[]>(
+      () =>
+        hasNameConflictWarning
+          ? [
+              {
+                key: 'name_conflict',
+                severity: 'high',
+                title: 'Template name already exists',
+                summary: 'This name is already used in your templates.',
+                action: 'Choose a different name to avoid save errors.',
+                count: 1,
+              },
+            ]
+          : [],
+      [hasNameConflictWarning],
+    )
+    const nameConflictWarnings = useMemo<ImportWarningEntry[]>(
+      () =>
+        hasNameConflictWarning
+          ? [
+              {
+                message: `A template named “${name.trim() || 'this name'}” already exists.`,
+                severity: 'high',
+              },
+            ]
+          : [],
+      [hasNameConflictWarning, name],
+    )
+    const hasGeneralGroupingWarning = useMemo(
+      () => importWarningSummary.some((warning) => warning.key === 'general_grouping'),
+      [importWarningSummary],
+    )
+    const hasOpenEndedWarning = useMemo(
+      () => importWarningSummary.some((warning) => warning.key === 'open_ended'),
+      [importWarningSummary],
+    )
+    const shouldShowReviewWarningBlock = isImportMode && importWarningSummary.length > 0
+    const shouldBlockNavigation = useCallback(() => !allowNavigationRef.current, [])
+    const navigationGuard = useNavigationGuard({
+      isDirty: hasUnsavedChanges,
+      shouldBlockFn: shouldBlockNavigation,
+    })
 
     const setInlineImportError = useCallback((message: string | null) => {
       if (!message) {
@@ -511,18 +965,53 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setImportError((prev) => (prev ? { ...prev, showModal: false } : prev))
     }, [])
 
+    const updateName = useCallback((nextName: string) => {
+      setName(nextName)
+      setNameError(null)
+      setNameConflict(null)
+    }, [])
+
+    useEffect(() => {
+      const trimmedName = name.trim()
+      if (!trimmedName) {
+        setNameCheckStatus('idle')
+        lastNameCheckedRef.current = ''
+        return
+      }
+      const normalizedName = trimmedName.toLowerCase()
+      if (normalizedName === lastNameCheckedRef.current) {
+        return
+      }
+      const requestId = ++nameCheckRequestIdRef.current
+      setNameCheckStatus('checking')
+      const timer = window.setTimeout(async () => {
+        try {
+          const response = await checkTemplateName({
+            name: trimmedName,
+            excludeId: initialTemplate?.id ?? undefined,
+          })
+          if (nameCheckRequestIdRef.current !== requestId) return
+          lastNameCheckedRef.current = normalizedName
+          setNameCheckStatus(response.available ? 'available' : 'conflict')
+        } catch {
+          if (nameCheckRequestIdRef.current !== requestId) return
+          setNameCheckStatus('error')
+        }
+      }, 300)
+      return () => window.clearTimeout(timer)
+    }, [initialTemplate?.id, name])
+
     const markPreviewStale = useCallback(() => {
       setHasGeneratedPreview(false)
       setImportWarnings([])
-      setStructuralWarnings([])
-      setWarningDialogOpen(false)
-      setHasPendingWarningGate(false)
       setAcknowledgeWarnings(false)
+      setAnalysisProgress(0)
+      setAnalysisStepLabel(null)
     }, [])
 
     useEffect(() => {
       if (initialTemplate) {
-        setName(initialTemplate.name)
+        updateName(initialTemplate.name)
         setIntendedEvaluator(initialTemplate.intended_evaluator)
         setLikertScale(initialTemplate.likert_scale)
         const detailCriteria = mapDetailToDraftCriteria(initialTemplate)
@@ -543,7 +1032,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }
 
       if (mode === 'import') {
-        setName('')
+        updateName('')
         setIntendedEvaluator('student')
         setLikertScale('5_point')
         setCriteria([])
@@ -552,10 +1041,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setFormError(null)
         setImportWarnings([])
         setImportFile(null)
-        setColumnMapping({})
         setHasGeneratedPreview(false)
         setAcknowledgeWarnings(false)
         setInlineImportError(null)
+        setStep1Status('idle')
+        setAnalysisProgress(0)
         baselineSnapshotRef.current = serializeWizardState({
           name: '',
           intendedEvaluator: 'student',
@@ -568,7 +1058,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }
 
       if (mode === 'create') {
-        setName('')
+        updateName('')
         setIntendedEvaluator('student')
         setLikertScale('5_point')
         const defaults = createDefaultCriteria()
@@ -586,7 +1076,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         })
         setHasUnsavedChanges(false)
       }
-    }, [initialTemplate, mode, setInlineImportError])
+    }, [initialTemplate, mode, setInlineImportError, updateName])
 
     const criterionIdMap = useMemo(() => {
       const map = new Map<string, number>()
@@ -616,80 +1106,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       return map
     }, [criteria, questions])
 
-    const exampleLikertGroups = useMemo(() => {
-      if (!examplePreview) return []
-      const generalCriterion: TemplateCriterionInput = {
-        id: -9999,
-        title: 'General',
-        description: null,
-        weight_pct: 0,
-        order_index: 9999,
-      }
-      const map = new Map<
-        number | null,
-        { criterion: TemplateCriterionInput; questions: TemplateQuestionInput[] }
-      >()
-      for (const criterion of [...examplePreview.criteria].sort(
-        (a, b) => a.order_index - b.order_index,
-      )) {
-        const key = typeof criterion.id === 'number' ? criterion.id : criterion.order_index
-        map.set(key, { criterion, questions: [] })
-      }
-      map.set(null, { criterion: generalCriterion, questions: [] })
-      examplePreview.questions
-        .filter((question) => question.type === 'likert')
-        .forEach((question) => {
-          const key = typeof question.criterion_id === 'number' ? question.criterion_id : null
-          const group = map.get(key)
-          if (group) {
-            group.questions.push(question)
-          } else {
-            map.get(null)?.questions.push(question)
-          }
-        })
-      return Array.from(map.values()).filter((group) => group.questions.length > 0)
-    }, [examplePreview])
-
-    const exampleOpenQuestions = useMemo(
-      () => (examplePreview?.questions ?? []).filter((question) => question.type === 'open_ended'),
-      [examplePreview],
-    )
-
-    const exampleTableRows = useMemo(() => {
-      if (!examplePreview) return []
-      const criteriaById = new Map<number | null, TemplateCriterionInput>()
-      examplePreview.criteria.forEach((criterion) => {
-        if (typeof criterion.id === 'number') {
-          criteriaById.set(criterion.id, criterion)
-        }
-      })
-      return examplePreview.questions.map((question, index) => {
-        const criterion =
-          question.criterion_id != null ? (criteriaById.get(question.criterion_id) ?? null) : null
-        const label = criterion?.title ?? 'General'
-        return {
-          criterion_code: label,
-          criterion_label: label,
-          weight_pct: criterion?.weight_pct ?? null,
-          question_text: question.prompt,
-          type: question.type,
-          is_required: question.is_required,
-          placeholder: question.placeholder ?? '',
-          order_index: question.order_index ?? index,
-        }
-      })
-    }, [examplePreview])
-
-    const exampleDocSections = useMemo(() => {
-      if (!examplePreview) return []
-      return exampleLikertGroups.map((group) => ({
-        title: group.criterion.title || 'General',
-        description: group.criterion.description,
-        weight: group.criterion.weight_pct,
-        questions: group.questions,
-      }))
-    }, [exampleLikertGroups, examplePreview])
-
     const handleDownloadExampleFile = useCallback(
       async (format: TemplateExportFormat) => {
         if (!onDownloadExample) {
@@ -713,110 +1129,81 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       [onDownloadExample],
     )
 
-    const handleOpenExampleDialog = useCallback(async () => {
-      setExampleDialogOpen(true)
-      if (examplePreview) {
-        setExamplePreviewError(null)
-        return
-      }
-      if (!onFetchExamplePreview) {
-        setExamplePreviewError('Example preview is unavailable. Download the sample file instead.')
-        return
-      }
-      setExamplePreviewError(null)
-      try {
-        const preview = await onFetchExamplePreview()
-        if (preview) {
-          setExamplePreview(preview)
-        }
-      } catch (error) {
-        setExamplePreviewError(
-          'Unable to load the example layout. Download the sample file instead.',
-        )
-        logger.error({ error, context: 'TemplateWizard:viewExample' })
-      }
-    }, [examplePreview, onFetchExamplePreview])
-
     const handleImportFileSelection = useCallback(
       (files: File[]) => {
         if (!files.length) return
+        if (analysisAbortRef.current) {
+          analysisAbortRef.current.abort()
+          analysisAbortRef.current = null
+        }
         const [file] = files
         const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
         if (!['csv', 'xlsx', 'docx', 'pdf'].includes(extension)) {
           setImportFile(null)
           setImportFileExtension(null)
           setInlineImportError('Unsupported file type. Upload XLSX, CSV, DOCX, or PDF files.')
+          setStep1Status('idle')
           return
         }
         if (file.size > MAX_IMPORT_FILE_BYTES) {
           setImportFile(null)
           setImportFileExtension(null)
           setInlineImportError('File too large. Maximum allowed size is 5 MB.')
+          setStep1Status('idle')
           return
         }
         setImportFile(file)
         setImportFileExtension(extension)
         setInlineImportError(null)
+        setStep1Status('fileSelected')
+        setAnalysisProgress(0)
         markPreviewStale()
+
+        if (onImportMetadata) {
+          const requestId = metadataRequestIdRef.current + 1
+          metadataRequestIdRef.current = requestId
+          void (async () => {
+            try {
+              const response = await onImportMetadata({ file })
+              if (metadataRequestIdRef.current !== requestId) return
+
+              const metadata = response.data
+              if (metadata.suggested_name) {
+                updateName(metadata.suggested_name)
+              }
+              if (metadata.detected_intended_evaluator) {
+                setIntendedEvaluator(metadata.detected_intended_evaluator)
+              }
+              if (metadata.detected_likert_scale) {
+                setLikertScale(metadata.detected_likert_scale)
+              }
+            } catch (error) {
+              logger.error({ error, context: 'TemplateWizard:importMetadata' })
+            }
+          })()
+        }
       },
-      [markPreviewStale, setInlineImportError],
+      [markPreviewStale, onImportMetadata, setInlineImportError, updateName],
     )
 
-    useEffect(() => {
-      if (!isImportMode || !importFile || !onImportMetadata) {
-        setMetadataStatus('idle')
-        setMetadataMessage(null)
-        if (!importFile) {
-          setImportFileExtension(null)
-        }
-        return
+    const handleRemoveImportFile = useCallback(() => {
+      metadataRequestIdRef.current += 1
+      if (analysisAbortRef.current) {
+        analysisAbortRef.current.abort()
+        analysisAbortRef.current = null
       }
-      let isCancelled = false
-      setMetadataStatus('loading')
-      setMetadataMessage('Reading metadata from the uploaded file…')
-      onImportMetadata({ file: importFile })
-        .then((response) => {
-          if (isCancelled || !response) {
-            return
-          }
-          const { data } = response
-          if (data.suggested_name) {
-            setName(data.suggested_name)
-          }
-          if (data.detected_intended_evaluator) {
-            setIntendedEvaluator(data.detected_intended_evaluator)
-          }
-          if (data.detected_likert_scale) {
-            setLikertScale(data.detected_likert_scale)
-          }
-          setMetadataStatus('success')
-          const warningText = data.warnings.length ? ` (${data.warnings.join(' ')})` : ''
-          setMetadataMessage(
-            `Template details were filled from file metadata. Generate a preview to parse criteria and questions.${warningText}`,
-          )
-        })
-        .catch((error) => {
-          if (isCancelled) {
-            return
-          }
-          logger.error({ error, context: 'TemplateWizard:metadata' })
-          setMetadataStatus('error')
-          setMetadataMessage(
-            'Unable to read metadata automatically. Update the fields manually before generating a preview.',
-          )
-        })
-      return () => {
-        isCancelled = true
-      }
-    }, [importFile, isImportMode, onImportMetadata])
+      setImportFile(null)
+      setImportFileExtension(null)
+      setInlineImportError(null)
+      setStep1Status('idle')
+      setAnalysisProgress(0)
+      markPreviewStale()
+    }, [markPreviewStale, setInlineImportError])
 
     const openEndedQuestions = useMemo(
       () => questions.filter((question) => question.type === 'open_ended'),
       [questions],
     )
-    const isPdfImport = importFileExtension === 'pdf'
-    const isDocxImport = importFileExtension === 'docx'
-    const isDocLikeImport = Boolean(importFile) && (isDocxImport || isPdfImport)
     const currentSnapshot = useMemo(
       () =>
         serializeWizardState({
@@ -828,34 +1215,27 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         }),
       [criteria, intendedEvaluator, likertScale, name, questions],
     )
+    const hasDraftName = name.trim().length > 0
+    const hasImportFile = Boolean(importFile)
+    const canSaveDraft =
+      hasDraftName &&
+      hasUnsavedChanges &&
+      (!isImportMode || (isImportMode && hasImportFile && step1Status === 'analyzed'))
+    const isDraftActionDisabled = isSubmitting || isImporting || isSavingDraftToExit
+    const hasExitActions = stepIndex === 0 || canSaveDraft
 
     useEffect(() => {
       if (!baselineSnapshotRef.current) {
         baselineSnapshotRef.current = currentSnapshot
         return
       }
-      setHasUnsavedChanges(currentSnapshot !== baselineSnapshotRef.current)
-    }, [currentSnapshot])
-
-    useEffect(() => {
-      if (typeof window === 'undefined') {
+      const isSnapshotDirty = currentSnapshot !== baselineSnapshotRef.current
+      if (isImportMode && step1Status !== 'analyzed' && !hasDraftName) {
+        setHasUnsavedChanges(false)
         return
       }
-      const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-        if (hasUnsavedChanges) {
-          event.preventDefault()
-          event.returnValue = ''
-        }
-      }
-      window.addEventListener('beforeunload', handleBeforeUnload)
-      return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-    }, [hasUnsavedChanges])
-
-    useEffect(() => {
-      if (!exampleDialogOpen) {
-        setExamplePreviewFormat('tabular')
-      }
-    }, [exampleDialogOpen])
+      setHasUnsavedChanges(isSnapshotDirty)
+    }, [currentSnapshot, hasDraftName, isImportMode, step1Status])
 
     useEffect(() => {
       setServerCriteriaErrors([])
@@ -959,20 +1339,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setQuestions((prev) => prev.filter((question) => question.key !== questionKey))
     }
 
-    const fileExtension = useMemo(() => {
-      if (!importFile?.name) return ''
-      const parts = importFile.name.split('.')
-      return parts[parts.length - 1]?.toLowerCase() ?? ''
-    }, [importFile])
-
-    const showColumnMapping = isImportMode && ['csv', 'xlsx', 'xls'].includes(fileExtension)
-
-    function buildColumnMappingPayload() {
-      const entries = Object.entries(columnMapping)
-        .map(([canonical, header]) => [header.trim(), canonical] as const)
-        .filter(([header]) => Boolean(header))
-      return Object.fromEntries(entries)
-    }
+    const isStep1Analyzing = isImportMode && step1Status === 'analyzing'
+    const isStep1Editable = isImportMode && step1Status === 'analyzed'
 
     function mapPreviewToDrafts(preview: TemplateImportPreviewResponse['data']) {
       const mappedCriteria = preview.criteria.map((criterion, index) => {
@@ -1008,7 +1376,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     }
 
     async function handleGeneratePreview() {
-      if (!onImportPreview) {
+      const previewFn = onImportAnalyze ?? onImportPreview
+      if (!previewFn) {
         setInlineImportError('Import preview is unavailable right now.')
         return
       }
@@ -1016,67 +1385,90 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setInlineImportError('Choose a file to import before generating a preview.')
         return
       }
+      if (analysisAbortRef.current) {
+        analysisAbortRef.current.abort()
+      }
+      analysisAbortRef.current = new AbortController()
+      const abortController = analysisAbortRef.current
+      const analysisMinimumMs = import.meta.env.MODE === 'test' ? 0 : 900
+      const analysisStartedAt = Date.now()
       setInlineImportError(null)
       setFormError(null)
       setServerCriteriaErrors([])
       setServerQuestionErrors([])
       setActivationBlockers([])
+      setStep1Status('analyzing')
       setIsPreviewing(true)
+      setAnalysisProgress(0)
+      setAnalysisStepLabel('Preparing analysis…')
       try {
-        const mappingPayload = showColumnMapping ? buildColumnMappingPayload() : {}
         const nextName = name.trim() || null
-        const response = await onImportPreview({
+        const response = await previewFn({
           file: importFile,
           intended_evaluator: intendedEvaluator,
           likert_scale: likertScale,
-          column_mapping: mappingPayload,
+          column_mapping: {},
           template_name: nextName,
+          onProgress: (event) => {
+            setAnalysisProgress((prev) => Math.max(prev, event.percent))
+            if (event.message) {
+              setAnalysisStepLabel(event.message)
+            }
+          },
+          signal: abortController.signal,
         })
         const preview = response.data
         const { mappedCriteria, mappedQuestions } = mapPreviewToDrafts(preview)
         const resolvedName = preview.suggested_name ?? name.trim()
         const nextIntendedEvaluator = preview.detected_intended_evaluator ?? intendedEvaluator
         const nextLikertScale = preview.detected_likert_scale ?? likertScale
-        const structuralWarningsFromPreview = preview.structural_warnings ?? []
-        const hasStructuralWarnings = structuralWarningsFromPreview.length > 0
         setIntendedEvaluator(nextIntendedEvaluator)
         setLikertScale(nextLikertScale)
-        setName(resolvedName)
+        updateName(resolvedName)
         setCriteria(mappedCriteria)
         setQuestions(mappedQuestions)
-        const warningEntries = mapWarningEntries(preview.warnings)
+        const warningEntries = mapWarningEntries(preview.warnings, preview.structural_warnings)
         setImportWarnings(warningEntries)
-        setStructuralWarnings(structuralWarningsFromPreview)
         setHasGeneratedPreview(true)
-        setHasPendingWarningGate(hasStructuralWarnings)
-        setWarningDialogOpen(hasStructuralWarnings)
         setAcknowledgeWarnings(false)
-        setStepIndex(hasStructuralWarnings ? 0 : 1)
-        baselineSnapshotRef.current = serializeWizardState({
-          name: resolvedName,
-          intendedEvaluator: nextIntendedEvaluator,
-          likertScale: nextLikertScale,
-          criteria: mappedCriteria,
-          questions: mappedQuestions,
-        })
-        setHasUnsavedChanges(false)
+        setStepIndex(0)
+
+        const elapsedMs = Date.now() - analysisStartedAt
+        const remainingMs = Math.max(0, analysisMinimumMs - elapsedMs)
+        if (remainingMs > 0) {
+          await new Promise<void>((resolve) => {
+            window.setTimeout(resolve, remainingMs)
+          })
+        }
+
+        setAnalysisProgress(100)
+        setAnalysisStepLabel('Analysis complete')
+        setStep1Status('analyzed')
       } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+          return
+        }
+        if (error instanceof TemplateImportAnalyzeError) {
+          showFatalImportError(error.message)
+          setStep1Status('error')
+          return
+        }
         if (isAxiosError<ApiErrorResponse>(error)) {
           const apiError = error.response?.data?.error
           if (apiError?.message) {
             showFatalImportError(apiError.message)
+            setStep1Status('error')
             return
           }
         }
         showFatalImportError('Failed to generate a preview. Please check the file and try again.')
+        setStep1Status('error')
       } finally {
         setIsPreviewing(false)
+        if (analysisAbortRef.current === abortController) {
+          analysisAbortRef.current = null
+        }
       }
-    }
-
-    function handleWarningDialogContinue() {
-      setWarningDialogOpen(false)
-      setHasPendingWarningGate(false)
     }
 
     function goToNextStep() {
@@ -1115,7 +1507,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const canProceedFromDetails = Boolean(name.trim())
     const canProceedFromFirstStep = isImportMode
-      ? hasGeneratedPreview && !hasPendingWarningGate
+      ? hasGeneratedPreview && step1Status === 'analyzed'
       : canProceedFromDetails
     const canProceedFromCriteria = criteriaStepErrors.length === 0
     const hasDanglingLikertRefs = questions.some(
@@ -1124,118 +1516,262 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         Boolean(question.criterionKey) &&
         !criteria.some((criterion) => criterion.key === question.criterionKey),
     )
-    const questionStepErrors: string[] = []
-    const questionPromptErrors = new Set<string>()
+    const likertStepErrors: string[] = []
+    const openEndedStepErrors: string[] = []
+    const likertPromptErrors = new Set<string>()
+    const openEndedPromptErrors = new Set<string>()
     if (hasDanglingLikertRefs) {
-      questionStepErrors.push('All rating questions must reference an existing criterion.')
+      likertStepErrors.push('All rating questions must reference an existing criterion.')
     }
     criteria.forEach((criterion) => {
       const count = likertQuestionsByCriterion.get(criterion.key)?.length ?? 0
       if (count < MIN_LIKERT_QUESTIONS) {
-        questionStepErrors.push(
+        likertStepErrors.push(
           `${criterion.title || 'Untitled criterion'} requires at least ${MIN_LIKERT_QUESTIONS} rating questions.`,
         )
       }
     })
     if (openEndedQuestions.length > MAX_OPEN_ENDED) {
-      questionStepErrors.push('Only three open-ended questions are allowed.')
+      openEndedStepErrors.push(`Only ${MAX_OPEN_ENDED} open-ended questions are allowed.`)
     }
     questions.forEach((question) => {
       if (!question.prompt.trim()) {
-        questionPromptErrors.add(question.key)
+        if (question.type === 'likert') {
+          likertPromptErrors.add(question.key)
+        } else {
+          openEndedPromptErrors.add(question.key)
+        }
       }
     })
-    if (questionPromptErrors.size > 0) {
-      questionStepErrors.push('Every question needs a prompt before continuing.')
+    if (likertPromptErrors.size > 0) {
+      likertStepErrors.push('Every question needs a prompt before continuing.')
     }
-    const combinedQuestionErrors = [...serverQuestionErrors, ...questionStepErrors]
-    const canProceedFromQuestions =
-      questionStepErrors.length === 0 && questionPromptErrors.size === 0
+    if (openEndedPromptErrors.size > 0) {
+      openEndedStepErrors.push('Every question needs a prompt before continuing.')
+    }
+
+    const combinedLikertErrors = [...serverQuestionErrors, ...likertStepErrors]
+    const combinedOpenEndedErrors = [...serverQuestionErrors, ...openEndedStepErrors]
+    const canProceedFromLikert = likertStepErrors.length === 0 && likertPromptErrors.size === 0
+    const canProceedFromOpenEnded =
+      openEndedStepErrors.length === 0 && openEndedPromptErrors.size === 0
     const openEndedLimitReached = openEndedQuestions.length >= MAX_OPEN_ENDED
+    const likertScaleOptions = getLikertScaleOptions(likertScale)
+    const nameConflictSuggestion = nameConflict
+      ? buildAutoRenameCandidate(nameConflict.baseName, nameConflict.nextIndex)
+      : ''
 
-    function buildPayload(intent: WizardIntent): TemplateUpsertPayload {
-      const criteriaPayload = criteria.map((criterion, index) => ({
-        id: typeof criterion.id === 'number' ? criterion.id : null,
-        title: criterion.title.trim(),
-        description: criterion.description.trim() || null,
-        weight_pct: Number(criterion.weight),
-        order_index: index,
-      }))
-      const questionsPayload = questions.map((question, index) => ({
-        id: typeof question.id === 'number' ? question.id : null,
-        criterion_id: question.criterionKey
-          ? (criterionIdMap.get(question.criterionKey) ?? null)
-          : null,
-        type: question.type,
-        prompt: question.prompt.trim(),
-        placeholder: question.placeholder.trim() || null,
-        is_required: question.isRequired,
-        order_index: index,
-      }))
-      return {
-        name: name.trim(),
-        intended_evaluator: intendedEvaluator,
-        likert_scale: likertScale,
-        criteria: criteriaPayload,
-        questions: questionsPayload,
-        version: initialTemplate?.version,
-        intent,
-      }
-    }
+    const criteriaStepIndex = 1
+    const likertStepIndex = 2
+    const openEndedStepIndex = 3
+    const reviewStepIndex = 4
 
-    async function handleSubmit(intent: WizardIntent = 'activate') {
-      try {
-        setFormError(null)
-        setServerCriteriaErrors([])
-        setServerQuestionErrors([])
-        if (intent !== 'activate') {
-          setActivationBlockers([])
+    const buildPayload = useCallback(
+      (intent: WizardIntent, overrides?: { name?: string }): TemplateUpsertPayload => {
+        const criteriaPayload = criteria.map((criterion, index) => ({
+          id: typeof criterion.id === 'number' ? criterion.id : null,
+          title: criterion.title.trim(),
+          description: criterion.description.trim() || null,
+          weight_pct: Number(criterion.weight),
+          order_index: index,
+        }))
+        const questionsPayload = questions.map((question, index) => ({
+          id: typeof question.id === 'number' ? question.id : null,
+          criterion_id: question.criterionKey
+            ? (criterionIdMap.get(question.criterionKey) ?? null)
+            : null,
+          type: question.type,
+          prompt: question.prompt.trim(),
+          placeholder: question.placeholder.trim() || null,
+          is_required: question.isRequired,
+          order_index: index,
+        }))
+        return {
+          name: (overrides?.name ?? name).trim(),
+          intended_evaluator: intendedEvaluator,
+          likert_scale: likertScale,
+          criteria: criteriaPayload,
+          questions: questionsPayload,
+          version: initialTemplate?.version,
+          intent,
         }
-        if (intent === 'activate' && shouldShowReviewWarningBlock && !acknowledgeWarnings) {
-          setFormError('Review and acknowledge the import warnings before activating.')
-          setStepIndex(3)
-          return false
-        }
-        const payload = buildPayload(intent)
-        const snapshotAtSubmit = currentSnapshot
-        const result = await onSubmit(payload)
-        baselineSnapshotRef.current = snapshotAtSubmit
-        setHasUnsavedChanges(false)
-        if (
-          intent === 'activate' &&
-          result &&
-          'status' in result &&
-          result.status !== 'active' &&
-          Array.isArray(result.activation_blockers) &&
-          result.activation_blockers.length > 0
-        ) {
-          setActivationBlockers(result.activation_blockers)
-          setFormError('Template saved as Draft. Resolve the blockers below before activating.')
-          setStepIndex(3)
-        } else if (intent === 'activate') {
-          setActivationBlockers([])
-        }
-        return true
-      } catch (error) {
-        if (isAxiosError<ApiErrorResponse>(error)) {
-          const apiError = error.response?.data?.error
-          if (apiError?.code === 'TEMPLATE_VALIDATION_ERROR') {
-            const message = apiError.message || 'Template validation failed.'
-            setFormError(message)
-            if (isCriteriaValidationMessage(message)) {
-              setServerCriteriaErrors([message])
-              setStepIndex(1)
-            } else if (isQuestionValidationMessage(message)) {
-              setServerQuestionErrors([message])
-              setStepIndex(2)
-            }
-            return false
+      },
+      [
+        criteria,
+        criterionIdMap,
+        initialTemplate?.version,
+        intendedEvaluator,
+        likertScale,
+        name,
+        questions,
+      ],
+    )
+
+    const handleSubmit = useCallback(
+      async (
+        intent: WizardIntent = 'activate',
+        options?: { nameOverride?: string; suppressNameConflict?: boolean },
+      ) => {
+        try {
+          setFormError(null)
+          setServerCriteriaErrors([])
+          setServerQuestionErrors([])
+          if (intent !== 'activate') {
+            setActivationBlockers([])
           }
+          if (intent === 'activate' && shouldShowReviewWarningBlock && !acknowledgeWarnings) {
+            setFormError('Review and acknowledge the import items before activating.')
+            setStepIndex(reviewStepIndex)
+            return { success: false }
+          }
+          const effectiveName = (options?.nameOverride ?? name).trim()
+          const payload = buildPayload(intent, { name: effectiveName })
+          const snapshotAtSubmit = serializeWizardState({
+            name: effectiveName,
+            intendedEvaluator,
+            likertScale,
+            criteria,
+            questions,
+          })
+          const result = await onSubmit(payload)
+          baselineSnapshotRef.current = snapshotAtSubmit
+          setHasUnsavedChanges(false)
+          setNameError(null)
+          if (options?.nameOverride && options.nameOverride.trim() !== name.trim()) {
+            updateName(options.nameOverride)
+          }
+          if (
+            intent === 'activate' &&
+            result &&
+            'status' in result &&
+            result.status !== 'active' &&
+            Array.isArray(result.activation_blockers) &&
+            result.activation_blockers.length > 0
+          ) {
+            setActivationBlockers(result.activation_blockers)
+            setFormError('Template saved as Draft. Resolve the blockers below before activating.')
+            setStepIndex(reviewStepIndex)
+          } else if (intent === 'activate') {
+            setActivationBlockers([])
+          }
+          return { success: true, detail: result }
+        } catch (error) {
+          if (isAxiosError<ApiErrorResponse>(error)) {
+            const apiError = error.response?.data?.error
+            if (apiError?.code === 'TEMPLATE_NAME_CONFLICT') {
+              const message =
+                apiError.message ?? 'Template name already exists. Choose a different name.'
+              const conflictName = (options?.nameOverride ?? name).trim()
+              const { baseName, nextIndex } = buildAutoRenameBase(conflictName)
+              setNameError(message)
+              setNameCheckStatus('conflict')
+              lastNameCheckedRef.current = conflictName.toLowerCase()
+              if (!options?.suppressNameConflict) {
+                setNameConflict({ intent, baseName, nextIndex })
+              }
+              return { success: false, nameConflict: true }
+            }
+            if (apiError?.code === 'TEMPLATE_VALIDATION_ERROR') {
+              const message = apiError.message || 'Template validation failed.'
+              setFormError(message)
+              if (isCriteriaValidationMessage(message)) {
+                setServerCriteriaErrors([message])
+                setStepIndex(criteriaStepIndex)
+              } else if (isQuestionValidationMessage(message)) {
+                setServerQuestionErrors([message])
+                setStepIndex(/open[- ]ended/i.test(message) ? openEndedStepIndex : likertStepIndex)
+              }
+              return { success: false }
+            }
+          }
+          setFormError('Something went wrong while saving the template. Please try again.')
+          return { success: false }
         }
-        setFormError('Something went wrong while saving the template. Please try again.')
-        return false
+      },
+      [
+        acknowledgeWarnings,
+        buildPayload,
+        criteria,
+        criteriaStepIndex,
+        intendedEvaluator,
+        lastNameCheckedRef,
+        likertScale,
+        likertStepIndex,
+        name,
+        onSubmit,
+        openEndedStepIndex,
+        questions,
+        reviewStepIndex,
+        shouldShowReviewWarningBlock,
+        updateName,
+      ],
+    )
+
+    const handleNameConflictEdit = useCallback(() => {
+      setNameConflict(null)
+      setStepIndex(0)
+      window.setTimeout(() => {
+        nameInputRef.current?.focus()
+      }, 0)
+    }, [])
+
+    const handleNameConflictAutoRename = useCallback(async () => {
+      if (!nameConflict) return
+      setIsAutoRenaming(true)
+      try {
+        let attempt = nameConflict.nextIndex
+        const maxAttempts = attempt + 8
+        while (attempt <= maxAttempts) {
+          const candidate = buildAutoRenameCandidate(nameConflict.baseName, attempt)
+          const result = await handleSubmit(nameConflict.intent, {
+            nameOverride: candidate,
+            suppressNameConflict: true,
+          })
+          if (result?.success) {
+            setNameConflict(null)
+            return
+          }
+          if (!result?.nameConflict) {
+            return
+          }
+          attempt += 1
+        }
+        setNameConflict(null)
+        setFormError('Unable to find a unique name. Please choose a different name.')
+        setStepIndex(0)
+      } finally {
+        setIsAutoRenaming(false)
       }
-    }
+    }, [handleSubmit, nameConflict])
+
+    const allowNavigationOnce = useCallback((action: () => void) => {
+      allowNavigationRef.current = true
+      try {
+        action()
+      } finally {
+        window.setTimeout(() => {
+          allowNavigationRef.current = false
+        }, 0)
+      }
+    }, [])
+
+    const handleContinueEditing = useCallback(() => {
+      if (navigationGuard.isBlocked) {
+        navigationGuard.reset?.()
+      }
+      setUnsavedPromptOpen(false)
+    }, [navigationGuard])
+
+    const handleUnsavedPromptOpenChange = useCallback(
+      (open: boolean) => {
+        if (open) {
+          setUnsavedPromptOpen(true)
+          return
+        }
+        handleContinueEditing()
+      },
+      [handleContinueEditing],
+    )
 
     const handleAttemptExit = useCallback(() => {
       if (hasUnsavedChanges) {
@@ -1246,18 +1782,76 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     }, [hasUnsavedChanges, onCancel])
 
     async function handleSaveDraftAndExit() {
+      if (!canSaveDraft || isDraftActionDisabled) return
       setIsSavingDraftToExit(true)
-      const success = await handleSubmit('save_draft')
-      setIsSavingDraftToExit(false)
-      if (success) {
-        setUnsavedPromptOpen(false)
-        onCancel()
+      try {
+        const result = await handleSubmit('save_draft')
+        if (result.success) {
+          toast.success('Evaluation Form Draft saved')
+          setUnsavedPromptOpen(false)
+          allowNavigationOnce(onCancel)
+        }
+      } finally {
+        setIsSavingDraftToExit(false)
+      }
+    }
+
+    async function handleSaveDraftAndLeave() {
+      if (!canSaveDraft || isDraftActionDisabled) return
+      setIsSavingDraftToExit(true)
+      try {
+        if (navigationGuard.isBlocked) {
+          setUnsavedPromptOpen(true)
+          const proceeded = await navigationGuard.proceedAfterSave(async () => {
+            const result = await handleSubmit('save_draft')
+            if (!result.success) {
+              throw new Error('save_draft_failed')
+            }
+          })
+          if (proceeded) {
+            toast.success('Evaluation Form Draft saved')
+          }
+          setUnsavedPromptOpen(false)
+          return
+        }
+        const result = await handleSubmit('save_draft')
+        if (result.success) {
+          toast.success('Evaluation Form Draft saved')
+          setUnsavedPromptOpen(false)
+          allowNavigationOnce(onCancel)
+        }
+      } catch {
+        setUnsavedPromptOpen(true)
+      } finally {
+        setIsSavingDraftToExit(false)
       }
     }
 
     function handleLeaveWithoutSaving() {
+      if (navigationGuard.isBlocked) {
+        navigationGuard.proceed?.()
+        setUnsavedPromptOpen(false)
+        return
+      }
       setUnsavedPromptOpen(false)
-      onCancel()
+      allowNavigationOnce(onCancel)
+    }
+
+    async function handleActivateAndExit() {
+      if (isSubmitting || isImporting || isSavingDraftToExit) return
+      const result = await handleSubmit('activate')
+      if (!result.success) {
+        toast.error('Unable to save the template. Review the errors and try again.')
+        return
+      }
+      const detail = result.detail
+      if (detail && 'status' in detail && detail.status !== 'active') {
+        toast.error('Template saved as Draft. Resolve the blockers before activating.')
+        return
+      }
+      const actionLabel = mode === 'create' ? 'created' : mode === 'import' ? 'imported' : 'updated'
+      toast.success(`Evaluation form template ${actionLabel}.`)
+      allowNavigationOnce(onCancel)
     }
 
     useImperativeHandle(
@@ -1269,34 +1863,40 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
 
     const currentStep = steps[stepIndex]
-    const showPromptErrors = stepIndex === 2
-    const showCriteriaDraftAction = stepIndex === 1
-    const showQuestionsDraftAction = stepIndex === 2
-    const canSaveDraftOnCriteria =
-      criteria.length >= MIN_CRITERIA && criteria.every((criterion) => criterion.title.trim())
-    const canSaveDraftOnQuestions = criteria.length >= MIN_CRITERIA && !hasDanglingLikertRefs
-    const isSaveDraftVisible = showCriteriaDraftAction || showQuestionsDraftAction
-    const canSaveDraft = showCriteriaDraftAction
-      ? canSaveDraftOnCriteria
-      : showQuestionsDraftAction
-        ? canSaveDraftOnQuestions
-        : false
-
+    const showPromptErrors = stepIndex === likertStepIndex || stepIndex === openEndedStepIndex
+    const totalStepsLabel = steps.length
     return (
       <div className="space-y-6">
         <div className="rounded-2xl border bg-card p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-sm uppercase tracking-wide text-muted-foreground">
-                Step {stepIndex + 1} of {steps.length}
+                Step {stepIndex + 1} of {totalStepsLabel}
               </p>
               <h2 className="text-2xl font-semibold">
-                {mode === 'create'
-                  ? 'Create evaluation template'
-                  : mode === 'import'
-                    ? 'Import evaluation template'
-                    : 'Edit template'}{' '}
-                — {currentStep}
+                {mode === 'import' && stepIndex === 0
+                  ? 'Upload Template'
+                  : mode === 'import' && stepIndex === 1
+                    ? 'Modify Criteria'
+                    : mode === 'import' && stepIndex === 2
+                      ? 'Modify Likert Questions'
+                      : mode === 'import' && stepIndex === 3
+                        ? 'Modify Open-Ended Questions'
+                        : mode === 'import' && stepIndex === reviewStepIndex
+                          ? 'Preview of Evaluation Form'
+                          : mode === 'create'
+                            ? 'Create evaluation template'
+                            : mode === 'import'
+                              ? 'Import Evaluation Template'
+                              : 'Edit template'}
+                {mode === 'import' &&
+                (stepIndex === 0 ||
+                  stepIndex === 1 ||
+                  stepIndex === 2 ||
+                  stepIndex === 3 ||
+                  stepIndex === reviewStepIndex) ? null : (
+                  <> — {currentStep}</>
+                )}
               </h2>
               <p className="text-sm text-muted-foreground">
                 {isImportMode
@@ -1318,27 +1918,58 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
           <div className="mt-6 space-y-6">
             {stepIndex === 0 && (
-              <section className="space-y-4">
+              <section className="relative space-y-3 pb-8">
                 {isImportMode ? (
                   <>
                     <div className="space-y-2">
-                      <Dropzone
-                        id="template-upload"
-                        accept=".xlsx,.csv,.docx,.pdf"
-                        multiple={false}
-                        disabled={isImporting || isPreviewing}
-                        onFiles={handleImportFileSelection}
-                        label="Upload a form file"
-                        description="XLSX/CSV/DOCX/PDF up to 5 MB. Column mapping is available for CSV/XLSX uploads."
-                        headline="Drag your template file here or click to browse"
-                        formatsHint="XLSX, CSV, DOCX, PDF"
-                      />
-                      {importFile ? (
-                        <p className="text-xs text-muted-foreground">
-                          Selected file:{' '}
-                          <span className="font-medium text-foreground">{importFile.name}</span>
-                        </p>
-                      ) : null}
+                      {!importFile ? (
+                        <Dropzone
+                          id="template-upload"
+                          accept=".xlsx,.csv,.docx,.pdf"
+                          multiple={false}
+                          disabled={isImporting || isPreviewing}
+                          onFiles={handleImportFileSelection}
+                          label="Upload a form file"
+                          description="XLSX/CSV/DOCX/PDF up to 5 MB."
+                          headline="Drag your template file here or click to browse"
+                          formatsHint="XLSX, CSV, DOCX, PDF (up to 5MB)"
+                        />
+                      ) : (
+                        <div
+                          role="group"
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/30 px-4 py-3"
+                          aria-label="Selected file"
+                        >
+                          <p className="sr-only">Selected file</p>
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+                              <FileText className="h-5 w-5" aria-hidden />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-foreground">
+                                {importFile.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {formatFileSize(importFile.size)}
+                                {importFileExtension
+                                  ? ` · ${importFileExtension.toUpperCase()}`
+                                  : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-9 w-9 shrink-0"
+                            onClick={handleRemoveImportFile}
+                            aria-label="Remove selected file"
+                            disabled={isImporting || isPreviewing || isStep1Analyzing}
+                          >
+                            <X className="h-4 w-4" aria-hidden />
+                          </Button>
+                        </div>
+                      )}
                       {importError ? (
                         <p
                           id={importErrorId}
@@ -1349,247 +1980,272 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           {importError.message}
                         </p>
                       ) : null}
-                      <div className="flex gap-3 rounded-md border border-border/70 bg-muted/40 p-3">
-                        <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
-                        <div className="space-y-1 text-xs text-muted-foreground">
-                          <p className="font-medium text-foreground">Format guidance</p>
-                          <ul className="list-disc space-y-1 pl-4">
-                            <li>
-                              Prefer <span className="font-medium">XLSX</span> or{' '}
-                              <span className="font-medium">DOCX</span> for round-trip edits (clean
-                              imports, preserves sections and question types).
-                            </li>
-                            <li>
-                              <span className="font-medium">CSV</span> is supported for advanced
-                              edits—keep the metadata block and headers unchanged from the sample.
-                            </li>
-                            <li>
-                              <span className="font-medium">PDF</span> imports are best-effort and
-                              intended mainly for sharing/printing. Expect warnings if structure is
-                              unclear.
-                            </li>
-                          </ul>
-                        </div>
-                      </div>
-                      {isDocLikeImport ? (
-                        <div className="flex gap-3 rounded-md border border-border/70 bg-muted/30 p-3">
-                          <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
-                          <div className="space-y-1 text-xs text-muted-foreground">
-                            <p className="font-medium text-foreground">DOCX/PDF parsing tips</p>
-                            <ul className="list-disc space-y-1 pl-4">
-                              <li>
-                                Column mapping is only available for CSV/XLSX files. DOCX/PDF
-                                imports rely on headings and layout to detect criteria and
-                                open-ended sections.
-                              </li>
-                              <li>
-                                Keep each criterion title and an "Open-ended questions" or
-                                "Comments" heading so prompts stay grouped; ambiguous prompts shift
-                                into the General ("Unassigned") section with a warning.
-                              </li>
-                              <li>
-                                Match the downloadable DOCX/PDF sample—short prompts without a
-                                question mark are detected when they sit under the open-ended
-                                heading.
-                              </li>
-                            </ul>
-                          </div>
-                        </div>
-                      ) : null}
-                      {isPdfImport ? (
-                        <p className="text-xs text-amber-700">
-                          You selected a PDF. For the safest round-trip, re-export or edit in XLSX
-                          or DOCX. We’ll try to parse this PDF but may show structural warnings to
-                          review.
-                        </p>
-                      ) : null}
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="template-name">Template name</Label>
-                        <Input
-                          id="template-name"
-                          value={name}
-                          onChange={(event) => setName(event.target.value)}
-                          placeholder="e.g., Student Faculty Evaluation"
-                          className="mt-2"
-                        />
-                      </div>
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <div>
-                          <Label htmlFor="intended-evaluator">Intended evaluator</Label>
-                          <select
-                            id="intended-evaluator"
-                            className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                            value={intendedEvaluator}
-                            onChange={(event) =>
-                              setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
-                            }
-                          >
-                            <option value="student">Students</option>
-                            <option value="department_head">Department Heads</option>
-                            <option value="shared">Shared</option>
-                          </select>
+                    {isStep1Analyzing ? (
+                      <div className="mt-10 mx-auto w-full max-w-sm space-y-2">
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>{analysisStepLabel ?? 'Analyzing…'}</span>
+                          <span>{analysisProgress}%</span>
                         </div>
-                        <div>
-                          <Label htmlFor="likert-scale">Likert scale</Label>
-                          <select
-                            id="likert-scale"
-                            className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                            value={likertScale}
-                            onChange={(event) =>
-                              setLikertScale(event.target.value as typeof likertScale)
-                            }
-                          >
-                            <option value="4_point">4-point</option>
-                            <option value="5_point">5-point</option>
-                            <option value="7_point">7-point</option>
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-                    <p
-                      className={cn(
-                        'text-sm',
-                        metadataStatus === 'error' ? 'text-destructive' : 'text-muted-foreground',
-                      )}
-                    >
-                      {metadataStatus === 'loading'
-                        ? 'Reading metadata from the uploaded file…'
-                        : (metadataMessage ??
-                          'Upload a file to auto-fill these details automatically. Use Generate preview to parse criteria and questions.')}
-                    </p>
-                    {showColumnMapping ? (
-                      <div className="rounded-lg border p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm font-semibold">Column mapping (optional)</h3>
-                            <p className="text-xs text-muted-foreground">
-                              Map headers from your CSV/XLSX to the expected fields so parsing
-                              succeeds.
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              markPreviewStale()
-                              setColumnMapping({})
-                            }}
-                          >
-                            Reset
-                          </Button>
-                        </div>
-                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                          {CANONICAL_MAPPING_FIELDS.map((field) => (
-                            <div key={field.key} className="space-y-1">
-                              <Label htmlFor={`mapping-${field.key}`} className="text-xs">
-                                {field.label} header
-                              </Label>
-                              <Input
-                                id={`mapping-${field.key}`}
-                                value={columnMapping[field.key] ?? ''}
-                                onChange={(event) => {
-                                  markPreviewStale()
-                                  setColumnMapping((prev) => ({
-                                    ...prev,
-                                    [field.key]: event.target.value,
-                                  }))
-                                }}
-                                placeholder="Exact header in your file"
-                                className="mt-1"
-                              />
-                            </div>
-                          ))}
-                        </div>
+                        <Progress value={analysisProgress} />
                       </div>
                     ) : null}
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="mt-10 flex flex-col items-center gap-2 text-center">
                       <Button
                         type="button"
                         onClick={handleGeneratePreview}
-                        disabled={isPreviewing || isImporting || !importFile}
+                        className="w-full max-w-sm justify-center"
+                        disabled={
+                          isPreviewing ||
+                          isImporting ||
+                          !importFile ||
+                          step1Status === 'idle' ||
+                          step1Status === 'analyzing' ||
+                          step1Status === 'analyzed'
+                        }
                       >
-                        {isPreviewing || isImporting ? 'Generating preview…' : 'Generate preview'}
+                        {isPreviewing || isImporting ? (
+                          <span className="inline-flex items-center gap-2">
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                            Analyzing…
+                          </span>
+                        ) : (
+                          'Analyze File'
+                        )}
                       </Button>
-                      <p className="text-sm text-muted-foreground">
-                        {hasGeneratedPreview
-                          ? 'Preview ready — continue to adjust criteria and questions.'
-                          : 'Generate a preview to review and edit the parsed template.'}
+                      <p className="text-xs text-muted-foreground">
+                        {step1Status === 'analyzed'
+                          ? 'Review the detected fields, adjust if needed, then continue to the next step.'
+                          : step1Status === 'fileSelected'
+                            ? 'Analyze the file to populate the verification fields.'
+                            : 'Analyze the file to detect template info and warnings.'}
                       </p>
                     </div>
-                    {importWarnings.length > 0 ? (
-                      <div
-                        role="status"
-                        aria-live="polite"
-                        id={importWarningListId}
-                        className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+
+                    <Popover open={startingPointOpen} onOpenChange={setStartingPointOpen}>
+                      <div className="mt-3 flex justify-center">
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
+                          >
+                            Looking for a starting point?
+                            <ChevronDown
+                              className={cn(
+                                'h-4 w-4 transition-transform motion-reduce:transition-none',
+                                startingPointOpen ? 'rotate-180' : 'rotate-0',
+                              )}
+                              aria-hidden
+                            />
+                          </button>
+                        </PopoverTrigger>
+                      </div>
+                      <PopoverContent
+                        align="center"
+                        sideOffset={10}
+                        className="w-[min(420px,calc(100vw-2rem))] rounded-2xl p-4"
+                        aria-label="Download Sample File"
                       >
-                        <p className="font-medium">Warnings detected in the preview</p>
-                        <ImportWarningList
-                          warnings={importWarnings}
-                          itemKeyPrefix="metadata-warning"
-                        />
+                        <div className="relative space-y-4">
+                          <button
+                            type="button"
+                            aria-label="Close"
+                            className="absolute right-0 top-0 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                            onClick={() => setStartingPointOpen(false)}
+                          >
+                            <X className="h-4 w-4" aria-hidden />
+                          </button>
+                          <div className="space-y-1 text-center">
+                            <p className="text-sm font-semibold text-foreground">
+                              Download Sample File
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-14 justify-start gap-3"
+                              disabled={!onDownloadExample || isDownloadingExample}
+                              onClick={() => void handleDownloadExampleFile('xlsx')}
+                              aria-label="Download XLSX sample"
+                            >
+                              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-emerald-500/15 text-emerald-700">
+                                <FileText className="h-4 w-4" aria-hidden />
+                              </span>
+                              <span className="text-left leading-tight">
+                                <span className="block text-xs font-semibold">XLSX</span>
+                                <span className="block text-[10px] text-muted-foreground">
+                                  Excel format
+                                </span>
+                              </span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-14 justify-start gap-3"
+                              disabled={!onDownloadExample || isDownloadingExample}
+                              onClick={() => void handleDownloadExampleFile('csv')}
+                              aria-label="Download CSV sample"
+                            >
+                              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-sky-500/15 text-sky-700">
+                                <FileText className="h-4 w-4" aria-hidden />
+                              </span>
+                              <span className="text-left leading-tight">
+                                <span className="block text-xs font-semibold">CSV</span>
+                                <span className="block text-[10px] text-muted-foreground">
+                                  Comma-separated
+                                </span>
+                              </span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-14 justify-start gap-3"
+                              disabled={!onDownloadExample || isDownloadingExample}
+                              onClick={() => void handleDownloadExampleFile('docx')}
+                              aria-label="Download DOCX sample"
+                            >
+                              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-indigo-500/15 text-indigo-700">
+                                <FileText className="h-4 w-4" aria-hidden />
+                              </span>
+                              <span className="text-left leading-tight">
+                                <span className="block text-xs font-semibold">DOCX</span>
+                                <span className="block text-[10px] text-muted-foreground">
+                                  Word format
+                                </span>
+                              </span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-14 justify-start gap-3"
+                              disabled={!onDownloadExample || isDownloadingExample}
+                              onClick={() => void handleDownloadExampleFile('pdf')}
+                              aria-label="Download PDF sample"
+                            >
+                              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-rose-500/15 text-rose-700">
+                                <FileText className="h-4 w-4" aria-hidden />
+                              </span>
+                              <span className="text-left leading-tight">
+                                <span className="block text-xs font-semibold">PDF</span>
+                                <span className="block text-[10px] text-muted-foreground">
+                                  Fixed layout
+                                </span>
+                              </span>
+                            </Button>
+                          </div>
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+
+                    {isStep1Editable ? (
+                      <div className="rounded-lg bg-muted/10 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <h3 className="text-xl font-bold">Verify & Adjust</h3>
+                          {step1Status === 'analyzed' ? (
+                            <span className="text-xs font-medium text-emerald-700">
+                              Analysis complete
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {isStep1Editable ? (
+                          <div className="mt-4 space-y-4">
+                            <div className="grid gap-4 sm:grid-cols-2">
+                              <div className="sm:col-span-2">
+                                <Label htmlFor="verify-template-name">Template Name</Label>
+                                <Input
+                                  id="verify-template-name"
+                                  ref={nameInputRef}
+                                  value={name}
+                                  onChange={(event) => updateName(event.target.value)}
+                                  className={cn(
+                                    'mt-2',
+                                    nameError
+                                      ? 'border-destructive focus-visible:ring-destructive'
+                                      : '',
+                                  )}
+                                  aria-invalid={Boolean(nameError)}
+                                />
+                                {nameError ? (
+                                  <p className="mt-2 text-xs text-destructive">{nameError}</p>
+                                ) : null}
+                              </div>
+                              <div>
+                                <Label htmlFor="verify-intended-evaluator">
+                                  Intended Evaluator
+                                </Label>
+                                <select
+                                  id="verify-intended-evaluator"
+                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                  value={intendedEvaluator}
+                                  onChange={(event) =>
+                                    setIntendedEvaluator(
+                                      event.target.value as typeof intendedEvaluator,
+                                    )
+                                  }
+                                >
+                                  <option value="student">Students</option>
+                                  <option value="department_head">Department Heads</option>
+                                  <option value="shared">Shared</option>
+                                </select>
+                              </div>
+                              <div>
+                                <Label htmlFor="verify-likert-scale">Likert Scale</Label>
+                                <select
+                                  id="verify-likert-scale"
+                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                  value={likertScale}
+                                  onChange={(event) =>
+                                    setLikertScale(event.target.value as typeof likertScale)
+                                  }
+                                >
+                                  <option value="4_point">4</option>
+                                  <option value="5_point">5</option>
+                                  <option value="7_point">7</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            {hasNameConflictWarning ? (
+                              <ImportWarningPanel
+                                summary={nameConflictSummary}
+                                warnings={nameConflictWarnings}
+                                heading="Template name already exists"
+                                description="Choose a different name to avoid save errors."
+                                listId={nameWarningListId}
+                                ariaLive="polite"
+                              />
+                            ) : null}
+
+                            {step1Status === 'analyzed' && importWarningSummary.length > 0 ? (
+                              <ImportWarningPanel
+                                summary={importWarningSummary}
+                                warnings={importWarnings}
+                                heading="Import review"
+                                description="We grouped similar items for quick review. Fix them in the next steps if needed."
+                                listId={importWarningListId}
+                                ariaLive="polite"
+                              />
+                            ) : null}
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
-                    <div className="rounded-lg border border-dashed border-border/70 p-4">
-                      <div className="space-y-2">
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            Need a starting point?
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            Download a sample file or view the example layout before uploading.
-                            Imports remain flexible—use column mapping and the preview editor to
-                            adapt your own documents.
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            Samples and exports share the same canonical formatting: Times New Roman
-                            typography, 1.5 line spacing, consistent sections (including "Open-ended
-                            questions"), and standardized metadata at the top.
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={!onDownloadExample || isDownloadingExample}
-                              >
-                                {isDownloadingExample ? 'Downloading…' : 'Download sample'}
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start">
-                              {EXAMPLE_FORMATS.map((format) => (
-                                <DropdownMenuItem
-                                  key={format.value}
-                                  onSelect={(event) => {
-                                    event.preventDefault()
-                                    void handleDownloadExampleFile(format.value)
-                                  }}
-                                >
-                                  {format.label}
-                                </DropdownMenuItem>
-                              ))}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void handleOpenExampleDialog()}
-                            disabled={isFetchingExamplePreview && !examplePreview}
-                          >
-                            {isFetchingExamplePreview && !examplePreview
-                              ? 'Loading example…'
-                              : 'View example layout'}
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="absolute bottom-4 right-4 z-20 h-11 w-11 rounded-full border-border/70 bg-background/90 shadow-md backdrop-blur hover:bg-background"
+                      onClick={() => {
+                        setStartingPointOpen(false)
+                        setGuidelinesOpen(true)
+                      }}
+                      aria-label="Importing Guidelines & Tips"
+                    >
+                      <HelpCircle className="h-5 w-5 text-primary" aria-hidden />
+                    </Button>
                   </>
                 ) : (
                   <>
@@ -1598,11 +2254,29 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       <Input
                         id="template-name"
                         value={name}
-                        onChange={(event) => setName(event.target.value)}
+                        ref={nameInputRef}
+                        onChange={(event) => updateName(event.target.value)}
                         placeholder="e.g., Student Faculty Evaluation"
-                        className="mt-2"
+                        className={cn(
+                          'mt-2',
+                          nameError ? 'border-destructive focus-visible:ring-destructive' : '',
+                        )}
+                        aria-invalid={Boolean(nameError)}
                       />
+                      {nameError ? (
+                        <p className="mt-2 text-xs text-destructive">{nameError}</p>
+                      ) : null}
                     </div>
+                    {hasNameConflictWarning ? (
+                      <ImportWarningPanel
+                        summary={nameConflictSummary}
+                        warnings={nameConflictWarnings}
+                        heading="Template name already exists"
+                        description="Choose a different name to avoid save errors."
+                        listId={nameWarningListId}
+                        ariaLive="polite"
+                      />
+                    ) : null}
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
                         <Label htmlFor="intended-evaluator">Intended evaluator</Label>
@@ -1640,7 +2314,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               </section>
             )}
 
-            {stepIndex === 1 && (
+            {stepIndex === criteriaStepIndex && (
               <section className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -1655,7 +2329,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     onClick={addCriterion}
                     disabled={criteriaCount >= MAX_CRITERIA}
                   >
-                    Add criterion
+                    Add Criterion
                   </Button>
                 </div>
                 {criteriaCount >= MAX_CRITERIA ? (
@@ -1663,76 +2337,125 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     Maximum of {MAX_CRITERIA} criteria reached.
                   </p>
                 ) : null}
-                {criteria.map((criterion, index) => (
-                  <div key={criterion.key} className="rounded-lg border p-4">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex-1">
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          <div>
-                            <Label htmlFor={`${criterion.key}-title`}>Criterion {index + 1}</Label>
-                            <Input
-                              id={`${criterion.key}-title`}
-                              value={criterion.title}
-                              onChange={(event) =>
-                                updateCriterion(index, { title: event.target.value })
-                              }
-                              className="mt-2"
-                            />
+                <div className="space-y-4">
+                  {criteria.map((criterion, index) => {
+                    const showLowWeightWarning =
+                      Number.isFinite(criterion.weight) &&
+                      criterion.weight > 0 &&
+                      criterion.weight < MIN_CRITERION_WEIGHT_WARNING
+                    return (
+                      <div
+                        key={criterion.key}
+                        className="rounded-lg border border-border/70 bg-muted/20 p-4"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="flex-1 space-y-4">
+                            <div className="grid gap-4 md:grid-cols-[1fr_180px]">
+                              <div>
+                                <Label htmlFor={`${criterion.key}-title`}>
+                                  Criterion {index + 1}
+                                </Label>
+                                <Input
+                                  id={`${criterion.key}-title`}
+                                  value={criterion.title}
+                                  onChange={(event) =>
+                                    updateCriterion(index, { title: event.target.value })
+                                  }
+                                  className="mt-2"
+                                />
+                              </div>
+                              <div>
+                                <Label htmlFor={`${criterion.key}-weight`}>Weight %</Label>
+                                <Input
+                                  id={`${criterion.key}-weight`}
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={criterion.weight}
+                                  onChange={(event) =>
+                                    updateCriterion(index, { weight: Number(event.target.value) })
+                                  }
+                                  className="mt-2"
+                                />
+                                {showLowWeightWarning ? (
+                                  <p className="mt-2 text-xs text-amber-700">
+                                    Weights below {MIN_CRITERION_WEIGHT_WARNING}% are uncommon, but
+                                    still allowed.
+                                  </p>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            <div>
+                              <Label htmlFor={`${criterion.key}-description`}>Description</Label>
+                              <Textarea
+                                id={`${criterion.key}-description`}
+                                value={criterion.description}
+                                onChange={(event) =>
+                                  updateCriterion(index, { description: event.target.value })
+                                }
+                                className="mt-2"
+                                placeholder="Add context or examples evaluators should consider"
+                              />
+                            </div>
                           </div>
-                          <div>
-                            <Label htmlFor={`${criterion.key}-weight`}>Weight %</Label>
-                            <Input
-                              id={`${criterion.key}-weight`}
-                              type="number"
-                              min={0}
-                              max={100}
-                              value={criterion.weight}
-                              onChange={(event) =>
-                                updateCriterion(index, { weight: Number(event.target.value) })
-                              }
-                              className="mt-2"
-                            />
-                          </div>
-                        </div>
-                        <div className="mt-4">
-                          <Label htmlFor={`${criterion.key}-description`}>Description</Label>
-                          <Textarea
-                            id={`${criterion.key}-description`}
-                            value={criterion.description}
-                            onChange={(event) =>
-                              updateCriterion(index, { description: event.target.value })
-                            }
-                            className="mt-2"
-                            placeholder="Add context or examples evaluators should consider"
-                          />
+
+                          {criteriaCount > MIN_CRITERIA ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                              onClick={() => promptCriterionRemoval(criterion.key)}
+                              aria-label="Remove"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden />
+                              <span className="sr-only">Remove</span>
+                            </Button>
+                          ) : null}
                         </div>
                       </div>
-                      {criteriaCount > MIN_CRITERIA ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => promptCriterionRemoval(criterion.key)}
-                        >
-                          Remove
-                        </Button>
-                      ) : null}
+                    )
+                  })}
+                </div>
+
+                <div className="space-y-3 border-t pt-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      {weightTotalValid && combinedCriteriaErrors.length === 0 ? (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
+                      ) : (
+                        <Info className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      )}
+                      <span className="text-sm font-medium text-foreground">Total weight</span>
                     </div>
+                    <span
+                      className={cn(
+                        'text-sm font-semibold',
+                        weightTotalValid && combinedCriteriaErrors.length === 0
+                          ? 'text-emerald-700'
+                          : 'text-foreground',
+                      )}
+                    >
+                      {totalWeight.toFixed(2)}%
+                    </span>
                   </div>
-                ))}
-                <div className="rounded-lg border border-dashed p-4 text-sm">
-                  <div className="flex items-center justify-between font-medium">
-                    <span>Total weight</span>
-                    <span>{totalWeight.toFixed(2)}%</span>
-                  </div>
+                  <Progress
+                    value={Math.min(100, Math.max(0, totalWeight))}
+                    className={cn(
+                      weightTotalValid && combinedCriteriaErrors.length === 0
+                        ? 'bg-emerald-100 **:data-[slot=progress-indicator]:bg-emerald-600'
+                        : 'bg-muted',
+                    )}
+                  />
                   {combinedCriteriaErrors.length > 0 ? (
-                    <ul className="mt-2 list-disc space-y-1 pl-5 text-destructive">
+                    <ul className="list-disc space-y-1 pl-5 text-sm text-destructive">
                       {combinedCriteriaErrors.map((error) => (
                         <li key={error}>{error}</li>
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-2 text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Looks good. You can proceed once weights total 100%.
                     </p>
                   )}
@@ -1740,13 +2463,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               </section>
             )}
 
-            {stepIndex === 2 && (
+            {stepIndex === likertStepIndex && (
               <section className="space-y-6">
-                {combinedQuestionErrors.length > 0 ? (
+                {combinedLikertErrors.length > 0 ? (
                   <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                     <p className="font-medium">Complete the missing question requirements:</p>
                     <ul className="mt-2 list-disc space-y-1 pl-5">
-                      {combinedQuestionErrors.map((error) => (
+                      {combinedLikertErrors.map((error) => (
                         <li key={error}>{error}</li>
                       ))}
                     </ul>
@@ -1754,130 +2477,177 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     Provide at least three rating questions per criterion (maximum of{' '}
-                    {MAX_LIKERT_QUESTIONS} each). Templates may also include up to {MAX_OPEN_ENDED}{' '}
-                    open-ended prompts.
+                    {MAX_LIKERT_QUESTIONS} each). You’ll add optional open-ended prompts in the next
+                    step.
                   </p>
                 )}
-                {criteria.map((criterion) => {
-                  const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
-                  const likertLimitReached = criterionQuestions.length >= MAX_LIKERT_QUESTIONS
-                  return (
-                    <div key={criterion.key} className="rounded-lg border p-4">
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <h4 className="text-sm font-medium">{criterion.title}</h4>
-                          <p className="text-xs text-muted-foreground">
-                            Provide at least {MIN_LIKERT_QUESTIONS} rating questions for this
-                            criterion.
-                          </p>
+                <div className="space-y-4">
+                  {criteria.map((criterion) => {
+                    const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
+                    const likertLimitReached = criterionQuestions.length >= MAX_LIKERT_QUESTIONS
+                    return (
+                      <div
+                        key={criterion.key}
+                        className="rounded-lg border border-border/70 bg-muted/20 p-3"
+                      >
+                        <div className="flex flex-col gap-2 border-b border-border/60 pb-2 sm:flex-row sm:items-start sm:justify-between">
+                          <div>
+                            <h4 className="text-xl font-bold leading-tight">{criterion.title}</h4>
+                          </div>
+                          <div className="flex flex-col items-start gap-1 sm:items-end">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              type="button"
+                              onClick={() => addLikertQuestion(criterion.key)}
+                              disabled={likertLimitReached}
+                            >
+                              <Plus className="mr-2 h-4 w-4" aria-hidden />
+                              Add Questions
+                            </Button>
+                            {likertLimitReached ? (
+                              <p className="text-xs text-muted-foreground">
+                                Maximum of {MAX_LIKERT_QUESTIONS} questions reached.
+                              </p>
+                            ) : null}
+                          </div>
                         </div>
-                        <div className="flex flex-col items-end">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            type="button"
-                            onClick={() => addLikertQuestion(criterion.key)}
-                            disabled={likertLimitReached}
-                          >
-                            Add question
-                          </Button>
-                          {likertLimitReached ? (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              Maximum of {MAX_LIKERT_QUESTIONS} questions reached.
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div className="mt-4 space-y-3">
-                        {criterionQuestions.map((question, index) => {
-                          const promptHasError =
-                            showPromptErrors && questionPromptErrors.has(question.key)
-                          return (
-                            <div key={question.key} className="rounded-md border p-3">
-                              <Label htmlFor={`${question.key}-prompt`} className="text-xs">
-                                Likert question {index + 1}
-                              </Label>
-                              <Textarea
-                                id={`${question.key}-prompt`}
-                                value={question.prompt}
-                                onChange={(event) =>
-                                  updateQuestion(
-                                    questions.findIndex((item) => item.key === question.key),
-                                    { prompt: event.target.value },
-                                  )
-                                }
-                                className="mt-2"
-                                placeholder="Describe the behaviour you want evaluators to rate"
-                                aria-invalid={promptHasError}
-                              />
-                              {promptHasError ? (
-                                <p className="mt-1 text-xs text-destructive">
-                                  Question prompt is required.
-                                </p>
-                              ) : null}
-                              <div className="mt-2 flex items-center gap-2">
-                                <Switch
-                                  id={`${question.key}-required`}
-                                  checked={question.isRequired}
-                                  onCheckedChange={(checked) =>
+
+                        <div className="mt-2 divide-y">
+                          {criterionQuestions.map((question, index) => {
+                            const promptHasError =
+                              showPromptErrors && likertPromptErrors.has(question.key)
+                            return (
+                              <div key={question.key} className="py-2">
+                                <div className="flex items-start justify-between gap-3">
+                                  <Label htmlFor={`${question.key}-prompt`} className="text-xs">
+                                    Likert question {index + 1}
+                                  </Label>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                                    onClick={() => removeQuestion(question.key)}
+                                    aria-label="Remove question"
+                                  >
+                                    <Trash2 className="h-4 w-4" aria-hidden />
+                                    <span className="sr-only">Remove question</span>
+                                  </Button>
+                                </div>
+                                <Textarea
+                                  id={`${question.key}-prompt`}
+                                  value={question.prompt}
+                                  onChange={(event) =>
                                     updateQuestion(
                                       questions.findIndex((item) => item.key === question.key),
-                                      { isRequired: checked },
+                                      { prompt: event.target.value },
                                     )
                                   }
+                                  className="mt-1"
+                                  placeholder="Describe the behaviour you want evaluators to rate"
+                                  aria-invalid={promptHasError}
                                 />
-                                <Label htmlFor={`${question.key}-required`} className="text-xs">
-                                  Required
-                                </Label>
+                                {promptHasError ? (
+                                  <p className="mt-1 text-xs text-destructive">
+                                    Question prompt is required.
+                                  </p>
+                                ) : null}
+                                <div className="mt-1 flex items-center gap-2">
+                                  <Switch
+                                    id={`${question.key}-required`}
+                                    checked={question.isRequired}
+                                    onCheckedChange={(checked) =>
+                                      updateQuestion(
+                                        questions.findIndex((item) => item.key === question.key),
+                                        { isRequired: checked },
+                                      )
+                                    }
+                                  />
+                                  <Label htmlFor={`${question.key}-required`} className="text-xs">
+                                    Required
+                                  </Label>
+                                </div>
                               </div>
-                              {criterionQuestions.length > 0 && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="mt-2 text-xs text-destructive"
-                                  onClick={() => removeQuestion(question.key)}
-                                >
-                                  Remove question
-                                </Button>
-                              )}
-                            </div>
-                          )
-                        })}
+                            )
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
-                <div className="rounded-lg border p-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-sm font-medium">Open-ended questions</h4>
-                      <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={addOpenEndedQuestion}
-                      disabled={openEndedLimitReached}
-                    >
-                      Add open question
-                    </Button>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
+
+            {stepIndex === openEndedStepIndex && (
+              <section className="space-y-6">
+                {combinedOpenEndedErrors.length > 0 ? (
+                  <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                    <p className="font-medium">Complete the missing question requirements:</p>
+                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                      {combinedOpenEndedErrors.map((error) => (
+                        <li key={error}>{error}</li>
+                      ))}
+                    </ul>
                   </div>
-                  {openEndedLimitReached ? (
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
-                    </p>
-                  ) : null}
-                  <div className="mt-4 space-y-3">
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Open-ended questions are optional. Add up to {MAX_OPEN_ENDED} prompts.
+                  </p>
+                )}
+
+                <section className="space-y-4">
+                  <div className="overflow-hidden rounded-lg border border-border/70 bg-muted/20">
+                    <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/30 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div>
+                        <h3 className="text-base font-semibold">Open-ended questions</h3>
+                        <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={addOpenEndedQuestion}
+                        disabled={openEndedLimitReached}
+                      >
+                        <Plus className="mr-2 h-4 w-4" aria-hidden />
+                        Add Questions
+                      </Button>
+                    </div>
+
+                    {openEndedLimitReached ? (
+                      <p className="border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
+                        Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
+                      </p>
+                    ) : null}
+
                     {openEndedQuestions.map((question, index) => {
                       const promptHasError =
-                        showPromptErrors && questionPromptErrors.has(question.key)
+                        showPromptErrors && openEndedPromptErrors.has(question.key)
                       return (
-                        <div key={question.key} className="rounded-md border p-3">
-                          <Label htmlFor={`${question.key}-prompt`} className="text-xs">
-                            Open question {index + 1}
-                          </Label>
+                        <div
+                          key={question.key}
+                          className={cn('p-4', index === 0 ? '' : 'border-t border-border/60')}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <Label
+                              htmlFor={`${question.key}-prompt`}
+                              className="text-xs font-medium"
+                            >
+                              Open question {index + 1}
+                            </Label>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                              onClick={() => removeQuestion(question.key)}
+                              aria-label="Remove question"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden />
+                              <span className="sr-only">Remove question</span>
+                            </Button>
+                          </div>
                           <Textarea
                             id={`${question.key}-prompt`}
                             value={question.prompt}
@@ -1897,13 +2667,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             </p>
                           ) : null}
                           <div className="mt-2 flex items-center gap-2">
-                            <Checkbox
+                            <Switch
                               id={`${question.key}-required`}
                               checked={question.isRequired}
-                              onChange={(event) =>
+                              onCheckedChange={(checked) =>
                                 updateQuestion(
                                   questions.findIndex((item) => item.key === question.key),
-                                  { isRequired: event.target.checked },
+                                  { isRequired: checked },
                                 )
                               }
                             />
@@ -1911,24 +2681,15 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               Required
                             </Label>
                           </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="mt-2 text-xs text-destructive"
-                            onClick={() => removeQuestion(question.key)}
-                          >
-                            Remove question
-                          </Button>
                         </div>
                       )
                     })}
                   </div>
-                </div>
+                </section>
               </section>
             )}
 
-            {stepIndex === 3 && (
+            {stepIndex === reviewStepIndex && (
               <section className="space-y-6 text-sm">
                 {activationBlockers.length > 0 ? (
                   <div
@@ -1946,167 +2707,262 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     </ul>
                   </div>
                 ) : null}
-                <div className="rounded-lg border p-4">
-                  <h4 className="text-base font-semibold">Template summary</h4>
-                  <dl className="mt-4 grid gap-2 sm:grid-cols-2">
-                    <div>
-                      <dt className="text-xs uppercase text-muted-foreground">Name</dt>
-                      <dd>{name || 'Untitled template'}</dd>
+                <section className="space-y-3">
+                  <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20">
+                    <div className="flex items-center gap-2 border-b border-border/50 bg-muted/30 px-4 py-2">
+                      <Info className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Template summary
+                      </h3>
                     </div>
-                    <div>
-                      <dt className="text-xs uppercase text-muted-foreground">
-                        Intended evaluator
-                      </dt>
-                      <dd className="capitalize">{intendedEvaluator.replace('_', ' ')}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs uppercase text-muted-foreground">Likert scale</dt>
-                      <dd>{likertScale.replace('_', '-')}</dd>
-                    </div>
-                  </dl>
-                </div>
-                <div className="space-y-4">
-                  {criteria.map((criterion) => {
+                    <dl className="grid gap-4 px-4 py-4 sm:grid-cols-3">
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Template name
+                        </dt>
+                        <dd className="mt-1 text-sm text-foreground">
+                          {name || 'Untitled template'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Intended evaluator
+                        </dt>
+                        <dd className="mt-1 text-sm capitalize text-foreground">
+                          {intendedEvaluator.replace('_', ' ')}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Likert scale
+                        </dt>
+                        <dd className="mt-1 text-sm text-foreground">
+                          {likertScale.replace('_', '-')}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                </section>
+
+                <div className="space-y-6">
+                  {criteria.map((criterion, criterionIndex) => {
                     const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
+                    const criterionTitle = criterion.title || 'Untitled criterion'
+                    const romanNumerals = [
+                      'I',
+                      'II',
+                      'III',
+                      'IV',
+                      'V',
+                      'VI',
+                      'VII',
+                      'VIII',
+                      'IX',
+                      'X',
+                    ]
+                    const romanIndex = romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
+
                     return (
-                      <div key={criterion.key} className="rounded-lg border p-4">
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                          <div>
-                            <h4 className="text-base font-semibold">
-                              {criterion.title || 'Untitled criterion'}
-                            </h4>
-                            {criterion.description ? (
-                              <p className="text-xs text-muted-foreground">
-                                {criterion.description}
-                              </p>
-                            ) : null}
-                          </div>
-                          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                            Weight: {criterion.weight}%
-                          </span>
-                        </div>
-                        <div className="mt-4 space-y-4">
-                          {criterionQuestions.length > 0 ? (
-                            criterionQuestions.map((question) => (
-                              <EvaluationLikertQuestion
-                                key={question.key}
-                                prompt={question.prompt}
-                                required={question.isRequired}
-                                likertScale={likertScale}
-                                readOnly
-                              />
-                            ))
-                          ) : (
-                            <p className="text-xs text-muted-foreground">
-                              No questions added for this criterion yet.
+                      <section
+                        key={criterion.key}
+                        className="overflow-hidden rounded-xl border border-border/60 bg-background"
+                        aria-label={criterionTitle}
+                      >
+                        <div className="border-b border-border/50 bg-muted/10 px-4 py-3">
+                          <h3 className="text-sm font-semibold text-foreground">
+                            <span>{romanIndex}. </span>
+                            <span className="uppercase">{criterionTitle}</span>
+                            <span> ({criterion.weight}%)</span>
+                          </h3>
+                          {criterion.description ? (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {criterion.description}
                             </p>
+                          ) : null}
+                        </div>
+
+                        <div className="divide-y">
+                          {criterionQuestions.length > 0 ? (
+                            criterionQuestions.map((question) => {
+                              const prompt = question.prompt?.trim() || 'Likert question'
+                              return (
+                                <div key={question.key} className={templateLikertRowClass}>
+                                  <div className="min-w-0 flex-1">
+                                    <p className={cn(questionPromptClass, 'sm:pr-4')}>
+                                      {prompt}
+                                      {question.isRequired ? (
+                                        <span className="text-destructive">*</span>
+                                      ) : null}
+                                    </p>
+                                  </div>
+
+                                  <div
+                                    aria-hidden="true"
+                                    className={templateLikertRowSpacerClass}
+                                  />
+
+                                  <div
+                                    className={templateLikertOptionsClass}
+                                    style={{
+                                      gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
+                                    }}
+                                    aria-hidden="true"
+                                  >
+                                    {likertScaleOptions.map((option) => (
+                                      <div
+                                        key={option.value}
+                                        className="flex min-w-[64px] flex-col items-center text-center"
+                                      >
+                                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
+                                          {option.value}
+                                        </div>
+                                        <p className="mt-1 text-[10px] leading-tight text-muted-foreground">
+                                          {option.label}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )
+                            })
+                          ) : (
+                            <div className="px-4 py-4">
+                              <p className="text-xs text-muted-foreground">
+                                No questions added for this criterion yet.
+                              </p>
+                            </div>
                           )}
                         </div>
-                      </div>
+                      </section>
                     )
                   })}
                 </div>
-                <div className="rounded-lg border p-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-semibold">Open-ended questions</h4>
-                    <span className="text-xs text-muted-foreground">
-                      {openEndedQuestions.length} of {MAX_OPEN_ENDED}
-                    </span>
-                  </div>
-                  <div className="mt-4 space-y-4">
-                    {openEndedQuestions.length > 0 ? (
-                      openEndedQuestions.map((question) => (
-                        <EvaluationOpenQuestion
-                          key={question.key}
-                          prompt={question.prompt}
-                          placeholder={question.placeholder}
-                          required={question.isRequired}
-                          readOnly
-                        />
-                      ))
-                    ) : (
-                      <p className="text-xs text-muted-foreground">No open-ended prompts yet.</p>
-                    )}
-                  </div>
-                </div>
+
+                <section className="space-y-4">
+                  <section className="overflow-hidden rounded-xl border border-border/60 bg-background">
+                    <div className="flex items-center justify-between border-b border-border/50 bg-muted/10 px-4 py-3">
+                      <h3 className="text-base font-semibold uppercase tracking-wide text-foreground">
+                        Open-Ended Questions
+                      </h3>
+                      <span className="text-xs text-muted-foreground">
+                        1–{MAX_OPEN_ENDED} Questions
+                      </span>
+                    </div>
+
+                    <div className="divide-y">
+                      {openEndedQuestions.length > 0 ? (
+                        openEndedQuestions.map((question) => (
+                          <div key={question.key} className="px-4 py-4">
+                            <div className="flex items-start justify-between gap-4">
+                              <p className={questionPromptClass}>
+                                {question.prompt?.trim() || 'Open-ended question'}
+                                {question.isRequired ? (
+                                  <span className="text-destructive">*</span>
+                                ) : null}
+                              </p>
+                              {!question.isRequired ? (
+                                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Optional
+                                </span>
+                              ) : null}
+                            </div>
+                            <Textarea
+                              value=""
+                              readOnly
+                              disabled
+                              aria-label={question.prompt?.trim() || 'Open-ended question'}
+                              placeholder="Feel free to share your thoughts or experiences."
+                              className="mt-3 min-h-[120px] rounded-lg border border-border bg-background placeholder:text-muted-foreground disabled:bg-background disabled:opacity-100"
+                            />
+                          </div>
+                        ))
+                      ) : (
+                        <div className="px-4 py-4">
+                          <p className="text-xs text-muted-foreground">
+                            No open-ended prompts yet.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                </section>
+                {hasNameConflictWarning ? (
+                  <ImportWarningPanel
+                    summary={nameConflictSummary}
+                    warnings={nameConflictWarnings}
+                    heading="Template name already exists"
+                    description="Choose a different name to avoid save errors."
+                    listId={nameWarningListId}
+                    ariaLive="polite"
+                  />
+                ) : null}
                 {shouldShowReviewWarningBlock ? (
-                  <div
-                    role="group"
-                    aria-labelledby="import-warnings-heading"
-                    aria-describedby={reviewWarningAriaDescribedBy}
-                    className="space-y-3 rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-900"
-                  >
-                    <div>
-                      <p id="import-warnings-heading" className="font-medium">
-                        Import warnings
-                      </p>
-                      {importWarnings.length > 0 ? (
-                        <ImportWarningList
-                          warnings={importWarnings}
-                          itemKeyPrefix="review-warning"
-                          listId={reviewWarningAriaDescribedBy}
-                          ariaLive="polite"
-                        />
-                      ) : null}
-                      {hasOpenEndedWarning ? (
-                        <p
-                          className="mt-2 text-xs font-medium text-amber-900"
-                          data-testid="open-ended-warning-helper"
-                        >
-                          Some warnings mention open-ended prompts. Review the "Open-ended
-                          questions" section above to adjust those responses before continuing.
-                        </p>
-                      ) : null}
-                      {hasGeneralGroupingWarning ? (
-                        <p
-                          className="mt-2 text-xs font-medium text-amber-900"
-                          data-testid="general-warning-helper-review"
-                        >
-                          Structural warnings mention questions grouped under "General". Review that
-                          section in the criteria step before activating the template.
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id="acknowledge-warnings"
-                        checked={acknowledgeWarnings}
-                        onChange={(event) => setAcknowledgeWarnings(event.target.checked)}
-                        aria-describedby={reviewWarningAriaDescribedBy}
-                      />
-                      <Label
-                        htmlFor="acknowledge-warnings"
-                        className="text-xs font-medium text-amber-900"
+                  <div className="space-y-3">
+                    <ImportWarningPanel
+                      summary={importWarningSummary}
+                      warnings={importWarnings}
+                      heading="Import review"
+                      description="Review these items before saving."
+                      listId={reviewWarningListId}
+                      ariaLive="polite"
+                      showAcknowledgement
+                      acknowledgeWarnings={acknowledgeWarnings}
+                      onAcknowledgeChange={setAcknowledgeWarnings}
+                    />
+                    {hasOpenEndedWarning ? (
+                      <p
+                        className="text-xs font-medium text-muted-foreground"
+                        data-testid="open-ended-warning-helper"
                       >
-                        I have reviewed these warnings and accept the imported structure.
-                      </Label>
-                    </div>
+                        Some items reference open-ended prompts. Review the “Open-ended questions”
+                        section above.
+                      </p>
+                    ) : null}
+                    {hasGeneralGroupingWarning ? (
+                      <p
+                        className="text-xs font-medium text-muted-foreground"
+                        data-testid="general-warning-helper-review"
+                      >
+                        Some items mention questions grouped under “General”. Review that section in
+                        the criteria step.
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
               </section>
             )}
           </div>
 
-          <div className="mt-8 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            className={cn(
+              'flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center',
+              stepIndex === 0 ? 'mt-6' : 'mt-8',
+              hasExitActions ? 'sm:justify-between' : 'sm:justify-end',
+            )}
+          >
+            {hasExitActions ? (
+              <div className="flex flex-wrap gap-2">
+                {stepIndex === 0 ? (
+                  <Button variant="outline" type="button" onClick={handleAttemptExit}>
+                    Cancel
+                  </Button>
+                ) : null}
+                {canSaveDraft ? (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    onClick={handleSaveDraftAndExit}
+                    disabled={isDraftActionDisabled}
+                  >
+                    {isSavingDraftToExit ? 'Saving draft…' : 'Save as draft and exit'}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-2">
-              <Button variant="ghost" type="button" onClick={handleAttemptExit}>
-                Cancel
-              </Button>
               {stepIndex > 0 ? (
                 <Button variant="outline" onClick={goToPreviousStep} type="button">
                   Back
-                </Button>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {isSaveDraftVisible ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!canSaveDraft || isSubmitting || isImporting || isSavingDraftToExit}
-                  onClick={() => handleSubmit('save_draft')}
-                >
-                  Save as draft
                 </Button>
               ) : null}
               {stepIndex < steps.length - 1 ? (
@@ -2116,11 +2972,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   disabled={
                     stepIndex === 0
                       ? !canProceedFromFirstStep || isPreviewing || isImporting
-                      : stepIndex === 1
+                      : stepIndex === criteriaStepIndex
                         ? !canProceedFromCriteria
-                        : stepIndex === 2
-                          ? !canProceedFromQuestions
-                          : false
+                        : stepIndex === likertStepIndex
+                          ? !canProceedFromLikert
+                          : stepIndex === openEndedStepIndex
+                            ? !canProceedFromOpenEnded
+                            : false
                   }
                 >
                   Next
@@ -2128,7 +2986,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               ) : (
                 <Button
                   type="button"
-                  onClick={() => handleSubmit('activate')}
+                  onClick={handleActivateAndExit}
                   disabled={
                     isSubmitting ||
                     isImporting ||
@@ -2148,6 +3006,72 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             </div>
           </div>
         </div>
+
+        <Dialog open={guidelinesOpen} onOpenChange={setGuidelinesOpen}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader className="space-y-2">
+              <DialogTitle>Importing Guidelines & Tips</DialogTitle>
+              <DialogDescription>
+                A quick checklist to help your template parse cleanly. You can still adjust
+                everything in Steps 2–4 after analysis.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-5 text-sm">
+              <section className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Format Guidance
+                </p>
+                <div className="rounded-lg border border-border/70 bg-muted/30 p-3">
+                  <p className="text-sm font-semibold text-foreground">Recommended</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Prefer <span className="font-medium">XLSX</span> or{' '}
+                    <span className="font-medium">DOCX</span> for round-trip edits. These preserve
+                    sections and question types better than other formats.
+                  </p>
+                </div>
+              </section>
+
+              <section className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  DOCX / PDF Parsing Tips
+                </p>
+                <ul className="space-y-2 text-sm text-muted-foreground">
+                  <li className="flex gap-3">
+                    <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                    <span>Supported formats include XLSX, CSV, DOCX, and PDF (up to 5MB).</span>
+                  </li>
+                  <li className="flex gap-3">
+                    <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                    <span>
+                      Use clear headings and consistent wording to help the importer distinguish
+                      criteria and questions.
+                    </span>
+                  </li>
+                  <li className="flex gap-3">
+                    <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                    <span>
+                      Keep each criterion title as a heading so prompts stay grouped correctly.
+                    </span>
+                  </li>
+                  <li className="flex gap-3">
+                    <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                    <span>
+                      Ambiguous prompts may be shifted into the “General” section with a warning.
+                    </span>
+                  </li>
+                </ul>
+              </section>
+            </div>
+
+            <DialogFooter>
+              <Button type="button" onClick={() => setGuidelinesOpen(false)}>
+                Got it
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         <Dialog
           open={Boolean(criterionRemovalTarget)}
           onOpenChange={(open) => {
@@ -2190,316 +3114,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             </DialogFooter>
           </DialogContent>
         </Dialog>
-        <Dialog open={exampleDialogOpen} onOpenChange={setExampleDialogOpen}>
-          <DialogContent className="max-w-3xl">
-            <DialogHeader>
-              <DialogTitle>Example template layout</DialogTitle>
-              <DialogDescription>
-                Review how the downloadable sample is structured for each format before uploading,
-                then preview how it appears to evaluators.
-              </DialogDescription>
-            </DialogHeader>
-            {isFetchingExamplePreview && !examplePreview ? (
-              <p className="text-sm text-muted-foreground">Loading example layout…</p>
-            ) : examplePreviewError ? (
-              <p className="text-sm text-destructive">{examplePreviewError}</p>
-            ) : examplePreview ? (
-              <div className="max-h-[70vh] space-y-6 overflow-y-auto pr-2">
-                <div className="space-y-4">
-                  <Tabs
-                    value={examplePreviewFormat}
-                    onValueChange={(value) =>
-                      setExamplePreviewFormat(value as 'tabular' | 'docx' | 'pdf')
-                    }
-                  >
-                    <TabsList className="grid w-full grid-cols-3">
-                      <TabsTrigger value="tabular">CSV/XLSX</TabsTrigger>
-                      <TabsTrigger value="docx">DOCX</TabsTrigger>
-                      <TabsTrigger value="pdf">PDF</TabsTrigger>
-                    </TabsList>
-                    <TabsContent value="tabular" className="space-y-3 pt-4">
-                      <p className="text-sm text-muted-foreground">
-                        Match these canonical columns in your CSV or XLSX file. Orders and headers
-                        mirror the importer/exporter schema.
-                      </p>
-                      <div className="overflow-x-auto rounded-md border">
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead className="min-w-[140px]">Criterion code</TableHead>
-                              <TableHead className="min-w-[160px]">Criterion label</TableHead>
-                              <TableHead className="w-24">Weight %</TableHead>
-                              <TableHead className="min-w-[220px]">Question prompt</TableHead>
-                              <TableHead className="w-32">Type</TableHead>
-                              <TableHead className="w-24">Required</TableHead>
-                              <TableHead className="min-w-[180px]">Placeholder</TableHead>
-                              <TableHead className="w-28 text-right">Order index</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {exampleTableRows.map((row) => (
-                              <TableRow key={`${row.question_text}-${row.order_index}`}>
-                                <TableCell className="text-muted-foreground">
-                                  {row.criterion_code}
-                                </TableCell>
-                                <TableCell>{row.criterion_label}</TableCell>
-                                <TableCell>{row.weight_pct ?? '—'}</TableCell>
-                                <TableCell>{row.question_text}</TableCell>
-                                <TableCell className="capitalize">
-                                  {row.type.replace('_', ' ')}
-                                </TableCell>
-                                <TableCell>{row.is_required ? 'Yes' : 'No'}</TableCell>
-                                <TableCell className="text-muted-foreground">
-                                  {row.placeholder || '—'}
-                                </TableCell>
-                                <TableCell className="text-right">{row.order_index}</TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        `criterion_label` is the primary display column; `criterion_code` is
-                        available for short identifiers or integrations.
-                      </p>
-                    </TabsContent>
-                    <TabsContent value="docx" className="space-y-4 pt-4">
-                      <p className="text-sm text-muted-foreground">
-                        DOCX exports render headings for each criterion with bullet lists for
-                        questions. Use this as a structural preview; styling follows your word
-                        processor.
-                      </p>
-                      <div className="space-y-4 rounded-md border bg-muted/30 p-4">
-                        <h4 className="text-base font-semibold text-foreground">
-                          {examplePreview.suggested_name || 'Evaluation Template'}
-                        </h4>
-                        {exampleDocSections.map((section) => (
-                          <div key={section.title} className="space-y-2">
-                            <p className="text-sm font-semibold">
-                              {section.title}{' '}
-                              {section.weight ? (
-                                <span className="font-normal text-muted-foreground">
-                                  ({section.weight}%)
-                                </span>
-                              ) : null}
-                            </p>
-                            {section.description ? (
-                              <p className="text-xs text-muted-foreground">{section.description}</p>
-                            ) : null}
-                            <ul className="list-disc space-y-1 pl-4 text-sm">
-                              {section.questions.map((question) => (
-                                <li key={question.id}>
-                                  {question.prompt}{' '}
-                                  {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">
-                                      (Required)
-                                    </span>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ))}
-                        {exampleOpenQuestions.length > 0 ? (
-                          <div className="space-y-2">
-                            <p className="text-sm font-semibold">Open-ended questions</p>
-                            <ul className="list-disc space-y-1 pl-4 text-sm">
-                              {exampleOpenQuestions.map((question) => (
-                                <li key={question.id}>
-                                  {question.prompt}{' '}
-                                  {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">
-                                      (Required)
-                                    </span>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ) : null}
-                        <p className="text-xs text-muted-foreground">
-                          Actual formatting depends on the viewer (Word, Pages, etc.) but structure
-                          remains consistent.
-                        </p>
-                      </div>
-                    </TabsContent>
-                    <TabsContent value="pdf" className="space-y-4 pt-4">
-                      <p className="text-sm text-muted-foreground">
-                        PDFs mirror the same headings and bullet lists rendered via the backend PDF
-                        generator. This preview illustrates hierarchy before sharing the download.
-                      </p>
-                      <div className="space-y-3 rounded-md border bg-muted/30 p-4 text-sm">
-                        <p className="font-semibold">
-                          {examplePreview.suggested_name || 'Evaluation Template'}
-                        </p>
-                        {exampleDocSections.flatMap((section) => (
-                          <div key={`pdf-${section.title}`} className="space-y-1">
-                            <p className="font-medium">{section.title}</p>
-                            <ul className="list-disc space-y-1 pl-4">
-                              {section.questions.map((question) => (
-                                <li key={`pdf-${section.title}-${question.id}`}>
-                                  {question.prompt}{' '}
-                                  {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">
-                                      (Required)
-                                    </span>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ))}
-                        {exampleOpenQuestions.length > 0 ? (
-                          <div className="space-y-1">
-                            <p className="font-medium">Open-ended questions</p>
-                            <ul className="list-disc space-y-1 pl-4">
-                              {exampleOpenQuestions.map((question) => (
-                                <li key={`pdf-open-${question.id}`}>
-                                  {question.prompt}{' '}
-                                  {question.is_required ? (
-                                    <span className="text-xs text-muted-foreground">
-                                      (Required)
-                                    </span>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ) : null}
-                      </div>
-                    </TabsContent>
-                  </Tabs>
-                </div>
-                <div className="space-y-4 border-t pt-4">
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">Evaluator preview</p>
-                    <p className="text-xs text-muted-foreground">
-                      Preview how the sample renders inside the evaluator experience, independent of
-                      the file format.
-                    </p>
-                  </div>
-                  <div className="space-y-6">
-                    {exampleLikertGroups.map((group) => (
-                      <div
-                        key={group.criterion.id ?? group.criterion.order_index}
-                        className="space-y-3"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            {group.criterion.title}
-                          </p>
-                          {group.criterion.description ? (
-                            <p className="text-xs text-muted-foreground">
-                              {group.criterion.description}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div className="space-y-4">
-                          {group.questions.map((question) => (
-                            <EvaluationLikertQuestion
-                              key={question.id}
-                              prompt={question.prompt}
-                              likertScale={EXAMPLE_LIKERT_SCALE}
-                              required={question.is_required}
-                              readOnly
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                    {exampleOpenQuestions.length > 0 ? (
-                      <div className="space-y-4">
-                        <p className="text-sm font-semibold text-foreground">
-                          Open-ended questions
-                        </p>
-                        {exampleOpenQuestions.map((question) => (
-                          <EvaluationOpenQuestion
-                            key={question.id}
-                            prompt={question.prompt}
-                            placeholder={question.placeholder}
-                            required={question.is_required}
-                            readOnly
-                          />
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Download the sample file to review the recommended format.
-              </p>
-            )}
-          </DialogContent>
-        </Dialog>
-        <Dialog
-          open={warningDialogOpen}
-          onOpenChange={(open) => {
-            if (!open) {
-              setWarningDialogOpen(false)
-            }
-          }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Import warnings detected</DialogTitle>
-              <DialogDescription>
-                Structural issues or best-effort parsing warnings need review before continuing. Fix
-                them in your file or continue to inspect the parsed preview.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div>
-                <p className="text-sm font-semibold text-foreground">Structural warnings</p>
-                <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-                  {structuralWarnings.map((warning) => (
-                    <li key={`structural-${warning}`}>{warning}</li>
-                  ))}
-                </ul>
-                {hasGeneralGroupingWarning ? (
-                  <p
-                    className="mt-2 text-xs font-medium text-amber-900"
-                    data-testid="general-warning-helper-modal"
-                  >
-                    Some sections could not be matched to a heading, so their questions were grouped
-                    under "General". Rename headings or adjust the preview before continuing.
-                  </p>
-                ) : null}
-              </div>
-              {importWarnings.length > 0 ? (
-                <div className="rounded-md border border-border/70 bg-muted/40 p-3">
-                  <p className="text-sm font-semibold text-foreground">Other notes</p>
-                  <ImportWarningList
-                    warnings={importWarnings}
-                    itemKeyPrefix="modal-warning"
-                    messageClassName="text-xs text-muted-foreground"
-                  />
-                </div>
-              ) : null}
-              <div className="space-y-1 text-xs text-muted-foreground">
-                {isPdfImport ? (
-                  <p>
-                    PDF imports are best-effort. If the structure looks off, re-export or edit using
-                    XLSX/DOCX for a cleaner round-trip.
-                  </p>
-                ) : null}
-                <p>
-                  Choose Continue to inspect the parsed preview, or Cancel to adjust your file and
-                  run the import again.
-                </p>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setWarningDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="button" onClick={handleWarningDialogContinue}>
-                Continue to preview
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
         <Dialog
           open={Boolean(importError?.showModal)}
           onOpenChange={(open) => {
@@ -2528,49 +3142,69 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             </DialogFooter>
           </DialogContent>
         </Dialog>
-        <Dialog open={unsavedPromptOpen} onOpenChange={setUnsavedPromptOpen}>
-          <DialogContent showCloseButton={false} className="sm:max-w-xl">
-            <DialogHeader className="space-y-3 text-left">
-              <DialogTitle className="text-2xl">Leave the template builder?</DialogTitle>
+        <Dialog
+          open={Boolean(nameConflict)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setNameConflict(null)
+            }
+          }}
+        >
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Template name already exists</DialogTitle>
               <DialogDescription>
-                You have unsaved changes. Save them as a draft or leave without saving to discard
-                your edits. Your progress will be preserved only if you save a draft.
+                A template named{' '}
+                <span className="font-semibold text-foreground">
+                  {name.trim() || 'Untitled template'}
+                </span>{' '}
+                already exists. To keep names unique, you can save this as{' '}
+                <span className="font-semibold text-foreground">{nameConflictSuggestion}</span>{' '}
+                instead.
               </DialogDescription>
             </DialogHeader>
-            <div className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground">
-              Changes made in the Details, Criteria, and Questions steps will be lost if you
-              continue without saving. Saving as a draft lets you return later and finish
-              configuring this template.
+            <div className="rounded-lg border border-border/70 bg-muted/30 p-3 text-sm text-foreground">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                Suggested name
+              </p>
+              <p className="mt-1 font-semibold">{nameConflictSuggestion}</p>
             </div>
-            <DialogFooter className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full sm:w-auto"
-                onClick={() => setUnsavedPromptOpen(false)}
-              >
-                Continue editing
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={handleNameConflictEdit}>
+                Edit name
               </Button>
               <Button
                 type="button"
-                variant="default"
-                className="w-full sm:w-auto"
-                onClick={handleSaveDraftAndExit}
-                disabled={isSavingDraftToExit || isSubmitting}
+                onClick={handleNameConflictAutoRename}
+                disabled={isAutoRenaming}
               >
-                {isSavingDraftToExit || isSubmitting ? 'Saving draft…' : 'Save as draft and leave'}
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                className="w-full sm:w-auto"
-                onClick={handleLeaveWithoutSaving}
-              >
-                Leave without saving
+                {isAutoRenaming ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                    Renaming…
+                  </>
+                ) : (
+                  'Use suggested name'
+                )}
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        <UnsavedChangesDialog
+          open={unsavedPromptOpen || navigationGuard.isBlocked}
+          onOpenChange={handleUnsavedPromptOpenChange}
+          title="Leave the template builder?"
+          description="You have unsaved changes. Save them as a draft or leave without saving to discard your edits. Your progress will be preserved only if you save a draft."
+          continueLabel="Continue editing"
+          saveLabel="Save as Draft"
+          savingLabel="Saving draft…"
+          leaveLabel="Discard Changes"
+          onContinue={handleContinueEditing}
+          onSaveAndLeave={canSaveDraft ? handleSaveDraftAndLeave : undefined}
+          onLeave={handleLeaveWithoutSaving}
+          isSaving={isSavingDraftToExit || isSubmitting}
+          isSaveDisabled={isDraftActionDisabled}
+        />
       </div>
     )
   },

@@ -83,6 +83,11 @@ pytest_plugins = ('respx',)
 HARD_LOCK_AFTER = len(THROTTLE_LADDER) + 1
 
 
+@pytest.fixture(scope='session')
+def anyio_backend() -> str:
+    return 'asyncio'
+
+
 def _create_geo_reference_tables(connection) -> None:
     connection.execute(
         text(

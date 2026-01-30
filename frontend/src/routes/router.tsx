@@ -138,6 +138,15 @@ const requireQueryClient = (context: RouterContext): QueryClient => {
   return context.queryClient
 }
 
+const pruneViewLocalSearch = (search: Record<string, unknown>) => {
+  const cleaned = { ...search }
+  delete cleaned.templateMode
+  delete cleaned.templateId
+  delete cleaned.templateStatus
+  delete cleaned.templateSearch
+  return cleaned
+}
+
 // New canonical structure: /$role/dashboard
 const roleRoute = new Route({
   getParentRoute: () => rootRoute,
@@ -183,19 +192,21 @@ const dashboardRoute = new Route({
 
       const view = typeof currentSearch.view === 'string' ? currentSearch.view : undefined
       if (!view) {
+        const cleanedSearch = pruneViewLocalSearch(currentSearch)
         throw redirect({
           to: dashboardRoute.to,
           params: { role: params.role },
-          search: { ...currentSearch, view: 'home' },
+          search: { ...cleanedSearch, view: 'home' },
           replace: true,
         })
       }
 
       if (!allowedViews.has(view)) {
+        const cleanedSearch = pruneViewLocalSearch(currentSearch)
         throw redirect({
           to: dashboardRoute.to,
           params: { role: params.role },
-          search: { ...currentSearch, view: 'home', notice: 'invalid_view' },
+          search: { ...cleanedSearch, view: 'home', notice: 'invalid_view' },
           replace: true,
         })
       }

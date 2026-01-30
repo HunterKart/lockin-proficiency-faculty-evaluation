@@ -7,6 +7,7 @@ import { sessionQueryOptions, UnauthorizedError } from '@/api/auth'
 import PublicFooter from '@/components/layout/PublicFooter'
 import PublicHeader from '@/components/layout/PublicHeader'
 import TermsModal from '@/components/legal/TermsModal'
+import { Toaster } from '@/components/ui/sonner'
 import {
   clearAuthSessionCache,
   clearLogoutPending,
@@ -177,7 +178,10 @@ export default function AppShell() {
     <div className="flex min-h-screen flex-col bg-background font-sans text-foreground">
       {!isAuthRoute && !isDashboardRoute ? <PublicHeader /> : null}
       <main className={`flex-1 ${isAuthRoute ? 'bg-muted/20' : ''}`}>
-        <div key={transitionKey} className="page-transition">
+        <div
+          key={isDashboardRoute ? undefined : transitionKey}
+          className={isDashboardRoute ? '' : 'page-transition'}
+        >
           {shouldGateDashboard ? (
             <div className="px-4 py-10 text-center text-sm text-muted-foreground">
               Checking your session…
@@ -199,6 +203,7 @@ export default function AppShell() {
       {!isAuthRoute && !isDashboardRoute ? (
         <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />
       ) : null}
+      <Toaster />
     </div>
   )
 }

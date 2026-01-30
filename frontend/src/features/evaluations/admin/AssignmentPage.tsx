@@ -12,6 +12,7 @@ import type {
 import type { TemplateSummary } from '@/api/evaluations/templates'
 import type { SchoolYearRecord } from '@/api/academic'
 import { Button } from '@/components/ui/button'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import {
   Dialog,
   DialogContent,
@@ -32,6 +33,7 @@ import {
 } from '@/hooks/useAcademicReferences'
 import { useEvaluationAssignments, useTemplateUsage } from '@/hooks/useEvaluationAssignments'
 import { useEvaluationTemplates } from '@/hooks/useEvaluationTemplates'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { cn } from '@/lib/utils'
 import { logger } from '@/lib/logger'
 
@@ -133,6 +135,28 @@ export default function AssignmentPage() {
   const [showSchoolYearManager, setShowSchoolYearManager] = useState(false)
   const managerSectionRef = useRef<HTMLDivElement | null>(null)
   const managerCTARef = useRef<HTMLDivElement | null>(null)
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (allowCrossRoleTemplates || forcedMismatchRoles.size > 0) {
+      return true
+    }
+    return (
+      formState.schoolYearId !== INITIAL_FORM_STATE.schoolYearId ||
+      formState.termId !== INITIAL_FORM_STATE.termId ||
+      formState.modalityId !== INITIAL_FORM_STATE.modalityId ||
+      formState.assessmentPeriod !== INITIAL_FORM_STATE.assessmentPeriod ||
+      formState.startAt !== INITIAL_FORM_STATE.startAt ||
+      formState.endAt !== INITIAL_FORM_STATE.endAt ||
+      formState.studentTemplateId !== INITIAL_FORM_STATE.studentTemplateId ||
+      formState.departmentTemplateId !== INITIAL_FORM_STATE.departmentTemplateId
+    )
+  }, [formState, allowCrossRoleTemplates, forcedMismatchRoles])
+
+  const navigationGuard = useNavigationGuard({
+    isDirty: hasUnsavedChanges,
+    enableBeforeUnload: true,
+    enableBlocker: true,
+  })
 
   useEffect(() => {
     if (showSchoolYearManager && managerSectionRef.current) {
@@ -401,7 +425,7 @@ export default function AssignmentPage() {
     <>
       <div className="space-y-8">
         <div className="grid gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2 space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm">
+          <div className="lg:col-span-2 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm uppercase tracking-wide text-muted-foreground">
@@ -420,14 +444,18 @@ export default function AssignmentPage() {
                 {periodsQuery.isFetching ? 'Refreshing…' : 'Refresh'}
               </Button>
             </div>
-            <AssignmentTable
-              periods={periodsQuery.data?.data ?? []}
-              isLoading={periodsQuery.isLoading}
-              onCancel={(period) => handleCancelPeriod(period)}
-              isCancelling={isCancelling}
-            />
+            <div className="overflow-hidden rounded-xl border border-border bg-background">
+              <div className="p-4">
+                <AssignmentTable
+                  periods={periodsQuery.data?.data ?? []}
+                  isLoading={periodsQuery.isLoading}
+                  onCancel={(period) => handleCancelPeriod(period)}
+                  isCancelling={isCancelling}
+                />
+              </div>
+            </div>
           </div>
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <div className="rounded-xl border border-border bg-card p-5">
             <div className="mb-4">
               <p className="text-sm uppercase tracking-wide text-muted-foreground">
                 New assignment
@@ -644,6 +672,16 @@ export default function AssignmentPage() {
             setPendingMismatches(null)
             buildSnapshot(assignments)
           }}
+        />
+        <UnsavedChangesDialog
+          open={navigationGuard.isBlocked}
+          onOpenChange={(open) => {
+            if (!open) {
+              navigationGuard.reset?.()
+            }
+          }}
+          onContinue={() => navigationGuard.reset?.()}
+          onLeave={() => navigationGuard.proceed?.()}
         />
       </div>
 

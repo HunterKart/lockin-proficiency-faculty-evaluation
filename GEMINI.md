@@ -52,6 +52,16 @@ This section, derived from `AGENTS.md`, provides specific instructions for AI ag
 -   **Geo Helpers:** `make geo-import` (print import commands), `make geo-verify` (sanity-check geo tables)
 -   **Logs:** `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker`
 
+### Ready-to-Merge Validation Routine
+
+Use the repo’s standard local validation routine intentionally (not repeatedly for every small change), but treat it as the definition of “ready to merge”:
+
+-   **Run the full chain:** `make fmt` -> `make ci` -> `make test` -> `cd frontend && npm run build`
+-   **When to run:** PR-ready checkpoints, broad refactors, dependency/tooling/config changes, auth/routing/API-client changes, and DB/migration work.
+-   **Avoid abuse:** don’t rerun the chain on every tiny edit (especially for AI agents); batch changes and rerun only after meaningful fixes to avoid wasting time/compute/tokens.
+-   **Research first:** when failures/warnings appear, prioritize thorough investigation (reproduce, isolate, classify, confirm regression vs pre-existing) before drafting a fix plan or changing code.
+-   **Expected failures:** allowed only for local/WIP work; they must never land on PR branches (exceptions must be explicitly called out and treated as merge blockers unless the repo owner accepts them).
+
 ### High-Value Rules (Do / Don’t)
 
 -   **Do:**

@@ -28,6 +28,11 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigateMock,
   useRouterState: () => routerStateMock,
   useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
+  useBlocker: () => ({
+    status: 'unblocked',
+    proceed: vi.fn(),
+    reset: vi.fn(),
+  }),
 }))
 
 vi.mock('@marsidev/react-turnstile', () => ({

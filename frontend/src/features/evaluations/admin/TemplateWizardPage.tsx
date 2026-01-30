@@ -18,11 +18,10 @@ type TemplateWizardPageProps = {
     payload: TemplateUpsertPayload,
   ) => Promise<TemplateDetail | void> | TemplateDetail | void
   onImportPreview?: TemplateWizardProps['onImportPreview']
+  onImportAnalyze?: TemplateWizardProps['onImportAnalyze']
   onImportMetadata?: TemplateWizardProps['onImportMetadata']
   onDownloadExample?: TemplateWizardProps['onDownloadExample']
-  onFetchExamplePreview?: TemplateWizardProps['onFetchExamplePreview']
   isDownloadingExample?: boolean
-  isFetchingExamplePreview?: boolean
   onCancel: () => void
   lastSubmittedTemplate?: TemplateDetail | null
 }
@@ -34,11 +33,10 @@ function TemplateWizardPage({
   isImporting = false,
   onSubmit,
   onImportPreview,
+  onImportAnalyze,
   onImportMetadata,
   onDownloadExample,
-  onFetchExamplePreview,
   isDownloadingExample = false,
-  isFetchingExamplePreview = false,
   onCancel,
   lastSubmittedTemplate,
 }: TemplateWizardPageProps) {
@@ -63,7 +61,7 @@ function TemplateWizardPage({
   }
 
   return (
-    <section className="space-y-6 rounded-3xl border border-border bg-background p-6 shadow-sm">
+    <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-sm uppercase tracking-wide text-muted-foreground">Evaluations</p>
@@ -71,7 +69,7 @@ function TemplateWizardPage({
             {mode === 'create'
               ? 'New evaluation template'
               : mode === 'import'
-                ? 'Import evaluation template'
+                ? 'Import Evaluation Template'
                 : 'Edit evaluation template'}
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -110,11 +108,10 @@ function TemplateWizardPage({
           isImporting={isImporting}
           onSubmit={handleSubmit}
           onImportPreview={onImportPreview}
+          onImportAnalyze={onImportAnalyze}
           onImportMetadata={onImportMetadata}
           onDownloadExample={onDownloadExample}
-          onFetchExamplePreview={onFetchExamplePreview}
           isDownloadingExample={isDownloadingExample}
-          isFetchingExamplePreview={isFetchingExamplePreview}
           onCancel={onCancel}
         />
       ) : null}

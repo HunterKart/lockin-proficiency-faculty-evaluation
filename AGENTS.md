@@ -10,6 +10,7 @@ This file provides concise, project-specific guidance for AI Agentic Coding Tool
 -   [Tech Stack Snapshot (align work to these)](#tech-stack-snapshot-align-work-to-these)
 -   [Do / Don't (High-Value Rules)](#do--dont-high-value-rules)
 -   [Testing Expectations (Concise)](#testing-expectations-concise)
+-   [Ready-to-Merge Validation Routine](#ready-to-merge-validation-routine)
 -   [UX Expectations (Concise)](#ux-expectations-concise)
 -   [Configuration & Security](#configuration--security)
 -   [Tooling Notes](#tooling-notes)
@@ -112,6 +113,24 @@ Don’t
 -   Backend: pytest + pytest‑asyncio; exercise routes with `httpx.ASGITransport`; mock external HTTP with `respx`; prefer isolated test DB and mock Redis/RQ when unit testing. CI runs Alembic migrations against MySQL before tests, so schemas must stay in sync with migrations.
 -   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components. Shared polyfills and theme cleanup live in `frontend/src/test/setup.ts`; avoid reimplementing them in individual tests. MSW is configured with `onUnhandledRequest: 'error'` so tests must register handlers for every network call they trigger.
 -   Keep tests deterministic and fast. Add regression tests for bugs. Run `make ci` before pushing; this is the required gate (formatting, linting, type-checking, backend pytest, frontend Vitest, Alembic head check). Browser/E2E tests (e.g., Playwright) are optional.
+
+## Ready-to-Merge Validation Routine
+
+This repo has a common, CI-test-like local validation routine. Use it intentionally (not repeatedly on every small edit), but treat it as the standard definition of “ready to merge.”
+
+-   **Ready-to-merge gate (run the full chain):** `make fmt` -> `make ci` -> `make test` -> `cd frontend && npm run build`
+-   **Run it when necessary (high-signal checkpoints):**
+    -   Before opening/updating a PR as “ready for review/merge” (or before handing off work to another developer/agent).
+    -   After broad refactors, dependency/tooling changes, or edits to build/test/lint config.
+    -   After touching auth/session flows, routing/navigation, API client behavior, or cross-cutting shared utilities.
+    -   After database/migration changes (schema, Alembic env/config) that could break CI.
+-   **Avoid abuse:** batch changes and run the chain at stable checkpoints; rerun only after meaningful fixes (do not “loop-run” commands as a substitute for investigation, and avoid wasting time/compute/tokens).
+-   **If you skip any step:** explicitly state what you skipped and why (local/WIP only). “Ready to merge” requires the full chain.
+
+When failures/warnings appear, prioritize **thorough research, analysis, and investigation first** before writing a fix plan or changing code:
+
+-   **Triage first, then plan:** capture the exact output, reproduce deterministically, isolate the smallest failing case, and identify whether it is a regression or a pre-existing/expected local WIP condition.
+-   **Expected failures:** acceptable only on local/WIP branches. They must never land on PR branches. If an exception is unavoidable, call it out explicitly, justify it, and create a concrete follow-up task; treat it as a merge blocker unless the repo owner explicitly accepts it.
 
 ## UX Expectations (Concise)
 
@@ -222,4 +241,3 @@ When I detect that I am stuck in a loop or repeatedly failing at a task, I will 
 ## Active Technologies
 - Backend Python 3.12 (FastAPI); Frontend TypeScript 5.9 (React 19) + FastAPI (async), SQLAlchemy[asyncio], Alembic, MySQL 8, Redis (throttling), RQ (jobs); React 19, Vite, TanStack Router/Query, Axios, Zod, Tailwind CSS v4, shadcn/ui, `@marsidev/react-turnstile` (007-manual-university-signup)
 - MySQL 8 (core data), Redis (rate limits + auth/signup throttling state) (007-manual-university-signup)
-

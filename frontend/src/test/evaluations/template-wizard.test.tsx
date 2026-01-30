@@ -1,11 +1,20 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createRef } from 'react'
 import { AxiosError, type AxiosResponse } from 'axios'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import {
+  Router,
+  RouterContextProvider,
+  Route,
+  createMemoryHistory,
+  createRootRoute,
+} from '@tanstack/react-router'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { TemplateDetail } from '@/api/evaluations/templates'
 import {
   TemplateWizard,
+  type TemplateWizardHandle,
   type TemplateWizardProps,
 } from '@/features/evaluations/admin/TemplateWizard'
 
@@ -14,23 +23,52 @@ function renderWizard(overrides: Partial<TemplateWizardProps> = {}) {
   const onSubmit = overrideOnSubmit ?? vi.fn().mockResolvedValue(undefined)
   const onCancel = overrideOnCancel ?? vi.fn()
   const user = userEvent.setup()
+  const wizardRef = createRef<TemplateWizardHandle>()
+  const rootRoute = createRootRoute({
+    component: () => null,
+  })
+  const wizardRoute = new Route({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => null,
+  })
+  const router = new Router({
+    routeTree: rootRoute.addChildren([wizardRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
   render(
-    <TemplateWizard
-      mode="create"
-      initialTemplate={undefined}
-      isSubmitting={false}
-      onSubmit={onSubmit}
-      onCancel={onCancel}
-      {...restOverrides}
-    />,
+    <RouterContextProvider router={router}>
+      <div>
+        <button type="button" onClick={() => wizardRef.current?.requestExit()}>
+          Request exit
+        </button>
+        <TemplateWizard
+          ref={wizardRef}
+          mode="create"
+          initialTemplate={undefined}
+          isSubmitting={false}
+          onSubmit={onSubmit}
+          onCancel={onCancel}
+          {...restOverrides}
+        />
+      </div>
+    </RouterContextProvider>,
   )
-  return { onSubmit, onCancel, user }
+  return { onSubmit, onCancel, user, wizardRef }
+}
+
+async function openUnsavedChangesDialog(user: ReturnType<(typeof userEvent)['setup']>) {
+  await user.click(screen.getByRole('button', { name: /request exit/i }))
+  return screen.findByRole('dialog', { name: /leave the template builder/i })
 }
 
 async function advanceImportWizardToReview(user: ReturnType<(typeof userEvent)['setup']>) {
+  const nextButton = screen.getByRole('button', { name: /^next$/i })
+  await waitFor(() => expect(nextButton).toBeEnabled())
+  await user.click(nextButton)
   await user.click(screen.getByRole('button', { name: /^next$/i }))
-  await user.click(screen.getByRole('button', { name: /^next$/i }))
-  const addButtons = screen.getAllByRole('button', { name: /^add question$/i })
+  const addButtons = screen.getAllByRole('button', { name: /^add questions$/i })
   const primaryAddButton = addButtons[0]
   await user.click(primaryAddButton)
   await user.click(primaryAddButton)
@@ -41,6 +79,7 @@ async function advanceImportWizardToReview(user: ReturnType<(typeof userEvent)['
       await user.type(element, 'Auto prompt')
     }
   }
+  await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
 }
 
@@ -53,6 +92,17 @@ function createValidationAxiosError(message: string) {
     data: { error: { code: 'TEMPLATE_VALIDATION_ERROR', message } },
   }
   return new AxiosError('Validation failed', 'ERR_BAD_REQUEST', {}, {}, response)
+}
+
+function createNameConflictAxiosError(message: string) {
+  const response: AxiosResponse = {
+    status: 409,
+    statusText: 'Conflict',
+    headers: {},
+    config: {},
+    data: { error: { code: 'TEMPLATE_NAME_CONFLICT', message } },
+  }
+  return new AxiosError('Name conflict', 'ERR_BAD_REQUEST', {}, {}, response)
 }
 
 const blockingTemplateDetail: TemplateDetail = {
@@ -112,13 +162,16 @@ describe('TemplateWizard draft behaviour', () => {
     const weightInputs = screen.getAllByLabelText(/weight %/i)
     await user.clear(weightInputs[0])
     await user.type(weightInputs[0], '70')
+    await waitFor(() => {
+      expect(weightInputs[0]).toHaveValue(70)
+    })
 
-    expect(screen.getByRole('button', { name: /^next$/i })).toBeDisabled()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /^next$/i })).toBeDisabled()
+    })
 
-    const saveDraftButton = screen.getByRole('button', { name: /save as draft/i })
-    expect(saveDraftButton).toBeEnabled()
-
-    await user.click(saveDraftButton)
+    const dialog = await openUnsavedChangesDialog(user)
+    await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -193,16 +246,44 @@ describe('TemplateWizard draft behaviour', () => {
     const fileInput = screen.getByTestId('dropzone-input')
     await user.upload(fileInput, new File(['question_text'], 'import.xlsx'))
     await waitFor(() => expect(onImportMetadata).toHaveBeenCalled())
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
 
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
-
-    await user.click(screen.getByRole('button', { name: /^back$/i }))
 
     const evaluatorSelect = screen.getByLabelText(/intended evaluator/i) as HTMLSelectElement
     const likertSelect = screen.getByLabelText(/likert scale/i) as HTMLSelectElement
     expect(evaluatorSelect.value).toBe('department_head')
     expect(likertSelect.value).toBe('7_point')
+  })
+
+  it('prompts before exit when metadata suggests a name before analysis', async () => {
+    const onImportMetadata = vi.fn().mockResolvedValue({
+      data: {
+        suggested_name: 'Metadata Template',
+        detected_intended_evaluator: 'student',
+        detected_likert_scale: '5_point',
+        warnings: [],
+      },
+    })
+    const onCancel = vi.fn()
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportMetadata,
+      onCancel,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(fileInput, new File(['question_text'], 'import.xlsx'))
+    await waitFor(() => expect(onImportMetadata).toHaveBeenCalled())
+
+    expect(
+      screen.queryByRole('button', { name: /save as draft and exit/i }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /request exit/i }))
+    const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(within(dialog).getByRole('button', { name: /discard changes/i })).toBeVisible()
   })
 
   it('allows saving a draft on the questions step even when likert counts are below minimums', async () => {
@@ -217,8 +298,8 @@ describe('TemplateWizard draft behaviour', () => {
       await user.click(removeButtons[0])
     }
 
-    const saveDraftButton = screen.getByRole('button', { name: /save as draft/i })
-    await user.click(saveDraftButton)
+    const dialog = await openUnsavedChangesDialog(user)
+    await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -242,6 +323,7 @@ async function navigateToPreviewStep(
   if (opts?.likertScale) {
     await user.selectOptions(screen.getByLabelText(/Likert scale/i), opts.likertScale)
   }
+  await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
@@ -307,15 +389,21 @@ describe('TemplateWizard import mode', () => {
     const fileInput = screen.getByTestId('dropzone-input')
     await user.upload(fileInput, new File(['question_text'], 'import.csv', { type: 'text/csv' }))
 
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
 
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    const nextAfterAnalysis = screen.getByRole('button', { name: /^next$/i })
+    await waitFor(() => expect(nextAfterAnalysis).toBeEnabled())
+
+    await user.click(nextAfterAnalysis)
     expect(screen.getByText(/criteria \(1\)/i)).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: /^next$/i }))
 
-    await user.click(screen.getByRole('button', { name: /^add question$/i }))
-    await user.click(screen.getByRole('button', { name: /^add question$/i }))
+    const addQuestionButtons = screen.getAllByRole('button', { name: /^add questions$/i })
+    await user.click(addQuestionButtons[0])
+    await user.click(addQuestionButtons[0])
 
     const likertPrompts = screen.getAllByLabelText(/likert question/i)
     for (const prompt of likertPrompts) {
@@ -328,14 +416,83 @@ describe('TemplateWizard import mode', () => {
     await waitFor(() => expect(questionsNext).toBeEnabled())
     await user.click(questionsNext)
 
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+
     const submitButton = screen.getByRole('button', { name: /import template/i })
     expect(submitButton).toBeDisabled()
 
-    await user.click(screen.getByLabelText(/reviewed these warnings/i))
+    await user.click(screen.getByLabelText(/reviewed these items/i))
     expect(submitButton).toBeEnabled()
   })
 
-  it('shows import warnings dialog when structural issues are present', async () => {
+  it('treats analyzed imports as unsaved progress and offers draft actions', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 1',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+          {
+            id: -12,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 2',
+            placeholder: null,
+            is_required: true,
+            order_index: 1,
+          },
+          {
+            id: -13,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question 3',
+            placeholder: null,
+            is_required: true,
+            order_index: 2,
+          },
+        ],
+        warnings: [],
+        suggested_name: 'Import draft candidate',
+        detected_intended_evaluator: 'student',
+        detected_likert_scale: '5_point',
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(fileInput, new File(['question_text'], 'import.csv', { type: 'text/csv' }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /save as draft and exit/i })).toBeEnabled()
+    })
+
+    await user.click(screen.getByRole('button', { name: /request exit/i }))
+    const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
+    expect(within(dialog).getByRole('button', { name: /save as draft/i })).toBeVisible()
+  })
+
+  it('does not show a structural warnings modal during import analysis', async () => {
     const previewResponse = {
       data: {
         criteria: [
@@ -376,31 +533,18 @@ describe('TemplateWizard import mode', () => {
       }),
     )
 
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
-    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
-    expect(dialog).toBeVisible()
-    expect(within(dialog).getByTestId('general-warning-helper-modal')).toBeVisible()
+    expect(
+      screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+    ).not.toBeInTheDocument()
 
     const nextButton = screen.getByRole('button', { name: /^next$/i, hidden: true })
-    expect(nextButton).toBeDisabled()
-    const templateNameInput = screen.getByLabelText(/template name/i)
-    expect(templateNameInput).toBeVisible()
-
-    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: /Import warnings detected/i }),
-      ).not.toBeInTheDocument(),
-    )
-    const stepHeading = screen.getByRole('heading', { name: /Import evaluation template/i })
-    expect(stepHeading).toHaveTextContent(/Upload$/i)
-    expect(nextButton).toBeEnabled()
-    expect(templateNameInput).toBeVisible()
+    await waitFor(() => expect(nextButton).toBeEnabled())
   })
 
-  it('keeps the import wizard on the upload step after acknowledging DOCX structural warnings', async () => {
+  it('keeps the import wizard on the upload step after analyzing a DOCX with structural warnings', async () => {
     const previewResponse = {
       data: {
         criteria: [
@@ -440,21 +584,16 @@ describe('TemplateWizard import mode', () => {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       }),
     )
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
-    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
-    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: /Import warnings detected/i }),
-      ).not.toBeInTheDocument(),
-    )
-    const stepHeading = screen.getByRole('heading', { name: /Import evaluation template/i })
-    expect(stepHeading).toHaveTextContent(/Upload$/i)
+    expect(
+      screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Upload Template/i })).toBeVisible()
   })
 
-  it('keeps the import wizard on the upload step after acknowledging PDF structural warnings', async () => {
+  it('keeps the import wizard on the upload step after analyzing a PDF with structural warnings', async () => {
     const previewResponse = {
       data: {
         criteria: [
@@ -496,21 +635,16 @@ describe('TemplateWizard import mode', () => {
         type: 'application/pdf',
       }),
     )
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
-    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
-    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: /Import warnings detected/i }),
-      ).not.toBeInTheDocument(),
-    )
-    const stepHeading = screen.getByRole('heading', { name: /Import evaluation template/i })
-    expect(stepHeading).toHaveTextContent(/Upload$/i)
+    expect(
+      screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Upload Template/i })).toBeVisible()
   })
 
-  it('reminds admins to review General grouping after structural warnings', async () => {
+  it('reminds admins to review General grouping when warnings mention it', async () => {
     const previewResponse = {
       data: {
         criteria: [
@@ -533,7 +667,9 @@ describe('TemplateWizard import mode', () => {
             order_index: 0,
           },
         ],
-        warnings: [],
+        warnings: [
+          'Some questions were not under a section heading, so they were grouped under "General".',
+        ],
         structural_warnings: [
           'Some questions were not under a section heading, so they were grouped under "General".',
         ],
@@ -552,24 +688,19 @@ describe('TemplateWizard import mode', () => {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       }),
     )
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
-    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
-    expect(within(dialog).getByTestId('general-warning-helper-modal')).toBeVisible()
-    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: /Import warnings detected/i }),
-      ).not.toBeInTheDocument(),
-    )
+    expect(
+      screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+    ).not.toBeInTheDocument()
 
     await advanceImportWizardToReview(user)
     const helper = await screen.findByTestId('general-warning-helper-review')
-    expect(helper).toHaveTextContent(/questions grouped under "General"/i)
+    expect(helper).toHaveTextContent(/grouped under/i)
   })
 
-  it('keeps the warning dialog closed when only non-structural warnings exist', async () => {
+  it('does not show the warnings modal if there are no structural warnings', async () => {
     const previewResponse = {
       data: {
         criteria: [
@@ -605,22 +736,65 @@ describe('TemplateWizard import mode', () => {
     })
 
     const fileInput = screen.getByTestId('dropzone-input')
-    await user.upload(
-      fileInput,
-      new File(['question_text'], 'import.csv', {
-        type: 'text/csv',
-      }),
-    )
-
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.upload(fileInput, new File(['question_text'], 'import.xlsx', { type: 'text/csv' }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
     expect(
       screen.queryByRole('dialog', { name: /Import warnings detected/i }),
     ).not.toBeInTheDocument()
+    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    await waitFor(() => expect(nextButton).toBeEnabled())
+    await user.click(nextButton)
     expect(screen.getByText(/criteria \(1\)/i)).toBeVisible()
   })
 
-  it('keeps the review warnings block at the bottom when warnings exist', async () => {
+  it('does not show warning block in review step when import warnings are empty', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: [],
+        structural_warnings: [],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['data'], 'example.xlsx', { type: 'application/vnd.ms-excel' }),
+    )
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    await advanceImportWizardToReview(user)
+    expect(screen.getByRole('heading', { name: /Template summary/i })).toBeVisible()
+    expect(screen.queryByText(/Import review/i)).not.toBeInTheDocument()
+  })
+
+  it('shows warning block after summary in the review step', async () => {
     const previewResponse = {
       data: {
         criteria: [
@@ -660,13 +834,13 @@ describe('TemplateWizard import mode', () => {
       fileInput,
       new File(['data'], 'example.xlsx', { type: 'application/vnd.ms-excel' }),
     )
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
     await advanceImportWizardToReview(user)
     const summaryHeading = await screen.findByRole('heading', { name: /Template summary/i })
-    const warningsHeading = await screen.findByText(/Import warnings/i)
-    const warningsBlock = screen.getByRole('group', { name: /Import warnings/i })
+    const warningsHeading = await screen.findByText(/Import review/i)
+    const warningsBlock = screen.getByRole('group', { name: /Import review/i })
     const relation = summaryHeading.compareDocumentPosition(warningsHeading)
     expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const severityLabel = within(warningsBlock).getByText(/^Warning$/i)
@@ -713,12 +887,12 @@ describe('TemplateWizard import mode', () => {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       }),
     )
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
     await advanceImportWizardToReview(user)
     const helper = await screen.findByTestId('open-ended-warning-helper')
-    expect(helper).toHaveTextContent(/Review the "Open-ended questions" section/i)
+    expect(helper).toHaveTextContent(/Open-ended questions/i)
   })
 
   it('hides the review warnings block when the preview is clean', async () => {
@@ -759,15 +933,15 @@ describe('TemplateWizard import mode', () => {
       fileInput,
       new File(['data'], 'example.xlsx', { type: 'application/vnd.ms-excel' }),
     )
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
     await advanceImportWizardToReview(user)
     expect(screen.getByRole('heading', { name: /Template summary/i })).toBeVisible()
-    expect(screen.queryByText(/Import warnings/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Import review/i)).not.toBeInTheDocument()
   })
 
-  it('orders warnings by severity across metadata, modal, and review surfaces', async () => {
+  it('orders warnings by severity across the verification and review surfaces', async () => {
     const highWarning = 'Weights from the source sum to more than 100% so General was set to 0%.'
     const mediumWarning =
       'This file does not include an export_format_version marker. Legacy heuristics applied.'
@@ -827,69 +1001,63 @@ describe('TemplateWizard import mode', () => {
       fileInput,
       new File(['pdf-bytes'], 'ordered.pdf', { type: 'application/pdf' }),
     )
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
-    const metadataHeading = await screen.findByText(/Warnings detected in the preview/i)
-    const metadataSection = metadataHeading.closest('div') as HTMLElement
-    const metadataItems = within(metadataSection).getAllByRole('listitem')
+    expect(
+      screen.queryByRole('dialog', { name: /Import warnings detected/i }),
+    ).not.toBeInTheDocument()
+
+    const warningGroup = screen.getByRole('group', { name: /Import review/i })
+    await user.click(within(warningGroup).getByRole('button', { name: /show details/i }))
+    const detailSection = within(warningGroup)
+      .getByText(/Detailed notes/i)
+      .closest('div') as HTMLElement
+    const metadataItems = within(detailSection).getAllByRole('listitem')
     expect(metadataItems).toHaveLength(3)
     expect(metadataItems[0].textContent).toContain(highWarning)
-    expect(metadataItems[1].textContent).toContain(mediumWarning)
-    expect(metadataItems[2].textContent).toContain(infoWarning)
+    const metadataRemainder = metadataItems
+      .slice(1)
+      .map((item) => item.textContent ?? '')
+      .join(' ')
+    expect(metadataRemainder).toContain(mediumWarning)
+    expect(metadataRemainder).toContain(infoWarning)
 
-    const dialog = await screen.findByRole('dialog', { name: /Import warnings detected/i })
-    const otherNotesSection = within(dialog)
-      .getByText(/Other notes/i)
+    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    await waitFor(() => expect(nextButton).toBeEnabled())
+    await user.click(nextButton)
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    const reviewGroup = screen.getByRole('group', { name: /Import review/i })
+    await user.click(within(reviewGroup).getByRole('button', { name: /show details/i }))
+    const reviewDetails = within(reviewGroup)
+      .getByText(/Detailed notes/i)
       .closest('div') as HTMLElement
-    const modalItems = within(otherNotesSection).getAllByRole('listitem')
-    expect(modalItems[0].textContent).toContain(highWarning)
-    expect(modalItems[1].textContent).toContain(mediumWarning)
-    expect(modalItems[2].textContent).toContain(infoWarning)
-    await user.click(within(dialog).getByRole('button', { name: /continue to preview/i }))
-
-    await user.click(screen.getByRole('button', { name: /^next$/i }))
-    await user.click(screen.getByRole('button', { name: /^next$/i }))
-    await user.click(screen.getByRole('button', { name: /^next$/i }))
-    const reviewGroup = screen.getByRole('group', { name: /Import warnings/i })
-    const reviewItems = within(reviewGroup).getAllByRole('listitem')
+    const reviewItems = within(reviewDetails).getAllByRole('listitem')
     expect(reviewItems[0].textContent).toContain(highWarning)
-    expect(reviewItems[1].textContent).toContain(mediumWarning)
-    expect(reviewItems[2].textContent).toContain(infoWarning)
+    const reviewRemainder = reviewItems
+      .slice(1)
+      .map((item) => item.textContent ?? '')
+      .join(' ')
+    expect(reviewRemainder).toContain(mediumWarning)
+    expect(reviewRemainder).toContain(infoWarning)
   })
 
-  it('shows format guidance and PDF best-effort note', async () => {
-    const { user } = renderWizard({
-      mode: 'import',
-    })
+  it('keeps all format guidance inside the guidelines modal', async () => {
+    const { user } = renderWizard({ mode: 'import' })
 
-    expect(screen.getByText(/Format guidance/i)).toBeVisible()
-    const preferredCopy = screen.getAllByText((_, node) =>
-      node?.textContent?.includes('Prefer XLSX or DOCX'),
-    )
-    expect(preferredCopy.length).toBeGreaterThan(0)
-    const csvCopy = screen.getAllByText((_, node) =>
-      node?.textContent?.includes('CSV is supported'),
-    )
-    expect(csvCopy.length).toBeGreaterThan(0)
-    const pdfCopy = screen.getAllByText((_, node) =>
-      node?.textContent?.includes('PDF imports are best-effort'),
-    )
-    expect(pdfCopy.length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Format guidance/i)).not.toBeInTheDocument()
 
-    const fileInput = screen.getByTestId('dropzone-input')
-    await user.upload(
-      fileInput,
-      new File(['pdf-bytes'], 'example.pdf', { type: 'application/pdf' }),
-    )
-
-    expect(screen.getByText(/You selected a PDF. For the safest round-trip/i)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /importing guidelines & tips/i }))
+    const dialog = await screen.findByRole('dialog', { name: /Importing Guidelines & Tips/i })
+    expect(within(dialog).getByText(/Recommended/i)).toBeVisible()
+    expect(within(dialog).getByText((content) => content.includes('Prefer'))).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: /got it/i }))
   })
 
-  it('clarifies DOCX/PDF parsing expectations instead of column mapping help', async () => {
-    const { user } = renderWizard({
-      mode: 'import',
-    })
+  it('never shows column mapping controls during import', async () => {
+    const { user } = renderWizard({ mode: 'import' })
 
     const fileInput = screen.getByTestId('dropzone-input')
     await user.upload(
@@ -898,17 +1066,26 @@ describe('TemplateWizard import mode', () => {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       }),
     )
+    expect(screen.queryByRole('button', { name: /column mapping/i })).not.toBeInTheDocument()
 
-    expect(screen.getByText(/DOCX\/PDF parsing tips/i)).toBeVisible()
-    expect(screen.getByText(/Column mapping is only available for CSV\/XLSX files/i)).toBeVisible()
-    expect(screen.queryByText(/Column mapping \(optional\)/i)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /remove selected file/i }))
+    const csvInput = await screen.findByTestId('dropzone-input')
 
-    await user.upload(fileInput, new File(['csv-bytes'], 'structure.csv', { type: 'text/csv' }))
-    expect(screen.queryByText(/DOCX\/PDF parsing tips/i)).not.toBeInTheDocument()
-    expect(screen.getByText(/Column mapping \(optional\)/i)).toBeVisible()
+    await user.upload(csvInput, new File(['csv-bytes'], 'structure.csv', { type: 'text/csv' }))
+    expect(screen.queryByRole('button', { name: /column mapping/i })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /remove selected file/i }))
+    const xlsxInput = await screen.findByTestId('dropzone-input')
+    await user.upload(
+      xlsxInput,
+      new File(['xlsx-bytes'], 'structure.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    )
+    expect(screen.queryByRole('button', { name: /column mapping/i })).not.toBeInTheDocument()
   })
 
-  it('sends column mappings when requesting an import preview', async () => {
+  it('sends an empty column_mapping when requesting an import preview', async () => {
     const previewResponse = {
       data: {
         criteria: [
@@ -946,17 +1123,11 @@ describe('TemplateWizard import mode', () => {
       }),
     )
 
-    await user.type(screen.getByLabelText(/criterion label header/i), 'Crit')
-    await user.type(screen.getByLabelText(/weight % header/i), 'Weight')
-
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
 
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
     const payload = onImportPreview.mock.calls[0][0]
-    expect(payload.column_mapping).toEqual({
-      Crit: 'criterion_label',
-      Weight: 'weight_pct',
-    })
+    expect(payload.column_mapping).toEqual({})
   })
 
   it('validates dropzone file selections before previewing', async () => {
@@ -985,7 +1156,9 @@ describe('TemplateWizard import mode', () => {
       new File(['data'], 'template.csv', { type: 'text/csv', lastModified: Date.now() }),
     )
     expect(screen.queryByText(/unsupported file type/i)).not.toBeInTheDocument()
-    expect(screen.getByText(/selected file/i)).toHaveTextContent('template.csv')
+    expect(
+      within(screen.getByRole('group', { name: /selected file/i })).getByText('template.csv'),
+    ).toBeVisible()
   })
 
   it('supports keyboard and mouse activation of the dropzone trigger', async () => {
@@ -1032,8 +1205,10 @@ describe('TemplateWizard import mode', () => {
       },
     })
 
-    expect(await screen.findByText(/selected file/i)).toHaveTextContent('dragged.xlsx')
-    const generateButton = screen.getByRole('button', { name: /generate preview/i })
+    expect(
+      within(screen.getByRole('group', { name: /selected file/i })).getByText('dragged.xlsx'),
+    ).toBeVisible()
+    const generateButton = screen.getByRole('button', { name: /analyze file/i })
     expect(generateButton).toBeEnabled()
 
     await user.click(generateButton)
@@ -1056,10 +1231,10 @@ describe('TemplateWizard import mode', () => {
 
     const fileInput = screen.getByTestId('dropzone-input')
     await user.upload(fileInput, new File(['bad'], 'bad.pdf', { type: 'application/pdf' }))
-    await user.click(screen.getByRole('button', { name: /generate preview/i }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
 
-    const inlineErrors = await screen.findAllByText(/could not read file/i)
-    expect(inlineErrors[0]).toBeVisible()
+    const inlineAlert = await screen.findByRole('alert')
+    expect(inlineAlert).toHaveTextContent(/could not read file/i)
     const errorDialog = await screen.findByRole('dialog', { name: /Unable to generate preview/i })
     expect(within(errorDialog).getByText(/could not read file/i)).toBeVisible()
     const closeButtons = within(errorDialog).getAllByRole('button', { name: /close/i })
@@ -1087,10 +1262,11 @@ describe('TemplateWizard import mode', () => {
     ]
     await user.upload(dropzoneInput, files)
 
-    expect(await screen.findByText(/one\.csv/)).toBeVisible()
+    const selectedFileRegion = await screen.findByRole('group', { name: /selected file/i })
+    expect(within(selectedFileRegion).getByText(/one\.csv/)).toBeVisible()
   })
 
-  it('offers download sample actions for multiple formats', async () => {
+  it('downloads example templates from the starting point overlay', async () => {
     const previewResponse = {
       data: {
         criteria: [],
@@ -1125,9 +1301,8 @@ describe('TemplateWizard import mode', () => {
       onDownloadExample: downloadSpy,
     })
 
-    const downloadTrigger = await screen.findByRole('button', { name: /download sample/i })
-    await user.click(downloadTrigger)
-    const csvOption = await screen.findByRole('menuitem', { name: /download csv sample/i })
+    await user.click(await screen.findByRole('button', { name: /looking for a starting point\?/i }))
+    const csvOption = await screen.findByRole('button', { name: /download csv sample/i })
     await user.click(csvOption)
 
     await waitFor(() => {
@@ -1147,121 +1322,6 @@ describe('TemplateWizard import mode', () => {
     createElementSpy.mockRestore()
     clickSpy.mockRestore()
   })
-
-  it('renders the example layout dialog with table and evaluator preview', async () => {
-    const previewResponse = {
-      data: {
-        criteria: [],
-        questions: [],
-        warnings: [],
-        suggested_name: null,
-      },
-    }
-    const examplePreview = {
-      criteria: [
-        {
-          id: 1,
-          title: 'Example Criterion',
-          description: 'Shows how Likert sections render.',
-          weight_pct: 40,
-          order_index: 0,
-        },
-      ],
-      questions: [
-        {
-          id: 10,
-          criterion_id: 1,
-          type: 'likert' as const,
-          prompt: 'How clear were the lectures?',
-          placeholder: null,
-          is_required: true,
-          order_index: 0,
-        },
-        {
-          id: 11,
-          criterion_id: null,
-          type: 'open_ended' as const,
-          prompt: 'Share improvement ideas',
-          placeholder: 'Optional suggestions',
-          is_required: false,
-          order_index: 1,
-        },
-      ],
-      warnings: [],
-      suggested_name: 'Example evaluation template',
-    }
-    const { user } = renderWizard({
-      mode: 'import',
-      onImportPreview: vi.fn().mockResolvedValue(previewResponse),
-      onFetchExamplePreview: vi.fn().mockResolvedValue(examplePreview),
-    })
-
-    const viewExampleButton = await screen.findByRole('button', { name: /view example layout/i })
-    await user.click(viewExampleButton)
-
-    expect(await screen.findByRole('tab', { name: /csv\/xlsx/i })).toHaveAttribute(
-      'data-state',
-      'active',
-    )
-    expect(screen.getByText(/criterion code/i)).toBeInTheDocument()
-    expect(screen.getByText(/question prompt/i)).toBeInTheDocument()
-    expect(screen.getAllByText(/How clear were the lectures/i).length).toBeGreaterThan(0)
-    expect(await screen.findByText(/Evaluator preview/i)).toBeInTheDocument()
-  })
-
-  it('switches example layout formats within the dialog', async () => {
-    const previewResponse = {
-      data: { criteria: [], questions: [], warnings: [], suggested_name: null },
-    }
-    const examplePreview = {
-      criteria: [
-        {
-          id: 1,
-          title: 'Instruction Clarity',
-          description: null,
-          weight_pct: 40,
-          order_index: 0,
-        },
-      ],
-      questions: [
-        {
-          id: 1,
-          criterion_id: 1,
-          type: 'likert' as const,
-          prompt: 'Explains objectives clearly.',
-          placeholder: null,
-          is_required: true,
-          order_index: 0,
-        },
-      ],
-      warnings: [],
-      suggested_name: 'Student Evaluation Template',
-    }
-    const { user } = renderWizard({
-      mode: 'import',
-      onImportPreview: vi.fn().mockResolvedValue(previewResponse),
-      onFetchExamplePreview: vi.fn().mockResolvedValue(examplePreview),
-    })
-
-    await user.click(await screen.findByRole('button', { name: /view example layout/i }))
-    const docxTab = await screen.findByRole('tab', { name: /docx/i })
-    await user.click(docxTab)
-    expect(
-      await screen.findByText((content) => content.includes('DOCX exports render headings')),
-    ).toBeInTheDocument()
-
-    const pdfTab = await screen.findByRole('tab', { name: /pdf/i })
-    await user.click(pdfTab)
-    await waitFor(() => {
-      expect(pdfTab).toHaveAttribute('data-state', 'active')
-    })
-    await waitFor(() => {
-      const pdfPanel = screen
-        .getAllByRole('tabpanel')
-        .find((panel) => panel.textContent?.includes('PDFs mirror the same headings'))
-      expect(pdfPanel).toBeDefined()
-    })
-  })
 })
 
 describe('TemplateWizard question step validation', () => {
@@ -1276,7 +1336,7 @@ describe('TemplateWizard question step validation', () => {
     const nextButton = screen.getByRole('button', { name: /^next$/i })
     expect(nextButton).toBeDisabled()
 
-    const addButtons = screen.getAllByRole('button', { name: /^add question$/i })
+    const addButtons = screen.getAllByRole('button', { name: /^add questions$/i })
     await user.click(addButtons[0])
     const likertPrompts = screen.getAllByLabelText(/Likert question/i)
     for (const field of likertPrompts) {
@@ -1296,14 +1356,25 @@ describe('TemplateWizard question step validation', () => {
 
     const likertSwitches = screen.getAllByRole('switch', { name: /required/i })
     expect(likertSwitches.length).toBeGreaterThan(0)
-    expect(likertSwitches[0]).toHaveAttribute('aria-checked', 'true')
-    await user.click(likertSwitches[0])
-    expect(likertSwitches[0]).toHaveAttribute('aria-checked', 'false')
 
-    const openRequired = screen.getByRole('checkbox', { name: /required/i })
-    expect(openRequired).not.toBeChecked()
-    await user.click(openRequired)
-    expect(openRequired).toBeChecked()
+    const likertRequired = likertSwitches.find((toggle) =>
+      toggle.getAttribute('id')?.startsWith('criterion-'),
+    )
+    expect(likertRequired).toBeTruthy()
+    expect(likertRequired).toHaveAttribute('aria-checked', 'true')
+    await user.click(likertRequired as HTMLElement)
+    expect(likertRequired).toHaveAttribute('aria-checked', 'false')
+
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+
+    const openSwitches = screen.getAllByRole('switch', { name: /required/i })
+    const openRequired = openSwitches.find((toggle) =>
+      toggle.getAttribute('id')?.startsWith('open-'),
+    )
+    expect(openRequired).toBeTruthy()
+    expect(openRequired).toHaveAttribute('aria-checked', 'false')
+    await user.click(openRequired as HTMLElement)
+    expect(openRequired).toHaveAttribute('aria-checked', 'true')
   })
 
   it('requires prompts before continuing past the questions step', async () => {
@@ -1352,17 +1423,41 @@ describe('TemplateWizard removal confirmations', () => {
 })
 
 describe('TemplateWizard unsaved changes guard', () => {
+  it('shows draft actions only after name is provided', async () => {
+    const { user } = renderWizard()
+
+    expect(
+      screen.queryByRole('button', { name: /save as draft and exit/i }),
+    ).not.toBeInTheDocument()
+
+    const evaluatorSelect = screen.getByLabelText(/intended evaluator/i)
+    await user.selectOptions(evaluatorSelect, 'department_head')
+
+    const dialogWithoutName = await openUnsavedChangesDialog(user)
+    expect(
+      within(dialogWithoutName).queryByRole('button', { name: /save as draft/i }),
+    ).not.toBeInTheDocument()
+    await user.click(within(dialogWithoutName).getByRole('button', { name: /continue editing/i }))
+
+    await user.type(screen.getByLabelText(/template name/i), 'Draft ready template')
+    expect(screen.getByRole('button', { name: /save as draft and exit/i })).toBeEnabled()
+
+    const dialogWithName = await openUnsavedChangesDialog(user)
+    expect(within(dialogWithName).getByRole('button', { name: /save as draft/i })).toBeEnabled()
+  })
+
   it('prompts before exiting and allows leaving without saving', async () => {
     const { user, onCancel, onSubmit } = renderWizard()
 
     await user.type(screen.getByLabelText(/template name/i), 'Unsaved template')
+    await waitFor(() => {
+      expect(screen.getByLabelText(/template name/i)).toHaveValue('Unsaved template')
+    })
 
-    await user.click(screen.getByRole('button', { name: /^cancel$/i }))
-
-    const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
+    const dialog = await openUnsavedChangesDialog(user)
     expect(dialog).toBeVisible()
 
-    await user.click(within(dialog).getByRole('button', { name: /leave without saving/i }))
+    await user.click(within(dialog).getByRole('button', { name: /discard changes/i }))
 
     await waitFor(() => {
       expect(onCancel).toHaveBeenCalledTimes(1)
@@ -1374,11 +1469,13 @@ describe('TemplateWizard unsaved changes guard', () => {
     const { user, onCancel, onSubmit } = renderWizard()
 
     await user.type(screen.getByLabelText(/template name/i), 'Draft via dialog')
+    await waitFor(() => {
+      expect(screen.getByLabelText(/template name/i)).toHaveValue('Draft via dialog')
+    })
 
-    await user.click(screen.getByRole('button', { name: /^cancel$/i }))
-    const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
+    const dialog = await openUnsavedChangesDialog(user)
 
-    await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
+    await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -1400,19 +1497,61 @@ describe('TemplateWizard preview rendering', () => {
     const { user } = renderWizard()
     await navigateToPreviewStep(user, { likertScale: scale as '4_point' | '5_point' | '7_point' })
 
-    const groups = screen.getAllByRole('radiogroup')
-    expect(groups.length).toBeGreaterThan(0)
-    const firstGroup = groups[0]
-    const radios = within(firstGroup).getAllByRole('radio')
-    expect(radios).toHaveLength(expected)
+    const firstCriterion = screen.getByRole('region', { name: /Instruction Clarity/i })
+    const prompt = within(firstCriterion).getByText(/Instruction Clarity question 1/i)
+    const row = prompt.parentElement?.parentElement as HTMLElement
+    expect(row).toBeTruthy()
+
+    const scaleLabelsByExpected = {
+      4: ['Strongly disagree', 'Disagree', 'Agree', 'Strongly agree'],
+      5: ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'],
+      7: [
+        'Strongly disagree',
+        'Disagree',
+        'Somewhat disagree',
+        'Neutral',
+        'Somewhat agree',
+        'Agree',
+        'Strongly agree',
+      ],
+    } as const
+
+    const expectedLabels = scaleLabelsByExpected[expected as 4 | 5 | 7]
+    expectedLabels.forEach((label, index) => {
+      expect(within(row).getByText(label)).toBeInTheDocument()
+      expect(within(row).getByText(String(index + 1))).toBeInTheDocument()
+    })
   })
 
   it('displays required indicators in the preview cards', async () => {
     const { user } = renderWizard()
     await navigateToPreviewStep(user)
 
-    expect(screen.getAllByText(/required/i).length).toBeGreaterThan(0)
+    const requiredPrompt = screen.getByText(/Instruction Clarity question 1/i)
+    expect(within(requiredPrompt).getByText('*')).toBeInTheDocument()
     expect(screen.getByText(/open-ended questions/i)).toBeInTheDocument()
+  })
+
+  it('shows duplicate name warnings on details and review steps', async () => {
+    const { user } = renderWizard()
+    await user.type(screen.getByLabelText(/template name/i), 'Student Faculty Evaluation')
+
+    const firstWarning = await screen.findByRole('group', {
+      name: /Template name already exists/i,
+    })
+    expect(firstWarning).toBeVisible()
+
+    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    await waitFor(() => expect(nextButton).toBeEnabled())
+    await user.click(nextButton)
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /^next$/i }))
+
+    const reviewWarning = await screen.findByRole('group', {
+      name: /Template name already exists/i,
+    })
+    expect(reviewWarning).toBeVisible()
   })
 })
 
@@ -1443,8 +1582,26 @@ describe('TemplateWizard backend validation handling', () => {
     const messages = await screen.findAllByText(/Question prompt is required/i)
     expect(messages.length).toBeGreaterThan(0)
     expect(
-      screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Questions/i }),
+      screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Likert Questions/i }),
     ).toBeInTheDocument()
+  })
+
+  it('offers auto-rename when the template name already exists', async () => {
+    const conflictError = createNameConflictAxiosError('Template name already exists.')
+    const onSubmit = vi.fn().mockRejectedValueOnce(conflictError).mockResolvedValueOnce(undefined)
+    const { user } = renderWizard({ onSubmit })
+
+    await user.type(screen.getByLabelText(/template name/i), 'Faculty Evaluation')
+    await user.click(screen.getByRole('button', { name: /save as draft and exit/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /Template name already exists/i })
+    expect(dialog).toBeVisible()
+
+    await user.click(within(dialog).getByRole('button', { name: /Use suggested name/i }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
+    const secondPayload = onSubmit.mock.calls[1][0]
+    expect(secondPayload.name).toMatch(/Faculty Evaluation \(2\)/)
   })
 
   it('surfaces activation blockers when activation keeps the template in draft', async () => {

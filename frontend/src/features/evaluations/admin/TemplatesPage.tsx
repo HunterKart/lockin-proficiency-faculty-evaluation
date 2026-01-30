@@ -35,8 +35,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { TemplateExportFormat } from '@/api/evaluations/templates'
@@ -348,8 +350,6 @@ export default function TemplatesPage() {
     if (payload.intent === 'activate' && detail.status !== 'active') {
       return detail
     }
-    setLastSubmittedTemplate(null)
-    closeWizard(true)
     return detail
   }
 
@@ -442,20 +442,15 @@ export default function TemplatesPage() {
         isImporting={templateMode === 'import' ? importMutations.isImporting : false}
         onSubmit={handleWizardSubmit}
         onImportPreview={templateMode === 'import' ? importMutations.importPreview : undefined}
+        onImportAnalyze={templateMode === 'import' ? importMutations.importAnalyze : undefined}
         onImportMetadata={templateMode === 'import' ? importMutations.importMetadata : undefined}
         onDownloadExample={
           templateMode === 'import'
             ? (format) => importMutations.downloadExample({ format })
             : undefined
         }
-        onFetchExamplePreview={
-          templateMode === 'import' ? importMutations.fetchExamplePreview : undefined
-        }
         isDownloadingExample={
           templateMode === 'import' ? importMutations.isDownloadingExample : false
-        }
-        isFetchingExamplePreview={
-          templateMode === 'import' ? importMutations.isFetchingExamplePreview : false
         }
         onCancel={handleWizardCancel}
         lastSubmittedTemplate={lastSubmittedTemplate}
@@ -487,7 +482,7 @@ export default function TemplatesPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b pt-2">
+      <div className="flex flex-wrap gap-2 border-b pb-3 pt-2">
         {STATUS_TABS.map((tab) => (
           <button
             key={tab.value}
@@ -759,8 +754,6 @@ export default function TemplatesPage() {
         onCloseUnarchive={() => setUnarchiveTemplateId(null)}
         onConfirmArchive={handleArchiveConfirm}
         onConfirmUnarchive={handleUnarchiveConfirm}
-        onExportTemplate={(template) => handleExport(template)}
-        isExporting={exportMutation.isPending || exportingTemplateId === previewTemplateId}
       />
       <Dialog
         open={bulkArchiveOpen}
@@ -899,16 +892,20 @@ function RowActionsMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuLabel>More actions</DropdownMenuLabel>
-        {EXPORT_FORMATS.map((fmt) => (
-          <DropdownMenuItem
-            key={fmt}
-            onClick={() => onExport(template, fmt)}
-            disabled={disableExport}
-          >
-            Export as {fmt.toUpperCase()}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger disabled={disableExport}>Export template</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            {EXPORT_FORMATS.map((fmt) => (
+              <DropdownMenuItem
+                key={fmt}
+                onClick={() => onExport(template, fmt)}
+                disabled={disableExport}
+              >
+                Export as {fmt.toUpperCase()}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={onArchive} disabled={disabled}>
           Archive
