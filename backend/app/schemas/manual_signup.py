@@ -171,6 +171,30 @@ class SignupEmailChangeResponse(CamelCaseModel):
     email_change_locked_until: datetime | None = Field(None, alias='emailChangeLockedUntil')
 
 
+class PendingSignupDetailsResponse(CamelCaseModel):
+    role: RoleName
+    email: EmailStr
+    school_id: str = Field(..., min_length=1)
+    first_name: str = Field(..., min_length=1)
+    last_name: str = Field(..., min_length=1)
+    username: str = Field(..., min_length=3, max_length=50)
+    department_id: int = Field(..., alias='departmentId')
+    program_id: int | None = Field(None, alias='programId')
+    departments: list[DepartmentSummary]
+    programs: list[ProgramSummary]
+
+
+class PendingSignupDetailsUpdateRequest(CamelCaseModel):
+    school_id: str = Field(..., min_length=1)
+    first_name: str = Field(..., min_length=1)
+    last_name: str = Field(..., min_length=1)
+    username: str = Field(..., min_length=3, max_length=50)
+    department_id: int = Field(..., alias='departmentId')
+    program_id: int | None = Field(None, alias='programId')
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
 __all__ = [
     'AccessCodeVerifyRequest',
     'AccessCodeVerifyResponse',
@@ -195,5 +219,7 @@ __all__ = [
     'SignupDetailsPayload',
     'SignupEmailChangeRequest',
     'SignupEmailChangeResponse',
+    'PendingSignupDetailsResponse',
+    'PendingSignupDetailsUpdateRequest',
     'UniversitySummary',
 ]

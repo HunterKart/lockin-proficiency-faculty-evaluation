@@ -347,6 +347,51 @@ class ManualSignupService:
 
         return user, otp_record
 
+    async def _get_user_role_name(self, user_id: int) -> str:
+        result = await self._session.execute(
+            select(Role.name)
+            .join(UserRole, UserRole.role_id == Role.id)
+            .where(UserRole.user_id == user_id)
+            .limit(1)
+        )
+        role_name = result.scalar_one_or_none()
+        if not role_name:
+            raise ManualSignupError(
+                status_code=400,
+                code='ROLE_INVALID',
+                message='Invalid role for manual signup.',
+            )
+        return str(role_name)
+
+    async def _check_pending_conflicts(
+        self,
+        *,
+        user: User,
+        school_id: str,
+        username: str,
+    ) -> None:
+        school_match = await self._session.execute(
+            select(User.id)
+            .where(User.university_id == user.university_id)
+            .where(User.school_id == school_id)
+            .limit(1)
+        )
+        existing_school_user_id = school_match.scalar_one_or_none()
+        if existing_school_user_id is not None and int(existing_school_user_id) != int(user.id):
+            self._log_conflict('school_id', context='pending_details_update')
+            raise _details_conflict_error()
+
+        username_match = await self._session.execute(
+            select(User.id)
+            .where(User.university_id == user.university_id)
+            .where(User.username == username)
+            .limit(1)
+        )
+        existing_username_user_id = username_match.scalar_one_or_none()
+        if existing_username_user_id is not None and int(existing_username_user_id) != int(user.id):
+            self._log_conflict('username', context='pending_details_update')
+            raise _details_conflict_error()
+
     async def _maybe_issue_otp(
         self,
         *,
@@ -860,6 +905,117 @@ class ManualSignupService:
                 0,
             ),
         )
+
+    async def list_pending_programs(
+        self, *, token: str, department_id: int
+    ) -> list[signup_schemas.ProgramSummary]:
+        user, _ = await self._get_pending_user_and_otp(token)
+        role_name = await self._get_user_role_name(user.id)
+        if role_name != RoleName.STUDENT.value:
+            return []
+
+        department = await self._ensure_department(
+            university_id=user.university_id,
+            department_id=department_id,
+        )
+        programs_result = await self._session.execute(
+            select(Program)
+            .where(
+                Program.university_id == user.university_id,
+                Program.department_id == department.id,
+            )
+            .order_by(Program.program_code.asc())
+        )
+        return [
+            signup_schemas.ProgramSummary(
+                id=program.id,
+                department_id=program.department_id,
+                name=program.name,
+                program_code=program.program_code,
+            )
+            for program in programs_result.scalars().all()
+        ]
+
+    async def get_pending_details(
+        self, token: str
+    ) -> signup_schemas.PendingSignupDetailsResponse:
+        user, _ = await self._get_pending_user_and_otp(token)
+        role_name = await self._get_user_role_name(user.id)
+
+        departments_result = await self._session.execute(
+            select(Department)
+            .where(Department.university_id == user.university_id)
+            .order_by(Department.name.asc())
+        )
+        departments = [
+            signup_schemas.DepartmentSummary(id=dept.id, name=dept.name)
+            for dept in departments_result.scalars().all()
+        ]
+
+        department_id = int(user.department_id) if user.department_id is not None else 0
+        programs: list[signup_schemas.ProgramSummary] = []
+        if department_id:
+            programs = await self.list_pending_programs(token=token, department_id=department_id)
+
+        return signup_schemas.PendingSignupDetailsResponse(
+            role=role_name,
+            email=user.email,
+            school_id=user.school_id,
+            first_name=user.first_name,
+            last_name=user.last_name,
+            username=user.username,
+            department_id=department_id,
+            program_id=int(user.program_id) if user.program_id is not None else None,
+            departments=departments,
+            programs=programs,
+        )
+
+    async def update_pending_details(
+        self,
+        *,
+        token: str,
+        payload: signup_schemas.PendingSignupDetailsUpdateRequest,
+    ) -> signup_schemas.PendingSignupDetailsResponse:
+        user, _ = await self._get_pending_user_and_otp(token)
+        role_name = await self._get_user_role_name(user.id)
+
+        await self._ensure_department(
+            university_id=user.university_id,
+            department_id=payload.department_id,
+        )
+        await self._ensure_program(
+            university_id=user.university_id,
+            department_id=payload.department_id,
+            program_id=payload.program_id,
+            role_name=role_name,
+        )
+
+        normalized_username = normalize_username(payload.username)
+        try:
+            validate_username(normalized_username)
+        except ValueError as exc:
+            raise ManualSignupError(
+                status_code=400,
+                code='USERNAME_INVALID',
+                message=str(exc),
+            ) from exc
+
+        await self._check_pending_conflicts(
+            user=user,
+            school_id=payload.school_id,
+            username=normalized_username,
+        )
+
+        user.school_id = payload.school_id
+        user.first_name = payload.first_name
+        user.last_name = payload.last_name
+        user.username = normalized_username
+        user.department_id = payload.department_id
+        user.program_id = payload.program_id if role_name == RoleName.STUDENT.value else None
+        self._session.add(user)
+        await self._session.commit()
+
+        return await self.get_pending_details(token)
 
     async def verify_otp(
         self, token: str, payload: signup_schemas.OtpVerifyRequest

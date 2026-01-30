@@ -465,6 +465,67 @@ async def test_resume_pending_resend_cooldown_blocks_new_otp(
 
 
 @pytest.mark.asyncio
+async def test_pending_details_roundtrip(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    department = manual_signup_seed['department']
+    program = manual_signup_seed['program']
+    await _create_pending_user(api_client, manual_signup_seed)
+
+    details_response = await api_client.get('/api/v1/public/manual-signup/pending/details')
+    assert details_response.status_code == status.HTTP_200_OK
+    details = details_response.json()
+    assert details['role'] == RoleName.STUDENT.value
+    assert details['schoolId'] == '23210792'
+    assert details['firstName'] == 'John'
+    assert details['lastName'] == 'Doe'
+    assert details['username'] == 'tu-23210792'
+    assert details['departmentId'] == department.id
+    assert details['programId'] == program.id
+    assert details['departments']
+    assert details['programs']
+
+    programs_response = await api_client.get(
+        '/api/v1/public/manual-signup/pending/programs',
+        params={'departmentId': department.id},
+    )
+    assert programs_response.status_code == status.HTTP_200_OK
+    programs_payload = programs_response.json()
+    assert len(programs_payload['programs']) == 1
+    assert programs_payload['programs'][0]['id'] == program.id
+
+    update_response = await api_client.post(
+        '/api/v1/public/manual-signup/pending/details',
+        json={
+            'schoolId': '99283741',
+            'firstName': 'Alex',
+            'lastName': 'Morgan',
+            'username': 'alex.morgan',
+            'departmentId': department.id,
+            'programId': program.id,
+        },
+    )
+    assert update_response.status_code == status.HTTP_200_OK
+    updated = update_response.json()
+    assert updated['schoolId'] == '99283741'
+    assert updated['firstName'] == 'Alex'
+    assert updated['lastName'] == 'Morgan'
+    assert updated['username'] == 'alex.morgan'
+    assert updated['departmentId'] == department.id
+    assert updated['programId'] == program.id
+
+    user_result = await db_session.execute(select(User).where(User.username == 'alex.morgan'))
+    user = user_result.scalar_one()
+    assert user.school_id == '99283741'
+    assert user.first_name == 'Alex'
+    assert user.last_name == 'Morgan'
+    assert user.department_id == department.id
+    assert user.program_id == program.id
+
+
+@pytest.mark.asyncio
 async def test_pending_password_reset_request_is_neutral_and_creates_token(
     api_client: AsyncClient,
     db_session: AsyncSession,

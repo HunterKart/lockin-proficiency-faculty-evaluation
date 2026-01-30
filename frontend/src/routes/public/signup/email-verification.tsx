@@ -7,16 +7,29 @@ import axios from 'axios'
 
 import {
   changeManualSignupEmail,
+  getPendingManualSignupDetails,
   getPendingManualSignup,
+  listPendingManualSignupPrograms,
   resendManualSignupOtp,
   resumePendingManualSignup,
+  updatePendingManualSignupDetails,
   verifyManualSignupOtp,
 } from '@/api/manual-signup'
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
 import { OtpInput } from '@/components/verification/OtpInput'
 import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { sanitizeUsernameInput } from '@/lib/strings/acronym'
 import { publicPaths } from '@/routes/paths'
 
 const rawSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
@@ -34,6 +47,8 @@ const IS_TEST_ENV =
   import.meta.env.MODE === 'test' ||
   import.meta.env?.VITEST === 'true'
 
+const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{3,50}(?<![.-])$/
+
 export default function EmailVerificationRoute(): JSX.Element {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -47,6 +62,15 @@ export default function EmailVerificationRoute(): JSX.Element {
   const [changeEmail, setChangeEmail] = useState('')
   const [changeError, setChangeError] = useState<string | null>(null)
   const [changeSuccess, setChangeSuccess] = useState<string | null>(null)
+  const [changeEmailDialogOpen, setChangeEmailDialogOpen] = useState(false)
+  const [editDetailsDialogOpen, setEditDetailsDialogOpen] = useState(false)
+  const [editSchoolId, setEditSchoolId] = useState('')
+  const [editFirstName, setEditFirstName] = useState('')
+  const [editLastName, setEditLastName] = useState('')
+  const [editUsername, setEditUsername] = useState('')
+  const [editDepartmentId, setEditDepartmentId] = useState<number | ''>('')
+  const [editProgramId, setEditProgramId] = useState<number | ''>('')
+  const [editDetailsError, setEditDetailsError] = useState<string | null>(null)
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const [turnstileReset, setTurnstileReset] = useState(0)
   const [resumeTurnstileToken, setResumeTurnstileToken] = useState<string | null>(null)
@@ -57,6 +81,21 @@ export default function EmailVerificationRoute(): JSX.Element {
     queryKey: ['manual-signup-pending'],
     queryFn: getPendingManualSignup,
     retry: false,
+  })
+
+  const pendingDetailsQuery = useQuery({
+    queryKey: ['manual-signup-pending-details'],
+    queryFn: getPendingManualSignupDetails,
+    enabled: editDetailsDialogOpen,
+    retry: false,
+    staleTime: 60_000,
+  })
+
+  const pendingProgramsQuery = useQuery({
+    queryKey: ['manual-signup-pending-programs', editDepartmentId],
+    queryFn: () => listPendingManualSignupPrograms(Number(editDepartmentId)),
+    enabled: editDetailsDialogOpen && typeof editDepartmentId === 'number',
+    staleTime: 60_000,
   })
 
   const shouldShowTurnstile = Boolean(SITE_KEY) && !IS_TEST_ENV
@@ -185,6 +224,23 @@ export default function EmailVerificationRoute(): JSX.Element {
     },
   })
 
+  const updatePendingDetailsMutation = useMutation({
+    mutationFn: updatePendingManualSignupDetails,
+    onSuccess: (data) => {
+      queryClient.setQueryData(['manual-signup-pending-details'], data)
+      setEditDetailsError(null)
+      setEditDetailsDialogOpen(false)
+    },
+    onError: (error) => {
+      if (axios.isAxiosError(error)) {
+        const response = error.response?.data as { error?: { message?: string } } | undefined
+        setEditDetailsError(response?.error?.message ?? 'Unable to update these details.')
+      } else {
+        setEditDetailsError('Unable to update these details.')
+      }
+    },
+  })
+
   const changeEmailMutation = useMutation({
     mutationFn: changeManualSignupEmail,
     onSuccess: (data) => {
@@ -299,6 +355,53 @@ export default function EmailVerificationRoute(): JSX.Element {
     }
     return null
   }, [emailChangeLockedRemaining, pendingData?.emailChangeRemaining])
+
+  const editRole = pendingDetailsQuery.data?.role
+  const editIsStudent = editRole === 'student'
+  const editPrograms =
+    pendingProgramsQuery.data?.programs ?? pendingDetailsQuery.data?.programs ?? []
+
+  const canSaveEditedDetails = useMemo(() => {
+    if (!pendingDetailsQuery.data) return false
+    if (editSchoolId.trim().length === 0) return false
+    if (editFirstName.trim().length === 0) return false
+    if (editLastName.trim().length === 0) return false
+    if (!USERNAME_PATTERN.test(editUsername)) return false
+    if (typeof editDepartmentId !== 'number') return false
+    if (editIsStudent && typeof editProgramId !== 'number') return false
+    if (updatePendingDetailsMutation.isPending) return false
+    return true
+  }, [
+    editDepartmentId,
+    editFirstName,
+    editIsStudent,
+    editLastName,
+    editProgramId,
+    editSchoolId,
+    editUsername,
+    pendingDetailsQuery.data,
+    updatePendingDetailsMutation.isPending,
+  ])
+
+  useEffect(() => {
+    if (!editDetailsDialogOpen) return
+    if (!pendingDetailsQuery.data) return
+    const details = pendingDetailsQuery.data
+    setEditDetailsError(null)
+    setEditSchoolId(details.schoolId)
+    setEditFirstName(details.firstName)
+    setEditLastName(details.lastName)
+    setEditUsername(details.username)
+    setEditDepartmentId(details.departmentId)
+    setEditProgramId(typeof details.programId === 'number' ? details.programId : '')
+  }, [editDetailsDialogOpen, pendingDetailsQuery.data])
+
+  useEffect(() => {
+    if (!changeEmailDialogOpen) return
+    setChangeEmail(email)
+    setChangeError(null)
+    setChangeSuccess(null)
+  }, [changeEmailDialogOpen, email])
 
   return (
     <UniversitySignupShell
@@ -527,66 +630,270 @@ export default function EmailVerificationRoute(): JSX.Element {
               </div>
             </div>
 
-            <div className="space-y-3 rounded-2xl border border-border bg-muted/20 p-4">
-              <div className="space-y-1 text-sm">
-                <p className="font-medium text-foreground">Use a different email?</p>
-                <p className="text-muted-foreground">
-                  Current email: <span className="font-semibold text-foreground">{email}</span>
-                </p>
-              </div>
-              <Input
-                value={changeEmail}
-                onChange={(event) => {
-                  setChangeEmail(event.target.value)
-                  setChangeError(null)
-                  setChangeSuccess(null)
-                }}
-                placeholder="new-email@example.edu"
-                type="email"
-                autoComplete="email"
-                className="placeholder:text-muted-foreground"
-              />
-              <Button
-                type="button"
-                size="lg"
-                className="w-full"
-                disabled={
-                  !changeEmail.trim() ||
-                  changeEmail.trim().toLowerCase() === email.toLowerCase() ||
-                  emailChangeLockedRemaining > 0 ||
-                  changeEmailMutation.isPending ||
-                  !isReady ||
-                  (shouldShowTurnstile && !turnstileToken)
-                }
-                onClick={() =>
-                  changeEmailMutation.mutate({
-                    oldEmail: email,
-                    newEmail: changeEmail.trim(),
-                    verificationToken: shouldShowTurnstile
-                      ? (turnstileToken ?? undefined)
-                      : undefined,
-                  })
-                }
-              >
-                {changeEmailMutation.isPending ? 'Updating...' : 'Change Email'}
-              </Button>
-              {emailChangeLabel ? (
-                <p className="text-xs text-muted-foreground">{emailChangeLabel}</p>
-              ) : null}
-              {changeError ? (
-                <p
-                  className="auth-error-in text-xs text-destructive"
-                  role="status"
-                  aria-live="polite"
-                >
-                  {changeError}
-                </p>
-              ) : null}
-              {changeSuccess ? (
-                <p className="text-xs font-medium text-primary" role="status" aria-live="polite">
-                  {changeSuccess}
-                </p>
-              ) : null}
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Dialog open={changeEmailDialogOpen} onOpenChange={setChangeEmailDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button type="button" variant="outline" className="w-full">
+                    Change email address
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Change email address</DialogTitle>
+                    <DialogDescription>
+                      Enter your correct email address. We will send a new verification code to this
+                      address to complete your account setup.
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  <div className="space-y-2">
+                    <label htmlFor="change-email" className="text-sm font-medium text-foreground">
+                      New email address
+                    </label>
+                    <Input
+                      id="change-email"
+                      value={changeEmail}
+                      onChange={(event) => {
+                        setChangeEmail(event.target.value)
+                        setChangeError(null)
+                        setChangeSuccess(null)
+                      }}
+                      type="email"
+                      autoComplete="email"
+                      className="placeholder:text-muted-foreground"
+                    />
+                    {emailChangeLabel ? (
+                      <p className="text-xs text-muted-foreground">{emailChangeLabel}</p>
+                    ) : null}
+                    {changeError ? (
+                      <p
+                        className="auth-error-in text-xs text-destructive"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        {changeError}
+                      </p>
+                    ) : null}
+                    {changeSuccess ? (
+                      <p
+                        className="text-xs font-medium text-primary"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        {changeSuccess}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setChangeEmailDialogOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={
+                        !changeEmail.trim() ||
+                        changeEmail.trim().toLowerCase() === email.toLowerCase() ||
+                        emailChangeLockedRemaining > 0 ||
+                        changeEmailMutation.isPending ||
+                        !isReady ||
+                        (shouldShowTurnstile && !turnstileToken)
+                      }
+                      onClick={() =>
+                        changeEmailMutation.mutate({
+                          oldEmail: email,
+                          newEmail: changeEmail.trim(),
+                          verificationToken: shouldShowTurnstile
+                            ? (turnstileToken ?? undefined)
+                            : undefined,
+                        })
+                      }
+                    >
+                      {changeEmailMutation.isPending ? 'Updating...' : 'Update email'}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+
+              <Dialog open={editDetailsDialogOpen} onOpenChange={setEditDetailsDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button type="button" variant="outline" className="w-full">
+                    Edit account details
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Edit account details</DialogTitle>
+                    <DialogDescription>
+                      Update your information below. This may require re-verification.
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  {pendingDetailsQuery.isLoading ? (
+                    <p className="text-sm text-muted-foreground">Loading details…</p>
+                  ) : pendingDetailsQuery.isError ? (
+                    <p className="text-sm text-destructive" role="status" aria-live="polite">
+                      Unable to load account details.
+                    </p>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <label htmlFor="edit-school-id" className="text-sm font-medium text-foreground">
+                          University ID
+                        </label>
+                        <Input
+                          id="edit-school-id"
+                          value={editSchoolId}
+                          onChange={(event) => setEditSchoolId(event.target.value)}
+                          inputMode="numeric"
+                        />
+                      </div>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                          <label htmlFor="edit-first-name" className="text-sm font-medium text-foreground">
+                            First Name
+                          </label>
+                          <Input
+                            id="edit-first-name"
+                            value={editFirstName}
+                            onChange={(event) => setEditFirstName(event.target.value)}
+                            autoComplete="given-name"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <label htmlFor="edit-last-name" className="text-sm font-medium text-foreground">
+                            Last Name
+                          </label>
+                          <Input
+                            id="edit-last-name"
+                            value={editLastName}
+                            onChange={(event) => setEditLastName(event.target.value)}
+                            autoComplete="family-name"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <label htmlFor="edit-username" className="text-sm font-medium text-foreground">
+                          Username
+                        </label>
+                        <Input
+                          id="edit-username"
+                          value={editUsername}
+                          onChange={(event) => setEditUsername(sanitizeUsernameInput(event.target.value))}
+                          autoComplete="username"
+                        />
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          3–50 characters, lowercase letters, numbers, dots, and hyphens only
+                        </p>
+                      </div>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                          <label
+                            htmlFor="edit-department"
+                            className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                          >
+                            Department
+                          </label>
+                          <select
+                            id="edit-department"
+                            className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+                            value={editDepartmentId}
+                            onChange={(event) => {
+                              const value = event.target.value
+                              setEditDepartmentId(value ? Number(value) : '')
+                              setEditProgramId('')
+                              setEditDetailsError(null)
+                            }}
+                          >
+                            <option value="">Select department</option>
+                            {(pendingDetailsQuery.data?.departments ?? []).map((department) => (
+                              <option key={department.id} value={department.id}>
+                                {department.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label
+                            htmlFor="edit-program"
+                            className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                          >
+                            Program
+                          </label>
+                          <select
+                            id="edit-program"
+                            className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+                            value={editProgramId}
+                            onChange={(event) =>
+                              setEditProgramId(event.target.value ? Number(event.target.value) : '')
+                            }
+                            disabled={
+                              !editIsStudent ||
+                              typeof editDepartmentId !== 'number' ||
+                              pendingProgramsQuery.isLoading
+                            }
+                          >
+                            <option value="">{editIsStudent ? 'Select program' : 'Not required'}</option>
+                            {editPrograms.map((program) => (
+                              <option key={program.id} value={program.id}>
+                                {program.programCode} · {program.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {editDetailsError ? (
+                        <p className="auth-error-in text-sm text-destructive" role="status" aria-live="polite">
+                          {editDetailsError}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setEditDetailsError(null)
+                        setEditDetailsDialogOpen(false)
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={!canSaveEditedDetails}
+                      onClick={() => {
+                        if (typeof editDepartmentId !== 'number') return
+                        updatePendingDetailsMutation.mutate({
+                          schoolId: editSchoolId.trim(),
+                          firstName: editFirstName.trim(),
+                          lastName: editLastName.trim(),
+                          username: editUsername,
+                          departmentId: editDepartmentId,
+                          programId: editIsStudent
+                            ? typeof editProgramId === 'number'
+                              ? editProgramId
+                              : null
+                            : null,
+                        })
+                      }}
+                    >
+                      {updatePendingDetailsMutation.isPending ? 'Saving...' : 'Save Changes'}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
             </div>
 
             <div className="text-center text-sm text-muted-foreground">

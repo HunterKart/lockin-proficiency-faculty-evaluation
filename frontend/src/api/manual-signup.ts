@@ -135,6 +135,28 @@ export type SignupEmailChangeResponse = {
   emailChangeLockedUntil?: string | null
 }
 
+export type PendingSignupDetailsResponse = {
+  role: RoleName
+  email: string
+  schoolId: string
+  firstName: string
+  lastName: string
+  username: string
+  departmentId: number
+  programId?: number | null
+  departments: DepartmentSummary[]
+  programs: ProgramSummary[]
+}
+
+export type PendingSignupDetailsUpdateRequest = {
+  schoolId: string
+  firstName: string
+  lastName: string
+  username: string
+  departmentId: number
+  programId?: number | null
+}
+
 export async function verifyManualSignupAccessCode(
   payload: AccessCodeVerifyRequest,
 ): Promise<AccessCodeVerifyResponse> {
@@ -215,6 +237,33 @@ export async function changeManualSignupEmail(
   const response = await apiClient.post<SignupEmailChangeResponse>(
     '/api/v1/public/manual-signup/email/change',
     payload,
+  )
+  return response.data
+}
+
+export async function getPendingManualSignupDetails(): Promise<PendingSignupDetailsResponse> {
+  const response = await apiClient.get<PendingSignupDetailsResponse>(
+    '/api/v1/public/manual-signup/pending/details',
+  )
+  return response.data
+}
+
+export async function updatePendingManualSignupDetails(
+  payload: PendingSignupDetailsUpdateRequest,
+): Promise<PendingSignupDetailsResponse> {
+  const response = await apiClient.post<PendingSignupDetailsResponse>(
+    '/api/v1/public/manual-signup/pending/details',
+    payload,
+  )
+  return response.data
+}
+
+export async function listPendingManualSignupPrograms(
+  departmentId: number,
+): Promise<{ programs: ProgramSummary[] }> {
+  const response = await apiClient.get<{ programs: ProgramSummary[] }>(
+    '/api/v1/public/manual-signup/pending/programs',
+    { params: { departmentId } },
   )
   return response.data
 }

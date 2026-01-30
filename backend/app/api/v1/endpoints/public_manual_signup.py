@@ -16,6 +16,7 @@ from app.schemas.manual_signup import (
     OtpVerifyRequest,
     PendingPasswordResetConfirmRequest,
     PendingPasswordResetRequest,
+    PendingSignupDetailsUpdateRequest,
     PendingSignupResumeRequest,
     SignupCreateAccountRequest,
     SignupDetailsConfirmRequest,
@@ -103,6 +104,88 @@ async def verify_access_code(
     return JSONResponse(
         status_code=status.HTTP_200_OK,
         content=jsonable_encoder(response.model_dump(by_alias=True)),
+    )
+
+
+@router.get('/pending/details', summary='Get pending signup account details (Step 4 helper)')
+@limiter.limit(settings.manual_signup_pending_status_rate_limit)
+async def get_pending_details(
+    request: Request,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
+    if not token:
+        return error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code='PENDING_TOKEN_INVALID',
+            message='Pending signup token is missing or invalid.',
+            request_id=getattr(request.state, 'request_id', None),
+        )
+    service = ManualSignupService(session)
+    try:
+        response = await service.get_pending_details(token)
+    except ManualSignupError as exc:
+        return _handle_error(request, exc)
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
+    )
+
+
+@router.post('/pending/details', summary='Update pending signup account details (Step 4 helper)')
+@limiter.limit(settings.manual_signup_details_confirm_rate_limit)
+async def update_pending_details(
+    request: Request,
+    payload: Annotated[PendingSignupDetailsUpdateRequest, Body(...)],
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
+    if not token:
+        return error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code='PENDING_TOKEN_INVALID',
+            message='Pending signup token is missing or invalid.',
+            request_id=getattr(request.state, 'request_id', None),
+        )
+    service = ManualSignupService(session)
+    try:
+        response = await service.update_pending_details(token=token, payload=payload)
+    except ManualSignupError as exc:
+        return _handle_error(request, exc)
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
+    )
+
+
+@router.get(
+    '/pending/programs',
+    summary='List programs for a pending signup department (Step 4 helper)',
+)
+@limiter.limit(settings.manual_signup_programs_rate_limit)
+async def list_pending_programs(
+    request: Request,
+    department_id: int = Query(..., alias='departmentId'),
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
+    if not token:
+        return error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code='PENDING_TOKEN_INVALID',
+            message='Pending signup token is missing or invalid.',
+            request_id=getattr(request.state, 'request_id', None),
+        )
+    service = ManualSignupService(session)
+    try:
+        programs = await service.list_pending_programs(token=token, department_id=department_id)
+    except ManualSignupError as exc:
+        return _handle_error(request, exc)
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=jsonable_encoder(
+            {'programs': [program.model_dump(by_alias=True) for program in programs]}
+        ),
     )
 
 
