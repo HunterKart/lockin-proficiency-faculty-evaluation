@@ -263,7 +263,7 @@ export default function AccountDetailsRoute(): JSX.Element {
             id="university-id"
             value={schoolId}
             onChange={(event) => setSchoolId(event.target.value)}
-            placeholder="000000000"
+            placeholder="Enter your School ID No."
             inputMode="numeric"
             disabled={draftMissing}
           />
@@ -277,7 +277,6 @@ export default function AccountDetailsRoute(): JSX.Element {
             id="signup-email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            placeholder="account@gmail.com"
             type="email"
             autoComplete="email"
             disabled={draftMissing}
@@ -293,7 +292,6 @@ export default function AccountDetailsRoute(): JSX.Element {
               id="first-name"
               value={firstName}
               onChange={(event) => setFirstName(event.target.value)}
-              placeholder="John"
               autoComplete="given-name"
               disabled={draftMissing}
             />
@@ -306,7 +304,6 @@ export default function AccountDetailsRoute(): JSX.Element {
               id="last-name"
               value={lastName}
               onChange={(event) => setLastName(event.target.value)}
-              placeholder="Doe"
               autoComplete="family-name"
               disabled={draftMissing}
             />
@@ -324,7 +321,6 @@ export default function AccountDetailsRoute(): JSX.Element {
               setUsernameEdited(true)
               setUsername(sanitizeUsernameInput(event.target.value))
             }}
-            placeholder="tu-23210792"
             autoComplete="username"
             disabled={draftMissing}
           />
