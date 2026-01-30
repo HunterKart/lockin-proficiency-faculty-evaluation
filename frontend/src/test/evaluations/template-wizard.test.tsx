@@ -1529,7 +1529,7 @@ describe('TemplateWizard preview rendering', () => {
 
     const requiredPrompt = screen.getByText(/Instruction Clarity question 1/i)
     expect(within(requiredPrompt).getByText('*')).toBeInTheDocument()
-    expect(screen.getByText(/open-ended questions/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /open-ended questions/i })).toBeInTheDocument()
   })
 
   it('shows duplicate name warnings on details and review steps', async () => {
@@ -1537,9 +1537,9 @@ describe('TemplateWizard preview rendering', () => {
     await user.type(screen.getByLabelText(/template name/i), 'Student Faculty Evaluation')
 
     const firstWarning = await screen.findByRole('group', {
-      name: /Template name already exists/i,
+      name: /Review before saving/i,
     })
-    expect(firstWarning).toBeVisible()
+    expect(within(firstWarning).getByText(/Template name already exists/i)).toBeVisible()
 
     const nextButton = screen.getByRole('button', { name: /^next$/i })
     await waitFor(() => expect(nextButton).toBeEnabled())
@@ -1549,9 +1549,30 @@ describe('TemplateWizard preview rendering', () => {
     await user.click(screen.getByRole('button', { name: /^next$/i }))
 
     const reviewWarning = await screen.findByRole('group', {
-      name: /Template name already exists/i,
+      name: /Review before saving/i,
     })
-    expect(reviewWarning).toBeVisible()
+    expect(within(reviewWarning).getByText(/Template name already exists/i)).toBeVisible()
+  })
+
+  it('allows jumping to available steps from the step navigator', async () => {
+    const { user } = renderWizard()
+    await user.type(screen.getByLabelText(/template name/i), 'Jumpable Template')
+
+    const navigation = screen.getByRole('navigation', { name: /template steps/i })
+    const criteriaButton = within(navigation).getByRole('button', {
+      name: /go to criteria step/i,
+    })
+    const reviewButton = within(navigation).getByRole('button', {
+      name: /go to review step/i,
+    })
+
+    expect(criteriaButton).toBeEnabled()
+    expect(reviewButton).toBeEnabled()
+
+    await user.click(criteriaButton)
+    expect(
+      screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Criteria/i }),
+    ).toBeInTheDocument()
   })
 })
 

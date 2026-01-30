@@ -934,6 +934,36 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           : [],
       [hasNameConflictWarning, name],
     )
+    const reviewWarningSummary = useMemo<ImportWarningSummary[]>(() => {
+      const summary: ImportWarningSummary[] = []
+      if (hasNameConflictWarning) {
+        summary.push(...nameConflictSummary)
+      }
+      if (isImportMode) {
+        summary.push(...importWarningSummary)
+      }
+      return summary
+    }, [hasNameConflictWarning, importWarningSummary, isImportMode, nameConflictSummary])
+    const reviewWarningEntries = useMemo<ImportWarningEntry[]>(() => {
+      const warnings: ImportWarningEntry[] = []
+      if (hasNameConflictWarning) {
+        warnings.push(...nameConflictWarnings)
+      }
+      if (isImportMode) {
+        warnings.push(...importWarnings)
+      }
+      return warnings
+    }, [hasNameConflictWarning, importWarnings, isImportMode, nameConflictWarnings])
+    const hasReviewWarnings = reviewWarningSummary.length > 0
+    const reviewPanelHeading = isImportMode ? 'Import review' : 'Review before saving'
+    const reviewPanelDescription = isImportMode
+      ? 'Review these items before saving.'
+      : 'Resolve these items before saving.'
+    const step1ReviewDescription = isImportMode
+      ? importWarningSummary.length > 0
+        ? 'We grouped similar items for quick review. Fix them in the next steps if needed.'
+        : 'Review this item before continuing.'
+      : 'Resolve this item before continuing.'
     const hasGeneralGroupingWarning = useMemo(
       () => importWarningSummary.some((warning) => warning.key === 'general_grouping'),
       [importWarningSummary],
@@ -942,7 +972,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       () => importWarningSummary.some((warning) => warning.key === 'open_ended'),
       [importWarningSummary],
     )
-    const shouldShowReviewWarningBlock = isImportMode && importWarningSummary.length > 0
+    const shouldRequireImportAcknowledgement = isImportMode && importWarningSummary.length > 0
     const shouldBlockNavigation = useCallback(() => !allowNavigationRef.current, [])
     const navigationGuard = useNavigationGuard({
       isDirty: hasUnsavedChanges,
@@ -1566,6 +1596,33 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const openEndedStepIndex = 3
     const reviewStepIndex = 4
 
+    const canNavigateToStep = useCallback(
+      (targetIndex: number) => {
+        if (targetIndex <= stepIndex) return true
+        if (targetIndex >= 1 && !canProceedFromFirstStep) return false
+        if (targetIndex >= 2 && !canProceedFromCriteria) return false
+        if (targetIndex >= 3 && !canProceedFromLikert) return false
+        if (targetIndex >= 4 && !canProceedFromOpenEnded) return false
+        return true
+      },
+      [
+        canProceedFromCriteria,
+        canProceedFromFirstStep,
+        canProceedFromLikert,
+        canProceedFromOpenEnded,
+        stepIndex,
+      ],
+    )
+
+    const handleStepJump = useCallback(
+      (targetIndex: number) => {
+        if (targetIndex === stepIndex) return
+        if (!canNavigateToStep(targetIndex)) return
+        setStepIndex(targetIndex)
+      },
+      [canNavigateToStep, stepIndex],
+    )
+
     const buildPayload = useCallback(
       (intent: WizardIntent, overrides?: { name?: string }): TemplateUpsertPayload => {
         const criteriaPayload = criteria.map((criterion, index) => ({
@@ -1619,7 +1676,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           if (intent !== 'activate') {
             setActivationBlockers([])
           }
-          if (intent === 'activate' && shouldShowReviewWarningBlock && !acknowledgeWarnings) {
+          if (intent === 'activate' && shouldRequireImportAcknowledgement && !acknowledgeWarnings) {
             setFormError('Review and acknowledge the import items before activating.')
             setStepIndex(reviewStepIndex)
             return { success: false }
@@ -1702,7 +1759,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         openEndedStepIndex,
         questions,
         reviewStepIndex,
-        shouldShowReviewWarningBlock,
+        shouldRequireImportAcknowledgement,
         updateName,
       ],
     )
@@ -1904,6 +1961,23 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   : 'Complete each section and use Preview to confirm before saving.'}
               </p>
             </div>
+            {isImportMode && stepIndex === 0 ? (
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="h-10 w-10 rounded-full border-border/70 bg-background/90 shadow-sm hover:bg-background"
+                  onClick={() => {
+                    setStartingPointOpen(false)
+                    setGuidelinesOpen(true)
+                  }}
+                  aria-label="Importing Guidelines & Tips"
+                >
+                  <HelpCircle className="h-5 w-5 text-primary" aria-hidden />
+                </Button>
+              </div>
+            ) : null}
           </div>
 
           {formError ? (
@@ -1915,6 +1989,45 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               {formError}
             </div>
           ) : null}
+
+          <nav aria-label="Template steps" className="mt-4">
+            <div className="flex flex-wrap gap-2">
+              {steps.map((step, index) => {
+                const isActive = index === stepIndex
+                const canJump = canNavigateToStep(index)
+                return (
+                  <Button
+                    key={step}
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className={cn(
+                      'h-auto gap-2 rounded-full px-3 py-2 text-xs font-medium',
+                      isActive
+                        ? 'bg-primary/10 text-primary hover:bg-primary/15'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                    onClick={() => handleStepJump(index)}
+                    disabled={!canJump}
+                    aria-current={isActive ? 'step' : undefined}
+                    aria-label={`Go to ${step} step`}
+                  >
+                    <span
+                      className={cn(
+                        'flex h-6 w-6 items-center justify-center rounded-full border text-[11px] font-semibold',
+                        isActive
+                          ? 'border-primary/30 bg-primary/15 text-primary'
+                          : 'border-border/70 bg-background text-muted-foreground',
+                      )}
+                    >
+                      {index + 1}
+                    </span>
+                    <span className="whitespace-nowrap">{step}</span>
+                  </Button>
+                )
+              })}
+            </div>
+          </nav>
 
           <div className="mt-6 space-y-6">
             {stepIndex === 0 && (
@@ -2207,23 +2320,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               </div>
                             </div>
 
-                            {hasNameConflictWarning ? (
+                            {step1Status === 'analyzed' && hasReviewWarnings ? (
                               <ImportWarningPanel
-                                summary={nameConflictSummary}
-                                warnings={nameConflictWarnings}
-                                heading="Template name already exists"
-                                description="Choose a different name to avoid save errors."
-                                listId={nameWarningListId}
-                                ariaLive="polite"
-                              />
-                            ) : null}
-
-                            {step1Status === 'analyzed' && importWarningSummary.length > 0 ? (
-                              <ImportWarningPanel
-                                summary={importWarningSummary}
-                                warnings={importWarnings}
-                                heading="Import review"
-                                description="We grouped similar items for quick review. Fix them in the next steps if needed."
+                                summary={reviewWarningSummary}
+                                warnings={reviewWarningEntries}
+                                heading={reviewPanelHeading}
+                                description={step1ReviewDescription}
                                 listId={importWarningListId}
                                 ariaLive="polite"
                               />
@@ -2232,20 +2334,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         ) : null}
                       </div>
                     ) : null}
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      className="absolute bottom-4 right-4 z-20 h-11 w-11 rounded-full border-border/70 bg-background/90 shadow-md backdrop-blur hover:bg-background"
-                      onClick={() => {
-                        setStartingPointOpen(false)
-                        setGuidelinesOpen(true)
-                      }}
-                      aria-label="Importing Guidelines & Tips"
-                    >
-                      <HelpCircle className="h-5 w-5 text-primary" aria-hidden />
-                    </Button>
                   </>
                 ) : (
                   <>
@@ -2267,12 +2355,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <p className="mt-2 text-xs text-destructive">{nameError}</p>
                       ) : null}
                     </div>
-                    {hasNameConflictWarning ? (
+                    {hasReviewWarnings ? (
                       <ImportWarningPanel
-                        summary={nameConflictSummary}
-                        warnings={nameConflictWarnings}
-                        heading="Template name already exists"
-                        description="Choose a different name to avoid save errors."
+                        summary={reviewWarningSummary}
+                        warnings={reviewWarningEntries}
+                        heading={reviewPanelHeading}
+                        description={step1ReviewDescription}
                         listId={nameWarningListId}
                         ariaLive="polite"
                       />
@@ -2886,26 +2974,16 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     </div>
                   </section>
                 </section>
-                {hasNameConflictWarning ? (
-                  <ImportWarningPanel
-                    summary={nameConflictSummary}
-                    warnings={nameConflictWarnings}
-                    heading="Template name already exists"
-                    description="Choose a different name to avoid save errors."
-                    listId={nameWarningListId}
-                    ariaLive="polite"
-                  />
-                ) : null}
-                {shouldShowReviewWarningBlock ? (
+                {hasReviewWarnings ? (
                   <div className="space-y-3">
                     <ImportWarningPanel
-                      summary={importWarningSummary}
-                      warnings={importWarnings}
-                      heading="Import review"
-                      description="Review these items before saving."
+                      summary={reviewWarningSummary}
+                      warnings={reviewWarningEntries}
+                      heading={reviewPanelHeading}
+                      description={reviewPanelDescription}
                       listId={reviewWarningListId}
                       ariaLive="polite"
-                      showAcknowledgement
+                      showAcknowledgement={shouldRequireImportAcknowledgement}
                       acknowledgeWarnings={acknowledgeWarnings}
                       onAcknowledgeChange={setAcknowledgeWarnings}
                     />
@@ -2991,7 +3069,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     isSubmitting ||
                     isImporting ||
                     isSavingDraftToExit ||
-                    (shouldShowReviewWarningBlock && !acknowledgeWarnings)
+                    (shouldRequireImportAcknowledgement && !acknowledgeWarnings)
                   }
                 >
                   {isSubmitting

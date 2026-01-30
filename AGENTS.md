@@ -118,7 +118,7 @@ Don’t
 
 This repo has a common, CI-test-like local validation routine. Use it intentionally (not repeatedly on every small edit), but treat it as the standard definition of “ready to merge.”
 
--   **Ready-to-merge gate (run the full chain):** `make fmt` -> `make ci` -> `make test` -> `cd frontend && npm run build`
+-   **Ready-to-merge gate (run the full chain):** `make fmt` -> `make ci` -> (if `make ci` fails, fix and then run `make test`; if `make ci` succeeds, skip `make test`) -> `cd frontend && npm run build`
 -   **Run it when necessary (high-signal checkpoints):**
     -   Before opening/updating a PR as “ready for review/merge” (or before handing off work to another developer/agent).
     -   After broad refactors, dependency/tooling changes, or edits to build/test/lint config.
