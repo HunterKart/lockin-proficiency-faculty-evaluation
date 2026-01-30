@@ -226,6 +226,16 @@ pre {
   will-change: opacity;
 }
 
+[data-slot='sidebar-content'] {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+[data-slot='sidebar-content']::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
