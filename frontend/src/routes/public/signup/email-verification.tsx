@@ -469,60 +469,62 @@ export default function EmailVerificationRoute(): JSX.Element {
               {verifyMutation.isPending ? 'Verifying...' : 'Verify Code'}
             </Button>
 
-            {shouldShowTurnstile ? (
-              <div className="rounded-2xl border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-                Complete the verification challenge to resend or change your email.
-              </div>
-            ) : null}
-            {shouldShowTurnstile ? (
-              SITE_KEY ? (
-                <div className="flex justify-center">
-                  <CaptchaTurnstile
-                    siteKey={SITE_KEY}
-                    onVerify={setTurnstileToken}
-                    onExpire={() => setTurnstileToken(null)}
-                    resetSignal={turnstileReset}
-                  />
-                </div>
-              ) : (
-                <p className="rounded-md border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
-                  Verification is temporarily unavailable. Please try again later.
-                </p>
-              )
-            ) : null}
-
-            <div className="space-y-3 text-center">
-              <Button
-                type="button"
-                variant="ghost"
-                className="w-full"
-                disabled={
-                  resendMutation.isPending ||
-                  resendLockedRemaining > 0 ||
-                  resendCooldownRemaining > 0 ||
-                  !isReady ||
-                  (shouldShowTurnstile && !turnstileToken)
-                }
-                onClick={() =>
-                  resendMutation.mutate({
-                    verificationToken: shouldShowTurnstile
-                      ? (turnstileToken ?? undefined)
-                      : undefined,
-                  })
-                }
-              >
-                {resendMutation.isPending ? 'Resending...' : 'Resend Code'}
-              </Button>
-              <p className="text-xs text-muted-foreground">{resendLabel}</p>
-              {resendError ? (
-                <p
-                  className="auth-error-in text-xs text-destructive"
-                  role="status"
-                  aria-live="polite"
-                >
-                  {resendError}
+            <div className="space-y-4 rounded-2xl border border-border bg-muted/30 p-4">
+              {shouldShowTurnstile ? (
+                <p className="text-center text-sm text-muted-foreground">
+                  Complete the verification challenge to resend or change your email.
                 </p>
               ) : null}
+              {shouldShowTurnstile ? (
+                SITE_KEY ? (
+                  <div className="flex justify-center">
+                    <CaptchaTurnstile
+                      siteKey={SITE_KEY}
+                      onVerify={setTurnstileToken}
+                      onExpire={() => setTurnstileToken(null)}
+                      resetSignal={turnstileReset}
+                    />
+                  </div>
+                ) : (
+                  <p className="rounded-md border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
+                    Verification is temporarily unavailable. Please try again later.
+                  </p>
+                )
+              ) : null}
+
+              <div className="space-y-3 text-center">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-full"
+                  disabled={
+                    resendMutation.isPending ||
+                    resendLockedRemaining > 0 ||
+                    resendCooldownRemaining > 0 ||
+                    !isReady ||
+                    (shouldShowTurnstile && !turnstileToken)
+                  }
+                  onClick={() =>
+                    resendMutation.mutate({
+                      verificationToken: shouldShowTurnstile
+                        ? (turnstileToken ?? undefined)
+                        : undefined,
+                    })
+                  }
+                >
+                  {resendMutation.isPending ? 'Resending...' : 'Resend Code'}
+                </Button>
+                <p className="text-xs text-muted-foreground">{resendLabel}</p>
+                {resendError ? (
+                  <p
+                    className="auth-error-in text-xs text-destructive"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {resendError}
+                  </p>
+                ) : null}
+              </div>
             </div>
 
             <div className="space-y-3 rounded-2xl border border-border bg-muted/20 p-4">
