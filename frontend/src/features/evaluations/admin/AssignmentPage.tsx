@@ -425,7 +425,7 @@ export default function AssignmentPage() {
     <>
       <div className="space-y-8">
         <div className="grid gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2 space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm">
+          <div className="lg:col-span-2 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm uppercase tracking-wide text-muted-foreground">
@@ -444,14 +444,18 @@ export default function AssignmentPage() {
                 {periodsQuery.isFetching ? 'Refreshing…' : 'Refresh'}
               </Button>
             </div>
-            <AssignmentTable
-              periods={periodsQuery.data?.data ?? []}
-              isLoading={periodsQuery.isLoading}
-              onCancel={(period) => handleCancelPeriod(period)}
-              isCancelling={isCancelling}
-            />
+            <div className="overflow-hidden rounded-xl border border-border bg-background">
+              <div className="p-4">
+                <AssignmentTable
+                  periods={periodsQuery.data?.data ?? []}
+                  isLoading={periodsQuery.isLoading}
+                  onCancel={(period) => handleCancelPeriod(period)}
+                  isCancelling={isCancelling}
+                />
+              </div>
+            </div>
           </div>
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <div className="rounded-xl border border-border bg-card p-5">
             <div className="mb-4">
               <p className="text-sm uppercase tracking-wide text-muted-foreground">
                 New assignment

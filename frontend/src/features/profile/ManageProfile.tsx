@@ -59,11 +59,7 @@ export default function ManageProfile(): JSX.Element {
   }
 
   if (!profile) {
-    return (
-      <div className="rounded-3xl border border-border bg-background p-6 shadow-sm">
-        <p className="text-sm text-muted-foreground">Loading profile…</p>
-      </div>
-    )
+    return <p className="text-sm text-muted-foreground">Loading profile…</p>
   }
 
   const initials = (() => {
@@ -89,7 +85,7 @@ export default function ManageProfile(): JSX.Element {
   })()
 
   return (
-    <section className="space-y-10 rounded-3xl border border-border bg-background p-6 shadow-sm sm:p-8">
+    <section className="space-y-10">
       <header className="flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-8">
         <Avatar className="size-24 border border-border shadow-xs">
           <AvatarImage

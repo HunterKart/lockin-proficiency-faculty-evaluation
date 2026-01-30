@@ -147,11 +147,13 @@ export default function SetPasswordRoute(): JSX.Element {
             autoComplete="new-password"
             disabled={draftMissing}
           />
-          {mismatch ? <p className="text-sm text-destructive">Passwords do not match.</p> : null}
+          {mismatch ? (
+            <p className="auth-error-in text-sm text-destructive">Passwords do not match.</p>
+          ) : null}
         </div>
 
         {formError ? (
-          <p className="text-sm text-destructive" role="status" aria-live="polite">
+          <p className="auth-error-in text-sm text-destructive" role="status" aria-live="polite">
             {formError}
           </p>
         ) : null}

@@ -61,7 +61,7 @@ function TemplateWizardPage({
   }
 
   return (
-    <section className="space-y-6 rounded-3xl border border-border bg-background p-6 shadow-sm">
+    <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-sm uppercase tracking-wide text-muted-foreground">Evaluations</p>

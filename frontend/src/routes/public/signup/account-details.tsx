@@ -334,13 +334,13 @@ export default function AccountDetailsRoute(): JSX.Element {
         </div>
 
         {programsQuery.isError ? (
-          <p className="text-sm text-destructive" role="status" aria-live="polite">
+          <p className="auth-error-in text-sm text-destructive" role="status" aria-live="polite">
             Unable to load programs. Please try again.
           </p>
         ) : null}
 
         {formError ? (
-          <p className="text-sm text-destructive" role="status" aria-live="polite">
+          <p className="auth-error-in text-sm text-destructive" role="status" aria-live="polite">
             {formError}
           </p>
         ) : null}

@@ -1129,7 +1129,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                 <div
                   role="alert"
                   aria-live="assertive"
-                  className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                  className="auth-error-in rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                 >
                   {formError}
                 </div>
@@ -1549,7 +1549,11 @@ export default function RegisterUniversityRoute(): JSX.Element {
                       onFiles={addFiles}
                     />
                     {attachmentError ? (
-                      <p className="text-sm text-destructive" role="alert" aria-live="assertive">
+                      <p
+                        className="auth-error-in text-sm text-destructive"
+                        role="alert"
+                        aria-live="assertive"
+                      >
                         {attachmentError}
                       </p>
                     ) : (
