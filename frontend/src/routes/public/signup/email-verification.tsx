@@ -742,7 +742,10 @@ export default function EmailVerificationRoute(): JSX.Element {
                   ) : (
                     <div className="space-y-4">
                       <div className="space-y-2">
-                        <label htmlFor="edit-school-id" className="text-sm font-medium text-foreground">
+                        <label
+                          htmlFor="edit-school-id"
+                          className="text-sm font-medium text-foreground"
+                        >
                           University ID
                         </label>
                         <Input
@@ -755,7 +758,10 @@ export default function EmailVerificationRoute(): JSX.Element {
 
                       <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-2">
-                          <label htmlFor="edit-first-name" className="text-sm font-medium text-foreground">
+                          <label
+                            htmlFor="edit-first-name"
+                            className="text-sm font-medium text-foreground"
+                          >
                             First Name
                           </label>
                           <Input
@@ -766,7 +772,10 @@ export default function EmailVerificationRoute(): JSX.Element {
                           />
                         </div>
                         <div className="space-y-2">
-                          <label htmlFor="edit-last-name" className="text-sm font-medium text-foreground">
+                          <label
+                            htmlFor="edit-last-name"
+                            className="text-sm font-medium text-foreground"
+                          >
                             Last Name
                           </label>
                           <Input
@@ -779,13 +788,18 @@ export default function EmailVerificationRoute(): JSX.Element {
                       </div>
 
                       <div className="space-y-2">
-                        <label htmlFor="edit-username" className="text-sm font-medium text-foreground">
+                        <label
+                          htmlFor="edit-username"
+                          className="text-sm font-medium text-foreground"
+                        >
                           Username
                         </label>
                         <Input
                           id="edit-username"
                           value={editUsername}
-                          onChange={(event) => setEditUsername(sanitizeUsernameInput(event.target.value))}
+                          onChange={(event) =>
+                            setEditUsername(sanitizeUsernameInput(event.target.value))
+                          }
                           autoComplete="username"
                         />
                         <p className="text-sm leading-relaxed text-muted-foreground">
@@ -841,7 +855,9 @@ export default function EmailVerificationRoute(): JSX.Element {
                               pendingProgramsQuery.isLoading
                             }
                           >
-                            <option value="">{editIsStudent ? 'Select program' : 'Not required'}</option>
+                            <option value="">
+                              {editIsStudent ? 'Select program' : 'Not required'}
+                            </option>
                             {editPrograms.map((program) => (
                               <option key={program.id} value={program.id}>
                                 {program.programCode} · {program.name}
@@ -852,7 +868,11 @@ export default function EmailVerificationRoute(): JSX.Element {
                       </div>
 
                       {editDetailsError ? (
-                        <p className="auth-error-in text-sm text-destructive" role="status" aria-live="polite">
+                        <p
+                          className="auth-error-in text-sm text-destructive"
+                          role="status"
+                          aria-live="polite"
+                        >
                           {editDetailsError}
                         </p>
                       ) : null}

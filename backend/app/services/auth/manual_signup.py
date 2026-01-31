@@ -936,9 +936,7 @@ class ManualSignupService:
             for program in programs_result.scalars().all()
         ]
 
-    async def get_pending_details(
-        self, token: str
-    ) -> signup_schemas.PendingSignupDetailsResponse:
+    async def get_pending_details(self, token: str) -> signup_schemas.PendingSignupDetailsResponse:
         user, _ = await self._get_pending_user_and_otp(token)
         role_name = await self._get_user_role_name(user.id)
 
