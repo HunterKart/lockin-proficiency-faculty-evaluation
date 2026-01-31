@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 import { Link } from '@tanstack/react-router'
 
+import PublicThemeToggle from '@/components/layout/PublicThemeToggle'
 import { cn } from '@/lib/utils'
 import { publicPaths } from '@/routes/paths'
 
@@ -11,9 +12,10 @@ type AuthFormShellProps = {
   children: ReactNode
   className?: string
   backLink?: AuthBackLink
+  showThemeToggle?: boolean
 }
 
-export function AuthFormShell({ children, className, backLink }: AuthFormShellProps) {
+export function AuthFormShell({ children, className, backLink, showThemeToggle }: AuthFormShellProps) {
   const sharedBackLinkClass =
     'inline-flex h-9 items-center rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer'
 
@@ -36,7 +38,7 @@ export function AuthFormShell({ children, className, backLink }: AuthFormShellPr
   })()
 
   const contentWidth = cn('w-full', className)
-
+ 
   return (
     <main className="relative min-h-screen bg-muted/20">
       <Link
@@ -47,6 +49,11 @@ export function AuthFormShell({ children, className, backLink }: AuthFormShellPr
       >
         <img src="/proficiency-logo.svg" alt="" className="h-7 w-auto" />
       </Link>
+      {showThemeToggle ? (
+        <div className="absolute right-4 top-4 z-10 sm:right-6 sm:top-6">
+          <PublicThemeToggle buttonClassName="size-12" iconClassName="size-5" />
+        </div>
+      ) : null}
       <div className="flex min-h-screen flex-col">
         <div className="flex flex-1 items-center justify-center px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
           <div className="mx-auto w-full max-w-6xl">

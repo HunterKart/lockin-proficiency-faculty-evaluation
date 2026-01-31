@@ -386,7 +386,7 @@ export default function LoginRoute(): JSX.Element {
   }
 
   return (
-    <AuthFormShell className="max-w-md">
+    <AuthFormShell className="max-w-md" showThemeToggle>
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Log in</h1>
         {resetSuccessMessage ? (
