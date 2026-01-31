@@ -147,7 +147,7 @@ export default function VerifyInvitationRoute(): JSX.Element {
             autoComplete="one-time-code"
           />
           <p className="text-sm leading-relaxed text-muted-foreground">
-            This code was provided by the EDP Section.
+            The following code above is or will be provided by your university's EDP or related department/section.
           </p>
           {statusMessage ? (
             <p
