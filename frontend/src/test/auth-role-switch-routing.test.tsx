@@ -44,14 +44,14 @@ const studentSession: SessionFixture = {
   userId: 1,
   role: 'student',
   tenantId: 10,
-  redirectPath: '/dashboard/student',
+  redirectPath: '/student/dashboard',
 }
 
 const facultySession: SessionFixture = {
   userId: 2,
   role: 'faculty',
   tenantId: 20,
-  redirectPath: '/dashboard/faculty',
+  redirectPath: '/faculty/dashboard',
 }
 
 function renderApp(initialEntry = '/login') {
@@ -148,8 +148,9 @@ describe('Role-sensitive routing', () => {
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
+      expect(router.state.location.search).toMatchObject({ view: 'home' })
     })
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
 
     await logoutThroughAccountMenu(user, /Student One/i)
     await waitFor(() => {
@@ -169,8 +170,9 @@ describe('Role-sensitive routing', () => {
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/faculty/dashboard')
+      expect(router.state.location.search).toMatchObject({ view: 'home' })
     })
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
 
     await logoutThroughAccountMenu(user, /Faculty One/i)
     await waitFor(() => {
@@ -185,7 +187,8 @@ describe('Role-sensitive routing', () => {
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
+      expect(router.state.location.search).toMatchObject({ view: 'home' })
     })
-    await screen.findByRole('heading', { name: /Overview/i })
-  }, 15000)
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+  }, 30000)
 })

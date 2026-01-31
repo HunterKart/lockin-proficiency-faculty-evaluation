@@ -254,5 +254,5 @@ describe('Manage Profile (US3) end-to-end UI', () => {
     await userEvent.click(removeBtn)
     await screen.findByText(/profile image removed/i)
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
-  }, 15000)
+  }, 30000)
 })

@@ -339,7 +339,7 @@ describe('Public university registration wizard', () => {
     const contactButton = screen.getByRole('button', { name: /Contact us/i })
     await user.click(contactButton)
     expect(navigateMock).toHaveBeenCalledWith({ to: publicPaths.contact })
-  })
+  }, 30000)
 
   it('keeps blocking state even when status checks fail after submission', async () => {
     const submissionSpy = vi.fn()

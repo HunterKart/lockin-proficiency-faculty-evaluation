@@ -27,8 +27,8 @@ describe('Sign-Up page layout', () => {
     const actions = within(screen.getByTestId('signup-primary-actions'))
     const [registerButton, universityButton] = actions.getAllByRole('button')
 
-    expect(registerButton).toHaveTextContent(/create university account/i)
-    expect(universityButton).toHaveTextContent(/register my university/i)
+    expect(registerButton).toHaveTextContent(/create account/i)
+    expect(universityButton).toHaveTextContent(/register university/i)
 
     const loginLink = screen.getByRole('link', { name: /log in/i })
     expect(loginLink).toHaveAttribute('href', '/login')
