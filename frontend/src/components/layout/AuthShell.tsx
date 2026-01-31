@@ -49,7 +49,7 @@ export function AuthShell({ children, className, backLink }: AuthShellProps) {
         <img src="/proficiency-logo.svg" alt="" className="h-7 w-auto" />
       </Link>
       <div className="absolute right-4 top-4 z-10 sm:right-6 sm:top-6">
-        <PublicThemeToggle />
+        <PublicThemeToggle buttonClassName="size-12" iconClassName="size-5" />
       </div>
       <div className="flex min-h-screen flex-col">
         <div className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
