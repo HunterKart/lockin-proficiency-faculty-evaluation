@@ -15,7 +15,12 @@ type AuthFormShellProps = {
   showThemeToggle?: boolean
 }
 
-export function AuthFormShell({ children, className, backLink, showThemeToggle }: AuthFormShellProps) {
+export function AuthFormShell({
+  children,
+  className,
+  backLink,
+  showThemeToggle,
+}: AuthFormShellProps) {
   const sharedBackLinkClass =
     'inline-flex h-9 items-center rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer'
 
@@ -38,7 +43,7 @@ export function AuthFormShell({ children, className, backLink, showThemeToggle }
   })()
 
   const contentWidth = cn('w-full', className)
- 
+
   return (
     <main className="relative min-h-screen bg-muted/20">
       <Link
