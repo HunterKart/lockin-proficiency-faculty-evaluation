@@ -71,8 +71,10 @@ export default function EmailVerificationRoute(): JSX.Element {
   const [editDepartmentId, setEditDepartmentId] = useState<number | ''>('')
   const [editProgramId, setEditProgramId] = useState<number | ''>('')
   const [editDetailsError, setEditDetailsError] = useState<string | null>(null)
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
-  const [turnstileReset, setTurnstileReset] = useState(0)
+  const [verifyTurnstileToken, setVerifyTurnstileToken] = useState<string | null>(null)
+  const [verifyTurnstileReset, setVerifyTurnstileReset] = useState(0)
+  const [changeEmailTurnstileToken, setChangeEmailTurnstileToken] = useState<string | null>(null)
+  const [changeEmailTurnstileReset, setChangeEmailTurnstileReset] = useState(0)
   const [resumeTurnstileToken, setResumeTurnstileToken] = useState<string | null>(null)
   const [resumeTurnstileReset, setResumeTurnstileReset] = useState(0)
   const [nowTick, setNowTick] = useState(() => Date.now())
@@ -165,8 +167,8 @@ export default function EmailVerificationRoute(): JSX.Element {
       setResendError(null)
       setChangeError(null)
       setChangeSuccess(null)
-      setTurnstileToken(null)
-      setTurnstileReset((value) => value + 1)
+      setVerifyTurnstileToken(null)
+      setVerifyTurnstileReset((value) => value + 1)
       navigate({ to: publicPaths.signupSuccess })
     },
     onError: (error) => {
@@ -181,6 +183,8 @@ export default function EmailVerificationRoute(): JSX.Element {
       } else {
         setFormError('Unable to verify the code.')
       }
+      setVerifyTurnstileToken(null)
+      setVerifyTurnstileReset((value) => value + 1)
     },
   })
 
@@ -207,8 +211,6 @@ export default function EmailVerificationRoute(): JSX.Element {
       })
       setResendError(null)
       setFormError(null)
-      setTurnstileToken(null)
-      setTurnstileReset((value) => value + 1)
       setOtp('')
     },
     onError: (error) => {
@@ -219,8 +221,6 @@ export default function EmailVerificationRoute(): JSX.Element {
       } else {
         setResendError('Unable to resend the code.')
       }
-      setTurnstileToken(null)
-      setTurnstileReset((value) => value + 1)
     },
   })
 
@@ -272,8 +272,8 @@ export default function EmailVerificationRoute(): JSX.Element {
       setChangeSuccess('We sent a new verification code to your updated email.')
       setChangeEmail('')
       setFormError(null)
-      setTurnstileToken(null)
-      setTurnstileReset((value) => value + 1)
+      setChangeEmailTurnstileToken(null)
+      setChangeEmailTurnstileReset((value) => value + 1)
     },
     onError: (error) => {
       if (axios.isAxiosError(error)) {
@@ -284,8 +284,8 @@ export default function EmailVerificationRoute(): JSX.Element {
         setChangeError('Unable to change the email right now.')
       }
       setChangeSuccess(null)
-      setTurnstileToken(null)
-      setTurnstileReset((value) => value + 1)
+      setChangeEmailTurnstileToken(null)
+      setChangeEmailTurnstileReset((value) => value + 1)
     },
   })
 
@@ -294,6 +294,10 @@ export default function EmailVerificationRoute(): JSX.Element {
   }, [navigate])
 
   const canVerify = useMemo(() => otp.replace(/[^0-9]/g, '').length === 6, [otp])
+  const shouldRenderVerifyTurnstile = shouldShowTurnstile && canVerify
+  const shouldRenderResumeTurnstile =
+    shouldShowTurnstile && resumeIdentifier.trim().length > 0 && resumePassword.length > 0
+  const shouldRenderChangeEmailTurnstile = shouldShowTurnstile && changeEmail.trim().length > 0
 
   const pendingData = pendingQuery.data
   const email = pendingData?.email ?? 'your email'
@@ -398,10 +402,12 @@ export default function EmailVerificationRoute(): JSX.Element {
 
   useEffect(() => {
     if (!changeEmailDialogOpen) return
-    setChangeEmail(email)
+    setChangeEmail('')
     setChangeError(null)
     setChangeSuccess(null)
-  }, [changeEmailDialogOpen, email])
+    setChangeEmailTurnstileToken(null)
+    setChangeEmailTurnstileReset((value) => value + 1)
+  }, [changeEmailDialogOpen])
 
   return (
     <UniversitySignupShell
@@ -464,7 +470,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                   {resumeError}
                 </p>
               ) : null}
-              {shouldShowTurnstile ? (
+              {shouldRenderResumeTurnstile ? (
                 <div className="space-y-2">
                   <p className="text-sm text-muted-foreground">
                     Complete the verification challenge to resume your signup.
@@ -493,7 +499,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                   resumeMutation.isPending ||
                   !resumeIdentifier.trim() ||
                   resumePassword.length === 0 ||
-                  (shouldShowTurnstile && !resumeTurnstileToken)
+                  (shouldRenderResumeTurnstile && !resumeTurnstileToken)
                 }
               >
                 {resumeMutation.isPending ? 'Resuming...' : 'Resume Verification'}
@@ -560,41 +566,52 @@ export default function EmailVerificationRoute(): JSX.Element {
               </p>
             ) : null}
 
-            <Button
-              type="button"
-              size="lg"
-              className="w-full"
-              disabled={
-                !canVerify || verifyMutation.isPending || !isReady || verifyLockedRemaining > 0
-              }
-              onClick={() => verifyMutation.mutate({ code: otp })}
-            >
-              {verifyMutation.isPending ? 'Verifying...' : 'Verify Code'}
-            </Button>
-
-            <div className="space-y-4 rounded-2xl border border-border bg-muted/30 p-4">
-              {shouldShowTurnstile ? (
+            {shouldRenderVerifyTurnstile ? (
+              <div className="space-y-2 rounded-2xl border border-border bg-muted/30 p-4">
                 <p className="text-center text-sm text-muted-foreground">
-                  Complete the verification challenge to resend or change your email.
+                  Complete the verification challenge to verify and activate your account.
                 </p>
-              ) : null}
-              {shouldShowTurnstile ? (
-                SITE_KEY ? (
+                {SITE_KEY ? (
                   <div className="flex justify-center">
                     <CaptchaTurnstile
                       siteKey={SITE_KEY}
-                      onVerify={setTurnstileToken}
-                      onExpire={() => setTurnstileToken(null)}
-                      resetSignal={turnstileReset}
+                      onVerify={setVerifyTurnstileToken}
+                      onExpire={() => setVerifyTurnstileToken(null)}
+                      resetSignal={verifyTurnstileReset}
                     />
                   </div>
                 ) : (
                   <p className="rounded-md border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
                     Verification is temporarily unavailable. Please try again later.
                   </p>
-                )
-              ) : null}
+                )}
+              </div>
+            ) : null}
 
+            <Button
+              type="button"
+              size="lg"
+              className="w-full"
+              disabled={
+                !canVerify ||
+                verifyMutation.isPending ||
+                !isReady ||
+                verifyLockedRemaining > 0 ||
+                (shouldShowTurnstile && !verifyTurnstileToken)
+              }
+              onClick={() =>
+                verifyMutation.mutate({
+                  code: otp,
+                  verificationToken: shouldShowTurnstile
+                    ? (verifyTurnstileToken ?? undefined)
+                    : undefined,
+                })
+              }
+            >
+              {verifyMutation.isPending ? 'Verifying...' : 'Verify Code'}
+            </Button>
+
+            <div className="space-y-4 rounded-2xl border border-border bg-muted/30 p-4">
               <div className="space-y-3 text-center">
                 <Button
                   type="button"
@@ -604,16 +621,9 @@ export default function EmailVerificationRoute(): JSX.Element {
                     resendMutation.isPending ||
                     resendLockedRemaining > 0 ||
                     resendCooldownRemaining > 0 ||
-                    !isReady ||
-                    (shouldShowTurnstile && !turnstileToken)
+                    !isReady
                   }
-                  onClick={() =>
-                    resendMutation.mutate({
-                      verificationToken: shouldShowTurnstile
-                        ? (turnstileToken ?? undefined)
-                        : undefined,
-                    })
-                  }
+                  onClick={() => resendMutation.mutate({})}
                 >
                   {resendMutation.isPending ? 'Resending...' : 'Resend Code'}
                 </Button>
@@ -660,6 +670,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                       }}
                       type="email"
                       autoComplete="email"
+                      placeholder={email}
                       className="placeholder:text-muted-foreground"
                     />
                     {emailChangeLabel ? (
@@ -685,6 +696,28 @@ export default function EmailVerificationRoute(): JSX.Element {
                     ) : null}
                   </div>
 
+                  {shouldRenderChangeEmailTurnstile ? (
+                    <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+                      <p className="text-sm text-muted-foreground">
+                        Complete the verification challenge to change your email address.
+                      </p>
+                      {SITE_KEY ? (
+                        <div className="flex justify-center">
+                          <CaptchaTurnstile
+                            siteKey={SITE_KEY}
+                            onVerify={setChangeEmailTurnstileToken}
+                            onExpire={() => setChangeEmailTurnstileToken(null)}
+                            resetSignal={changeEmailTurnstileReset}
+                          />
+                        </div>
+                      ) : (
+                        <p className="rounded-md border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
+                          Verification is temporarily unavailable. Please try again later.
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
+
                   <DialogFooter>
                     <Button
                       type="button"
@@ -701,14 +734,14 @@ export default function EmailVerificationRoute(): JSX.Element {
                         emailChangeLockedRemaining > 0 ||
                         changeEmailMutation.isPending ||
                         !isReady ||
-                        (shouldShowTurnstile && !turnstileToken)
+                        (shouldRenderChangeEmailTurnstile && !changeEmailTurnstileToken)
                       }
                       onClick={() =>
                         changeEmailMutation.mutate({
                           oldEmail: email,
                           newEmail: changeEmail.trim(),
                           verificationToken: shouldShowTurnstile
-                            ? (turnstileToken ?? undefined)
+                            ? (changeEmailTurnstileToken ?? undefined)
                             : undefined,
                         })
                       }

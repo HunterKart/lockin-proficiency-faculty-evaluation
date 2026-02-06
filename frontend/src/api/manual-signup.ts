@@ -106,6 +106,7 @@ export type PendingPasswordResetConfirmResponse = {
 
 export type OtpVerifyRequest = {
   code: string
+  verificationToken?: string | null
 }
 
 export type OtpVerifyResponse = {

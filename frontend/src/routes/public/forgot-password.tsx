@@ -60,6 +60,7 @@ export default function ForgotPasswordRoute(): JSX.Element {
   const manualSignupRequiresVerification = isManualSignupFlow && Boolean(SITE_KEY) && !IS_TEST_ENV
   const showTurnstile =
     (requiresVerification && !verificationPassed) || manualSignupRequiresVerification
+  const hasMeaningfulIdentifier = email.trim().length > 0
   const isIpDeferred = !isManualSignupFlow && policy?.ipBackstop.status === 'deferred'
 
   useEffect(() => {
@@ -112,8 +113,13 @@ export default function ForgotPasswordRoute(): JSX.Element {
   }, [policy, showTurnstile])
 
   const handleEmailChange = (event: ChangeEvent<HTMLInputElement>) => {
-    setEmail(event.target.value)
+    const nextValue = event.target.value
+    setEmail(nextValue)
     setErrorMessage(null)
+    if (nextValue.trim().length === 0) {
+      setTurnstileToken(null)
+      setTurnstileReset((value) => value + 1)
+    }
   }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -172,7 +178,10 @@ export default function ForgotPasswordRoute(): JSX.Element {
   }
 
   const submitDisabled =
-    isSubmitting || (showTurnstile && !turnstileToken) || isIpDeferred || !email.trim()
+    isSubmitting ||
+    (showTurnstile && hasMeaningfulIdentifier && !turnstileToken) ||
+    isIpDeferred ||
+    !hasMeaningfulIdentifier
 
   return (
     <AuthFormShell
@@ -212,7 +221,7 @@ export default function ForgotPasswordRoute(): JSX.Element {
               </p>
             ) : null}
           </div>
-          {showTurnstile ? (
+          {showTurnstile && hasMeaningfulIdentifier ? (
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">
                 Complete the verification step to send another reset request.

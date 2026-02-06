@@ -8,7 +8,6 @@ import axios from 'axios'
 
 import { verifyManualSignupAccessCode } from '@/api/manual-signup'
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
-import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
@@ -19,21 +18,6 @@ import {
   setManualSignupDraftStep1,
 } from '@/lib/manual-signup/draft'
 import { publicPaths } from '@/routes/paths'
-
-const rawSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
-const SITE_KEY = rawSiteKey && rawSiteKey !== 'undefined' ? rawSiteKey : undefined
-const metaWithVitest = import.meta as ImportMeta & { vitest?: unknown }
-const isVitestRuntime = Boolean(metaWithVitest?.vitest)
-const nodeProcess =
-  typeof globalThis !== 'undefined'
-    ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
-    : undefined
-const isNodeTestEnv = nodeProcess?.env?.VITEST === 'true'
-const IS_TEST_ENV =
-  isVitestRuntime ||
-  isNodeTestEnv ||
-  import.meta.env.MODE === 'test' ||
-  import.meta.env?.VITEST === 'true'
 
 export default function VerifyInvitationRoute(): JSX.Element {
   const navigate = useNavigate()
@@ -47,8 +31,6 @@ export default function VerifyInvitationRoute(): JSX.Element {
   const draft = getManualSignupDraft()
   const [accessCode, setAccessCode] = useState(draft.step1?.accessCode ?? '')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
-  const [turnstileReset, setTurnstileReset] = useState(0)
 
   const handleBack = useCallback(() => {
     if (typeof window !== 'undefined' && window.history.length > 1) {
@@ -59,8 +41,7 @@ export default function VerifyInvitationRoute(): JSX.Element {
   }, [navigate, origin])
 
   const trimmedCode = accessCode.trim()
-  const shouldShowTurnstile = Boolean(SITE_KEY) && !IS_TEST_ENV
-  const canSubmit = trimmedCode.length > 0 && (!shouldShowTurnstile || turnstileToken)
+  const canSubmit = trimmedCode.length > 0
   const hasUnsavedProgress = trimmedCode.length > 0
 
   const shouldBlockNavigation = useCallback<ShouldBlockFn>(
@@ -88,8 +69,6 @@ export default function VerifyInvitationRoute(): JSX.Element {
         programsLookup: data.programsLookup,
       })
       setErrorMessage(null)
-      setTurnstileToken(null)
-      setTurnstileReset((value) => value + 1)
       navigate({ to: publicPaths.signupAccountDetails })
     },
     onError: (error) => {
@@ -99,8 +78,6 @@ export default function VerifyInvitationRoute(): JSX.Element {
       } else {
         setErrorMessage('Unable to verify the access code.')
       }
-      setTurnstileToken(null)
-      setTurnstileReset((value) => value + 1)
     },
   })
 
@@ -109,7 +86,6 @@ export default function VerifyInvitationRoute(): JSX.Element {
     if (!canSubmit || verifyMutation.isPending) return
     verifyMutation.mutate({
       accessCode: trimmedCode,
-      verificationToken: shouldShowTurnstile ? (turnstileToken ?? undefined) : undefined,
     })
   }
 
@@ -160,28 +136,6 @@ export default function VerifyInvitationRoute(): JSX.Element {
             </p>
           ) : null}
         </div>
-
-        {shouldShowTurnstile ? (
-          <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">
-              Complete the verification challenge before continuing.
-            </p>
-            {SITE_KEY ? (
-              <div className="flex justify-center">
-                <CaptchaTurnstile
-                  siteKey={SITE_KEY}
-                  onVerify={setTurnstileToken}
-                  onExpire={() => setTurnstileToken(null)}
-                  resetSignal={turnstileReset}
-                />
-              </div>
-            ) : (
-              <p className="rounded-md border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
-                Verification is temporarily unavailable. Please try again later.
-              </p>
-            )}
-          </div>
-        ) : null}
 
         <Button
           type="submit"

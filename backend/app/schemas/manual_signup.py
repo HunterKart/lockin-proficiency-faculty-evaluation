@@ -138,6 +138,7 @@ class PendingPasswordResetConfirmResponse(CamelCaseModel):
 
 class OtpVerifyRequest(CamelCaseModel):
     code: str = Field(..., pattern=r'^[0-9]{6}$')
+    verification_token: str | None = None
 
     model_config = ConfigDict(str_strip_whitespace=True)
 

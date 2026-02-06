@@ -87,15 +87,7 @@ async def verify_access_code(
     request: Request,
     payload: Annotated[AccessCodeVerifyRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
-    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
 ) -> JSONResponse:
-    turnstile_response = await _require_turnstile(
-        request=request,
-        verifier=verifier,
-        verification_token=payload.verification_token,
-    )
-    if turnstile_response is not None:
-        return turnstile_response
     service = ManualSignupService(session)
     try:
         response = await service.verify_access_code(payload)
@@ -318,6 +310,7 @@ async def verify_otp(
     request: Request,
     payload: Annotated[OtpVerifyRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
+    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
 ) -> JSONResponse:
     token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
     if not token:
@@ -327,6 +320,13 @@ async def verify_otp(
             message='Pending signup token is missing or invalid.',
             request_id=getattr(request.state, 'request_id', None),
         )
+    turnstile_response = await _require_turnstile(
+        request=request,
+        verifier=verifier,
+        verification_token=payload.verification_token,
+    )
+    if turnstile_response is not None:
+        return turnstile_response
     service = ManualSignupService(session)
     try:
         response = await service.verify_otp(token, payload)
@@ -397,7 +397,6 @@ async def resend_otp(
     request: Request,
     payload: Annotated[OtpResendRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
-    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
 ) -> JSONResponse:
     token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
     if not token:
@@ -407,13 +406,6 @@ async def resend_otp(
             message='Pending signup token is missing or invalid.',
             request_id=getattr(request.state, 'request_id', None),
         )
-    turnstile_response = await _require_turnstile(
-        request=request,
-        verifier=verifier,
-        verification_token=payload.verification_token,
-    )
-    if turnstile_response is not None:
-        return turnstile_response
     service = ManualSignupService(session)
     try:
         response = await service.resend_otp(token, payload)

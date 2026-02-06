@@ -358,6 +358,8 @@ export default function RegisterUniversityRoute(): JSX.Element {
     defaultValues,
     mode: 'onBlur',
   })
+  const hasAuthorityConfirmed = form.watch('hasAuthority')
+  const acceptedTermsConfirmed = form.watch('acceptedTerms')
 
   const [step, setStep] = useState<WizardStep>(1)
   const [attachments, setAttachments] = useState<File[]>([])
@@ -885,7 +887,9 @@ export default function RegisterUniversityRoute(): JSX.Element {
       setAttachmentError('Combined attachment size must not exceed 15 MB.')
       return
     }
-    if (shouldShowTurnstile && !turnstileToken) {
+    const shouldRequireTurnstile =
+      shouldShowTurnstile && values.hasAuthority === true && values.acceptedTerms === true
+    if (shouldRequireTurnstile && !turnstileToken) {
       setFormError('Please complete the verification challenge before submitting.')
       return
     }
@@ -938,6 +942,19 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
   const onSubmit = form.handleSubmit(handleValidSubmit, handleInvalidSubmit)
   const shouldShowTurnstile = Boolean(SITE_KEY) && !IS_TEST_ENV
+  const shouldRenderRegistrationTurnstile =
+    shouldShowTurnstile && step === 3 && hasAuthorityConfirmed && acceptedTermsConfirmed
+
+  useEffect(() => {
+    if (hasAuthorityConfirmed && acceptedTermsConfirmed) {
+      return
+    }
+    if (turnstileToken !== null) {
+      setTurnstileToken(null)
+    }
+    setTurnstileReset((value) => value + 1)
+  }, [acceptedTermsConfirmed, hasAuthorityConfirmed, turnstileToken])
+
   const statusQuery = useQuery({
     queryKey: STATUS_QUERY_KEY,
     queryFn: getUniversityRegistrationStatus,
@@ -1947,7 +1964,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                     />
                   </section>
 
-                  {shouldShowTurnstile ? (
+                  {shouldRenderRegistrationTurnstile ? (
                     <div className="rounded-lg border border-border p-4">
                       <p className="text-sm font-medium text-foreground">Human verification</p>
                       <p className="text-sm text-muted-foreground">
@@ -1972,7 +1989,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
                       type="submit"
                       className="w-full sm:w-auto"
                       disabled={
-                        registrationMutation.isPending || (shouldShowTurnstile && !turnstileToken)
+                        registrationMutation.isPending ||
+                        !hasAuthorityConfirmed ||
+                        !acceptedTermsConfirmed ||
+                        (shouldRenderRegistrationTurnstile && !turnstileToken)
                       }
                     >
                       {registrationMutation.isPending ? 'Submitting…' : 'Submit for review'}

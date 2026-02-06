@@ -25,6 +25,7 @@ pytestmark = pytest.mark.anyio('asyncio')
 
 ACCESS_CODE_ERROR = 'ACCESS_CODE_INVALID'
 password_helper = PasswordHelper()
+TEST_VERIFICATION_TOKEN = 'token'
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +60,7 @@ async def _create_pending_user(
 
     verify_response = await api_client.post(
         '/api/v1/public/manual-signup/access-code/verify',
-        json={'accessCode': code_record.code_value},
+        json={'accessCode': code_record.code_value, 'verificationToken': TEST_VERIFICATION_TOKEN},
     )
     ticket = verify_response.json()['ticket']
 
@@ -288,7 +289,7 @@ async def test_create_account_and_verify_otp_happy_path(
 
     verify_otp_response = await api_client.post(
         '/api/v1/public/manual-signup/otp/verify',
-        json={'code': '123456'},
+        json={'code': '123456', 'verificationToken': TEST_VERIFICATION_TOKEN},
     )
     assert verify_otp_response.status_code == status.HTTP_200_OK
     assert verify_otp_response.json()['activated'] is True
@@ -354,7 +355,11 @@ async def test_resume_pending_success_sets_cookie(
 
     response = await api_client.post(
         '/api/v1/public/manual-signup/pending/resume',
-        json={'identifier': payload['email'], 'password': payload['password']},
+        json={
+            'identifier': payload['email'],
+            'password': payload['password'],
+            'verificationToken': TEST_VERIFICATION_TOKEN,
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -373,7 +378,11 @@ async def test_resume_pending_rejects_wrong_password(
 
     response = await api_client.post(
         '/api/v1/public/manual-signup/pending/resume',
-        json={'identifier': payload['email'], 'password': 'WrongPass!1'},
+        json={
+            'identifier': payload['email'],
+            'password': 'WrongPass!1',
+            'verificationToken': TEST_VERIFICATION_TOKEN,
+        },
     )
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
@@ -392,7 +401,11 @@ async def test_resume_pending_rejects_active_user(
 
     response = await api_client.post(
         '/api/v1/public/manual-signup/pending/resume',
-        json={'identifier': user.email, 'password': password},
+        json={
+            'identifier': user.email,
+            'password': password,
+            'verificationToken': TEST_VERIFICATION_TOKEN,
+        },
     )
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
@@ -422,7 +435,11 @@ async def test_resume_pending_expired_otp_issues_new_otp(
 
     response = await api_client.post(
         '/api/v1/public/manual-signup/pending/resume',
-        json={'identifier': payload['email'], 'password': payload['password']},
+        json={
+            'identifier': payload['email'],
+            'password': payload['password'],
+            'verificationToken': TEST_VERIFICATION_TOKEN,
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -455,7 +472,11 @@ async def test_resume_pending_resend_cooldown_blocks_new_otp(
 
     response = await api_client.post(
         '/api/v1/public/manual-signup/pending/resume',
-        json={'identifier': payload['email'], 'password': payload['password']},
+        json={
+            'identifier': payload['email'],
+            'password': payload['password'],
+            'verificationToken': TEST_VERIFICATION_TOKEN,
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -536,7 +557,7 @@ async def test_pending_password_reset_request_is_neutral_and_creates_token(
 
     response = await api_client.post(
         '/api/v1/public/manual-signup/password/reset/request',
-        json={'identifier': payload['email']},
+        json={'identifier': payload['email'], 'verificationToken': TEST_VERIFICATION_TOKEN},
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -595,7 +616,7 @@ async def test_pending_password_reset_request_ignores_active_user(
     user, _password = student_user
     response = await api_client.post(
         '/api/v1/public/manual-signup/password/reset/request',
-        json={'identifier': user.email},
+        json={'identifier': user.email, 'verificationToken': TEST_VERIFICATION_TOKEN},
     )
 
     assert response.status_code == status.HTTP_200_OK

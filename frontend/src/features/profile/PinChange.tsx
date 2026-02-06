@@ -47,6 +47,9 @@ export default function PinChange(): JSX.Element {
   const requiresVerification = policy?.verification.required === true
   const verificationPassed = policy?.verification.passed === true
   const showTurnstile = requiresVerification && !verificationPassed
+  const hasMeaningfulPinInput =
+    currentPin.trim().length > 0 && newPin.trim().length > 0 && confirmPin.trim().length > 0
+  const shouldRenderTurnstile = showTurnstile && hasMeaningfulPinInput
   const isIpDeferred = policy?.ipBackstop.status === 'deferred'
 
   const confirmMismatch = confirmPin.length > 0 && confirmPin !== newPin
@@ -157,7 +160,7 @@ export default function PinChange(): JSX.Element {
     confirmMismatch ||
     !pinValid ||
     isIpDeferred ||
-    (showTurnstile && (!turnstileToken || turnstileToken.length === 0))
+    (shouldRenderTurnstile && (!turnstileToken || turnstileToken.length === 0))
 
   return (
     <>
@@ -181,7 +184,7 @@ export default function PinChange(): JSX.Element {
               }
               if (
                 isIpDeferred ||
-                (showTurnstile && (!turnstileToken || turnstileToken.length === 0))
+                (shouldRenderTurnstile && (!turnstileToken || turnstileToken.length === 0))
               ) {
                 return
               }
@@ -190,7 +193,9 @@ export default function PinChange(): JSX.Element {
                   current_pin: currentPin,
                   new_pin: newPin,
                   idempotencyKey,
-                  ...(showTurnstile && turnstileToken ? { verificationToken: turnstileToken } : {}),
+                  ...(shouldRenderTurnstile && turnstileToken
+                    ? { verificationToken: turnstileToken }
+                    : {}),
                 })
               } catch {
                 /* handled by onError */
@@ -255,7 +260,7 @@ export default function PinChange(): JSX.Element {
                 PINs do not match
               </p>
             ) : null}
-            {showTurnstile ? (
+            {shouldRenderTurnstile ? (
               <div className="space-y-2">
                 <p className="text-sm text-muted-foreground">
                   Complete the verification step to continue.

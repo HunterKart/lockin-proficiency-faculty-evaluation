@@ -46,19 +46,20 @@ async def _create_pending_user(
     api_client: AsyncClient,
     manual_signup_seed: dict[str, object],
     *,
-    verification_token: str,
+    verification_token: str | None = None,
 ) -> None:
     codes = manual_signup_seed['codes']
     department = manual_signup_seed['department']
     program = manual_signup_seed['program']
     code_record: RegistrationCode = codes[RoleName.STUDENT]
 
+    verify_payload: dict[str, str] = {'accessCode': code_record.code_value}
+    if verification_token is not None:
+        verify_payload['verificationToken'] = verification_token
+
     verify_response = await api_client.post(
         '/api/v1/public/manual-signup/access-code/verify',
-        json={
-            'accessCode': code_record.code_value,
-            'verificationToken': verification_token,
-        },
+        json=verify_payload,
     )
     ticket = verify_response.json()['ticket']
 
@@ -83,7 +84,7 @@ async def _create_pending_user(
 
 
 @pytest.mark.asyncio
-async def test_access_code_verify_requires_turnstile(
+async def test_access_code_verify_does_not_require_turnstile(
     api_client: AsyncClient,
     manual_signup_seed: dict[str, object],
     enable_turnstile: None,
@@ -95,8 +96,7 @@ async def test_access_code_verify_requires_turnstile(
         '/api/v1/public/manual-signup/access-code/verify',
         json={'accessCode': code_record.code_value},
     )
-    assert missing.status_code == status.HTTP_400_BAD_REQUEST
-    assert missing.json()['error']['code'] == 'HUMAN_VERIFICATION_FAILED'
+    assert missing.status_code == status.HTTP_200_OK
 
     ok = await api_client.post(
         '/api/v1/public/manual-signup/access-code/verify',
@@ -154,7 +154,31 @@ async def test_pending_password_reset_request_requires_turnstile(
 
 
 @pytest.mark.asyncio
-async def test_resend_and_change_email_require_turnstile(
+async def test_verify_otp_requires_turnstile(
+    api_client: AsyncClient,
+    manual_signup_seed: dict[str, object],
+    enable_turnstile: None,
+) -> None:
+    await _create_pending_user(api_client, manual_signup_seed, verification_token='token')
+
+    missing_verify = await api_client.post(
+        '/api/v1/public/manual-signup/otp/verify',
+        json={'code': '000000'},
+    )
+    assert missing_verify.status_code == status.HTTP_400_BAD_REQUEST
+    assert missing_verify.json()['error']['code'] == 'HUMAN_VERIFICATION_FAILED'
+
+    with_token = await api_client.post(
+        '/api/v1/public/manual-signup/otp/verify',
+        json={'code': '000000', 'verificationToken': 'token'},
+    )
+    assert with_token.status_code in {status.HTTP_200_OK, status.HTTP_400_BAD_REQUEST}
+    if with_token.status_code == status.HTTP_400_BAD_REQUEST:
+        assert with_token.json()['error']['code'] != 'HUMAN_VERIFICATION_FAILED'
+
+
+@pytest.mark.asyncio
+async def test_resend_without_turnstile_and_change_email_requires_turnstile(
     api_client: AsyncClient,
     manual_signup_seed: dict[str, object],
     db_session: AsyncSession,
@@ -172,14 +196,7 @@ async def test_resend_and_change_email_require_turnstile(
     await db_session.commit()
 
     missing_resend = await api_client.post('/api/v1/public/manual-signup/otp/resend', json={})
-    assert missing_resend.status_code == status.HTTP_400_BAD_REQUEST
-    assert missing_resend.json()['error']['code'] == 'HUMAN_VERIFICATION_FAILED'
-
-    ok_resend = await api_client.post(
-        '/api/v1/public/manual-signup/otp/resend',
-        json={'verificationToken': 'token'},
-    )
-    assert ok_resend.status_code == status.HTTP_200_OK
+    assert missing_resend.status_code == status.HTTP_200_OK
 
     missing_change = await api_client.post(
         '/api/v1/public/manual-signup/email/change',
