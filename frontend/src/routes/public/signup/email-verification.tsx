@@ -57,7 +57,7 @@ const IS_TEST_ENV =
   import.meta.env.MODE === 'test' ||
   import.meta.env?.VITEST === 'true'
 
-const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{3,50}(?<![.-])$/
+const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{8,25}(?<![.-])$/
 
 export default function EmailVerificationRoute(): JSX.Element {
   const navigate = useNavigate()
@@ -107,10 +107,13 @@ export default function EmailVerificationRoute(): JSX.Element {
     staleTime: 60_000,
   })
 
+  const editRole = pendingDetailsQuery.data?.role
+  const editIsStudent = editRole === 'student'
+
   const pendingProgramsQuery = useQuery({
     queryKey: ['manual-signup-pending-programs', editDepartmentId],
     queryFn: () => listPendingManualSignupPrograms(Number(editDepartmentId)),
-    enabled: editDetailsDialogOpen && typeof editDepartmentId === 'number',
+    enabled: editDetailsDialogOpen && editIsStudent && typeof editDepartmentId === 'number',
     staleTime: 60_000,
   })
 
@@ -421,8 +424,6 @@ export default function EmailVerificationRoute(): JSX.Element {
     return null
   }, [emailChangeLockedRemaining, pendingData?.emailChangeRemaining])
 
-  const editRole = pendingDetailsQuery.data?.role
-  const editIsStudent = editRole === 'student'
   const editPrograms =
     pendingProgramsQuery.data?.programs ?? pendingDetailsQuery.data?.programs ?? []
 
@@ -985,11 +986,13 @@ export default function EmailVerificationRoute(): JSX.Element {
                           autoComplete="username"
                         />
                         <p className="text-sm leading-relaxed text-muted-foreground">
-                          3–50 characters, lowercase letters, numbers, dots, and hyphens only
+                          8–25 characters, lowercase letters, numbers, dots, and hyphens only
                         </p>
                       </div>
 
-                      <div className="grid gap-4 sm:grid-cols-2">
+                      <div
+                        className={`grid gap-4 ${editIsStudent ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}
+                      >
                         <div className="space-y-2">
                           <label
                             htmlFor="edit-department"
@@ -1017,38 +1020,49 @@ export default function EmailVerificationRoute(): JSX.Element {
                           </select>
                         </div>
 
-                        <div className="space-y-2">
-                          <label
-                            htmlFor="edit-program"
-                            className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                          >
-                            Program
-                          </label>
-                          <select
-                            id="edit-program"
-                            className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
-                            value={editProgramId}
-                            onChange={(event) => {
-                              setEditProgramId(event.target.value ? Number(event.target.value) : '')
-                              setEditDetailsError(null)
-                            }}
-                            disabled={
-                              !editIsStudent ||
-                              typeof editDepartmentId !== 'number' ||
-                              pendingProgramsQuery.isLoading
-                            }
-                          >
-                            <option value="">
-                              {editIsStudent ? 'Select program' : 'Not required'}
-                            </option>
-                            {editPrograms.map((program) => (
-                              <option key={program.id} value={program.id}>
-                                {program.programCode} · {program.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                        {editIsStudent ? (
+                          <div className="space-y-2">
+                            <label
+                              htmlFor="edit-program"
+                              className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                            >
+                              Program
+                            </label>
+                            <select
+                              id="edit-program"
+                              className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+                              value={editProgramId}
+                              onChange={(event) => {
+                                setEditProgramId(
+                                  event.target.value ? Number(event.target.value) : '',
+                                )
+                                setEditDetailsError(null)
+                              }}
+                              disabled={
+                                typeof editDepartmentId !== 'number' ||
+                                pendingProgramsQuery.isLoading
+                              }
+                            >
+                              <option value="">Select program</option>
+                              {editPrograms.map((program) => (
+                                <option key={program.id} value={program.id}>
+                                  {program.programCode} · {program.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ) : null}
                       </div>
+
+                      {editIsStudent && pendingProgramsQuery.isError ? (
+                        <p
+                          className="auth-error-in text-sm text-destructive"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          Unable to load programs. Please try again.
+                        </p>
+                      ) : null}
 
                       {editDetailsError ? (
                         <p

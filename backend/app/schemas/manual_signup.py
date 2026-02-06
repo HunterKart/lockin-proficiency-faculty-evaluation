@@ -60,9 +60,9 @@ class SignupDetailsPayload(CamelCaseModel):
     last_name: str = Field(..., min_length=1)
     username: str = Field(
         ...,
-        min_length=3,
-        max_length=50,
-        pattern=r'^[a-z0-9](?:[a-z0-9.-]{1,48})[a-z0-9]$',
+        min_length=8,
+        max_length=25,
+        pattern=r'^[a-z0-9](?:[a-z0-9.-]{6,23})[a-z0-9]$',
     )
     department_id: int
     program_id: int | None = None
@@ -195,7 +195,7 @@ class PendingSignupDetailsUpdateRequest(CamelCaseModel):
     school_id: str = Field(..., min_length=1)
     first_name: str = Field(..., min_length=1)
     last_name: str = Field(..., min_length=1)
-    username: str = Field(..., min_length=3, max_length=50)
+    username: str = Field(..., min_length=8, max_length=25)
     department_id: int = Field(..., alias='departmentId')
     program_id: int | None = Field(None, alias='programId')
 

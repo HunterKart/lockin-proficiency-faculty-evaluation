@@ -7,6 +7,7 @@ Foundation feature.
 
 import hashlib
 import logging
+import re
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
@@ -44,6 +45,7 @@ from app.services.security.verification_provider import (
 
 router = APIRouter(prefix='/users', tags=['users'])
 logger = logging.getLogger(__name__)
+USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{6,23})[a-z0-9]$')
 
 
 @router.patch(
@@ -75,10 +77,27 @@ async def update_current_user(
 
     # Enforce username uniqueness within the same university tenant.
     new_username = update_data.get('username')
-    if new_username and new_username != user.username:
+    if new_username is not None:
+        normalized_username = new_username.strip().lower()
+        update_data['username'] = normalized_username
+    else:
+        normalized_username = None
+
+    if normalized_username is not None and normalized_username != user.username:
+        if not USERNAME_PATTERN.fullmatch(normalized_username):
+            return error_response(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code='USER_USERNAME_INVALID',
+                message=(
+                    'Username must be 8–25 characters and use lowercase letters, numbers, dots, '
+                    'or hyphens without leading/trailing dots or hyphens.'
+                ),
+                request_id=request_id,
+            )
+
         exists_stmt = select(User).where(
             User.university_id == user.university_id,
-            User.username == new_username,
+            User.username == normalized_username,
             User.id != user.id,
         )
         result = await session.execute(exists_stmt)

@@ -29,6 +29,7 @@ export function generateUniversityAcronym(name: string): string {
 }
 
 const USERNAME_ALLOWED = /[^a-z0-9.-]/g
+const USERNAME_MAX_LENGTH = 25
 
 export function generateUsernameSuggestion(acronym: string, schoolId: string): string {
   const base = `${(acronym || '').toLowerCase()}-${(schoolId || '').toLowerCase()}`
@@ -42,7 +43,7 @@ export function generateUsernameSuggestion(acronym: string, schoolId: string): s
     .replace(/^\.+/, '')
     .replace(/\.+$/, '')
 
-  return normalized.slice(0, 50)
+  return normalized.slice(0, USERNAME_MAX_LENGTH)
 }
 
 export function sanitizeUsernameInput(value: string): string {
@@ -52,6 +53,7 @@ export function sanitizeUsernameInput(value: string): string {
     .replace(USERNAME_ALLOWED, '')
     .replace(/-{2,}/g, '-')
     .replace(/\.{2,}/g, '.')
+    .slice(0, USERNAME_MAX_LENGTH)
 }
 
 export { STOP_WORDS as UNIVERSITY_ACRONYM_STOP_WORDS }

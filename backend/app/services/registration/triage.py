@@ -305,7 +305,7 @@ async def approve_request(
 
     pre_account = _pre_approval_account(request)
     school_id = (pre_account.get('schoolId') or f'UNI-{request.id}')[:100]
-    username = (pre_account.get('username') or f'{request.acronym.lower()}-admin-{request.id}')[:50]
+    username = (pre_account.get('username') or f'{request.acronym.lower()}-admin-{request.id}')[:25]
     middle_name = pre_account.get('middleName') or None
 
     university = University(

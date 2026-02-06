@@ -55,6 +55,7 @@ def registration_payload_factory(geo_reference_records):
             'hasAuthority': 'true',
             'acceptedTerms': 'true',
             'countryIso2': country['iso'],
+            'verificationToken': 'test-token',
         }
 
         if include_state:
@@ -136,6 +137,36 @@ async def test_registration_rejects_invalid_website(
         body['error']['message']
         == 'Website domain must include a dot (example: https://university.edu).'
     )
+
+
+@pytest.mark.asyncio
+async def test_registration_rejects_short_registrant_username(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
+    data = registration_payload_factory('shortuser')
+    data['registrantUsername'] = 'short-1'
+
+    response = await api_client.post('/api/v1/public/university-registration', data=data)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    body = response.json()
+    assert body['error']['code'] == 'USERNAME_TOO_SHORT'
+    assert body['error']['message'] == 'Username must be at least 8 characters.'
+
+
+@pytest.mark.asyncio
+async def test_registration_rejects_long_registrant_username(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
+    data = registration_payload_factory('longuser')
+    data['registrantUsername'] = 'a' * 26
+
+    response = await api_client.post('/api/v1/public/university-registration', data=data)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    body = response.json()
+    assert body['error']['code'] == 'USERNAME_TOO_LONG'
+    assert body['error']['message'] == 'Username must be 25 characters or fewer.'
 
 
 @pytest.mark.asyncio

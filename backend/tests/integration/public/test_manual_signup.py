@@ -386,6 +386,53 @@ async def test_access_code_consumption_concurrency(
 
 
 @pytest.mark.asyncio
+async def test_create_account_rejects_short_username(
+    api_client: AsyncClient,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    codes = manual_signup_seed['codes']
+    department = manual_signup_seed['department']
+    program = manual_signup_seed['program']
+    code_record: RegistrationCode = codes[RoleName.STUDENT]
+
+    verify_response = await api_client.post(
+        '/api/v1/public/manual-signup/access-code/verify',
+        json={'accessCode': code_record.code_value},
+    )
+    assert verify_response.status_code == status.HTTP_200_OK
+    ticket = verify_response.json()['ticket']
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/create-account',
+        json={
+            'ticket': ticket,
+            'details': {
+                'schoolId': '23210792',
+                'username': 'short-1',
+                'email': 'account.short@example.edu',
+                'firstName': 'John',
+                'lastName': 'Doe',
+                'departmentId': department.id,
+                'programId': program.id,
+            },
+            'password': 'Passw0rd!@',
+            'confirmPassword': 'Passw0rd!@',
+        },
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    payload = response.json()
+    assert payload['error']['code'] == 'REQUEST_VALIDATION_ERROR'
+    errors = payload['error'].get('meta', {}).get('errors', [])
+    username_error = next(
+        (entry for entry in errors if entry.get('loc', [None])[-1] == 'username'),
+        None,
+    )
+    assert username_error is not None
+    assert username_error.get('ctx', {}).get('min_length') == 8
+
+
+@pytest.mark.asyncio
 async def test_create_account_reuses_existing_pending_signup_without_double_consumption(
     api_client: AsyncClient,
     db_session: AsyncSession,
@@ -802,6 +849,39 @@ async def test_pending_details_roundtrip(
 
 
 @pytest.mark.asyncio
+async def test_pending_details_update_rejects_long_username(
+    api_client: AsyncClient,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    department = manual_signup_seed['department']
+    program = manual_signup_seed['program']
+    await _create_pending_user(api_client, manual_signup_seed)
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/pending/details',
+        json={
+            'schoolId': '99283741',
+            'firstName': 'Alex',
+            'lastName': 'Morgan',
+            'username': 'a' * 26,
+            'departmentId': department.id,
+            'programId': program.id,
+        },
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    payload = response.json()
+    assert payload['error']['code'] == 'REQUEST_VALIDATION_ERROR'
+    errors = payload['error'].get('meta', {}).get('errors', [])
+    username_error = next(
+        (entry for entry in errors if entry.get('loc', [None])[-1] == 'username'),
+        None,
+    )
+    assert username_error is not None
+    assert username_error.get('ctx', {}).get('max_length') == 25
+
+
+@pytest.mark.asyncio
 async def test_change_email_requires_correct_pending_password(
     api_client: AsyncClient,
     db_session: AsyncSession,
@@ -815,6 +895,7 @@ async def test_change_email_requires_correct_pending_password(
             'oldEmail': payload['email'],
             'newEmail': 'account.updated@example.edu',
             'password': 'WrongPass!1',
+            'verificationToken': TEST_VERIFICATION_TOKEN,
         },
     )
 
@@ -845,6 +926,7 @@ async def test_change_email_with_correct_pending_password_updates_email(
             'oldEmail': payload['email'],
             'newEmail': new_email,
             'password': payload['password'],
+            'verificationToken': TEST_VERIFICATION_TOKEN,
         },
     )
 

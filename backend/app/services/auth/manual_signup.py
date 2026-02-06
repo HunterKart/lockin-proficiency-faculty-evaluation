@@ -49,7 +49,7 @@ from app.services.queue import (
     enqueue_reset_password_email,
 )
 
-USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{1,48})[a-z0-9]$')
+USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{6,23})[a-z0-9]$')
 ELIGIBLE_ROLE_NAMES = {
     RoleName.STUDENT.value,
     RoleName.FACULTY.value,
@@ -96,7 +96,7 @@ def is_valid_username(value: str) -> bool:
 def validate_username(value: str) -> str:
     if not is_valid_username(value):
         raise ValueError(
-            'Username must be 3–50 characters and use letters, numbers, dots, or hyphens.'
+            'Username must be 8–25 characters and use letters, numbers, dots, or hyphens.'
         )
     return value
 

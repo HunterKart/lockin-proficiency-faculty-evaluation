@@ -103,7 +103,7 @@ async def test_patch_users_me_updates_profile_and_enforces_username_uniqueness(
         db_session,
         university=university,
         role=roles[RoleName.STUDENT],
-        username='taken_username',
+        username='taken.user-1',
         email='other@example.edu',
         password='ValidPass!1',
     )
@@ -113,7 +113,7 @@ async def test_patch_users_me_updates_profile_and_enforces_username_uniqueness(
         db_session,
         university=university,
         role=roles[RoleName.STUDENT],
-        username='original_user',
+        username='original.user',
         email='subject@example.edu',
         password='ValidPass!1',
     )
@@ -138,13 +138,73 @@ async def test_patch_users_me_updates_profile_and_enforces_username_uniqueness(
     # Update to a new unique username and names — expect 200 and reflected values
     ok = await api_client.patch(
         '/api/v1/users/me',
-        json={'first_name': 'New', 'last_name': 'Name', 'username': 'new_unique_user'},
+        json={'first_name': 'New', 'last_name': 'Name', 'username': 'new.unique-user'},
     )
     assert ok.status_code == status.HTTP_200_OK
     body = ok.json()
     assert body['first_name'] == 'New'
     assert body['last_name'] == 'Name'
-    assert body['username'] == 'new_unique_user'
+    assert body['username'] == 'new.unique-user'
+
+
+@pytest.mark.asyncio
+async def test_patch_users_me_rejects_invalid_username_length_on_change(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='profile.user',
+        email='profile@example.edu',
+        password='ValidPass!1',
+    )
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    response = await api_client.patch('/api/v1/users/me', json={'username': 'short1'})
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    payload = response.json()
+    assert payload['error']['code'] == 'USER_USERNAME_INVALID'
+    assert '8–25 characters' in payload['error']['message']
+
+
+@pytest.mark.asyncio
+async def test_patch_users_me_allows_grandfathered_username_when_unchanged(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='legacy7',
+        email='legacy@example.edu',
+        password='ValidPass!1',
+    )
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    response = await api_client.patch('/api/v1/users/me', json={'first_name': 'Legacy'})
+
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    assert payload['first_name'] == 'Legacy'
+    assert payload['username'] == 'legacy7'
 
 
 @pytest.fixture()
@@ -175,7 +235,7 @@ async def test_password_change_neutral_errors_and_success(
         db_session,
         university=university,
         role=roles[RoleName.STUDENT],
-        username='pwd_user',
+        username='pwd-user1',
         email='pwd_user@example.edu',
         password='ValidPass!1',
     )
@@ -220,7 +280,7 @@ async def test_auth_me_handles_users_without_email(
         db_session,
         university=university,
         role=roles[RoleName.STUDENT],
-        username='no_email_user',
+        username='no-email.user',
         email=None,
         password='ValidPass!1',
     )

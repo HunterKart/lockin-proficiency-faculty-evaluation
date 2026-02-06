@@ -103,6 +103,37 @@ describe('Sign up with your University flow', () => {
     expect(await screen.findByRole('heading', { name: /Account Created/i })).toBeTruthy()
   })
 
+  it('returns to /signup when Step 1 is opened from the sign-up chooser', async () => {
+    mockNoSession()
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = renderWithRouter(publicPaths.signup, queryClient)
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /^Create Account$/i }))
+    expect(await screen.findByRole('heading', { name: /Verify Invitation/i })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: /Back$/i }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(publicPaths.signup))
+  })
+
+  it('returns to /login when Step 1 is opened from login', async () => {
+    mockNoSession()
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = renderWithRouter(publicPaths.login, queryClient)
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /^Sign up$/i }))
+    await user.click(await screen.findByRole('button', { name: /Continue to Sign up/i }))
+
+    expect(await screen.findByRole('heading', { name: /Verify Invitation/i })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: /Back to Log in/i }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(publicPaths.login))
+    expect(await screen.findByRole('heading', { name: /^Log in$/i })).toBeTruthy()
+  })
+
   it('resumes pending signup when cookie is missing', async () => {
     mockNoSession()
     server.use(
@@ -311,59 +342,72 @@ describe('Sign up with your University flow', () => {
     expect(await screen.findByRole('heading', { name: /Email Verification/i })).toBeTruthy()
   })
 
-  it('retains draft values when navigating back', async () => {
+  it('retains draft values within steps but discards when returning to step 1', async () => {
     mockNoSession()
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter(publicPaths.signupVerifyInvitation, queryClient)
+    vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      renderWithBrowserRouter(publicPaths.signupVerifyInvitation, queryClient)
 
-    const user = userEvent.setup()
+      const user = userEvent.setup()
 
-    const accessCodeInput = await screen.findByLabelText(/Access Code/i)
-    await user.type(accessCodeInput, 'CODE0000')
-    await user.click(screen.getByRole('button', { name: /Verify Code/i }))
+      const accessCodeInput = await screen.findByLabelText(/Access Code/i)
+      await user.type(accessCodeInput, 'CODE0000')
+      await user.click(screen.getByRole('button', { name: /Verify Code/i }))
 
-    expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
+      expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
 
-    await user.selectOptions(screen.getByLabelText(/Department/i), '1')
-    const programSelect = screen.getByLabelText(/Program/i)
-    await waitFor(() => expect(programSelect).not.toBeDisabled())
-    await user.selectOptions(programSelect, '11')
+      await user.selectOptions(screen.getByLabelText(/Department/i), '1')
+      const programSelect = screen.getByLabelText(/Program/i)
+      await waitFor(() => expect(programSelect).not.toBeDisabled())
+      await user.selectOptions(programSelect, '11')
 
-    await user.type(screen.getByLabelText(/University ID/i), '23210792')
-    await user.type(screen.getByLabelText(/Email/i), 'account@gmail.com')
-    await user.type(screen.getByLabelText(/First Name/i), 'John')
-    await user.type(screen.getByLabelText(/Last Name/i), 'Doe')
-    await waitFor(() => expect(screen.getByLabelText(/Username/i)).toHaveValue('tu-23210792'))
+      await user.type(screen.getByLabelText(/University ID/i), '23210792')
+      await user.type(screen.getByLabelText(/Email/i), 'account@gmail.com')
+      await user.type(screen.getByLabelText(/First Name/i), 'John')
+      await user.type(screen.getByLabelText(/Last Name/i), 'Doe')
+      await waitFor(() => expect(screen.getByLabelText(/Username/i)).toHaveValue('tu-23210792'))
 
-    await user.click(screen.getByRole('button', { name: /Continue/i }))
+      await user.click(screen.getByRole('button', { name: /Continue/i }))
 
-    expect(await screen.findByRole('heading', { name: /Set Password/i })).toBeTruthy()
+      expect(await screen.findByRole('heading', { name: /Set Password/i })).toBeTruthy()
 
-    await user.type(screen.getByLabelText(/^Password$/i), 'Passw0rd!@')
-    await user.type(screen.getByLabelText(/Confirm Password/i), 'Passw0rd!@')
+      await user.type(screen.getByLabelText(/^Password$/i), 'Passw0rd!@')
+      await user.type(screen.getByLabelText(/Confirm Password/i), 'Passw0rd!@')
 
-    await user.click(screen.getByRole('button', { name: /Back to Account Details/i }))
+      await user.click(screen.getByRole('button', { name: /Back to Account Details/i }))
 
-    expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
-    expect(screen.getByLabelText(/University ID/i)).toHaveValue('23210792')
-    expect(screen.getByLabelText(/Email/i)).toHaveValue('account@gmail.com')
-    expect(screen.getByLabelText(/First Name/i)).toHaveValue('John')
-    expect(screen.getByLabelText(/Last Name/i)).toHaveValue('Doe')
-    expect(screen.getByLabelText(/Username/i)).toHaveValue('tu-23210792')
+      expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
+      expect(screen.getByLabelText(/University ID/i)).toHaveValue('23210792')
+      expect(screen.getByLabelText(/Email/i)).toHaveValue('account@gmail.com')
+      expect(screen.getByLabelText(/First Name/i)).toHaveValue('John')
+      expect(screen.getByLabelText(/Last Name/i)).toHaveValue('Doe')
+      expect(screen.getByLabelText(/Username/i)).toHaveValue('tu-23210792')
 
-    await user.click(screen.getByRole('button', { name: /Continue/i }))
+      await user.click(screen.getByRole('button', { name: /Continue/i }))
 
-    const passwordInput = await screen.findByLabelText(/^Password$/i)
-    expect(passwordInput).toHaveValue('Passw0rd!@')
-    expect(screen.getByLabelText(/Confirm Password/i)).toHaveValue('Passw0rd!@')
+      const passwordInput = await screen.findByLabelText(/^Password$/i)
+      expect(passwordInput).toHaveValue('Passw0rd!@')
+      expect(screen.getByLabelText(/Confirm Password/i)).toHaveValue('Passw0rd!@')
 
-    await user.click(screen.getByRole('button', { name: /Back to Account Details/i }))
-    expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
+      await user.click(screen.getByRole('button', { name: /Back to Account Details/i }))
+      expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
 
-    await user.click(screen.getByRole('button', { name: /Back to Verify Invitation/i }))
+      await user.click(screen.getByRole('button', { name: /Back to Verify Invitation/i }))
+      expect(
+        await screen.findByRole('dialog', { name: /Discard current signup progress/i }),
+      ).toBeTruthy()
+      expect(
+        screen.getByText(/Returning to Step 1 will clear your current manual signup progress/i),
+      ).toBeTruthy()
 
-    const accessCode = await screen.findByLabelText(/Access Code/i)
-    expect(accessCode).toHaveValue('CODE0000')
+      await user.click(screen.getByRole('button', { name: /Discard and go to Step 1/i }))
+
+      const accessCode = await screen.findByLabelText(/Access Code/i)
+      expect(accessCode).toHaveValue('')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

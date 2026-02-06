@@ -24,22 +24,20 @@ export default function VerifyInvitationRoute(): JSX.Element {
   const navigate = useNavigate()
   const routerState = useRouterState()
 
-  const origin =
-    (routerState.location.state as { from?: string } | undefined)?.from ?? publicPaths.signup
-
-  const backLabel = origin === publicPaths.login ? 'Back to Log in' : 'Back'
-
   const draft = getManualSignupDraft()
+  const draftOrigin = draft.step1?.origin
   const [accessCode, setAccessCode] = useState(draft.step1?.accessCode ?? '')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [errorCode, setErrorCode] = useState<string | null>(null)
   const [isDiscarding, setIsDiscarding] = useState(false)
 
+  const origin =
+    (routerState.location.state as { from?: string } | undefined)?.from ??
+    draftOrigin ??
+    publicPaths.signup
+  const backLabel = origin === publicPaths.login ? 'Back to Log in' : 'Back'
+
   const handleBack = useCallback(() => {
-    if (typeof window !== 'undefined' && window.history.length > 1) {
-      window.history.back()
-      return
-    }
     navigate({ to: origin })
   }, [navigate, origin])
 
@@ -64,6 +62,7 @@ export default function VerifyInvitationRoute(): JSX.Element {
       resetManualSignupDraft()
       setManualSignupDraftStep1({
         accessCode: trimmedCode,
+        origin,
         ticket: data.ticket,
         ticketExpiresAt: data.ticketExpiresAt,
         role: data.role,
@@ -136,7 +135,11 @@ export default function VerifyInvitationRoute(): JSX.Element {
               setErrorMessage(null)
               setErrorCode(null)
               const existing = getManualSignupDraft().step1
-              setManualSignupDraftStep1({ ...existing, accessCode: nextValue })
+              setManualSignupDraftStep1({
+                ...existing,
+                accessCode: nextValue,
+                origin: existing?.origin ?? origin,
+              })
             }}
             placeholder="CODE0000"
             autoComplete="one-time-code"

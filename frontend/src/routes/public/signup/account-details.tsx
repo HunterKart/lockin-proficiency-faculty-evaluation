@@ -17,7 +17,7 @@ import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
 import { generateUsernameSuggestion, sanitizeUsernameInput } from '@/lib/strings/acronym'
 import { publicPaths } from '@/routes/paths'
 
-const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{3,50}(?<![.-])$/
+const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{8,25}(?<![.-])$/
 
 function roleLabel(role?: string): string {
   switch (role) {
@@ -52,6 +52,8 @@ export default function AccountDetailsRoute(): JSX.Element {
   const role = step1?.role
   const isStudent = role === 'student'
   const draftMissing = !step1?.ticket
+  const origin = step1?.origin ?? publicPaths.signup
+  const hasActivatedAccessCode = Boolean(step1?.ticket)
 
   const hasUnsavedProgress =
     !draftMissing &&
@@ -64,12 +66,17 @@ export default function AccountDetailsRoute(): JSX.Element {
       typeof programId === 'number')
 
   const shouldBlockNavigation = useCallback<ShouldBlockFn>(
-    ({ next }) => !next.pathname.startsWith('/signup/university'),
-    [],
+    ({ next }) => {
+      if (hasActivatedAccessCode && next.pathname === publicPaths.signupVerifyInvitation) {
+        return true
+      }
+      return !next.pathname.startsWith('/signup/university')
+    },
+    [hasActivatedAccessCode],
   )
 
   const navigationGuard = useNavigationGuard({
-    isDirty: hasUnsavedProgress,
+    isDirty: hasUnsavedProgress || hasActivatedAccessCode,
     enableBlocker: true,
     shouldBlockFn: shouldBlockNavigation,
   })
@@ -101,7 +108,7 @@ export default function AccountDetailsRoute(): JSX.Element {
   const programsQuery = useQuery({
     queryKey: ['manual-signup-programs', step1?.ticket, departmentId],
     queryFn: () => listManualSignupPrograms(step1?.ticket ?? '', Number(departmentId)),
-    enabled: Boolean(step1?.ticket) && typeof departmentId === 'number',
+    enabled: Boolean(step1?.ticket) && isStudent && typeof departmentId === 'number',
     staleTime: 60_000,
   })
 
@@ -132,8 +139,8 @@ export default function AccountDetailsRoute(): JSX.Element {
   })
 
   const handleBack = useCallback(() => {
-    navigate({ to: publicPaths.signupVerifyInvitation })
-  }, [navigate])
+    navigate({ to: publicPaths.signupVerifyInvitation, state: { from: origin } })
+  }, [navigate, origin])
 
   const departments = step1?.departments ?? []
   const programs = programsQuery.data?.programs ?? []
@@ -182,6 +189,11 @@ export default function AccountDetailsRoute(): JSX.Element {
     navigationGuard.proceed?.()
   }, [isDiscarding, navigationGuard])
 
+  const isReturningToStepOne =
+    navigationGuard.isBlocked &&
+    navigationGuard.next?.pathname === publicPaths.signupVerifyInvitation &&
+    hasActivatedAccessCode
+
   return (
     <UniversitySignupShell
       className="max-w-3xl"
@@ -197,7 +209,7 @@ export default function AccountDetailsRoute(): JSX.Element {
             to Step 1 to verify your access code again.
           </div>
         ) : null}
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className={`grid gap-4 ${isStudent ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
           <div className="space-y-2">
             <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Role
@@ -232,35 +244,34 @@ export default function AccountDetailsRoute(): JSX.Element {
               ))}
             </select>
           </div>
-          <div className="space-y-2">
-            <label
-              htmlFor="program"
-              className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-            >
-              Program
-            </label>
-            <select
-              id="program"
-              className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
-              value={programId}
-              onChange={(event) =>
-                setProgramId(event.target.value ? Number(event.target.value) : '')
-              }
-              disabled={
-                draftMissing ||
-                !isStudent ||
-                typeof departmentId !== 'number' ||
-                programsQuery.isLoading
-              }
-            >
-              <option value="">{isStudent ? 'Select program' : 'Not required'}</option>
-              {programs.map((program) => (
-                <option key={program.id} value={program.id}>
-                  {program.programCode} · {program.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {isStudent ? (
+            <div className="space-y-2">
+              <label
+                htmlFor="program"
+                className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+              >
+                Program
+              </label>
+              <select
+                id="program"
+                className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+                value={programId}
+                onChange={(event) =>
+                  setProgramId(event.target.value ? Number(event.target.value) : '')
+                }
+                disabled={
+                  draftMissing || typeof departmentId !== 'number' || programsQuery.isLoading
+                }
+              >
+                <option value="">Select program</option>
+                {programs.map((program) => (
+                  <option key={program.id} value={program.id}>
+                    {program.programCode} · {program.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
         </div>
 
         <div className="space-y-2">
@@ -333,11 +344,11 @@ export default function AccountDetailsRoute(): JSX.Element {
             disabled={draftMissing}
           />
           <p className="text-sm leading-relaxed text-muted-foreground">
-            3–50 characters, lowercase letters, numbers, dots, and hyphens only
+            8–25 characters, lowercase letters, numbers, dots, and hyphens only
           </p>
         </div>
 
-        {programsQuery.isError ? (
+        {isStudent && programsQuery.isError ? (
           <p className="auth-error-in text-sm text-destructive" role="status" aria-live="polite">
             Unable to load programs. Please try again.
           </p>
@@ -369,8 +380,19 @@ export default function AccountDetailsRoute(): JSX.Element {
         onLeave={() => {
           void handleDiscardAndLeave()
         }}
+        title={isReturningToStepOne ? 'Discard current signup progress?' : undefined}
+        description={
+          isReturningToStepOne
+            ? 'Returning to Step 1 will clear your current manual signup progress.'
+            : undefined
+        }
+        details={
+          isReturningToStepOne
+            ? 'Step 1 is only for verifying your access code. If you proceed, your account details and password inputs will be discarded and you will need to start this signup again.'
+            : undefined
+        }
         continueLabel="Continue Editing"
-        leaveLabel="Leave and discard inputs"
+        leaveLabel={isReturningToStepOne ? 'Discard and go to Step 1' : 'Leave and discard inputs'}
         isLeaveDisabled={isDiscarding}
         isContinueDisabled={isDiscarding}
       />

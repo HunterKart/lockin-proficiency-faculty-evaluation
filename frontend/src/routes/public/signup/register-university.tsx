@@ -101,7 +101,7 @@ const IS_TEST_ENV =
   import.meta.env.MODE === 'test' ||
   import.meta.env?.VITEST === 'true'
 
-const usernamePattern = /^(?![.-])[a-z0-9.-]{3,50}(?<![.-])$/
+const usernamePattern = /^(?![.-])[a-z0-9.-]{8,25}(?<![.-])$/
 
 type AddressSegment = {
   original: string
@@ -254,8 +254,8 @@ const registrationSchema = z.object({
   registrantPhone: phoneSchema,
   registrantUsername: requiredTextField({
     fieldLabel: 'Username',
-    minLength: 3,
-    maxLength: 50,
+    minLength: 8,
+    maxLength: 25,
   }).refine((value) => usernamePattern.test(value), {
     message:
       'Use lowercase letters, numbers, dots, and hyphens only. Don’t start or end with a dot or hyphen.',
@@ -1781,8 +1781,8 @@ export default function RegisterUniversityRoute(): JSX.Element {
                             />
                           </FormControl>
                           <FormDescription>
-                            Lowercase letters, numbers, dots, and hyphens only. No leading or
-                            trailing dots/hyphens.
+                            8–25 characters. Lowercase letters, numbers, dots, and hyphens only. No
+                            leading or trailing dots/hyphens.
                           </FormDescription>
                           <FormMessage />
                         </FormItem>

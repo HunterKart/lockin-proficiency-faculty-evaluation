@@ -298,9 +298,13 @@ def _validate_username(value: str) -> str:
     normalized = (value or '').strip().lower()
     if not normalized:
         raise RegistrationIntakeError('USERNAME_REQUIRED', 'Username is required.')
-    if len(normalized) > 50:
+    if len(normalized) < 8:
         raise RegistrationIntakeError(
-            'USERNAME_TOO_LONG', 'Username must be 50 characters or fewer.'
+            'USERNAME_TOO_SHORT', 'Username must be at least 8 characters.'
+        )
+    if len(normalized) > 25:
+        raise RegistrationIntakeError(
+            'USERNAME_TOO_LONG', 'Username must be 25 characters or fewer.'
         )
     if normalized[0] in {'.', '-'} or normalized[-1] in {'.', '-'}:
         raise RegistrationIntakeError(
