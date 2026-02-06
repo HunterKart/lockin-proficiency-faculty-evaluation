@@ -154,6 +154,14 @@ def _access_code_error() -> ManualSignupError:
     )
 
 
+def _access_code_exhausted_error() -> ManualSignupError:
+    return ManualSignupError(
+        status_code=409,
+        code='ACCESS_CODE_EXHAUSTED',
+        message='Access code is no longer available.',
+    )
+
+
 def _ticket_error() -> ManualSignupError:
     return ManualSignupError(
         status_code=400,
@@ -183,6 +191,14 @@ def _pending_password_reset_error() -> ManualSignupError:
         status_code=400,
         code='PENDING_PASSWORD_RESET_INVALID',
         message='Reset request is invalid or expired.',
+    )
+
+
+def _pending_password_invalid_error() -> ManualSignupError:
+    return ManualSignupError(
+        status_code=401,
+        code='PENDING_PASSWORD_INVALID',
+        message='Password is incorrect. Please enter the password you set for this signup.',
     )
 
 
@@ -756,7 +772,7 @@ class ManualSignupService:
                 await self._session.commit()
                 await self._session.refresh(code_record)
             if code_record.current_uses >= code_record.max_uses:
-                raise _access_code_error()
+                raise _access_code_exhausted_error()
 
         departments_result = await self._session.execute(
             select(Department)
@@ -1037,6 +1053,65 @@ class ManualSignupService:
                 0,
             ),
         )
+
+    async def discard_pending(
+        self, token: str | None
+    ) -> signup_schemas.PendingSignupDiscardResponse:
+        if not token:
+            return signup_schemas.PendingSignupDiscardResponse(ok=True, cleaned=False)
+
+        try:
+            payload = decode_pending_signup_token(token)
+        except Exception:
+            return signup_schemas.PendingSignupDiscardResponse(ok=True, cleaned=False)
+
+        cleaned = False
+        discarded_user_id: int | None = None
+        discarded_registration_code_id: int | None = None
+
+        async with self._session.begin():
+            if self._requires_mysql_for_update():
+                user_stmt = select(User).where(User.id == payload.user_id).with_for_update()
+                user = (await self._session.execute(user_stmt)).scalar_one_or_none()
+            else:
+                user = await self._session.get(User, payload.user_id)
+
+            if user is None:
+                return signup_schemas.PendingSignupDiscardResponse(ok=True, cleaned=False)
+            if user.status != UserStatus.UNVERIFIED or user.is_active or user.is_verified:
+                return signup_schemas.PendingSignupDiscardResponse(ok=True, cleaned=False)
+
+            registration_code_id = user.registration_code_id
+            if registration_code_id is not None:
+                if self._requires_mysql_for_update():
+                    code_stmt = (
+                        select(RegistrationCode)
+                        .where(RegistrationCode.id == registration_code_id)
+                        .with_for_update()
+                    )
+                    code_record = (await self._session.execute(code_stmt)).scalar_one_or_none()
+                else:
+                    code_record = await self._session.get(RegistrationCode, registration_code_id)
+
+                if code_record is not None:
+                    code_record.current_uses = max(int(code_record.current_uses) - 1, 0)
+                    self._session.add(code_record)
+
+            discarded_user_id = int(user.id)
+            discarded_registration_code_id = registration_code_id
+            await self._session.delete(user)
+            cleaned = True
+
+        if cleaned:
+            logger.info(
+                'manual_signup.pending_discarded',
+                extra={
+                    'user_id': discarded_user_id,
+                    'registration_code_id': discarded_registration_code_id,
+                },
+            )
+
+        return signup_schemas.PendingSignupDiscardResponse(ok=True, cleaned=cleaned)
 
     async def list_pending_programs(
         self, *, token: str, department_id: int
@@ -1509,6 +1584,16 @@ class ManualSignupService:
                 code='EMAIL_INVALID',
                 message='New email must be different from your current email.',
             )
+
+        verified, updated_hash = PASSWORD_HELPER.verify_and_update(
+            payload.password,
+            user.hashed_password,
+        )
+        if not verified:
+            raise _pending_password_invalid_error()
+        if updated_hash is not None:
+            user.hashed_password = updated_hash
+            self._session.add(user)
 
         email_match = await self._session.execute(
             select(User.id).where(func.lower(User.email) == new_email).limit(1)

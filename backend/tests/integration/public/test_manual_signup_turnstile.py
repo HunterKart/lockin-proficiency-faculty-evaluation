@@ -217,7 +217,11 @@ async def test_resend_without_turnstile_and_change_email_requires_turnstile(
 
     missing_change = await api_client.post(
         '/api/v1/public/manual-signup/email/change',
-        json={'oldEmail': 'account@gmail.com', 'newEmail': 'account+1@gmail.com'},
+        json={
+            'oldEmail': 'account@gmail.com',
+            'newEmail': 'account+1@gmail.com',
+            'password': 'Passw0rd!@',
+        },
     )
     assert missing_change.status_code == status.HTTP_400_BAD_REQUEST
     assert missing_change.json()['error']['code'] == 'HUMAN_VERIFICATION_FAILED'
@@ -227,6 +231,7 @@ async def test_resend_without_turnstile_and_change_email_requires_turnstile(
         json={
             'oldEmail': 'account@gmail.com',
             'newEmail': 'account+1@gmail.com',
+            'password': 'Passw0rd!@',
             'verificationToken': 'token',
         },
     )

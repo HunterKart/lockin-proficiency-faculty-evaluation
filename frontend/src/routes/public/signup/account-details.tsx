@@ -12,11 +12,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
-import {
-  getManualSignupDraft,
-  resetManualSignupDraft,
-  setManualSignupDraftStep2,
-} from '@/lib/manual-signup/draft'
+import { getManualSignupDraft, setManualSignupDraftStep2 } from '@/lib/manual-signup/draft'
+import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
 import { generateUsernameSuggestion, sanitizeUsernameInput } from '@/lib/strings/acronym'
 import { publicPaths } from '@/routes/paths'
 
@@ -50,6 +47,7 @@ export default function AccountDetailsRoute(): JSX.Element {
   const [programId, setProgramId] = useState<number | ''>(step2?.programId ?? '')
   const [usernameEdited, setUsernameEdited] = useState(Boolean(step2?.username))
   const [formError, setFormError] = useState<string | null>(null)
+  const [isDiscarding, setIsDiscarding] = useState(false)
 
   const role = step1?.role
   const isStudent = role === 'student'
@@ -173,6 +171,16 @@ export default function AccountDetailsRoute(): JSX.Element {
       },
     })
   }
+
+  const handleDiscardAndLeave = useCallback(async () => {
+    if (isDiscarding) {
+      return
+    }
+    setIsDiscarding(true)
+    await discardManualSignupProgress()
+    setIsDiscarding(false)
+    navigationGuard.proceed?.()
+  }, [isDiscarding, navigationGuard])
 
   return (
     <UniversitySignupShell
@@ -359,11 +367,12 @@ export default function AccountDetailsRoute(): JSX.Element {
         }}
         onContinue={() => navigationGuard.reset?.()}
         onLeave={() => {
-          resetManualSignupDraft()
-          navigationGuard.proceed?.()
+          void handleDiscardAndLeave()
         }}
         continueLabel="Continue Editing"
         leaveLabel="Leave and discard inputs"
+        isLeaveDisabled={isDiscarding}
+        isContinueDisabled={isDiscarding}
       />
     </UniversitySignupShell>
   )

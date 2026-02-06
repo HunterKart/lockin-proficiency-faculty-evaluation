@@ -12,6 +12,7 @@ from app.models.signup_email_otp import SignupEmailOtp
 from app.models.user import User, UserStatus
 from app.models.verification_token import VerificationIntent, VerificationToken
 from app.services.auth import manual_signup as manual_signup_module
+from app.services.auth.manual_signup_tokens import create_pending_signup_token
 from app.services.auth.otp import hash_otp_code
 from app.services.auth.user_manager import UserManager
 from fastapi import status
@@ -204,6 +205,28 @@ async def test_verify_access_code_rejects_expired_code(
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     body = response.json()
     assert body['error']['code'] == ACCESS_CODE_ERROR
+
+
+@pytest.mark.asyncio
+async def test_verify_access_code_rejects_exhausted_code(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    codes = manual_signup_seed['codes']
+    code_record: RegistrationCode = codes[RoleName.STUDENT]
+    code_record.current_uses = code_record.max_uses
+    db_session.add(code_record)
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/access-code/verify',
+        json={'accessCode': code_record.code_value},
+    )
+
+    assert response.status_code == status.HTTP_409_CONFLICT
+    body = response.json()
+    assert body['error']['code'] == 'ACCESS_CODE_EXHAUSTED'
 
 
 @pytest.mark.asyncio
@@ -509,6 +532,75 @@ async def test_stale_pending_signup_is_reclaimed_and_access_code_usage_restored(
 
 
 @pytest.mark.asyncio
+async def test_discard_pending_signup_cleans_records_and_reclaims_usage(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    await _create_pending_user(api_client, manual_signup_seed, email='discard.me@example.edu')
+
+    user = (
+        await db_session.execute(select(User).where(User.email == 'discard.me@example.edu'))
+    ).scalar_one()
+    assert user.status == UserStatus.UNVERIFIED
+    assert user.registration_code_id is not None
+
+    code_record = await db_session.get(RegistrationCode, user.registration_code_id)
+    assert code_record is not None
+    await db_session.refresh(code_record)
+    assert code_record.current_uses == 1
+
+    discard_response = await api_client.post('/api/v1/public/manual-signup/pending/discard')
+    assert discard_response.status_code == status.HTTP_200_OK
+    assert discard_response.json() == {'ok': True, 'cleaned': True}
+    assert 'manual_signup_token=' in (discard_response.headers.get('set-cookie') or '')
+
+    db_session.expire_all()
+    removed_user = (
+        await db_session.execute(select(User).where(User.email == 'discard.me@example.edu'))
+    ).scalar_one_or_none()
+    assert removed_user is None
+    await db_session.refresh(code_record)
+    assert code_record.current_uses == 0
+
+
+@pytest.mark.asyncio
+async def test_discard_pending_signup_is_idempotent_without_cookie(
+    api_client: AsyncClient,
+) -> None:
+    api_client.cookies.clear()
+
+    response = await api_client.post('/api/v1/public/manual-signup/pending/discard')
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {'ok': True, 'cleaned': False}
+    assert 'manual_signup_token=' in (response.headers.get('set-cookie') or '')
+
+
+@pytest.mark.asyncio
+async def test_discard_pending_signup_does_not_delete_active_users(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    student_user: tuple[User, str],
+) -> None:
+    active_user, _ = student_user
+    active_user_id = active_user.id
+    pending_token, _ = create_pending_signup_token(active_user_id, active_user.university_id)
+    api_client.cookies.set('manual_signup_token', pending_token)
+
+    response = await api_client.post('/api/v1/public/manual-signup/pending/discard')
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {'ok': True, 'cleaned': False}
+
+    db_session.expire_all()
+    persisted_active_user = await db_session.get(User, active_user_id)
+    assert persisted_active_user is not None
+    assert persisted_active_user.status == UserStatus.ACTIVE
+    assert persisted_active_user.is_active is True
+
+
+@pytest.mark.asyncio
 async def test_resume_pending_success_sets_cookie(
     api_client: AsyncClient,
     manual_signup_seed: dict[str, object],
@@ -707,6 +799,65 @@ async def test_pending_details_roundtrip(
     assert user.last_name == 'Morgan'
     assert user.department_id == department.id
     assert user.program_id == program.id
+
+
+@pytest.mark.asyncio
+async def test_change_email_requires_correct_pending_password(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    payload = await _create_pending_user(api_client, manual_signup_seed)
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/email/change',
+        json={
+            'oldEmail': payload['email'],
+            'newEmail': 'account.updated@example.edu',
+            'password': 'WrongPass!1',
+        },
+    )
+
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.json()['error']['code'] == 'PENDING_PASSWORD_INVALID'
+
+    user_result = await db_session.execute(select(User).where(User.email == payload['email']))
+    user = user_result.scalar_one()
+    otp_result = await db_session.execute(
+        select(SignupEmailOtp).where(SignupEmailOtp.user_id == user.id)
+    )
+    otp_record = otp_result.scalar_one()
+    assert otp_record.email == payload['email']
+
+
+@pytest.mark.asyncio
+async def test_change_email_with_correct_pending_password_updates_email(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    payload = await _create_pending_user(api_client, manual_signup_seed)
+    new_email = 'account.updated@example.edu'
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/email/change',
+        json={
+            'oldEmail': payload['email'],
+            'newEmail': new_email,
+            'password': payload['password'],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()['email'] == new_email
+
+    user_result = await db_session.execute(select(User).where(User.email == new_email))
+    user = user_result.scalar_one()
+    otp_result = await db_session.execute(
+        select(SignupEmailOtp).where(SignupEmailOtp.user_id == user.id)
+    )
+    otp_record = otp_result.scalar_one()
+    assert otp_record.email == new_email
 
 
 @pytest.mark.asyncio

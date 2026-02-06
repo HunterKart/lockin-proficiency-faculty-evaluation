@@ -79,6 +79,11 @@ export type PendingSignupStatusResponse = {
   emailChangeRemaining?: number | null
 }
 
+export type PendingSignupDiscardResponse = {
+  ok: boolean
+  cleaned: boolean
+}
+
 export type PendingSignupResumeRequest = {
   identifier: string
   password: string
@@ -126,6 +131,7 @@ export type OtpResendResponse = {
 export type SignupEmailChangeRequest = {
   oldEmail: string
   newEmail: string
+  password: string
   verificationToken?: string | null
 }
 
@@ -202,6 +208,13 @@ export async function createManualSignupAccount(
 export async function getPendingManualSignup(): Promise<PendingSignupStatusResponse> {
   const response = await apiClient.get<PendingSignupStatusResponse>(
     '/api/v1/public/manual-signup/pending',
+  )
+  return response.data
+}
+
+export async function discardPendingManualSignup(): Promise<PendingSignupDiscardResponse> {
+  const response = await apiClient.post<PendingSignupDiscardResponse>(
+    '/api/v1/public/manual-signup/pending/discard',
   )
   return response.data
 }

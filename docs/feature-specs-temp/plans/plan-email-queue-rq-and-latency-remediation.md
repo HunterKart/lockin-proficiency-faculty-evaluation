@@ -276,11 +276,30 @@ Constraints:
   - stale pending reclaim with access-code usage recovery,
   - pending-account reuse for recoverable re-entry scenarios,
   - prevention of double-consuming access-code usage for equivalent pending state.
+- Explicit pending-signup discard path implemented for intentional abandonment:
+  - new `POST /api/v1/public/manual-signup/pending/discard` endpoint,
+  - idempotent cleanup semantics (safe repeated calls),
+  - access-code usage reclaim and pending-user deletion when eligible.
+- Signup leave-guard behavior extended so discard/cleanup is executed consistently from:
+  - access code verification step,
+  - account details step,
+  - set-password step,
+  - email verification step (the previously missing path).
+- Access-code exhaustion handling improved for abrupt-exit recovery:
+  - `verify access code` now returns explicit `ACCESS_CODE_EXHAUSTED` (`409`) when capacity is fully consumed,
+  - Step 1 UI now surfaces a direct "Resume Pending Signup" action that routes users to Step 4 resume flow instead of a dead-end generic error.
+- Additional manual-signup hardening implemented:
+  - Step 4 pending email-change now requires the current signup password before a new verification email can be issued to a different address,
+  - backend validates that password before mutating pending email state,
+  - default stale pending reclaim window reduced from 24h to 1h to narrow abuse dwell time for abandoned pending signups.
+- Step 4 email-change UX guardrails tightened:
+  - inline warning is shown when the entered new email matches the current email,
+  - CAPTCHA is only shown/enabled when the email is valid and different and the current signup password is at least 8 characters.
 - Frontend copy adjusted for queued email semantics in email verification and profile email-change UX.
 - Test suite updates applied for enqueue-based behavior and manual-signup regression scenarios.
 
 Validation results:
 
 - `make fmt` passed.
-- `make ci` passed (`backend: 285 passed`, `frontend: 193 passed`).
+- `make ci` passed (`backend: 291 passed`, `frontend: 197 passed`).
 - `cd frontend && npm run build` passed.

@@ -8,9 +8,16 @@ const API_BASE_URL = `${getTestApiBase()}/api/v1`
 type ManualSignupState = {
   ticket: string
   ticketExpiresAt: string
+  role: 'student' | 'faculty' | 'department_head'
   email: string
   otpExpiresAt: string
   resendAvailableAt: string
+  schoolId: string
+  firstName: string
+  lastName: string
+  username: string
+  departmentId: number
+  programId: number | null
   departments: { id: number; name: string }[]
   programsByDepartment: Record<
     number,
@@ -23,9 +30,16 @@ function buildDefaultState(): ManualSignupState {
   return {
     ticket: 'ticket-123',
     ticketExpiresAt: new Date(now + 15 * 60 * 1000).toISOString(),
+    role: 'student',
     email: 'account@gmail.com',
     otpExpiresAt: new Date(now + 5 * 60 * 1000).toISOString(),
     resendAvailableAt: new Date(now + 60 * 1000).toISOString(),
+    schoolId: '23210792',
+    firstName: 'John',
+    lastName: 'Doe',
+    username: 'tu-23210792',
+    departmentId: 1,
+    programId: 11,
     departments: [{ id: 1, name: 'College of Computer Studies' }],
     programsByDepartment: {
       1: [
@@ -100,6 +114,15 @@ export function getManualSignupHandlers(): HttpHandler[] {
       manualSignupState = {
         ...manualSignupState,
         email: payload.details?.email ?? manualSignupState.email,
+        schoolId: payload.details?.schoolId ?? manualSignupState.schoolId,
+        firstName: payload.details?.firstName ?? manualSignupState.firstName,
+        lastName: payload.details?.lastName ?? manualSignupState.lastName,
+        username: payload.details?.username ?? manualSignupState.username,
+        departmentId: payload.details?.departmentId ?? manualSignupState.departmentId,
+        programId:
+          typeof payload.details?.programId === 'number'
+            ? payload.details.programId
+            : manualSignupState.programId,
       }
       return HttpResponse.json(
         {
@@ -154,7 +177,14 @@ export function getManualSignupHandlers(): HttpHandler[] {
       )
     }),
     http.post(`${API_BASE_URL}/public/manual-signup/email/change`, async ({ request }) => {
-      const payload = (await request.json()) as { newEmail?: string }
+      const payload = (await request.json()) as { newEmail?: string; password?: string }
+      if (!payload.password || payload.password.trim().length === 0) {
+        return errorResponse(
+          'PENDING_PASSWORD_INVALID',
+          'Password is incorrect. Please enter the password you set for this signup.',
+          401,
+        )
+      }
       const nextEmail = payload.newEmail ?? manualSignupState.email
       const now = Date.now()
       manualSignupState = {
@@ -170,6 +200,77 @@ export function getManualSignupHandlers(): HttpHandler[] {
           resendAvailableAt: manualSignupState.resendAvailableAt,
           emailChangeLockedUntil: null,
         },
+        { status: 200 },
+      )
+    }),
+    http.get(`${API_BASE_URL}/public/manual-signup/pending/details`, () =>
+      HttpResponse.json(
+        {
+          role: manualSignupState.role,
+          email: manualSignupState.email,
+          schoolId: manualSignupState.schoolId,
+          firstName: manualSignupState.firstName,
+          lastName: manualSignupState.lastName,
+          username: manualSignupState.username,
+          departmentId: manualSignupState.departmentId,
+          programId: manualSignupState.programId,
+          departments: manualSignupState.departments,
+          programs: manualSignupState.departmentId
+            ? (manualSignupState.programsByDepartment[manualSignupState.departmentId] ?? [])
+            : [],
+        },
+        { status: 200 },
+      ),
+    ),
+    http.post(`${API_BASE_URL}/public/manual-signup/pending/details`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        schoolId?: string
+        firstName?: string
+        lastName?: string
+        username?: string
+        departmentId?: number
+        programId?: number | null
+      }
+      manualSignupState = {
+        ...manualSignupState,
+        schoolId: payload.schoolId ?? manualSignupState.schoolId,
+        firstName: payload.firstName ?? manualSignupState.firstName,
+        lastName: payload.lastName ?? manualSignupState.lastName,
+        username: payload.username ?? manualSignupState.username,
+        departmentId: payload.departmentId ?? manualSignupState.departmentId,
+        programId:
+          payload.programId === null
+            ? null
+            : typeof payload.programId === 'number'
+              ? payload.programId
+              : manualSignupState.programId,
+      }
+      return HttpResponse.json(
+        {
+          role: manualSignupState.role,
+          email: manualSignupState.email,
+          schoolId: manualSignupState.schoolId,
+          firstName: manualSignupState.firstName,
+          lastName: manualSignupState.lastName,
+          username: manualSignupState.username,
+          departmentId: manualSignupState.departmentId,
+          programId: manualSignupState.programId,
+          departments: manualSignupState.departments,
+          programs: manualSignupState.departmentId
+            ? (manualSignupState.programsByDepartment[manualSignupState.departmentId] ?? [])
+            : [],
+        },
+        { status: 200 },
+      )
+    }),
+    http.get(`${API_BASE_URL}/public/manual-signup/pending/programs`, ({ request }) => {
+      const url = new URL(request.url)
+      const departmentId = Number(url.searchParams.get('departmentId'))
+      if (!departmentId || Number.isNaN(departmentId)) {
+        return errorResponse('INVALID_DEPARTMENT', 'Invalid department.')
+      }
+      return HttpResponse.json(
+        { programs: manualSignupState.programsByDepartment[departmentId] ?? [] },
         { status: 200 },
       )
     }),
@@ -191,6 +292,9 @@ export function getManualSignupHandlers(): HttpHandler[] {
           },
         },
       ),
+    ),
+    http.post(`${API_BASE_URL}/public/manual-signup/pending/discard`, () =>
+      HttpResponse.json({ ok: true, cleaned: true }, { status: 200 }),
     ),
     http.post(`${API_BASE_URL}/public/manual-signup/password/reset/request`, () =>
       HttpResponse.json(

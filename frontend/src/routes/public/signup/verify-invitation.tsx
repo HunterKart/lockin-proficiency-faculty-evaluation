@@ -17,6 +17,7 @@ import {
   resetManualSignupDraft,
   setManualSignupDraftStep1,
 } from '@/lib/manual-signup/draft'
+import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
 import { publicPaths } from '@/routes/paths'
 
 export default function VerifyInvitationRoute(): JSX.Element {
@@ -31,6 +32,8 @@ export default function VerifyInvitationRoute(): JSX.Element {
   const draft = getManualSignupDraft()
   const [accessCode, setAccessCode] = useState(draft.step1?.accessCode ?? '')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [errorCode, setErrorCode] = useState<string | null>(null)
+  const [isDiscarding, setIsDiscarding] = useState(false)
 
   const handleBack = useCallback(() => {
     if (typeof window !== 'undefined' && window.history.length > 1) {
@@ -69,14 +72,19 @@ export default function VerifyInvitationRoute(): JSX.Element {
         programsLookup: data.programsLookup,
       })
       setErrorMessage(null)
+      setErrorCode(null)
       navigate({ to: publicPaths.signupAccountDetails })
     },
     onError: (error) => {
       if (axios.isAxiosError(error)) {
-        const response = error.response?.data as { error?: { message?: string } } | undefined
+        const response = error.response?.data as
+          | { error?: { message?: string; code?: string } }
+          | undefined
         setErrorMessage(response?.error?.message ?? 'Unable to verify the access code.')
+        setErrorCode(response?.error?.code ?? null)
       } else {
         setErrorMessage('Unable to verify the access code.')
+        setErrorCode(null)
       }
     },
   })
@@ -95,6 +103,16 @@ export default function VerifyInvitationRoute(): JSX.Element {
     }
     return errorMessage
   }, [errorMessage, verifyMutation.isPending])
+
+  const handleDiscardAndLeave = useCallback(async () => {
+    if (isDiscarding) {
+      return
+    }
+    setIsDiscarding(true)
+    await discardManualSignupProgress()
+    setIsDiscarding(false)
+    navigationGuard.proceed?.()
+  }, [isDiscarding, navigationGuard])
 
   return (
     <UniversitySignupShell
@@ -116,6 +134,7 @@ export default function VerifyInvitationRoute(): JSX.Element {
               const nextValue = event.target.value
               setAccessCode(nextValue)
               setErrorMessage(null)
+              setErrorCode(null)
               const existing = getManualSignupDraft().step1
               setManualSignupDraftStep1({ ...existing, accessCode: nextValue })
             }}
@@ -134,6 +153,22 @@ export default function VerifyInvitationRoute(): JSX.Element {
             >
               {statusMessage}
             </p>
+          ) : null}
+          {errorCode === 'ACCESS_CODE_EXHAUSTED' ? (
+            <div className="mt-3 rounded-xl border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+              <p className="leading-relaxed">
+                If you already created your account, continue to Email Verification and use Resume
+                Verification to continue.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3"
+                onClick={() => navigate({ to: publicPaths.signupEmailVerification })}
+              >
+                Resume Pending Signup
+              </Button>
+            </div>
           ) : null}
         </div>
 
@@ -166,11 +201,12 @@ export default function VerifyInvitationRoute(): JSX.Element {
         }}
         onContinue={() => navigationGuard.reset?.()}
         onLeave={() => {
-          resetManualSignupDraft()
-          navigationGuard.proceed?.()
+          void handleDiscardAndLeave()
         }}
         continueLabel="Continue Editing"
         leaveLabel="Leave and discard inputs"
+        isLeaveDisabled={isDiscarding}
+        isContinueDisabled={isDiscarding}
       />
     </UniversitySignupShell>
   )

@@ -105,6 +105,11 @@ class PendingSignupStatusResponse(CamelCaseModel):
     email_change_remaining: int | None = Field(None, alias='emailChangeRemaining', ge=0)
 
 
+class PendingSignupDiscardResponse(CamelCaseModel):
+    ok: bool
+    cleaned: bool
+
+
 class PendingSignupResumeRequest(CamelCaseModel):
     identifier: str = Field(..., min_length=1)
     password: str = Field(..., min_length=1)
@@ -160,6 +165,7 @@ class OtpResendResponse(CamelCaseModel):
 class SignupEmailChangeRequest(CamelCaseModel):
     old_email: EmailStr = Field(..., alias='oldEmail')
     new_email: EmailStr = Field(..., alias='newEmail')
+    password: str = Field(..., min_length=8)
     verification_token: str | None = None
 
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -208,6 +214,7 @@ __all__ = [
     'PendingPasswordResetConfirmResponse',
     'PendingPasswordResetRequest',
     'PendingPasswordResetRequestResponse',
+    'PendingSignupDiscardResponse',
     'PendingSignupResumeRequest',
     'PendingSignupStatusResponse',
     'ProgramSummary',

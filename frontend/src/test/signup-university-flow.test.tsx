@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
+import { RouterProvider, createBrowserHistory, createMemoryHistory } from '@tanstack/react-router'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { resetManualSignupDraft } from '@/lib/manual-signup/draft'
 import { publicPaths } from '@/routes/paths'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
@@ -40,7 +41,25 @@ function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
   return router
 }
 
+function renderWithBrowserRouter(initialEntry: string, queryClient: QueryClient) {
+  window.history.replaceState({}, '', initialEntry)
+  const history = createBrowserHistory()
+  const router = createAppRouter(queryClient, { history })
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+
+  return router
+}
+
 describe('Sign up with your University flow', () => {
+  beforeEach(() => {
+    resetManualSignupDraft()
+  })
+
   it('completes the happy path from access code to success', async () => {
     mockNoSession()
 
@@ -106,6 +125,138 @@ describe('Sign up with your University flow', () => {
 
     const otpInput = await screen.findByLabelText(/Digit 1 of 6/i)
     await waitFor(() => expect(otpInput).not.toBeDisabled())
+  })
+
+  it('prompts and discards pending signup when leaving email verification', async () => {
+    mockNoSession()
+    let discardCalls = 0
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/public/manual-signup/pending/discard`, () => {
+        discardCalls += 1
+        return HttpResponse.json({ ok: true, cleaned: true }, { status: 200 })
+      }),
+    )
+
+    vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const router = renderWithBrowserRouter(publicPaths.signupEmailVerification, queryClient)
+
+      const user = userEvent.setup()
+      expect(await screen.findByRole('heading', { name: /Email Verification/i })).toBeTruthy()
+
+      await user.click(screen.getByRole('link', { name: /Go to Home/i }))
+      expect(await screen.findByRole('dialog', { name: /Unsaved changes/i })).toBeTruthy()
+
+      await user.click(screen.getByRole('button', { name: /Leave and discard inputs/i }))
+
+      await waitFor(() => expect(discardCalls).toBe(1))
+      await waitFor(() => expect(router.state.location.pathname).toBe(publicPaths.home))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('shows resume guidance when access code is exhausted by a pending signup', async () => {
+    mockNoSession()
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/public/manual-signup/access-code/verify`, () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'ACCESS_CODE_EXHAUSTED',
+              message: 'Access code is no longer available.',
+            },
+            requestId: 'req-exhausted',
+          },
+          { status: 409 },
+        ),
+      ),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderWithRouter(publicPaths.signupVerifyInvitation, queryClient)
+
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText(/Access Code/i), 'CODE0000')
+    await user.click(screen.getByRole('button', { name: /Verify Code/i }))
+
+    expect(
+      await screen.findByText(/continue to Email Verification and use Resume Verification/i),
+    ).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: /Resume Pending Signup/i }))
+    expect(await screen.findByRole('heading', { name: /Email Verification/i })).toBeTruthy()
+  })
+
+  it('requires the current signup password before changing pending email', async () => {
+    mockNoSession()
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderWithRouter(publicPaths.signupEmailVerification, queryClient)
+
+    const user = userEvent.setup()
+    expect(await screen.findByRole('heading', { name: /Email Verification/i })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: /Change email address/i }))
+    const changeEmailInput = screen.getByLabelText(/New email address/i)
+    await user.type(changeEmailInput, 'account@gmail.com')
+
+    expect(await screen.findByText(/must be different from your current email/i)).toBeTruthy()
+
+    await user.clear(changeEmailInput)
+    await user.type(changeEmailInput, 'account+next@gmail.com')
+
+    const updateButton = screen.getByRole('button', { name: /Update email/i })
+    expect(updateButton).toBeDisabled()
+
+    const passwordInput = screen.getByLabelText(/Current signup password/i)
+    await user.type(passwordInput, 'short')
+    expect(
+      await screen.findByText(
+        /Enter at least 8 characters so we can show the verification challenge/i,
+      ),
+    ).toBeTruthy()
+    expect(updateButton).toBeDisabled()
+
+    await user.clear(passwordInput)
+    await user.type(passwordInput, 'Passw0rd!@')
+    expect(updateButton).not.toBeDisabled()
+
+    await user.click(updateButton)
+    expect(
+      (await screen.findAllByText(/queued a new verification code to your updated email/i)).length,
+    ).toBeGreaterThan(0)
+  })
+
+  it('shows confirmation feedback after editing account details during verification', async () => {
+    mockNoSession()
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderWithRouter(publicPaths.signupEmailVerification, queryClient)
+
+    const user = userEvent.setup()
+    expect(await screen.findByRole('heading', { name: /Email Verification/i })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: /Edit account details/i }))
+    expect(await screen.findByRole('dialog', { name: /Edit account details/i })).toBeTruthy()
+
+    const lastNameInput = await screen.findByLabelText(/Last Name/i)
+    await user.clear(lastNameInput)
+    await user.type(lastNameInput, 'Santos')
+
+    const saveButton = screen.getByRole('button', { name: /Save Changes/i })
+    expect(saveButton).not.toBeDisabled()
+    await user.click(saveButton)
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: /Edit account details/i }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(
+      (await screen.findAllByText(/Account details updated successfully/i)).length,
+    ).toBeGreaterThan(0)
   })
 
   it('uses manual-signup reset endpoints when flow is manual-signup-pending', async () => {

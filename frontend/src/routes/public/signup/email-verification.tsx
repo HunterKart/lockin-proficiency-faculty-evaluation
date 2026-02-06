@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import type { ShouldBlockFn } from '@tanstack/react-router'
 import axios from 'axios'
+import { toast } from 'sonner'
 
 import {
   changeManualSignupEmail,
@@ -19,6 +21,7 @@ import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell
 import { OtpInput } from '@/components/verification/OtpInput'
 import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import { Button } from '@/components/ui/button'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import {
   Dialog,
   DialogContent,
@@ -29,7 +32,13 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { shouldShowChangeEmailTurnstile } from '@/lib/manual-signup/captcha-rules'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
+import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
+import {
+  CHANGE_EMAIL_PASSWORD_MIN_LENGTH,
+  isSameChangeEmail,
+  shouldShowChangeEmailTurnstile,
+} from '@/lib/manual-signup/captcha-rules'
 import { sanitizeUsernameInput } from '@/lib/strings/acronym'
 import { publicPaths } from '@/routes/paths'
 
@@ -62,6 +71,7 @@ export default function EmailVerificationRoute(): JSX.Element {
   const [resendError, setResendError] = useState<string | null>(null)
   const [resendSuccess, setResendSuccess] = useState<string | null>(null)
   const [changeEmail, setChangeEmail] = useState('')
+  const [changeEmailPassword, setChangeEmailPassword] = useState('')
   const [changeError, setChangeError] = useState<string | null>(null)
   const [changeSuccess, setChangeSuccess] = useState<string | null>(null)
   const [changeEmailDialogOpen, setChangeEmailDialogOpen] = useState(false)
@@ -73,6 +83,7 @@ export default function EmailVerificationRoute(): JSX.Element {
   const [editDepartmentId, setEditDepartmentId] = useState<number | ''>('')
   const [editProgramId, setEditProgramId] = useState<number | ''>('')
   const [editDetailsError, setEditDetailsError] = useState<string | null>(null)
+  const [editDetailsSuccess, setEditDetailsSuccess] = useState<string | null>(null)
   const [verifyTurnstileToken, setVerifyTurnstileToken] = useState<string | null>(null)
   const [verifyTurnstileReset, setVerifyTurnstileReset] = useState(0)
   const [changeEmailTurnstileToken, setChangeEmailTurnstileToken] = useState<string | null>(null)
@@ -80,6 +91,7 @@ export default function EmailVerificationRoute(): JSX.Element {
   const [resumeTurnstileToken, setResumeTurnstileToken] = useState<string | null>(null)
   const [resumeTurnstileReset, setResumeTurnstileReset] = useState(0)
   const [nowTick, setNowTick] = useState(() => Date.now())
+  const [isDiscarding, setIsDiscarding] = useState(false)
 
   const pendingQuery = useQuery({
     queryKey: ['manual-signup-pending'],
@@ -211,21 +223,23 @@ export default function EmailVerificationRoute(): JSX.Element {
           resendLockedUntil: data.resendLockedUntil ?? null,
         }
       })
+      const successMessage =
+        'We queued a new verification code. The previous code is now invalid. Please allow a short delay for delivery.'
       setResendError(null)
-      setResendSuccess(
-        'We queued a new verification code. The previous code is now invalid. Please allow a short delay for delivery.',
-      )
+      setResendSuccess(successMessage)
       setFormError(null)
+      toast.success(successMessage)
     },
     onError: (error) => {
       setResendSuccess(null)
+      let errorMessage = 'Unable to resend the code.'
       if (axios.isAxiosError(error)) {
         const response = error.response?.data as { error?: { message?: string; meta?: unknown } }
-        setResendError(response?.error?.message ?? 'Unable to resend the code.')
+        errorMessage = response?.error?.message ?? errorMessage
         updatePendingWithMeta(response?.error?.meta as Record<string, unknown> | undefined)
-      } else {
-        setResendError('Unable to resend the code.')
       }
+      setResendError(errorMessage)
+      toast.error(errorMessage)
     },
   })
 
@@ -233,16 +247,20 @@ export default function EmailVerificationRoute(): JSX.Element {
     mutationFn: updatePendingManualSignupDetails,
     onSuccess: (data) => {
       queryClient.setQueryData(['manual-signup-pending-details'], data)
+      setEditDetailsSuccess('Account details updated successfully.')
       setEditDetailsError(null)
       setEditDetailsDialogOpen(false)
+      toast.success('Account details updated successfully.')
     },
     onError: (error) => {
+      let errorMessage = 'Unable to update these details.'
       if (axios.isAxiosError(error)) {
         const response = error.response?.data as { error?: { message?: string } } | undefined
-        setEditDetailsError(response?.error?.message ?? 'Unable to update these details.')
-      } else {
-        setEditDetailsError('Unable to update these details.')
+        errorMessage = response?.error?.message ?? errorMessage
       }
+      setEditDetailsSuccess(null)
+      setEditDetailsError(errorMessage)
+      toast.error(errorMessage)
     },
   })
 
@@ -273,26 +291,29 @@ export default function EmailVerificationRoute(): JSX.Element {
           emailChangeRemaining: remaining,
         }
       })
+      const successMessage =
+        'We queued a new verification code to your updated email. Please allow a short delay for delivery.'
       setChangeError(null)
-      setChangeSuccess(
-        'We queued a new verification code to your updated email. Please allow a short delay for delivery.',
-      )
+      setChangeSuccess(successMessage)
       setChangeEmail('')
+      setChangeEmailPassword('')
       setFormError(null)
       setChangeEmailTurnstileToken(null)
       setChangeEmailTurnstileReset((value) => value + 1)
+      toast.success(successMessage)
     },
     onError: (error) => {
+      let errorMessage = 'Unable to change the email right now.'
       if (axios.isAxiosError(error)) {
         const response = error.response?.data as { error?: { message?: string; meta?: unknown } }
-        setChangeError(response?.error?.message ?? 'Unable to change the email right now.')
+        errorMessage = response?.error?.message ?? errorMessage
         updatePendingWithMeta(response?.error?.meta as Record<string, unknown> | undefined)
-      } else {
-        setChangeError('Unable to change the email right now.')
       }
+      setChangeError(errorMessage)
       setChangeSuccess(null)
       setChangeEmailTurnstileToken(null)
       setChangeEmailTurnstileReset((value) => value + 1)
+      toast.error(errorMessage)
     },
   })
 
@@ -306,6 +327,12 @@ export default function EmailVerificationRoute(): JSX.Element {
     return () => window.clearTimeout(timer)
   }, [resendSuccess])
 
+  useEffect(() => {
+    if (!editDetailsSuccess) return
+    const timer = window.setTimeout(() => setEditDetailsSuccess(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [editDetailsSuccess])
+
   const canVerify = useMemo(() => otp.replace(/[^0-9]/g, '').length === 6, [otp])
   const shouldRenderVerifyTurnstile = shouldShowTurnstile && canVerify
   const shouldRenderResumeTurnstile =
@@ -313,8 +340,16 @@ export default function EmailVerificationRoute(): JSX.Element {
 
   const pendingData = pendingQuery.data
   const email = pendingData?.email ?? 'your email'
-  const shouldRenderChangeEmailTurnstile =
-    shouldShowTurnstile && shouldShowChangeEmailTurnstile(email, changeEmail)
+  const isChangeEmailDuplicate = isSameChangeEmail(email, changeEmail)
+  const isChangeEmailPasswordTooShort =
+    changeEmailPassword.trim().length > 0 &&
+    changeEmailPassword.trim().length < CHANGE_EMAIL_PASSWORD_MIN_LENGTH
+  const canAttemptChangeEmail = shouldShowChangeEmailTurnstile(
+    email,
+    changeEmail,
+    changeEmailPassword,
+  )
+  const shouldRenderChangeEmailTurnstile = shouldShowTurnstile && canAttemptChangeEmail
   const isLoading = pendingQuery.isLoading
   const isReady = Boolean(pendingData) || resumeMutation.isSuccess
   const pendingError = pendingQuery.error
@@ -324,6 +359,18 @@ export default function EmailVerificationRoute(): JSX.Element {
     pendingError.response?.status === 401
   const pendingLoadError =
     pendingQuery.isError && !resumeRequired ? 'Unable to load verification details.' : null
+  const hasUnsavedProgress = pendingQuery.isLoading || Boolean(pendingData)
+
+  const shouldBlockNavigation = useCallback<ShouldBlockFn>(
+    ({ next }) => !next.pathname.startsWith('/signup/university'),
+    [],
+  )
+
+  const navigationGuard = useNavigationGuard({
+    isDirty: hasUnsavedProgress,
+    enableBlocker: true,
+    shouldBlockFn: shouldBlockNavigation,
+  })
 
   const parseTimestamp = useCallback((value?: string | null) => {
     if (!value) return null
@@ -417,6 +464,7 @@ export default function EmailVerificationRoute(): JSX.Element {
   useEffect(() => {
     if (!changeEmailDialogOpen) return
     setChangeEmail('')
+    setChangeEmailPassword('')
     setChangeError(null)
     setChangeSuccess(null)
     setChangeEmailTurnstileToken(null)
@@ -430,6 +478,16 @@ export default function EmailVerificationRoute(): JSX.Element {
       setChangeEmailTurnstileReset((value) => value + 1)
     }
   }, [changeEmailTurnstileToken, shouldRenderChangeEmailTurnstile])
+
+  const handleDiscardAndLeave = useCallback(async () => {
+    if (isDiscarding) {
+      return
+    }
+    setIsDiscarding(true)
+    await discardManualSignupProgress()
+    setIsDiscarding(false)
+    navigationGuard.proceed?.()
+  }, [isDiscarding, navigationGuard])
 
   return (
     <UniversitySignupShell
@@ -678,6 +736,16 @@ export default function EmailVerificationRoute(): JSX.Element {
               </div>
             </div>
 
+            {editDetailsSuccess ? (
+              <p
+                className="text-center text-xs font-medium text-primary"
+                role="status"
+                aria-live="polite"
+              >
+                {editDetailsSuccess}
+              </p>
+            ) : null}
+
             <div className="grid gap-2 sm:grid-cols-2">
               <Dialog open={changeEmailDialogOpen} onOpenChange={setChangeEmailDialogOpen}>
                 <DialogTrigger asChild>
@@ -714,6 +782,11 @@ export default function EmailVerificationRoute(): JSX.Element {
                     {emailChangeLabel ? (
                       <p className="text-xs text-muted-foreground">{emailChangeLabel}</p>
                     ) : null}
+                    {isChangeEmailDuplicate ? (
+                      <p className="text-xs text-destructive" role="status" aria-live="polite">
+                        New email must be different from your current email.
+                      </p>
+                    ) : null}
                     {changeError ? (
                       <p
                         className="auth-error-in text-xs text-destructive"
@@ -730,6 +803,32 @@ export default function EmailVerificationRoute(): JSX.Element {
                         aria-live="polite"
                       >
                         {changeSuccess}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="change-email-password"
+                      className="text-sm font-medium text-foreground"
+                    >
+                      Current signup password
+                    </label>
+                    <Input
+                      id="change-email-password"
+                      type="password"
+                      value={changeEmailPassword}
+                      onChange={(event) => {
+                        setChangeEmailPassword(event.target.value)
+                        setChangeError(null)
+                      }}
+                      autoComplete="current-password"
+                      placeholder="Enter the password you set earlier"
+                      sensitive
+                    />
+                    {isChangeEmailPasswordTooShort ? (
+                      <p className="text-xs text-muted-foreground">
+                        Enter at least {CHANGE_EMAIL_PASSWORD_MIN_LENGTH} characters so we can show
+                        the verification challenge.
                       </p>
                     ) : null}
                   </div>
@@ -768,7 +867,8 @@ export default function EmailVerificationRoute(): JSX.Element {
                       type="button"
                       disabled={
                         !changeEmail.trim() ||
-                        !shouldShowChangeEmailTurnstile(email, changeEmail) ||
+                        changeEmailPassword.trim().length < CHANGE_EMAIL_PASSWORD_MIN_LENGTH ||
+                        !canAttemptChangeEmail ||
                         emailChangeLockedRemaining > 0 ||
                         changeEmailMutation.isPending ||
                         !isReady ||
@@ -778,6 +878,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                         changeEmailMutation.mutate({
                           oldEmail: email,
                           newEmail: changeEmail.trim(),
+                          password: changeEmailPassword,
                           verificationToken: shouldShowTurnstile
                             ? (changeEmailTurnstileToken ?? undefined)
                             : undefined,
@@ -822,7 +923,10 @@ export default function EmailVerificationRoute(): JSX.Element {
                         <Input
                           id="edit-school-id"
                           value={editSchoolId}
-                          onChange={(event) => setEditSchoolId(event.target.value)}
+                          onChange={(event) => {
+                            setEditSchoolId(event.target.value)
+                            setEditDetailsError(null)
+                          }}
                           inputMode="numeric"
                         />
                       </div>
@@ -838,7 +942,10 @@ export default function EmailVerificationRoute(): JSX.Element {
                           <Input
                             id="edit-first-name"
                             value={editFirstName}
-                            onChange={(event) => setEditFirstName(event.target.value)}
+                            onChange={(event) => {
+                              setEditFirstName(event.target.value)
+                              setEditDetailsError(null)
+                            }}
                             autoComplete="given-name"
                           />
                         </div>
@@ -852,7 +959,10 @@ export default function EmailVerificationRoute(): JSX.Element {
                           <Input
                             id="edit-last-name"
                             value={editLastName}
-                            onChange={(event) => setEditLastName(event.target.value)}
+                            onChange={(event) => {
+                              setEditLastName(event.target.value)
+                              setEditDetailsError(null)
+                            }}
                             autoComplete="family-name"
                           />
                         </div>
@@ -868,9 +978,10 @@ export default function EmailVerificationRoute(): JSX.Element {
                         <Input
                           id="edit-username"
                           value={editUsername}
-                          onChange={(event) =>
+                          onChange={(event) => {
                             setEditUsername(sanitizeUsernameInput(event.target.value))
-                          }
+                            setEditDetailsError(null)
+                          }}
                           autoComplete="username"
                         />
                         <p className="text-sm leading-relaxed text-muted-foreground">
@@ -917,9 +1028,10 @@ export default function EmailVerificationRoute(): JSX.Element {
                             id="edit-program"
                             className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
                             value={editProgramId}
-                            onChange={(event) =>
+                            onChange={(event) => {
                               setEditProgramId(event.target.value ? Number(event.target.value) : '')
-                            }
+                              setEditDetailsError(null)
+                            }}
                             disabled={
                               !editIsStudent ||
                               typeof editDepartmentId !== 'number' ||
@@ -1004,6 +1116,22 @@ export default function EmailVerificationRoute(): JSX.Element {
           </>
         )}
       </div>
+      <UnsavedChangesDialog
+        open={navigationGuard.isBlocked}
+        onOpenChange={(open) => {
+          if (!open) {
+            navigationGuard.reset?.()
+          }
+        }}
+        onContinue={() => navigationGuard.reset?.()}
+        onLeave={() => {
+          void handleDiscardAndLeave()
+        }}
+        continueLabel="Continue Editing"
+        leaveLabel="Leave and discard inputs"
+        isLeaveDisabled={isDiscarding}
+        isContinueDisabled={isDiscarding}
+      />
     </UniversitySignupShell>
   )
 }

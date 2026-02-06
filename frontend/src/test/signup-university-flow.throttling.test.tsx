@@ -115,10 +115,12 @@ describe('Manual signup throttling UI', () => {
     await user.click(resendButton)
 
     expect(
-      await screen.findByText(
-        /We queued a new verification code. The previous code is now invalid. Please allow a short delay for delivery./i,
-      ),
-    ).toBeTruthy()
+      (
+        await screen.findAllByText(
+          /We queued a new verification code. The previous code is now invalid. Please allow a short delay for delivery./i,
+        )
+      ).length,
+    ).toBeGreaterThan(0)
     await waitFor(() => expect(screen.getByLabelText(/Digit 1 of 6/i)).toHaveValue('1'))
     await waitFor(() => expect(screen.getByText(/Resend available in/i)).toBeTruthy())
     expect(resendButton).toBeDisabled()

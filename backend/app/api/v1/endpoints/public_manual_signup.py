@@ -17,6 +17,7 @@ from app.schemas.manual_signup import (
     PendingPasswordResetConfirmRequest,
     PendingPasswordResetRequest,
     PendingSignupDetailsUpdateRequest,
+    PendingSignupDiscardResponse,
     PendingSignupResumeRequest,
     SignupCreateAccountRequest,
     SignupDetailsConfirmRequest,
@@ -269,6 +270,23 @@ async def get_pending_status(
         status_code=status.HTTP_200_OK,
         content=jsonable_encoder(response.model_dump(by_alias=True)),
     )
+
+
+@router.post('/pending/discard', summary='Discard pending signup and clear the pending session')
+@limiter.limit(settings.manual_signup_pending_status_rate_limit)
+async def discard_pending_signup(
+    request: Request,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
+    service = ManualSignupService(session)
+    response: PendingSignupDiscardResponse = await service.discard_pending(token)
+    json_response = JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
+    )
+    expire_manual_signup_cookie(json_response)
+    return json_response
 
 
 @router.post('/pending/resume', summary='Resume a pending signup after cookie loss (Step 4)')

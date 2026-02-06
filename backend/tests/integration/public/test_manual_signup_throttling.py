@@ -154,7 +154,11 @@ async def test_change_email_lockout(
         new_email = f'account+{idx}@gmail.com'
         response = await api_client.post(
             '/api/v1/public/manual-signup/email/change',
-            json={'oldEmail': current_email, 'newEmail': new_email},
+            json={
+                'oldEmail': current_email,
+                'newEmail': new_email,
+                'password': 'Passw0rd!@',
+            },
         )
         assert response.status_code == status.HTTP_200_OK
         current_email = new_email
@@ -165,7 +169,11 @@ async def test_change_email_lockout(
 
     locked_response = await api_client.post(
         '/api/v1/public/manual-signup/email/change',
-        json={'oldEmail': current_email, 'newEmail': 'account+locked@gmail.com'},
+        json={
+            'oldEmail': current_email,
+            'newEmail': 'account+locked@gmail.com',
+            'password': 'Passw0rd!@',
+        },
     )
     assert locked_response.status_code == status.HTTP_400_BAD_REQUEST
     assert locked_response.json()['error']['code'] == 'EMAIL_CHANGE_LOCKED'
