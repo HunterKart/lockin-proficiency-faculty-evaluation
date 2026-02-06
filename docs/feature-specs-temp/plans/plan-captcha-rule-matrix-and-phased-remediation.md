@@ -259,6 +259,36 @@ Potentially extract a small shared helper for:
 - [x] Define phased delivery path (Batch 1–3).
 - [x] Define validation/test impact plan.
 
+## 10) Follow-up: Resend OTP UX + latency reduction
+
+**Goal**: Make Step 4 resend interactions feel smooth (no page-refresh impression) and reduce perceived wait time.
+**Execution status**: Completed on 2026-02-06.
+
+### Implemented changes
+
+- `frontend/src/routes/public/signup/email-verification.tsx`
+  - Added explicit resend success feedback: “We sent a new verification code. The previous code is now invalid.”
+  - Stopped clearing OTP input immediately after resend to avoid jarring visual reset.
+  - Kept resend cooldown/lock messaging and disabled states intact.
+  - Added timed auto-clear for transient success message.
+- `backend/app/services/auth/manual_signup.py`
+  - Refactored resend flow to persist OTP/cooldown state first, then return response payload plus queued email context.
+- `backend/app/api/v1/endpoints/public_manual_signup.py`
+  - Added FastAPI `BackgroundTasks` dispatch for manual-signup resend OTP email delivery so the endpoint response is not blocked by mail send latency.
+  - Preserved rate limits, cooldowns, lock behavior, and payload shape.
+- `frontend/src/test/signup-university-flow.throttling.test.tsx`
+  - Added assertion for resend success feedback and stable OTP input.
+
+### Validation status
+
+- Completed:
+  - `cd frontend && npm run test -- --run src/test/signup-university-flow.throttling.test.tsx src/test/signup-university-flow.test.tsx src/test/manual-signup-captcha-rules.test.ts`
+  - `cd frontend && npm run typecheck`
+  - `cd frontend && npx eslint src/routes/public/signup/email-verification.tsx src/test/signup-university-flow.throttling.test.tsx src/lib/manual-signup/captcha-rules.ts src/test/manual-signup-captcha-rules.test.ts`
+  - `cd backend && ruff check app/api/v1/endpoints/public_manual_signup.py app/services/auth/manual_signup.py`
+  - `cd backend && pytest tests/integration/public/test_manual_signup.py tests/integration/public/test_manual_signup_turnstile.py -q`
+  - `make fmt-check`
+
 ## 10) Change log
 
 - 2026-02-06: Initial Batch 0 de-risk document created with approved clarifications and phased rollout.

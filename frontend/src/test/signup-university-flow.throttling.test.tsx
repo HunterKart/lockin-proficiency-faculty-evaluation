@@ -105,11 +105,21 @@ describe('Manual signup throttling UI', () => {
     renderWithRouter(publicPaths.signupEmailVerification, queryClient)
 
     const user = userEvent.setup()
+    const otpInput = await screen.findByLabelText(/Digit 1 of 6/i)
+    await waitFor(() => expect(otpInput).not.toBeDisabled())
+    await user.type(otpInput, '123456')
+
     const resendButton = await screen.findByRole('button', { name: /Resend Code/i })
     await waitFor(() => expect(resendButton).not.toBeDisabled())
 
     await user.click(resendButton)
 
+    expect(
+      await screen.findByText(
+        /We sent a new verification code. The previous code is now invalid./i,
+      ),
+    ).toBeTruthy()
+    await waitFor(() => expect(screen.getByLabelText(/Digit 1 of 6/i)).toHaveValue('1'))
     await waitFor(() => expect(screen.getByText(/Resend available in/i)).toBeTruthy())
     expect(resendButton).toBeDisabled()
   })

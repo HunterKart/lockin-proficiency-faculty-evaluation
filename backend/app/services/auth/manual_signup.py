@@ -142,6 +142,13 @@ class ResumePendingOutcome:
     pending_expires_at: datetime
 
 
+@dataclass(slots=True)
+class ResendOtpOutcome:
+    response: signup_schemas.OtpResendResponse
+    email: str
+    code: str
+
+
 def _access_code_error() -> ManualSignupError:
     return ManualSignupError(
         status_code=400,
@@ -398,12 +405,13 @@ class ManualSignupService:
         user: User,
         otp_record: SignupEmailOtp | None,
         email: str,
-    ) -> tuple[SignupEmailOtp, bool]:
+        send_email: bool = True,
+    ) -> tuple[SignupEmailOtp, bool, str | None]:
         issued_at = now()
         resend_locked = otp_record and self._is_future(otp_record.resend_locked_until)
         resend_available = otp_record and self._is_future(otp_record.resend_available_at)
         if otp_record and (resend_locked or resend_available):
-            return otp_record, False
+            return otp_record, False, None
 
         otp_code = generate_otp_code()
         otp_hash = hash_otp_code(otp_code)
@@ -448,17 +456,18 @@ class ManualSignupService:
                     issued_at, new_resend_count
                 )
 
-        sender = AuthEmailSender()
-        try:
-            await sender.send_manual_signup_otp(
-                recipient=email,
-                code=otp_code,
-                expires_in_minutes=max(1, settings.manual_signup_otp_ttl_seconds // 60),
-            )
-        except MailSenderUnavailableError:
-            pass
+        if send_email:
+            sender = AuthEmailSender()
+            try:
+                await sender.send_manual_signup_otp(
+                    recipient=email,
+                    code=otp_code,
+                    expires_in_minutes=max(1, settings.manual_signup_otp_ttl_seconds // 60),
+                )
+            except MailSenderUnavailableError:
+                pass
 
-        return otp_record, True
+        return otp_record, True, otp_code
 
     async def _ensure_department(self, *, university_id: int, department_id: int) -> Department:
         department = await self._session.get(Department, department_id)
@@ -1118,7 +1127,7 @@ class ManualSignupService:
         )
         otp_record = result.scalar_one_or_none()
         if otp_record is None or is_expired(otp_record.expires_at):
-            otp_record, _ = await self._maybe_issue_otp(
+            otp_record, _, _ = await self._maybe_issue_otp(
                 user=user,
                 otp_record=otp_record,
                 email=user.email,
@@ -1278,7 +1287,7 @@ class ManualSignupService:
 
     async def resend_otp(
         self, token: str, payload: signup_schemas.OtpResendRequest | None
-    ) -> signup_schemas.OtpResendResponse:
+    ) -> ResendOtpOutcome:
         user, otp_record = await self._get_pending_user_and_otp(token)
 
         if is_locked(otp_record.resend_locked_until):
@@ -1297,10 +1306,11 @@ class ManualSignupService:
                 meta={'resendAvailableAt': self._format_timestamp(otp_record.resend_available_at)},
             )
 
-        otp_record, sent = await self._maybe_issue_otp(
+        otp_record, sent, otp_code = await self._maybe_issue_otp(
             user=user,
             otp_record=otp_record,
             email=otp_record.email,
+            send_email=False,
         )
         if not sent:
             raise ManualSignupError(
@@ -1312,10 +1322,21 @@ class ManualSignupService:
 
         await self._session.commit()
 
-        return signup_schemas.OtpResendResponse(
-            otp_expires_at=otp_record.expires_at,
-            resend_available_at=otp_record.resend_available_at,
-            resend_locked_until=otp_record.resend_locked_until,
+        if otp_code is None:
+            raise ManualSignupError(
+                status_code=500,
+                code='MANUAL_SIGNUP_INCOMPLETE',
+                message='Unable to resend verification code.',
+            )
+
+        return ResendOtpOutcome(
+            response=signup_schemas.OtpResendResponse(
+                otp_expires_at=otp_record.expires_at,
+                resend_available_at=otp_record.resend_available_at,
+                resend_locked_until=otp_record.resend_locked_until,
+            ),
+            email=otp_record.email,
+            code=otp_code,
         )
 
     async def change_email(

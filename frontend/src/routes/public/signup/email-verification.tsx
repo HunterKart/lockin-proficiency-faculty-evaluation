@@ -29,6 +29,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { shouldShowChangeEmailTurnstile } from '@/lib/manual-signup/captcha-rules'
 import { sanitizeUsernameInput } from '@/lib/strings/acronym'
 import { publicPaths } from '@/routes/paths'
 
@@ -59,6 +60,7 @@ export default function EmailVerificationRoute(): JSX.Element {
   const [resumePassword, setResumePassword] = useState('')
   const [resumeError, setResumeError] = useState<string | null>(null)
   const [resendError, setResendError] = useState<string | null>(null)
+  const [resendSuccess, setResendSuccess] = useState<string | null>(null)
   const [changeEmail, setChangeEmail] = useState('')
   const [changeError, setChangeError] = useState<string | null>(null)
   const [changeSuccess, setChangeSuccess] = useState<string | null>(null)
@@ -210,10 +212,11 @@ export default function EmailVerificationRoute(): JSX.Element {
         }
       })
       setResendError(null)
+      setResendSuccess('We sent a new verification code. The previous code is now invalid.')
       setFormError(null)
-      setOtp('')
     },
     onError: (error) => {
+      setResendSuccess(null)
       if (axios.isAxiosError(error)) {
         const response = error.response?.data as { error?: { message?: string; meta?: unknown } }
         setResendError(response?.error?.message ?? 'Unable to resend the code.')
@@ -293,14 +296,21 @@ export default function EmailVerificationRoute(): JSX.Element {
     navigate({ to: publicPaths.signupSetPassword })
   }, [navigate])
 
+  useEffect(() => {
+    if (!resendSuccess) return
+    const timer = window.setTimeout(() => setResendSuccess(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [resendSuccess])
+
   const canVerify = useMemo(() => otp.replace(/[^0-9]/g, '').length === 6, [otp])
   const shouldRenderVerifyTurnstile = shouldShowTurnstile && canVerify
   const shouldRenderResumeTurnstile =
     shouldShowTurnstile && resumeIdentifier.trim().length > 0 && resumePassword.length > 0
-  const shouldRenderChangeEmailTurnstile = shouldShowTurnstile && changeEmail.trim().length > 0
 
   const pendingData = pendingQuery.data
   const email = pendingData?.email ?? 'your email'
+  const shouldRenderChangeEmailTurnstile =
+    shouldShowTurnstile && shouldShowChangeEmailTurnstile(email, changeEmail)
   const isLoading = pendingQuery.isLoading
   const isReady = Boolean(pendingData) || resumeMutation.isSuccess
   const pendingError = pendingQuery.error
@@ -408,6 +418,14 @@ export default function EmailVerificationRoute(): JSX.Element {
     setChangeEmailTurnstileToken(null)
     setChangeEmailTurnstileReset((value) => value + 1)
   }, [changeEmailDialogOpen])
+
+  useEffect(() => {
+    if (shouldRenderChangeEmailTurnstile) return
+    if (changeEmailTurnstileToken !== null) {
+      setChangeEmailTurnstileToken(null)
+      setChangeEmailTurnstileReset((value) => value + 1)
+    }
+  }, [changeEmailTurnstileToken, shouldRenderChangeEmailTurnstile])
 
   return (
     <UniversitySignupShell
@@ -623,11 +641,27 @@ export default function EmailVerificationRoute(): JSX.Element {
                     resendCooldownRemaining > 0 ||
                     !isReady
                   }
-                  onClick={() => resendMutation.mutate({})}
+                  onClick={() => {
+                    setResendError(null)
+                    setResendSuccess(null)
+                    resendMutation.mutate({})
+                  }}
                 >
                   {resendMutation.isPending ? 'Resending...' : 'Resend Code'}
                 </Button>
                 <p className="text-xs text-muted-foreground">{resendLabel}</p>
+                <div className="min-h-4">
+                  {resendSuccess ? (
+                    <p
+                      className="text-xs text-primary"
+                      role="status"
+                      aria-live="polite"
+                      aria-atomic="true"
+                    >
+                      {resendSuccess}
+                    </p>
+                  ) : null}
+                </div>
                 {resendError ? (
                   <p
                     className="auth-error-in text-xs text-destructive"
@@ -730,7 +764,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                       type="button"
                       disabled={
                         !changeEmail.trim() ||
-                        changeEmail.trim().toLowerCase() === email.toLowerCase() ||
+                        !shouldShowChangeEmailTurnstile(email, changeEmail) ||
                         emailChangeLockedRemaining > 0 ||
                         changeEmailMutation.isPending ||
                         !isReady ||
