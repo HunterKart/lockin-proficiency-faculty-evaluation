@@ -31,12 +31,12 @@ from app.models.verification_token import VerificationIntent, VerificationToken
 from app.schemas.auth import EmailChangeResponse, EmailChangeStartRequest, ForgotPasswordPolicyHints
 from app.schemas.user import UserRead, UserUpdate
 from app.services.auth.dependencies import require_session_user
-from app.services.auth.email import MailSenderUnavailableError, get_auth_email_sender
 from app.services.auth.email_change_policy import (
     EmailChangePolicyService,
     get_email_change_policy_service,
 )
 from app.services.auth.user_manager import UserManager, get_user_manager
+from app.services.queue import EmailEnqueueError, enqueue_email_change_verification_email
 from app.services.security.verification_provider import (
     TurnstileVerificationService,
     get_turnstile_verification_service,
@@ -234,29 +234,17 @@ async def initiate_email_change(
         session.add(record)
         await session.flush()
 
-        # Send verification email with the token id to the new email address
         try:
-            sender = get_auth_email_sender()
-            # Send synchronously to match forgot-password behavior and surface failures
-            await sender.send_email_change_verification(
-                recipient=new_email, token=record.id, new_email=new_email, background_tasks=None
-            )
-        except MailSenderUnavailableError as exc:
-            await session.rollback()
-            logger.warning(
-                'email_change.mail_unavailable',
-                extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
-            )
-            return error_response(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                code='EMAIL_DELIVERY_FAILED',
-                message='We could not send the verification email. Try again later.',
+            enqueue_email_change_verification_email(
+                recipient=new_email,
+                token=record.id,
+                new_email=new_email,
                 request_id=request_id,
             )
-        except Exception as exc:  # pragma: no cover - defensive: do not fail the request
+        except EmailEnqueueError as exc:
             await session.rollback()
             logger.warning(
-                'email_change.email_send_failed',
+                'email_change.email_enqueue_failed',
                 extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
             )
             return error_response(

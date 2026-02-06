@@ -26,13 +26,21 @@ def _reset_mail_sender_cache(monkeypatch: pytest.MonkeyPatch) -> None:
 def _patch_email_sender(monkeypatch: pytest.MonkeyPatch, calls: list[EmailCall]) -> None:
     from app.services.auth import user_manager as user_manager_module
 
-    class DummySender:
-        async def send_reset_password_email(
-            self, *, recipient: str, token: str, background_tasks=None
-        ) -> None:
-            calls.append({'recipient': recipient, 'token': token})
+    def _enqueue_reset_password_email(
+        *,
+        recipient: str,
+        token: str,
+        flow: str | None = None,
+        request_id: str | None = None,
+    ) -> str:
+        calls.append({'recipient': recipient, 'token': token})
+        return f'job-{token}'
 
-    monkeypatch.setattr(user_manager_module, 'get_auth_email_sender', lambda: DummySender())
+    monkeypatch.setattr(
+        user_manager_module,
+        'enqueue_reset_password_email',
+        _enqueue_reset_password_email,
+    )
 
 
 @pytest.mark.asyncio

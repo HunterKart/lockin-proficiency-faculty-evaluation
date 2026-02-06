@@ -30,18 +30,35 @@ TEST_VERIFICATION_TOKEN = 'token'
 
 @pytest.fixture(autouse=True)
 def _stub_manual_signup_email(monkeypatch: pytest.MonkeyPatch) -> None:
-    class DummySender:
-        async def send_manual_signup_otp(
-            self, *, recipient: str, code: str, expires_in_minutes: int
-        ) -> None:
-            return None
+    def _enqueue_manual_signup_otp_email(
+        *,
+        recipient: str,
+        code: str,
+        expires_in_minutes: int,
+        flow: str,
+        request_id: str | None = None,
+    ) -> str:
+        return f'job-otp-{recipient}-{code}'
 
-        async def send_reset_password_email(
-            self, *, recipient: str, token: str, flow: str | None = None, background_tasks=None
-        ) -> None:
-            return None
+    def _enqueue_reset_password_email(
+        *,
+        recipient: str,
+        token: str,
+        flow: str | None = None,
+        request_id: str | None = None,
+    ) -> str:
+        return f'job-reset-{token}'
 
-    monkeypatch.setattr(manual_signup_module, 'AuthEmailSender', lambda: DummySender())
+    monkeypatch.setattr(
+        manual_signup_module,
+        'enqueue_manual_signup_otp_email',
+        _enqueue_manual_signup_otp_email,
+    )
+    monkeypatch.setattr(
+        manual_signup_module,
+        'enqueue_reset_password_email',
+        _enqueue_reset_password_email,
+    )
 
 
 async def _create_pending_user(
@@ -343,6 +360,152 @@ async def test_access_code_consumption_concurrency(
 
     await db_session.refresh(code_record)
     assert code_record.current_uses == 1
+
+
+@pytest.mark.asyncio
+async def test_create_account_reuses_existing_pending_signup_without_double_consumption(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    codes = manual_signup_seed['codes']
+    department = manual_signup_seed['department']
+    program = manual_signup_seed['program']
+    code_record: RegistrationCode = codes[RoleName.STUDENT]
+
+    verify_response = await api_client.post(
+        '/api/v1/public/manual-signup/access-code/verify',
+        json={'accessCode': code_record.code_value},
+    )
+    assert verify_response.status_code == status.HTTP_200_OK
+    ticket = verify_response.json()['ticket']
+
+    payload = {
+        'ticket': ticket,
+        'details': {
+            'schoolId': '555001',
+            'username': 'pending.reuse',
+            'email': 'pending.reuse@example.edu',
+            'firstName': 'Pending',
+            'lastName': 'Reuse',
+            'departmentId': department.id,
+            'programId': program.id,
+        },
+        'password': 'Passw0rd!@',
+        'confirmPassword': 'Passw0rd!@',
+    }
+
+    first = await api_client.post('/api/v1/public/manual-signup/create-account', json=payload)
+    second = await api_client.post('/api/v1/public/manual-signup/create-account', json=payload)
+    assert first.status_code == status.HTTP_201_CREATED
+    assert second.status_code == status.HTTP_201_CREATED
+
+    await db_session.refresh(code_record)
+    assert code_record.current_uses == 1
+
+    users_result = await db_session.execute(
+        select(User).where(User.email == 'pending.reuse@example.edu')
+    )
+    users = users_result.scalars().all()
+    assert len(users) == 1
+
+
+@pytest.mark.asyncio
+async def test_stale_pending_signup_is_reclaimed_and_access_code_usage_restored(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    custom_settings = manual_signup_module.settings.model_copy(
+        update={'manual_signup_pending_reclaim_seconds': 1}
+    )
+    monkeypatch.setattr(manual_signup_module, 'settings', custom_settings)
+
+    codes = manual_signup_seed['codes']
+    department = manual_signup_seed['department']
+    program = manual_signup_seed['program']
+    code_record: RegistrationCode = codes[RoleName.STUDENT]
+
+    verify_response = await api_client.post(
+        '/api/v1/public/manual-signup/access-code/verify',
+        json={'accessCode': code_record.code_value},
+    )
+    assert verify_response.status_code == status.HTTP_200_OK
+    ticket = verify_response.json()['ticket']
+
+    first_create = await api_client.post(
+        '/api/v1/public/manual-signup/create-account',
+        json={
+            'ticket': ticket,
+            'details': {
+                'schoolId': '700001',
+                'username': 'stale.pending',
+                'email': 'stale.pending@example.edu',
+                'firstName': 'Stale',
+                'lastName': 'Pending',
+                'departmentId': department.id,
+                'programId': program.id,
+            },
+            'password': 'Passw0rd!@',
+            'confirmPassword': 'Passw0rd!@',
+        },
+    )
+    assert first_create.status_code == status.HTTP_201_CREATED
+
+    stale_user = (
+        await db_session.execute(select(User).where(User.email == 'stale.pending@example.edu'))
+    ).scalar_one()
+    stale_otp = (
+        await db_session.execute(
+            select(SignupEmailOtp).where(SignupEmailOtp.user_id == stale_user.id)
+        )
+    ).scalar_one()
+    stale_otp.last_sent_at = now() - timedelta(days=2)
+    refreshed_code = await db_session.get(RegistrationCode, code_record.id)
+    assert refreshed_code is not None
+    refreshed_code.max_uses = 1
+    refreshed_code.current_uses = 1
+    db_session.add_all([stale_otp, refreshed_code])
+    await db_session.commit()
+
+    verify_again = await api_client.post(
+        '/api/v1/public/manual-signup/access-code/verify',
+        json={'accessCode': code_record.code_value},
+    )
+    assert verify_again.status_code == status.HTTP_200_OK
+    second_ticket = verify_again.json()['ticket']
+
+    second_create = await api_client.post(
+        '/api/v1/public/manual-signup/create-account',
+        json={
+            'ticket': second_ticket,
+            'details': {
+                'schoolId': '700002',
+                'username': 'fresh.pending',
+                'email': 'fresh.pending@example.edu',
+                'firstName': 'Fresh',
+                'lastName': 'Pending',
+                'departmentId': department.id,
+                'programId': program.id,
+            },
+            'password': 'Passw0rd!@',
+            'confirmPassword': 'Passw0rd!@',
+        },
+    )
+    assert second_create.status_code == status.HTTP_201_CREATED
+
+    db_session.expire_all()
+    removed = (
+        await db_session.execute(select(User).where(User.email == 'stale.pending@example.edu'))
+    ).scalar_one_or_none()
+    assert removed is None
+    fresh = (
+        await db_session.execute(select(User).where(User.email == 'fresh.pending@example.edu'))
+    ).scalar_one_or_none()
+    assert fresh is not None
+    await db_session.refresh(refreshed_code)
+    assert refreshed_code.current_uses == 1
 
 
 @pytest.mark.asyncio

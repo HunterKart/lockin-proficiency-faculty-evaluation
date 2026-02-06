@@ -76,7 +76,7 @@ services:
       TZ: Asia/Manila
     restart: unless-stopped
     stop_grace_period: 1m
-    command: rq worker default
+    command: rq worker email default
     depends_on:
       redis:
         condition: service_healthy

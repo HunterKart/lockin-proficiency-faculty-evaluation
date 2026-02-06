@@ -12,7 +12,7 @@ from fastapi_users.jwt import generate_jwt
 from fastapi_users.password import PasswordHelper
 from jwt import PyJWTError
 from sniffio import current_async_library
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,7 +28,6 @@ from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.models.verification_token import VerificationIntent, VerificationToken
 from app.schemas import manual_signup as signup_schemas
-from app.services.auth.email import AuthEmailSender, MailSenderUnavailableError
 from app.services.auth.manual_signup_tokens import (
     InvalidAccessTicket,
     create_access_ticket,
@@ -44,6 +43,11 @@ from app.services.auth.otp import (
     verify_otp_code,
 )
 from app.services.auth.user_manager import UserManager
+from app.services.queue import (
+    EmailEnqueueError,
+    enqueue_manual_signup_otp_email,
+    enqueue_reset_password_email,
+)
 
 USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{1,48})[a-z0-9]$')
 ELIGIBLE_ROLE_NAMES = {
@@ -140,13 +144,6 @@ class ResumePendingOutcome:
     response: signup_schemas.PendingSignupStatusResponse
     pending_token: str
     pending_expires_at: datetime
-
-
-@dataclass(slots=True)
-class ResendOtpOutcome:
-    response: signup_schemas.OtpResendResponse
-    email: str
-    code: str
 
 
 def _access_code_error() -> ManualSignupError:
@@ -399,6 +396,106 @@ class ManualSignupService:
             self._log_conflict('username', context='pending_details_update')
             raise _details_conflict_error()
 
+    async def _reclaim_stale_pending_signups_for_code(
+        self, *, code_record: RegistrationCode
+    ) -> int:
+        """Delete stale pending signups and reclaim access-code usage counters."""
+
+        reclaim_after_seconds = max(0, settings.manual_signup_pending_reclaim_seconds)
+        if reclaim_after_seconds == 0:
+            return 0
+
+        cutoff = now() - timedelta(seconds=reclaim_after_seconds)
+        result = await self._session.execute(
+            select(User, SignupEmailOtp)
+            .join(SignupEmailOtp, SignupEmailOtp.user_id == User.id)
+            .where(
+                User.registration_code_id == code_record.id,
+                User.status == UserStatus.UNVERIFIED,
+                User.is_active.is_(False),
+                User.is_verified.is_(False),
+            )
+        )
+        stale_user_ids: list[int] = []
+        for candidate_user, candidate_otp in result.all():
+            last_activity = candidate_otp.last_sent_at or candidate_otp.created_at
+            if ensure_timezone(last_activity) < cutoff:
+                stale_user_ids.append(int(candidate_user.id))
+        if not stale_user_ids:
+            return 0
+
+        users_result = await self._session.execute(select(User).where(User.id.in_(stale_user_ids)))
+        for stale_user in users_result.scalars().all():
+            await self._session.delete(stale_user)
+        reclaimed = len(stale_user_ids)
+        code_record.current_uses = max(int(code_record.current_uses) - reclaimed, 0)
+        logger.info(
+            'manual_signup.stale_pending_reclaimed',
+            extra={
+                'registration_code_id': code_record.id,
+                'reclaimed_users': reclaimed,
+            },
+        )
+        return reclaimed
+
+    async def _find_reusable_pending_signup(
+        self,
+        *,
+        details: ValidatedDetails,
+    ) -> tuple[User, SignupEmailOtp] | None:
+        """Resolve a recoverable pending signup to avoid duplicate rows and code usage."""
+
+        result = await self._session.execute(
+            select(User, SignupEmailOtp)
+            .join(SignupEmailOtp, SignupEmailOtp.user_id == User.id)
+            .where(
+                User.university_id == details.university_id,
+                User.registration_code_id == details.registration_code_id,
+                User.status == UserStatus.UNVERIFIED,
+                User.is_active.is_(False),
+                User.is_verified.is_(False),
+                or_(
+                    and_(User.email.is_not(None), func.lower(User.email) == details.email),
+                    User.school_id == details.school_id,
+                    User.username == details.username,
+                ),
+            )
+            .order_by(User.id.asc())
+            .limit(2)
+        )
+        rows = result.all()
+        if len(rows) != 1:
+            return None
+        user, otp = rows[0]
+        return user, otp
+
+    async def _enqueue_manual_signup_otp(
+        self,
+        *,
+        recipient: str,
+        code: str,
+        flow: str,
+        request_id: str | None = None,
+    ) -> None:
+        try:
+            enqueue_manual_signup_otp_email(
+                recipient=recipient,
+                code=code,
+                expires_in_minutes=max(1, settings.manual_signup_otp_ttl_seconds // 60),
+                flow=flow,
+                request_id=request_id,
+            )
+        except EmailEnqueueError as exc:
+            logger.warning(
+                'manual_signup.otp_email_enqueue_failed',
+                extra={
+                    'recipient': recipient,
+                    'reason': str(exc),
+                    'flow': flow,
+                    'request_id': request_id,
+                },
+            )
+
     async def _maybe_issue_otp(
         self,
         *,
@@ -406,6 +503,7 @@ class ManualSignupService:
         otp_record: SignupEmailOtp | None,
         email: str,
         send_email: bool = True,
+        request_id: str | None = None,
     ) -> tuple[SignupEmailOtp, bool, str | None]:
         issued_at = now()
         resend_locked = otp_record and self._is_future(otp_record.resend_locked_until)
@@ -457,15 +555,12 @@ class ManualSignupService:
                 )
 
         if send_email:
-            sender = AuthEmailSender()
-            try:
-                await sender.send_manual_signup_otp(
-                    recipient=email,
-                    code=otp_code,
-                    expires_in_minutes=max(1, settings.manual_signup_otp_ttl_seconds // 60),
-                )
-            except MailSenderUnavailableError:
-                pass
+            await self._enqueue_manual_signup_otp(
+                recipient=email,
+                code=otp_code,
+                flow='manual_signup.otp.issue',
+                request_id=request_id,
+            )
 
         return otp_record, True, otp_code
 
@@ -656,7 +751,12 @@ class ManualSignupService:
             elif ensure_timezone(expires_at) <= current:
                 raise _access_code_error()
         if code_record.current_uses >= code_record.max_uses:
-            raise _access_code_error()
+            reclaimed = await self._reclaim_stale_pending_signups_for_code(code_record=code_record)
+            if reclaimed > 0:
+                await self._session.commit()
+                await self._session.refresh(code_record)
+            if code_record.current_uses >= code_record.max_uses:
+                raise _access_code_error()
 
         departments_result = await self._session.execute(
             select(Department)
@@ -769,62 +869,90 @@ class ManualSignupService:
                         elif ensure_timezone(expires_at) <= current:
                             raise _access_code_error()
 
-                    update_stmt = (
-                        update(RegistrationCode)
-                        .where(
-                            RegistrationCode.id == details.registration_code_id,
-                            RegistrationCode.status == RegistrationCodeStatus.ACTIVE.value,
-                            RegistrationCode.current_uses < RegistrationCode.max_uses,
+                    await self._reclaim_stale_pending_signups_for_code(code_record=code_record)
+
+                    reusable = await self._find_reusable_pending_signup(details=details)
+                    if reusable is not None:
+                        user, otp_record = reusable
+                        user.department_id = details.department_id
+                        user.program_id = details.program_id
+                        user.school_id = details.school_id
+                        user.first_name = details.first_name
+                        user.last_name = details.last_name
+                        user.username = details.username
+                        user.email = details.email
+                        user.hashed_password = PASSWORD_HELPER.hash(payload.password)
+                        user.registration_code_id = details.registration_code_id
+                        user.status = UserStatus.UNVERIFIED
+                        user.is_active = False
+                        user.is_verified = False
+
+                        otp_record.email = details.email
+                        otp_record.code_hash = otp_hash
+                        otp_record.expires_at = issued_at + timedelta(
+                            seconds=settings.manual_signup_otp_ttl_seconds
                         )
-                        .values(current_uses=RegistrationCode.current_uses + 1)
-                    )
-                    result = await self._session.execute(update_stmt)
-                    if result.rowcount == 0:
-                        raise ManualSignupError(
-                            status_code=409,
-                            code='ACCESS_CODE_EXHAUSTED',
-                            message='Access code is no longer available.',
+                        otp_record.verification_attempts = 0
+                        otp_record.verify_locked_until = None
+                        otp_record.last_sent_at = issued_at
+                        otp_record.resend_count = 0
+                        otp_record.resend_available_at = issued_at + timedelta(
+                            seconds=first_cooldown
                         )
+                        otp_record.resend_locked_until = None
+                        otp_record.email_change_count = 0
+                        otp_record.email_change_locked_until = None
 
-                    user = User(
-                        university_id=details.university_id,
-                        department_id=details.department_id,
-                        program_id=details.program_id,
-                        registration_code_id=details.registration_code_id,
-                        school_id=details.school_id,
-                        first_name=details.first_name,
-                        last_name=details.last_name,
-                        username=details.username,
-                        email=details.email,
-                        hashed_password=PASSWORD_HELPER.hash(payload.password),
-                        status=UserStatus.UNVERIFIED,
-                        is_active=False,
-                        is_verified=False,
-                        token_version=1,
-                    )
-                    self._session.add(user)
-                    await self._session.flush()
+                        self._session.add_all([user, otp_record])
+                    else:
+                        if int(code_record.current_uses) >= int(code_record.max_uses):
+                            raise ManualSignupError(
+                                status_code=409,
+                                code='ACCESS_CODE_EXHAUSTED',
+                                message='Access code is no longer available.',
+                            )
+                        code_record.current_uses = int(code_record.current_uses) + 1
+                        self._session.add(code_record)
 
-                    role_id = await self._get_role_id(details.role_name)
-                    self._session.add(UserRole(user_id=user.id, role_id=role_id))
+                        user = User(
+                            university_id=details.university_id,
+                            department_id=details.department_id,
+                            program_id=details.program_id,
+                            registration_code_id=details.registration_code_id,
+                            school_id=details.school_id,
+                            first_name=details.first_name,
+                            last_name=details.last_name,
+                            username=details.username,
+                            email=details.email,
+                            hashed_password=PASSWORD_HELPER.hash(payload.password),
+                            status=UserStatus.UNVERIFIED,
+                            is_active=False,
+                            is_verified=False,
+                            token_version=1,
+                        )
+                        self._session.add(user)
+                        await self._session.flush()
 
-                    otp_record = SignupEmailOtp(
-                        user_id=user.id,
-                        university_id=details.university_id,
-                        email=details.email,
-                        code_hash=otp_hash,
-                        expires_at=issued_at
-                        + timedelta(seconds=settings.manual_signup_otp_ttl_seconds),
-                        verification_attempts=0,
-                        verify_locked_until=None,
-                        last_sent_at=issued_at,
-                        resend_count=0,
-                        resend_available_at=issued_at + timedelta(seconds=first_cooldown),
-                        resend_locked_until=None,
-                        email_change_count=0,
-                        email_change_locked_until=None,
-                    )
-                    self._session.add(otp_record)
+                        role_id = await self._get_role_id(details.role_name)
+                        self._session.add(UserRole(user_id=user.id, role_id=role_id))
+
+                        otp_record = SignupEmailOtp(
+                            user_id=user.id,
+                            university_id=details.university_id,
+                            email=details.email,
+                            code_hash=otp_hash,
+                            expires_at=issued_at
+                            + timedelta(seconds=settings.manual_signup_otp_ttl_seconds),
+                            verification_attempts=0,
+                            verify_locked_until=None,
+                            last_sent_at=issued_at,
+                            resend_count=0,
+                            resend_available_at=issued_at + timedelta(seconds=first_cooldown),
+                            resend_locked_until=None,
+                            email_change_count=0,
+                            email_change_locked_until=None,
+                        )
+                        self._session.add(otp_record)
 
             if lock_key is not None:
                 lock = _get_manual_signup_lock(lock_key)
@@ -854,16 +982,11 @@ class ManualSignupService:
                 message='Unable to complete manual signup creation.',
             )
 
-        sender = AuthEmailSender()
-        try:
-            await sender.send_manual_signup_otp(
-                recipient=details.email,
-                code=otp_code,
-                expires_in_minutes=max(1, settings.manual_signup_otp_ttl_seconds // 60),
-            )
-        except MailSenderUnavailableError:
-            # Email delivery is best-effort in local/dev/test environments.
-            pass
+        await self._enqueue_manual_signup_otp(
+            recipient=details.email,
+            code=otp_code,
+            flow='manual_signup.create_account',
+        )
 
         pending_token, pending_expires_at = create_pending_signup_token(
             user.id,
@@ -1207,15 +1330,17 @@ class ManualSignupService:
         self._session.add(record)
         await self._session.commit()
 
-        sender = AuthEmailSender()
         try:
-            await sender.send_reset_password_email(
+            enqueue_reset_password_email(
                 recipient=user.email,
                 token=token,
                 flow='manual-signup-pending',
             )
-        except MailSenderUnavailableError:
-            pass
+        except EmailEnqueueError as exc:
+            logger.warning(
+                'manual_signup.pending_reset_enqueue_failed',
+                extra={'user_id': user.id, 'reason': str(exc)},
+            )
 
         return signup_schemas.PendingPasswordResetRequestResponse(
             message='If the account exists, reset instructions will be sent shortly.'
@@ -1286,8 +1411,8 @@ class ManualSignupService:
         return signup_schemas.PendingPasswordResetConfirmResponse(ok=True)
 
     async def resend_otp(
-        self, token: str, payload: signup_schemas.OtpResendRequest | None
-    ) -> ResendOtpOutcome:
+        self, token: str, _payload: signup_schemas.OtpResendRequest | None
+    ) -> signup_schemas.OtpResendResponse:
         user, otp_record = await self._get_pending_user_and_otp(token)
 
         if is_locked(otp_record.resend_locked_until):
@@ -1329,14 +1454,16 @@ class ManualSignupService:
                 message='Unable to resend verification code.',
             )
 
-        return ResendOtpOutcome(
-            response=signup_schemas.OtpResendResponse(
-                otp_expires_at=otp_record.expires_at,
-                resend_available_at=otp_record.resend_available_at,
-                resend_locked_until=otp_record.resend_locked_until,
-            ),
-            email=otp_record.email,
+        await self._enqueue_manual_signup_otp(
+            recipient=otp_record.email,
             code=otp_code,
+            flow='manual_signup.otp.resend',
+        )
+
+        return signup_schemas.OtpResendResponse(
+            otp_expires_at=otp_record.expires_at,
+            resend_available_at=otp_record.resend_available_at,
+            resend_locked_until=otp_record.resend_locked_until,
         )
 
     async def change_email(
@@ -1417,15 +1544,11 @@ class ManualSignupService:
         self._session.add_all([user, otp_record])
         await self._session.commit()
 
-        sender = AuthEmailSender()
-        try:
-            await sender.send_manual_signup_otp(
-                recipient=new_email,
-                code=otp_code,
-                expires_in_minutes=max(1, settings.manual_signup_otp_ttl_seconds // 60),
-            )
-        except MailSenderUnavailableError:
-            pass
+        await self._enqueue_manual_signup_otp(
+            recipient=new_email,
+            code=otp_code,
+            flow='manual_signup.email_change',
+        )
 
         return signup_schemas.SignupEmailChangeResponse(
             email=new_email,

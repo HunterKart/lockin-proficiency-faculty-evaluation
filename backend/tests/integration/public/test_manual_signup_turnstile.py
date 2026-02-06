@@ -20,18 +20,35 @@ pytestmark = pytest.mark.anyio('asyncio')
 
 @pytest.fixture(autouse=True)
 def _stub_manual_signup_email(monkeypatch: pytest.MonkeyPatch) -> None:
-    class DummySender:
-        async def send_manual_signup_otp(
-            self, *, recipient: str, code: str, expires_in_minutes: int
-        ) -> None:
-            return None
+    def _enqueue_manual_signup_otp_email(
+        *,
+        recipient: str,
+        code: str,
+        expires_in_minutes: int,
+        flow: str,
+        request_id: str | None = None,
+    ) -> str:
+        return f'job-otp-{recipient}-{code}'
 
-        async def send_reset_password_email(
-            self, *, recipient: str, token: str, flow: str | None = None, background_tasks=None
-        ) -> None:
-            return None
+    def _enqueue_reset_password_email(
+        *,
+        recipient: str,
+        token: str,
+        flow: str | None = None,
+        request_id: str | None = None,
+    ) -> str:
+        return f'job-reset-{token}'
 
-    monkeypatch.setattr(manual_signup_module, 'AuthEmailSender', lambda: DummySender())
+    monkeypatch.setattr(
+        manual_signup_module,
+        'enqueue_manual_signup_otp_email',
+        _enqueue_manual_signup_otp_email,
+    )
+    monkeypatch.setattr(
+        manual_signup_module,
+        'enqueue_reset_password_email',
+        _enqueue_reset_password_email,
+    )
 
 
 @pytest.fixture

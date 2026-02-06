@@ -1,7 +1,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, Query, Request, status
+from fastapi import APIRouter, Body, Depends, Query, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,7 +27,6 @@ from app.services.auth.cookie import (
     expire_manual_signup_cookie,
     set_manual_signup_cookie,
 )
-from app.services.auth.email import AuthEmailSender, MailSenderUnavailableError
 from app.services.auth.manual_signup import (
     CreateAccountOutcome,
     ManualSignupError,
@@ -80,20 +79,6 @@ def _handle_error(request: Request, exc: ManualSignupError) -> JSONResponse:
         request_id=request_id,
         meta=exc.meta,
     )
-
-
-async def _send_manual_signup_otp_email(*, recipient: str, code: str) -> None:
-    sender = AuthEmailSender()
-    try:
-        await sender.send_manual_signup_otp(
-            recipient=recipient,
-            code=code,
-            expires_in_minutes=max(1, settings.manual_signup_otp_ttl_seconds // 60),
-        )
-    except MailSenderUnavailableError:
-        logger.info('manual_signup.otp_email_sender_unavailable', extra={'recipient': recipient})
-    except Exception:
-        logger.exception('manual_signup.otp_email_send_failed', extra={'recipient': recipient})
 
 
 @router.post('/access-code/verify', summary='Verify a university Access Code (Step 1)')
@@ -410,7 +395,6 @@ async def confirm_pending_password_reset(
 @limiter.limit(settings.manual_signup_otp_resend_rate_limit)
 async def resend_otp(
     request: Request,
-    background_tasks: BackgroundTasks,
     payload: Annotated[OtpResendRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
@@ -424,17 +408,12 @@ async def resend_otp(
         )
     service = ManualSignupService(session)
     try:
-        outcome = await service.resend_otp(token, payload)
+        response = await service.resend_otp(token, payload)
     except ManualSignupError as exc:
         return _handle_error(request, exc)
-    background_tasks.add_task(
-        _send_manual_signup_otp_email,
-        recipient=outcome.email,
-        code=outcome.code,
-    )
     return JSONResponse(
         status_code=status.HTTP_200_OK,
-        content=jsonable_encoder(outcome.response.model_dump(by_alias=True)),
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
     )
 
 

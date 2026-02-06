@@ -307,13 +307,20 @@ async def test_email_change_flow_initiate_status_confirm(
         password='ValidPass!1',
     )
 
-    class DummySender:
-        async def send_email_change_verification(
-            self, **_: object
-        ) -> None:  # pragma: no cover - stub
-            return None
+    def _enqueue_email_change(
+        *,
+        recipient: str,
+        token: str,
+        new_email: str,
+        request_id: str | None = None,
+    ) -> str:
+        return f'job-{token}'
 
-    monkeypatch.setattr(users_endpoints, 'get_auth_email_sender', lambda: DummySender())
+    monkeypatch.setattr(
+        users_endpoints,
+        'enqueue_email_change_verification_email',
+        _enqueue_email_change,
+    )
 
     # login
     login = await api_client.post(

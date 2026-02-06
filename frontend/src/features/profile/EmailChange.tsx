@@ -416,9 +416,12 @@ export default function EmailChange(): JSX.Element {
       </div>
 
       {notice ? (
-        <p className="text-sm text-foreground" role="status">
-          {notice}
-        </p>
+        <div className="space-y-1" role="status">
+          <p className="text-sm text-foreground">{notice}</p>
+          <p className="text-xs text-muted-foreground">
+            Delivery can take a short while. Check spam if it does not arrive promptly.
+          </p>
+        </div>
       ) : null}
       {error ? (
         <p className="text-sm text-destructive" role="alert">

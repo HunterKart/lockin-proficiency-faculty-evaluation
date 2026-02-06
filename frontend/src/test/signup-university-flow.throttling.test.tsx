@@ -116,7 +116,7 @@ describe('Manual signup throttling UI', () => {
 
     expect(
       await screen.findByText(
-        /We sent a new verification code. The previous code is now invalid./i,
+        /We queued a new verification code. The previous code is now invalid. Please allow a short delay for delivery./i,
       ),
     ).toBeTruthy()
     await waitFor(() => expect(screen.getByLabelText(/Digit 1 of 6/i)).toHaveValue('1'))

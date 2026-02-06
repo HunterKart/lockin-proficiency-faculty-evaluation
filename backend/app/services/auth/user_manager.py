@@ -27,10 +27,10 @@ from app.models.user import User, UserStatus
 from app.models.verification_token import VerificationIntent, VerificationToken
 from app.services.auth import session_store as session_store_module
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
-from app.services.auth.email import get_auth_email_sender
 from app.services.auth.forgot_policy import ForgotPasswordPolicyService
 from app.services.auth.session_store import AuthSessionStore
 from app.services.auth.strategy import AuthSessionStrategy
+from app.services.queue import EmailEnqueueError, enqueue_reset_password_email
 
 DEFAULT_SESSION_TTL_SECONDS = settings.auth_access_session_ttl_seconds
 AUTH_COOKIE_NAME = 'proficiency-auth'
@@ -190,16 +190,19 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
     ) -> None:  # pragma: no cover
         """Send reset email and record audit trail."""
 
-        sender = get_auth_email_sender()
+        request_id = getattr(request.state, 'request_id', None) if request else None
         try:
-            await sender.send_reset_password_email(recipient=user.email, token=token)
-        except Exception as exc:  # pragma: no cover - defensive: never block flow
+            enqueue_reset_password_email(
+                recipient=user.email,
+                token=token,
+                request_id=request_id,
+            )
+        except EmailEnqueueError as exc:  # pragma: no cover - defensive: never block flow
             logger.warning(
-                'forgot_password.email_send_failed',
-                extra={'user_id': user.id, 'reason': str(exc)},
+                'forgot_password.email_enqueue_failed',
+                extra={'user_id': user.id, 'reason': str(exc), 'request_id': request_id},
             )
 
-        request_id = getattr(request.state, 'request_id', None) if request else None
         ip_address = ''
         if request and request.client:
             ip_address = request.client.host or ''

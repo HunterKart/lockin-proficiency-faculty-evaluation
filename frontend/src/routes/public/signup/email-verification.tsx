@@ -212,7 +212,9 @@ export default function EmailVerificationRoute(): JSX.Element {
         }
       })
       setResendError(null)
-      setResendSuccess('We sent a new verification code. The previous code is now invalid.')
+      setResendSuccess(
+        'We queued a new verification code. The previous code is now invalid. Please allow a short delay for delivery.',
+      )
       setFormError(null)
     },
     onError: (error) => {
@@ -272,7 +274,9 @@ export default function EmailVerificationRoute(): JSX.Element {
         }
       })
       setChangeError(null)
-      setChangeSuccess('We sent a new verification code to your updated email.')
+      setChangeSuccess(
+        'We queued a new verification code to your updated email. Please allow a short delay for delivery.',
+      )
       setChangeEmail('')
       setFormError(null)
       setChangeEmailTurnstileToken(null)

@@ -32,9 +32,9 @@ from app.schemas.university_registration import (
     MAX_ATTACHMENTS,
     MAX_TOTAL_ATTACHMENT_SIZE_BYTES,
 )
-from app.services.registration.email import (
-    MailSenderUnavailableError,
-    get_registration_email_sender,
+from app.services.queue import (
+    EmailEnqueueError,
+    enqueue_registration_confirmation_email,
 )
 from app.services.registration.notifications import create_notifications_for_super_admins
 
@@ -693,31 +693,23 @@ async def submit_registration(
         action='UNIVERSITY_REQUEST_SUBMITTED',
     )
 
-    email_sender = get_registration_email_sender()
     confirmation_audit_action = 'REGISTRATION_CONFIRMATION_EMAIL_SENT'
     confirmation_audit_details: dict[str, str] | None = None
 
     try:
-        await email_sender.send_confirmation_email(
+        enqueue_registration_confirmation_email(
             recipient_email=payload.registrant_email,
             registrant_name=f'{payload.registrant_first_name} {payload.registrant_last_name}',
             university_name=payload.university_name,
-            request_id=request_record.id,
+            request_id_value=request_record.id,
             review_eta='within two to three business days',
         )
-    except MailSenderUnavailableError as exc:
+    except EmailEnqueueError as exc:
         confirmation_audit_action = 'REGISTRATION_CONFIRMATION_EMAIL_FAILED'
         confirmation_audit_details = {'reason': str(exc)}
         logger.warning(
-            'registration_email.confirmation_unavailable',
+            'registration_email.confirmation_enqueue_failed',
             extra={'request_id': request_record.id, 'reason': str(exc)},
-        )
-    except Exception as exc:  # pragma: no cover - unexpected mail failure
-        confirmation_audit_action = 'REGISTRATION_CONFIRMATION_EMAIL_FAILED'
-        confirmation_audit_details = {'reason': str(exc)}
-        logger.exception(
-            'registration_email.confirmation_error',
-            extra={'request_id': request_record.id},
         )
 
     session.add(

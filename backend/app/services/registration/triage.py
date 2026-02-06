@@ -25,8 +25,11 @@ from app.models.university import (
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.models.verification_token import VerificationIntent, VerificationToken
-from app.services.auth.email import MailSenderUnavailableError  # type: ignore[attr-defined]
-from app.services.registration.email import get_registration_email_sender
+from app.services.queue import (
+    EmailEnqueueError,
+    enqueue_registration_approval_email,
+    enqueue_registration_rejection_email,
+)
 from app.services.registration.notifications import create_notifications_for_super_admins
 from app.services.registration.reasons import DecisionReason, reasons_for
 
@@ -379,34 +382,26 @@ async def approve_request(
     )
 
     activation_link = _build_activation_link(verification_token)
-    email_sender = get_registration_email_sender()
     audit_action = 'REGISTRATION_APPROVAL_EMAIL_SENT'
     audit_details: dict[str, str] | None = None
 
     try:
-        await email_sender.send_approval_email(
+        enqueue_registration_approval_email(
             recipient_email=request.registrant_email,
             registrant_name=f'{request.registrant_first_name} {request.registrant_last_name}',
             university_name=request.university_name,
-            request_id=request.id,
+            request_id_value=request.id,
             activation_link=activation_link,
             reason_code=reason.code,
             reason_label=reason.label,
         )
         request.approval_email_sent_at = timestamp
-    except MailSenderUnavailableError as exc:
+    except EmailEnqueueError as exc:
         audit_action = 'REGISTRATION_APPROVAL_EMAIL_FAILED'
         audit_details = {'reason': str(exc)}
         logger.warning(
-            'registration_email.approval_unavailable',
+            'registration_email.approval_enqueue_failed',
             extra={'request_id': request.id, 'reason': str(exc)},
-        )
-    except Exception as exc:  # pragma: no cover - unexpected failure
-        audit_action = 'REGISTRATION_APPROVAL_EMAIL_FAILED'
-        audit_details = {'reason': str(exc)}
-        logger.exception(
-            'registration_email.approval_error',
-            extra={'request_id': request.id},
         )
 
     session.add(
@@ -494,33 +489,25 @@ async def reject_request(
         actor_user_id=actor_user_id,
     )
 
-    email_sender = get_registration_email_sender()
     audit_action = 'REGISTRATION_REJECTION_EMAIL_SENT'
     audit_details: dict[str, str] | None = None
 
     try:
-        await email_sender.send_rejection_email(
+        enqueue_registration_rejection_email(
             recipient_email=request.registrant_email,
             registrant_name=f'{request.registrant_first_name} {request.registrant_last_name}',
             university_name=request.university_name,
-            request_id=request.id,
+            request_id_value=request.id,
             reason_code=reason.code,
             reason_label=reason.label,
             reason_note=note_value,
         )
-    except MailSenderUnavailableError as exc:
+    except EmailEnqueueError as exc:
         audit_action = 'REGISTRATION_REJECTION_EMAIL_FAILED'
         audit_details = {'reason': str(exc)}
         logger.warning(
-            'registration_email.rejection_unavailable',
+            'registration_email.rejection_enqueue_failed',
             extra={'request_id': request.id, 'reason': str(exc)},
-        )
-    except Exception as exc:  # pragma: no cover - unexpected failure
-        audit_action = 'REGISTRATION_REJECTION_EMAIL_FAILED'
-        audit_details = {'reason': str(exc)}
-        logger.exception(
-            'registration_email.rejection_error',
-            extra={'request_id': request.id},
         )
 
     session.add(
