@@ -82,16 +82,13 @@ const fillStepOne = async (
 }
 
 const fillStepTwo = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.type(screen.getByLabelText(/School ID/i), '2025-ADM-001')
+  await user.type(screen.getByLabelText(/University\/School ID/i), '2025ADM001')
   await user.type(screen.getByLabelText(/^First name/i), 'Alex')
   await user.type(screen.getByLabelText(/Middle name/i), 'Reyes')
   await user.type(screen.getByLabelText(/^Last name/i), 'Rivera')
   await user.type(screen.getByLabelText(/Job title/i), 'Director of Admissions')
   await user.type(screen.getByLabelText(/Work email/i), 'alex.rivera@example.edu')
   await user.type(screen.getByLabelText(/Contact phone/i), '9171234567')
-  const usernameField = screen.getByLabelText(/^Username/i)
-  await user.clear(usernameField)
-  await user.type(usernameField, 'example-2025-adm001')
 }
 
 const waitForWizardReady = () => screen.findByText(/Your entries are not saved/i)
@@ -282,8 +279,8 @@ describe('Public university registration wizard', () => {
     expect(payload.stateId).toBe('1')
     expect(payload.cityId).toBe('102')
     expect(payload.registrantPhone).toBe('+639171234567')
-    expect(payload.registrantSchoolId).toBe('2025-ADM-001')
-    expect(payload.registrantUsername).toBe('example-2025-adm001')
+    expect(payload.registrantSchoolId).toBe('2025ADM001')
+    expect(payload.registrantUsername).toBeUndefined()
     if (payload.verificationToken) {
       expect(payload.verificationToken).toBe('test-token')
     }
@@ -667,10 +664,11 @@ describe('Public university registration wizard', () => {
       screen.getByRole('heading', { level: 2, name: /Role and contact information/i }),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 2, name: /Account setup/i })).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Username/i)).toHaveAttribute('readonly')
     expect(screen.getByRole('button', { name: /Review details/i })).toBeInTheDocument()
   })
 
-  it('shows friendly validation messages for email and username', async () => {
+  it('shows friendly validation messages for email and University/School ID', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
@@ -684,15 +682,15 @@ describe('Public university registration wizard', () => {
     await user.clear(emailField)
     await user.type(emailField, 'alex.rivera@')
 
-    const usernameField = screen.getByLabelText(/^Username/i)
-    await user.clear(usernameField)
-    await user.type(usernameField, '.invalid-user')
+    const schoolIdField = screen.getByLabelText(/University\/School ID/i)
+    await user.clear(schoolIdField)
+    await user.type(schoolIdField, 'invalid-001')
 
     await user.click(screen.getByRole('button', { name: /Review details/i }))
 
     expect(await screen.findByText(/Enter a valid email address/i)).toBeInTheDocument()
     expect(
-      screen.getByText(/Use lowercase letters, numbers, dots, and hyphens only/i),
+      screen.getByText(/University\/School ID must contain letters and numbers only/i),
     ).toBeInTheDocument()
   })
 

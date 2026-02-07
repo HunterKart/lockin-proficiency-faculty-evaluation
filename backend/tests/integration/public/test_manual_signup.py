@@ -84,7 +84,6 @@ async def _create_pending_user(
 
     details = {
         'schoolId': school_id,
-        'username': username,
         'email': email,
         'firstName': 'John',
         'lastName': 'Doe',
@@ -280,7 +279,6 @@ async def test_create_account_and_verify_otp_happy_path(
 
     details = {
         'schoolId': '23210792',
-        'username': 'tu-23210792',
         'email': 'account@gmail.com',
         'firstName': 'John',
         'lastName': 'Doe',
@@ -365,7 +363,6 @@ async def test_access_code_consumption_concurrency(
                 'ticket': ticket,
                 'details': {
                     'schoolId': f'23210{details_suffix}',
-                    'username': f'tu-23210{details_suffix}',
                     'email': f'account{details_suffix}@gmail.com',
                     'firstName': 'John',
                     'lastName': 'Doe',
@@ -386,7 +383,7 @@ async def test_access_code_consumption_concurrency(
 
 
 @pytest.mark.asyncio
-async def test_create_account_rejects_short_username(
+async def test_create_account_rejects_non_alphanumeric_school_id(
     api_client: AsyncClient,
     manual_signup_seed: dict[str, object],
 ) -> None:
@@ -407,8 +404,7 @@ async def test_create_account_rejects_short_username(
         json={
             'ticket': ticket,
             'details': {
-                'schoolId': '23210792',
-                'username': 'short-1',
+                'schoolId': '23210-792',
                 'email': 'account.short@example.edu',
                 'firstName': 'John',
                 'lastName': 'Doe',
@@ -424,12 +420,11 @@ async def test_create_account_rejects_short_username(
     payload = response.json()
     assert payload['error']['code'] == 'REQUEST_VALIDATION_ERROR'
     errors = payload['error'].get('meta', {}).get('errors', [])
-    username_error = next(
-        (entry for entry in errors if entry.get('loc', [None])[-1] == 'username'),
+    school_id_error = next(
+        (entry for entry in errors if entry.get('loc', [None])[-1] == 'schoolId'),
         None,
     )
-    assert username_error is not None
-    assert username_error.get('ctx', {}).get('min_length') == 8
+    assert school_id_error is not None
 
 
 @pytest.mark.asyncio
@@ -454,7 +449,6 @@ async def test_create_account_reuses_existing_pending_signup_without_double_cons
         'ticket': ticket,
         'details': {
             'schoolId': '555001',
-            'username': 'pending.reuse',
             'email': 'pending.reuse@example.edu',
             'firstName': 'Pending',
             'lastName': 'Reuse',
@@ -510,7 +504,6 @@ async def test_stale_pending_signup_is_reclaimed_and_access_code_usage_restored(
             'ticket': ticket,
             'details': {
                 'schoolId': '700001',
-                'username': 'stale.pending',
                 'email': 'stale.pending@example.edu',
                 'firstName': 'Stale',
                 'lastName': 'Pending',
@@ -552,7 +545,6 @@ async def test_stale_pending_signup_is_reclaimed_and_access_code_usage_restored(
             'ticket': second_ticket,
             'details': {
                 'schoolId': '700002',
-                'username': 'fresh.pending',
                 'email': 'fresh.pending@example.edu',
                 'firstName': 'Fresh',
                 'lastName': 'Pending',
@@ -825,7 +817,6 @@ async def test_pending_details_roundtrip(
             'schoolId': '99283741',
             'firstName': 'Alex',
             'lastName': 'Morgan',
-            'username': 'alex.morgan',
             'departmentId': department.id,
             'programId': program.id,
         },
@@ -835,11 +826,11 @@ async def test_pending_details_roundtrip(
     assert updated['schoolId'] == '99283741'
     assert updated['firstName'] == 'Alex'
     assert updated['lastName'] == 'Morgan'
-    assert updated['username'] == 'alex.morgan'
+    assert updated['username'] == 'tu-99283741'
     assert updated['departmentId'] == department.id
     assert updated['programId'] == program.id
 
-    user_result = await db_session.execute(select(User).where(User.username == 'alex.morgan'))
+    user_result = await db_session.execute(select(User).where(User.username == 'tu-99283741'))
     user = user_result.scalar_one()
     assert user.school_id == '99283741'
     assert user.first_name == 'Alex'
@@ -849,7 +840,7 @@ async def test_pending_details_roundtrip(
 
 
 @pytest.mark.asyncio
-async def test_pending_details_update_rejects_long_username(
+async def test_pending_details_update_rejects_invalid_school_id(
     api_client: AsyncClient,
     manual_signup_seed: dict[str, object],
 ) -> None:
@@ -860,10 +851,9 @@ async def test_pending_details_update_rejects_long_username(
     response = await api_client.post(
         '/api/v1/public/manual-signup/pending/details',
         json={
-            'schoolId': '99283741',
+            'schoolId': '9928-3741',
             'firstName': 'Alex',
             'lastName': 'Morgan',
-            'username': 'a' * 26,
             'departmentId': department.id,
             'programId': program.id,
         },
@@ -873,12 +863,11 @@ async def test_pending_details_update_rejects_long_username(
     payload = response.json()
     assert payload['error']['code'] == 'REQUEST_VALIDATION_ERROR'
     errors = payload['error'].get('meta', {}).get('errors', [])
-    username_error = next(
-        (entry for entry in errors if entry.get('loc', [None])[-1] == 'username'),
+    school_id_error = next(
+        (entry for entry in errors if entry.get('loc', [None])[-1] == 'schoolId'),
         None,
     )
-    assert username_error is not None
-    assert username_error.get('ctx', {}).get('max_length') == 25
+    assert school_id_error is not None
 
 
 @pytest.mark.asyncio

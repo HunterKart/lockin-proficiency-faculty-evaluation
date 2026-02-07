@@ -33,13 +33,14 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
+import { findIssueMessageForField, parseApiError } from '@/lib/api-error'
 import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
 import {
   CHANGE_EMAIL_PASSWORD_MIN_LENGTH,
   isSameChangeEmail,
   shouldShowChangeEmailTurnstile,
 } from '@/lib/manual-signup/captcha-rules'
-import { sanitizeUsernameInput } from '@/lib/strings/acronym'
+import { generateUsernameSuggestion } from '@/lib/strings/acronym'
 import { publicPaths } from '@/routes/paths'
 
 const rawSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
@@ -57,7 +58,8 @@ const IS_TEST_ENV =
   import.meta.env.MODE === 'test' ||
   import.meta.env?.VITEST === 'true'
 
-const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{8,25}(?<![.-])$/
+const SCHOOL_ID_PATTERN = /^[A-Za-z0-9]+$/
+const NAME_PATTERN = /^\p{L}+$/u
 
 export default function EmailVerificationRoute(): JSX.Element {
   const navigate = useNavigate()
@@ -79,10 +81,12 @@ export default function EmailVerificationRoute(): JSX.Element {
   const [editSchoolId, setEditSchoolId] = useState('')
   const [editFirstName, setEditFirstName] = useState('')
   const [editLastName, setEditLastName] = useState('')
-  const [editUsername, setEditUsername] = useState('')
   const [editDepartmentId, setEditDepartmentId] = useState<number | ''>('')
   const [editProgramId, setEditProgramId] = useState<number | ''>('')
   const [editDetailsError, setEditDetailsError] = useState<string | null>(null)
+  const [editFieldErrors, setEditFieldErrors] = useState<
+    Partial<Record<'schoolId' | 'firstName' | 'lastName' | 'username', string>>
+  >({})
   const [editDetailsSuccess, setEditDetailsSuccess] = useState<string | null>(null)
   const [verifyTurnstileToken, setVerifyTurnstileToken] = useState<string | null>(null)
   const [verifyTurnstileReset, setVerifyTurnstileReset] = useState(0)
@@ -116,6 +120,12 @@ export default function EmailVerificationRoute(): JSX.Element {
     enabled: editDetailsDialogOpen && editIsStudent && typeof editDepartmentId === 'number',
     staleTime: 60_000,
   })
+
+  const editUsername = useMemo(
+    () =>
+      generateUsernameSuggestion(pendingDetailsQuery.data?.universityAcronym ?? '', editSchoolId),
+    [editSchoolId, pendingDetailsQuery.data?.universityAcronym],
+  )
 
   const shouldShowTurnstile = Boolean(SITE_KEY) && !IS_TEST_ENV
 
@@ -252,18 +262,42 @@ export default function EmailVerificationRoute(): JSX.Element {
       queryClient.setQueryData(['manual-signup-pending-details'], data)
       setEditDetailsSuccess('Account details updated successfully.')
       setEditDetailsError(null)
+      setEditFieldErrors({})
       setEditDetailsDialogOpen(false)
       toast.success('Account details updated successfully.')
     },
     onError: (error) => {
-      let errorMessage = 'Unable to update these details.'
-      if (axios.isAxiosError(error)) {
-        const response = error.response?.data as { error?: { message?: string } } | undefined
-        errorMessage = response?.error?.message ?? errorMessage
+      const parsed = parseApiError(error)
+      const nextFieldErrors: Partial<
+        Record<'schoolId' | 'firstName' | 'lastName' | 'username', string>
+      > = {}
+      const fieldMeta = typeof parsed.meta?.field === 'string' ? parsed.meta.field : null
+      if (fieldMeta === 'schoolId') {
+        nextFieldErrors.schoolId = parsed.message ?? 'This University/School ID is already in use.'
+      } else if (fieldMeta === 'username') {
+        nextFieldErrors.username =
+          parsed.message ?? 'We could not generate a unique username for this University/School ID.'
       }
+      if (parsed.code === 'REQUEST_VALIDATION_ERROR') {
+        const schoolIdIssue = findIssueMessageForField(parsed.issues, ['schoolId', 'school_id'])
+        const firstNameIssue = findIssueMessageForField(parsed.issues, ['firstName', 'first_name'])
+        const lastNameIssue = findIssueMessageForField(parsed.issues, ['lastName', 'last_name'])
+        if (schoolIdIssue) nextFieldErrors.schoolId = schoolIdIssue
+        if (firstNameIssue) nextFieldErrors.firstName = firstNameIssue
+        if (lastNameIssue) nextFieldErrors.lastName = lastNameIssue
+      }
+      setEditFieldErrors(nextFieldErrors)
+      const hasFieldErrors = Object.values(nextFieldErrors).some((value) => Boolean(value))
+      const errorMessage = hasFieldErrors
+        ? null
+        : (parsed.message ?? 'Unable to update these details.')
       setEditDetailsSuccess(null)
       setEditDetailsError(errorMessage)
-      toast.error(errorMessage)
+      if (errorMessage) {
+        toast.error(errorMessage)
+      } else {
+        toast.error('Please review the highlighted account details and try again.')
+      }
     },
   })
 
@@ -429,10 +463,24 @@ export default function EmailVerificationRoute(): JSX.Element {
 
   const canSaveEditedDetails = useMemo(() => {
     if (!pendingDetailsQuery.data) return false
-    if (editSchoolId.trim().length === 0) return false
-    if (editFirstName.trim().length === 0) return false
-    if (editLastName.trim().length === 0) return false
-    if (!USERNAME_PATTERN.test(editUsername)) return false
+    const normalizedSchoolId = editSchoolId.trim()
+    if (normalizedSchoolId.length === 0 || !SCHOOL_ID_PATTERN.test(normalizedSchoolId)) return false
+    const normalizedFirstName = editFirstName.trim()
+    if (
+      normalizedFirstName.length === 0 ||
+      normalizedFirstName.length > 50 ||
+      !NAME_PATTERN.test(normalizedFirstName)
+    ) {
+      return false
+    }
+    const normalizedLastName = editLastName.trim()
+    if (
+      normalizedLastName.length === 0 ||
+      normalizedLastName.length > 50 ||
+      !NAME_PATTERN.test(normalizedLastName)
+    ) {
+      return false
+    }
     if (typeof editDepartmentId !== 'number') return false
     if (editIsStudent && typeof editProgramId !== 'number') return false
     if (updatePendingDetailsMutation.isPending) return false
@@ -444,20 +492,38 @@ export default function EmailVerificationRoute(): JSX.Element {
     editLastName,
     editProgramId,
     editSchoolId,
-    editUsername,
     pendingDetailsQuery.data,
     updatePendingDetailsMutation.isPending,
   ])
+
+  const editSchoolIdError =
+    editFieldErrors.schoolId ??
+    (editSchoolId.trim().length > 0 && !SCHOOL_ID_PATTERN.test(editSchoolId.trim())
+      ? 'University/School ID must contain letters and numbers only.'
+      : null)
+  const editFirstNameError =
+    editFieldErrors.firstName ??
+    (editFirstName.trim().length > 0 &&
+    (editFirstName.trim().length > 50 || !NAME_PATTERN.test(editFirstName.trim()))
+      ? 'First Name must contain letters only (1–50 characters).'
+      : null)
+  const editLastNameError =
+    editFieldErrors.lastName ??
+    (editLastName.trim().length > 0 &&
+    (editLastName.trim().length > 50 || !NAME_PATTERN.test(editLastName.trim()))
+      ? 'Last Name must contain letters only (1–50 characters).'
+      : null)
+  const editUsernameError = editFieldErrors.username ?? null
 
   useEffect(() => {
     if (!editDetailsDialogOpen) return
     if (!pendingDetailsQuery.data) return
     const details = pendingDetailsQuery.data
     setEditDetailsError(null)
+    setEditFieldErrors({})
     setEditSchoolId(details.schoolId)
     setEditFirstName(details.firstName)
     setEditLastName(details.lastName)
-    setEditUsername(details.username)
     setEditDepartmentId(details.departmentId)
     setEditProgramId(typeof details.programId === 'number' ? details.programId : '')
   }, [editDetailsDialogOpen, pendingDetailsQuery.data])
@@ -919,17 +985,31 @@ export default function EmailVerificationRoute(): JSX.Element {
                           htmlFor="edit-school-id"
                           className="text-sm font-medium text-foreground"
                         >
-                          University ID
+                          University/School ID
                         </label>
                         <Input
                           id="edit-school-id"
                           value={editSchoolId}
                           onChange={(event) => {
                             setEditSchoolId(event.target.value)
+                            setEditFieldErrors((current) => ({
+                              ...current,
+                              schoolId: undefined,
+                              username: undefined,
+                            }))
                             setEditDetailsError(null)
                           }}
-                          inputMode="numeric"
+                          inputMode="text"
                         />
+                        {editSchoolIdError ? (
+                          <p
+                            className="auth-error-in text-sm text-destructive"
+                            role="status"
+                            aria-live="polite"
+                          >
+                            {editSchoolIdError}
+                          </p>
+                        ) : null}
                       </div>
 
                       <div className="grid gap-4 sm:grid-cols-2">
@@ -945,10 +1025,23 @@ export default function EmailVerificationRoute(): JSX.Element {
                             value={editFirstName}
                             onChange={(event) => {
                               setEditFirstName(event.target.value)
+                              setEditFieldErrors((current) => ({
+                                ...current,
+                                firstName: undefined,
+                              }))
                               setEditDetailsError(null)
                             }}
                             autoComplete="given-name"
                           />
+                          {editFirstNameError ? (
+                            <p
+                              className="auth-error-in text-sm text-destructive"
+                              role="status"
+                              aria-live="polite"
+                            >
+                              {editFirstNameError}
+                            </p>
+                          ) : null}
                         </div>
                         <div className="space-y-2">
                           <label
@@ -962,10 +1055,23 @@ export default function EmailVerificationRoute(): JSX.Element {
                             value={editLastName}
                             onChange={(event) => {
                               setEditLastName(event.target.value)
+                              setEditFieldErrors((current) => ({
+                                ...current,
+                                lastName: undefined,
+                              }))
                               setEditDetailsError(null)
                             }}
                             autoComplete="family-name"
                           />
+                          {editLastNameError ? (
+                            <p
+                              className="auth-error-in text-sm text-destructive"
+                              role="status"
+                              aria-live="polite"
+                            >
+                              {editLastNameError}
+                            </p>
+                          ) : null}
                         </div>
                       </div>
 
@@ -979,15 +1085,23 @@ export default function EmailVerificationRoute(): JSX.Element {
                         <Input
                           id="edit-username"
                           value={editUsername}
-                          onChange={(event) => {
-                            setEditUsername(sanitizeUsernameInput(event.target.value))
-                            setEditDetailsError(null)
-                          }}
+                          readOnly
+                          aria-readonly="true"
                           autoComplete="username"
                         />
                         <p className="text-sm leading-relaxed text-muted-foreground">
-                          8–25 characters, lowercase letters, numbers, dots, and hyphens only
+                          This username is automatically generated from your University/School ID
+                          and cannot be edited.
                         </p>
+                        {editUsernameError ? (
+                          <p
+                            className="auth-error-in text-sm text-destructive"
+                            role="status"
+                            aria-live="polite"
+                          >
+                            {editUsernameError}
+                          </p>
+                        ) : null}
                       </div>
 
                       <div
@@ -1096,7 +1210,6 @@ export default function EmailVerificationRoute(): JSX.Element {
                           schoolId: editSchoolId.trim(),
                           firstName: editFirstName.trim(),
                           lastName: editLastName.trim(),
-                          username: editUsername,
                           departmentId: editDepartmentId,
                           programId: editIsStudent
                             ? typeof editProgramId === 'number'

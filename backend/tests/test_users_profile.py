@@ -92,23 +92,12 @@ async def _create_user(
 
 
 @pytest.mark.asyncio
-async def test_patch_users_me_updates_profile_and_enforces_username_uniqueness(
+async def test_patch_users_me_rejects_username_change_and_allows_name_updates(
     api_client: AsyncClient,
     db_session: AsyncSession,
     university: University,
     roles: dict[RoleName, Role],
 ) -> None:
-    # Existing user with taken username
-    other = await _create_user(
-        db_session,
-        university=university,
-        role=roles[RoleName.STUDENT],
-        username='taken.user-1',
-        email='other@example.edu',
-        password='ValidPass!1',
-    )
-
-    # Subject user
     user = await _create_user(
         db_session,
         university=university,
@@ -125,30 +114,30 @@ async def test_patch_users_me_updates_profile_and_enforces_username_uniqueness(
     )
     assert login.status_code == status.HTTP_200_OK
 
-    # Attempt to set a taken username — expect 400
-    conflict = await api_client.patch(
+    immutable = await api_client.patch(
         '/api/v1/users/me',
-        json={'username': other.username},
+        json={'username': 'different.username'},
     )
-    assert conflict.status_code == status.HTTP_400_BAD_REQUEST
-    payload = conflict.json()
-    assert payload['error']['code'] == 'USER_USERNAME_TAKEN'
+    assert immutable.status_code == status.HTTP_400_BAD_REQUEST
+    payload = immutable.json()
+    assert payload['error']['code'] == 'USER_USERNAME_IMMUTABLE'
+    assert payload['error']['meta']['field'] == 'username'
     assert payload['requestId']
 
-    # Update to a new unique username and names — expect 200 and reflected values
+    # Name-only update should succeed and keep username unchanged.
     ok = await api_client.patch(
         '/api/v1/users/me',
-        json={'first_name': 'New', 'last_name': 'Name', 'username': 'new.unique-user'},
+        json={'first_name': 'New', 'last_name': 'Name'},
     )
     assert ok.status_code == status.HTTP_200_OK
     body = ok.json()
     assert body['first_name'] == 'New'
     assert body['last_name'] == 'Name'
-    assert body['username'] == 'new.unique-user'
+    assert body['username'] == 'original.user'
 
 
 @pytest.mark.asyncio
-async def test_patch_users_me_rejects_invalid_username_length_on_change(
+async def test_patch_users_me_rejects_any_username_change(
     api_client: AsyncClient,
     db_session: AsyncSession,
     university: University,
@@ -173,8 +162,8 @@ async def test_patch_users_me_rejects_invalid_username_length_on_change(
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     payload = response.json()
-    assert payload['error']['code'] == 'USER_USERNAME_INVALID'
-    assert '8–25 characters' in payload['error']['message']
+    assert payload['error']['code'] == 'USER_USERNAME_IMMUTABLE'
+    assert payload['error']['meta']['field'] == 'username'
 
 
 @pytest.mark.asyncio
@@ -199,7 +188,10 @@ async def test_patch_users_me_allows_grandfathered_username_when_unchanged(
     )
     assert login.status_code == status.HTTP_200_OK
 
-    response = await api_client.patch('/api/v1/users/me', json={'first_name': 'Legacy'})
+    response = await api_client.patch(
+        '/api/v1/users/me',
+        json={'first_name': 'Legacy', 'username': user.username},
+    )
 
     assert response.status_code == status.HTTP_200_OK
     payload = response.json()

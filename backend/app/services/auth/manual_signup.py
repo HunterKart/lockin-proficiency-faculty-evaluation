@@ -17,6 +17,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.identifiers import (
+    derive_username_from_acronym_school_id,
+    normalize_person_name,
+    normalize_school_id,
+)
 from app.core.timezone import ensure_timezone, now
 from app.models.department import Department
 from app.models.program import Program
@@ -49,7 +54,6 @@ from app.services.queue import (
     enqueue_reset_password_email,
 )
 
-USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{6,23})[a-z0-9]$')
 ELIGIBLE_ROLE_NAMES = {
     RoleName.STUDENT.value,
     RoleName.FACULTY.value,
@@ -78,27 +82,6 @@ def _format_integrity_error(exc: IntegrityError) -> str:
     if hasattr(orig, 'args') and orig.args:
         return ' '.join(str(arg) for arg in orig.args if arg is not None)
     return str(orig)
-
-
-def normalize_username(raw: str) -> str:
-    normalized = (raw or '').strip().lower()
-    normalized = re.sub(r'\s+', '-', normalized)
-    normalized = re.sub(r'[^a-z0-9.-]', '', normalized)
-    normalized = re.sub(r'-{2,}', '-', normalized)
-    normalized = re.sub(r'\.{2,}', '.', normalized)
-    return normalized
-
-
-def is_valid_username(value: str) -> bool:
-    return bool(USERNAME_PATTERN.fullmatch(value or ''))
-
-
-def validate_username(value: str) -> str:
-    if not is_valid_username(value):
-        raise ValueError(
-            'Username must be 8–25 characters and use letters, numbers, dots, or hyphens.'
-        )
-    return value
 
 
 class ManualSignupError(RuntimeError):
@@ -170,11 +153,38 @@ def _ticket_error() -> ManualSignupError:
     )
 
 
-def _details_conflict_error() -> ManualSignupError:
+def _details_conflict_error(conflict: str) -> ManualSignupError:
+    if conflict == 'email':
+        return ManualSignupError(
+            status_code=409,
+            code='EMAIL_IN_USE',
+            message='This email is already in use. Enter a different email address.',
+            meta={'field': 'email'},
+        )
+    if conflict == 'school_id':
+        return ManualSignupError(
+            status_code=409,
+            code='SCHOOL_ID_IN_USE',
+            message='This University/School ID is already in use. Enter a different ID.',
+            meta={'field': 'schoolId'},
+        )
+    if conflict == 'username':
+        return ManualSignupError(
+            status_code=409,
+            code='USERNAME_IN_USE',
+            message=(
+                'We could not generate a unique username for this University/School ID. '
+                'Use a different ID or contact support.'
+            ),
+            meta={'field': 'username'},
+        )
     return ManualSignupError(
         status_code=409,
         code='DETAILS_CONFLICT',
-        message='These details cannot be used. Please review and try again.',
+        message=(
+            'One or more details are already in use. Update your email or '
+            'University/School ID and try again.'
+        ),
     )
 
 
@@ -268,6 +278,30 @@ class ManualSignupService:
         if 'users.email' in message or 'ix_users_email' in message or 'users_email' in message:
             return 'email'
         return None
+
+    async def _get_university_acronym(self, university_id: int) -> str:
+        result = await self._session.execute(
+            select(University.acronym).where(University.id == university_id).limit(1)
+        )
+        acronym = result.scalar_one_or_none()
+        if not acronym:
+            raise ManualSignupError(
+                status_code=400,
+                code='UNIVERSITY_INVALID',
+                message='University context is invalid for this signup request.',
+            )
+        return str(acronym)
+
+    async def _derive_username(self, *, university_id: int, school_id: str) -> str:
+        acronym = await self._get_university_acronym(university_id)
+        try:
+            return derive_username_from_acronym_school_id(acronym, school_id)
+        except ValueError as exc:
+            raise ManualSignupError(
+                status_code=400,
+                code='USERNAME_INVALID',
+                message=str(exc),
+            ) from exc
 
     @staticmethod
     def _is_future(timestamp: datetime | None) -> bool:
@@ -399,18 +433,18 @@ class ManualSignupService:
         existing_school_user_id = school_match.scalar_one_or_none()
         if existing_school_user_id is not None and int(existing_school_user_id) != int(user.id):
             self._log_conflict('school_id', context='pending_details_update')
-            raise _details_conflict_error()
+            raise _details_conflict_error('school_id')
 
         username_match = await self._session.execute(
             select(User.id)
             .where(User.university_id == user.university_id)
-            .where(User.username == username)
+            .where(func.lower(User.username) == username)
             .limit(1)
         )
         existing_username_user_id = username_match.scalar_one_or_none()
         if existing_username_user_id is not None and int(existing_username_user_id) != int(user.id):
             self._log_conflict('username', context='pending_details_update')
-            raise _details_conflict_error()
+            raise _details_conflict_error('username')
 
     async def _reclaim_stale_pending_signups_for_code(
         self, *, code_record: RegistrationCode
@@ -640,7 +674,7 @@ class ManualSignupService:
         )
         if email_match.scalar_one_or_none() is not None:
             self._log_conflict('email', context='details_confirm')
-            raise _details_conflict_error()
+            raise _details_conflict_error('email')
 
         school_match = await self._session.execute(
             select(User.id)
@@ -649,7 +683,7 @@ class ManualSignupService:
         )
         if school_match.scalar_one_or_none() is not None:
             self._log_conflict('school_id', context='details_confirm')
-            raise _details_conflict_error()
+            raise _details_conflict_error('school_id')
 
         username_match = await self._session.execute(
             select(User.id)
@@ -658,7 +692,7 @@ class ManualSignupService:
         )
         if username_match.scalar_one_or_none() is not None:
             self._log_conflict('username', context='details_confirm')
-            raise _details_conflict_error()
+            raise _details_conflict_error('username')
 
     async def _get_role_id(self, role_name: str) -> int:
         result = await self._session.execute(select(Role.id).where(Role.name == role_name).limit(1))
@@ -693,15 +727,25 @@ class ManualSignupService:
             role_name=role_name,
         )
 
-        normalized_username = normalize_username(payload.details.username)
         try:
-            validate_username(normalized_username)
+            normalized_school_id = normalize_school_id(payload.details.school_id)
+            normalized_first_name = normalize_person_name(
+                payload.details.first_name, field_label='First name'
+            )
+            normalized_last_name = normalize_person_name(
+                payload.details.last_name, field_label='Last name'
+            )
         except ValueError as exc:
             raise ManualSignupError(
                 status_code=400,
-                code='USERNAME_INVALID',
+                code='DETAILS_INVALID',
                 message=str(exc),
             ) from exc
+
+        normalized_username = await self._derive_username(
+            university_id=ticket_payload.university_id,
+            school_id=normalized_school_id,
+        )
 
         normalized_email = (payload.details.email or '').strip().lower()
         if not normalized_email:
@@ -715,7 +759,7 @@ class ManualSignupService:
             await self._check_conflicts(
                 university_id=ticket_payload.university_id,
                 email=normalized_email,
-                school_id=payload.details.school_id,
+                school_id=normalized_school_id,
                 username=normalized_username,
             )
 
@@ -724,10 +768,10 @@ class ManualSignupService:
             university_id=ticket_payload.university_id,
             role_name=role_name,
             registration_code_id=ticket_payload.registration_code_id,
-            school_id=payload.details.school_id,
+            school_id=normalized_school_id,
             email=normalized_email,
-            first_name=payload.details.first_name,
-            last_name=payload.details.last_name,
+            first_name=normalized_first_name,
+            last_name=normalized_last_name,
             username=normalized_username,
             department_id=department_id,
             program_id=payload.details.program_id,
@@ -989,7 +1033,8 @@ class ManualSignupService:
             conflict = self._extract_integrity_conflict(exc)
             if conflict:
                 self._log_conflict(conflict, context='create_account')
-            raise _details_conflict_error() from exc
+                raise _details_conflict_error(conflict) from exc
+            raise _details_conflict_error('details') from exc
 
         if user is None or otp_record is None or details is None:
             raise ManualSignupError(
@@ -1146,6 +1191,7 @@ class ManualSignupService:
     async def get_pending_details(self, token: str) -> signup_schemas.PendingSignupDetailsResponse:
         user, _ = await self._get_pending_user_and_otp(token)
         role_name = await self._get_user_role_name(user.id)
+        university_acronym = await self._get_university_acronym(user.university_id)
 
         departments_result = await self._session.execute(
             select(Department)
@@ -1164,6 +1210,7 @@ class ManualSignupService:
 
         return signup_schemas.PendingSignupDetailsResponse(
             role=role_name,
+            university_acronym=university_acronym,
             email=user.email,
             school_id=user.school_id,
             first_name=user.first_name,
@@ -1195,25 +1242,33 @@ class ManualSignupService:
             role_name=role_name,
         )
 
-        normalized_username = normalize_username(payload.username)
         try:
-            validate_username(normalized_username)
+            normalized_school_id = normalize_school_id(payload.school_id)
+            normalized_first_name = normalize_person_name(
+                payload.first_name, field_label='First name'
+            )
+            normalized_last_name = normalize_person_name(payload.last_name, field_label='Last name')
         except ValueError as exc:
             raise ManualSignupError(
                 status_code=400,
-                code='USERNAME_INVALID',
+                code='DETAILS_INVALID',
                 message=str(exc),
             ) from exc
 
+        normalized_username = await self._derive_username(
+            university_id=user.university_id,
+            school_id=normalized_school_id,
+        )
+
         await self._check_pending_conflicts(
             user=user,
-            school_id=payload.school_id,
+            school_id=normalized_school_id,
             username=normalized_username,
         )
 
-        user.school_id = payload.school_id
-        user.first_name = payload.first_name
-        user.last_name = payload.last_name
+        user.school_id = normalized_school_id
+        user.first_name = normalized_first_name
+        user.last_name = normalized_last_name
         user.username = normalized_username
         user.department_id = payload.department_id
         user.program_id = payload.program_id if role_name == RoleName.STUDENT.value else None
@@ -1601,7 +1656,7 @@ class ManualSignupService:
         existing_user_id = email_match.scalar_one_or_none()
         if existing_user_id is not None and existing_user_id != user.id:
             self._log_conflict('email', context='email_change')
-            raise _details_conflict_error()
+            raise _details_conflict_error('email')
 
         otp_code = generate_otp_code()
         otp_hash = hash_otp_code(otp_code)
@@ -1647,7 +1702,4 @@ __all__ = [
     'CreateAccountOutcome',
     'ManualSignupError',
     'ManualSignupService',
-    'is_valid_username',
-    'normalize_username',
-    'validate_username',
 ]

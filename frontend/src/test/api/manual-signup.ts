@@ -1,6 +1,7 @@
 import type { HttpHandler } from 'msw'
 import { http, HttpResponse } from 'msw'
 
+import { generateUsernameSuggestion } from '@/lib/strings/acronym'
 import { getTestApiBase } from '@/test/api'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
@@ -9,6 +10,7 @@ type ManualSignupState = {
   ticket: string
   ticketExpiresAt: string
   role: 'student' | 'faculty' | 'department_head'
+  universityAcronym: string
   email: string
   otpExpiresAt: string
   resendAvailableAt: string
@@ -31,6 +33,7 @@ function buildDefaultState(): ManualSignupState {
     ticket: 'ticket-123',
     ticketExpiresAt: new Date(now + 15 * 60 * 1000).toISOString(),
     role: 'student',
+    universityAcronym: 'tu',
     email: 'account@gmail.com',
     otpExpiresAt: new Date(now + 5 * 60 * 1000).toISOString(),
     resendAvailableAt: new Date(now + 60 * 1000).toISOString(),
@@ -117,7 +120,10 @@ export function getManualSignupHandlers(): HttpHandler[] {
         schoolId: payload.details?.schoolId ?? manualSignupState.schoolId,
         firstName: payload.details?.firstName ?? manualSignupState.firstName,
         lastName: payload.details?.lastName ?? manualSignupState.lastName,
-        username: payload.details?.username ?? manualSignupState.username,
+        username: generateUsernameSuggestion(
+          manualSignupState.universityAcronym,
+          payload.details?.schoolId ?? manualSignupState.schoolId,
+        ),
         departmentId: payload.details?.departmentId ?? manualSignupState.departmentId,
         programId:
           typeof payload.details?.programId === 'number'
@@ -207,6 +213,7 @@ export function getManualSignupHandlers(): HttpHandler[] {
       HttpResponse.json(
         {
           role: manualSignupState.role,
+          universityAcronym: manualSignupState.universityAcronym,
           email: manualSignupState.email,
           schoolId: manualSignupState.schoolId,
           firstName: manualSignupState.firstName,
@@ -227,16 +234,16 @@ export function getManualSignupHandlers(): HttpHandler[] {
         schoolId?: string
         firstName?: string
         lastName?: string
-        username?: string
         departmentId?: number
         programId?: number | null
       }
+      const nextSchoolId = payload.schoolId ?? manualSignupState.schoolId
       manualSignupState = {
         ...manualSignupState,
-        schoolId: payload.schoolId ?? manualSignupState.schoolId,
+        schoolId: nextSchoolId,
         firstName: payload.firstName ?? manualSignupState.firstName,
         lastName: payload.lastName ?? manualSignupState.lastName,
-        username: payload.username ?? manualSignupState.username,
+        username: generateUsernameSuggestion(manualSignupState.universityAcronym, nextSchoolId),
         departmentId: payload.departmentId ?? manualSignupState.departmentId,
         programId:
           payload.programId === null
@@ -248,6 +255,7 @@ export function getManualSignupHandlers(): HttpHandler[] {
       return HttpResponse.json(
         {
           role: manualSignupState.role,
+          universityAcronym: manualSignupState.universityAcronym,
           email: manualSignupState.email,
           schoolId: manualSignupState.schoolId,
           firstName: manualSignupState.firstName,

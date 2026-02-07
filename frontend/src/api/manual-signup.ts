@@ -41,7 +41,7 @@ export type SignupDetailsPayload = {
   email: string
   firstName: string
   lastName: string
-  username: string
+  username?: string | null
   departmentId: number
   programId?: number | null
 }
@@ -144,6 +144,7 @@ export type SignupEmailChangeResponse = {
 
 export type PendingSignupDetailsResponse = {
   role: RoleName
+  universityAcronym: string
   email: string
   schoolId: string
   firstName: string
@@ -159,7 +160,6 @@ export type PendingSignupDetailsUpdateRequest = {
   schoolId: string
   firstName: string
   lastName: string
-  username: string
   departmentId: number
   programId?: number | null
 }

@@ -7,7 +7,6 @@ Foundation feature.
 
 import hashlib
 import logging
-import re
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
@@ -22,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
 from app.core.config import settings
-from app.core.identifiers import normalize_email
+from app.core.identifiers import normalize_email, normalize_person_name
 from app.core.rate_limiter import limiter
 from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
@@ -45,7 +44,6 @@ from app.services.security.verification_provider import (
 
 router = APIRouter(prefix='/users', tags=['users'])
 logger = logging.getLogger(__name__)
-USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{6,23})[a-z0-9]$')
 
 
 @router.patch(
@@ -62,53 +60,77 @@ async def update_current_user(
 ) -> UserRead:
     """Update the authenticated user's basic profile fields.
 
-    Allowed fields: first_name, last_name, middle_name, username.
+    Allowed fields: first_name, last_name, middle_name.
     """
 
     request_id = getattr(request.state, 'request_id', None)
 
-    # Only allow specific fields from the payload.
-    allowed_fields = {'first_name', 'last_name', 'middle_name', 'username'}
+    if 'username' in payload.model_fields_set:
+        submitted_username = (payload.username or '').strip().lower()
+        current_username = (user.username or '').strip().lower()
+        if submitted_username != current_username:
+            return error_response(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code='USER_USERNAME_IMMUTABLE',
+                message='Username cannot be changed after account creation.',
+                request_id=request_id,
+                meta={'field': 'username'},
+            )
+
+    # Only allow specific editable fields from the payload.
+    allowed_fields = {'first_name', 'last_name', 'middle_name'}
     update_data = {
         key: value
         for key, value in payload.model_dump(exclude_none=True).items()
         if key in allowed_fields
     }
 
-    # Enforce username uniqueness within the same university tenant.
-    new_username = update_data.get('username')
-    if new_username is not None:
-        normalized_username = new_username.strip().lower()
-        update_data['username'] = normalized_username
-    else:
-        normalized_username = None
-
-    if normalized_username is not None and normalized_username != user.username:
-        if not USERNAME_PATTERN.fullmatch(normalized_username):
-            return error_response(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                code='USER_USERNAME_INVALID',
-                message=(
-                    'Username must be 8–25 characters and use lowercase letters, numbers, dots, '
-                    'or hyphens without leading/trailing dots or hyphens.'
-                ),
-                request_id=request_id,
+    try:
+        if 'first_name' in update_data:
+            update_data['first_name'] = normalize_person_name(
+                str(update_data['first_name']),
+                field_label='First name',
             )
-
-        exists_stmt = select(User).where(
-            User.university_id == user.university_id,
-            User.username == normalized_username,
-            User.id != user.id,
+        if 'last_name' in update_data:
+            update_data['last_name'] = normalize_person_name(
+                str(update_data['last_name']),
+                field_label='Last name',
+            )
+    except ValueError as exc:
+        message = str(exc)
+        lowered = message.lower()
+        if lowered.startswith('first name'):
+            code = 'USER_FIRST_NAME_INVALID'
+            field = 'first_name'
+        elif lowered.startswith('last name'):
+            code = 'USER_LAST_NAME_INVALID'
+            field = 'last_name'
+        else:
+            code = 'USER_PROFILE_INVALID'
+            field = None
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code=code,
+            message=message,
+            request_id=request_id,
+            meta={'field': field} if field else None,
         )
-        result = await session.execute(exists_stmt)
-        conflict = result.scalar_one_or_none()
-        if conflict is not None:
+
+    middle_name = update_data.get('middle_name')
+    if middle_name is not None:
+        normalized_middle = str(middle_name).strip()
+        if not normalized_middle:
+            update_data['middle_name'] = None
+        elif len(normalized_middle) > 100:
             return error_response(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                code='USER_USERNAME_TAKEN',
-                message='This username is already taken. Choose a different one.',
+                code='USER_MIDDLE_NAME_INVALID',
+                message='Middle name must be 100 characters or fewer.',
                 request_id=request_id,
+                meta={'field': 'middle_name'},
             )
+        else:
+            update_data['middle_name'] = normalized_middle
 
     for field, value in update_data.items():
         setattr(user, field, value)

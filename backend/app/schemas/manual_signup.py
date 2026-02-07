@@ -3,8 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.core.identifiers import normalize_person_name, normalize_school_id
 from app.schemas.common import CamelCaseModel
 
 RoleName = Literal['student', 'faculty', 'department_head']
@@ -54,20 +55,30 @@ class AccessCodeVerifyResponse(CamelCaseModel):
 
 
 class SignupDetailsPayload(CamelCaseModel):
-    school_id: str = Field(..., min_length=1)
+    school_id: str = Field(..., min_length=1, max_length=100)
     email: EmailStr
-    first_name: str = Field(..., min_length=1)
-    last_name: str = Field(..., min_length=1)
-    username: str = Field(
-        ...,
-        min_length=8,
-        max_length=25,
-        pattern=r'^[a-z0-9](?:[a-z0-9.-]{6,23})[a-z0-9]$',
-    )
+    first_name: str = Field(..., min_length=1, max_length=50)
+    last_name: str = Field(..., min_length=1, max_length=50)
+    username: str | None = None
     department_id: int
     program_id: int | None = None
 
     model_config = ConfigDict(str_strip_whitespace=True)
+
+    @field_validator('school_id')
+    @classmethod
+    def validate_school_id(cls, value: str) -> str:
+        return normalize_school_id(value)
+
+    @field_validator('first_name')
+    @classmethod
+    def validate_first_name(cls, value: str) -> str:
+        return normalize_person_name(value, field_label='First name')
+
+    @field_validator('last_name')
+    @classmethod
+    def validate_last_name(cls, value: str) -> str:
+        return normalize_person_name(value, field_label='Last name')
 
 
 class SignupDetailsConfirmRequest(CamelCaseModel):
@@ -180,11 +191,12 @@ class SignupEmailChangeResponse(CamelCaseModel):
 
 class PendingSignupDetailsResponse(CamelCaseModel):
     role: RoleName
+    university_acronym: str = Field(..., alias='universityAcronym')
     email: EmailStr
-    school_id: str = Field(..., min_length=1)
-    first_name: str = Field(..., min_length=1)
-    last_name: str = Field(..., min_length=1)
-    username: str = Field(..., min_length=3, max_length=50)
+    school_id: str = Field(..., min_length=1, max_length=100)
+    first_name: str = Field(..., min_length=1, max_length=50)
+    last_name: str = Field(..., min_length=1, max_length=50)
+    username: str = Field(..., min_length=8, max_length=25)
     department_id: int = Field(..., alias='departmentId')
     program_id: int | None = Field(None, alias='programId')
     departments: list[DepartmentSummary]
@@ -192,14 +204,28 @@ class PendingSignupDetailsResponse(CamelCaseModel):
 
 
 class PendingSignupDetailsUpdateRequest(CamelCaseModel):
-    school_id: str = Field(..., min_length=1)
-    first_name: str = Field(..., min_length=1)
-    last_name: str = Field(..., min_length=1)
-    username: str = Field(..., min_length=8, max_length=25)
+    school_id: str = Field(..., min_length=1, max_length=100)
+    first_name: str = Field(..., min_length=1, max_length=50)
+    last_name: str = Field(..., min_length=1, max_length=50)
     department_id: int = Field(..., alias='departmentId')
     program_id: int | None = Field(None, alias='programId')
 
     model_config = ConfigDict(str_strip_whitespace=True)
+
+    @field_validator('school_id')
+    @classmethod
+    def validate_school_id(cls, value: str) -> str:
+        return normalize_school_id(value)
+
+    @field_validator('first_name')
+    @classmethod
+    def validate_first_name(cls, value: str) -> str:
+        return normalize_person_name(value, field_label='First name')
+
+    @field_validator('last_name')
+    @classmethod
+    def validate_last_name(cls, value: str) -> str:
+        return normalize_person_name(value, field_label='Last name')
 
 
 __all__ = [

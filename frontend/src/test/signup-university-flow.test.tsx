@@ -79,7 +79,7 @@ describe('Sign up with your University flow', () => {
     await waitFor(() => expect(programSelect).not.toBeDisabled())
     await user.selectOptions(programSelect, '11')
 
-    await user.type(screen.getByLabelText(/University ID/i), '23210792')
+    await user.type(screen.getByLabelText(/University\/School ID/i), '23210792')
     await user.type(screen.getByLabelText(/Email/i), 'account@gmail.com')
     await user.type(screen.getByLabelText(/First Name/i), 'John')
     await user.type(screen.getByLabelText(/Last Name/i), 'Doe')
@@ -363,7 +363,7 @@ describe('Sign up with your University flow', () => {
       await waitFor(() => expect(programSelect).not.toBeDisabled())
       await user.selectOptions(programSelect, '11')
 
-      await user.type(screen.getByLabelText(/University ID/i), '23210792')
+      await user.type(screen.getByLabelText(/University\/School ID/i), '23210792')
       await user.type(screen.getByLabelText(/Email/i), 'account@gmail.com')
       await user.type(screen.getByLabelText(/First Name/i), 'John')
       await user.type(screen.getByLabelText(/Last Name/i), 'Doe')
@@ -379,7 +379,7 @@ describe('Sign up with your University flow', () => {
       await user.click(screen.getByRole('button', { name: /Back to Account Details/i }))
 
       expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
-      expect(screen.getByLabelText(/University ID/i)).toHaveValue('23210792')
+      expect(screen.getByLabelText(/University\/School ID/i)).toHaveValue('23210792')
       expect(screen.getByLabelText(/Email/i)).toHaveValue('account@gmail.com')
       expect(screen.getByLabelText(/First Name/i)).toHaveValue('John')
       expect(screen.getByLabelText(/Last Name/i)).toHaveValue('Doe')

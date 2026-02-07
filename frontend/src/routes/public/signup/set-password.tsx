@@ -90,7 +90,6 @@ export default function SetPasswordRoute(): JSX.Element {
         email: step2.email,
         firstName: step2.firstName,
         lastName: step2.lastName,
-        username: step2.username,
         departmentId: step2.departmentId ?? 0,
         programId: step1.role === 'student' ? (step2.programId ?? null) : null,
       },
