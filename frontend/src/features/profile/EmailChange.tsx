@@ -57,6 +57,7 @@ export default function EmailChange(): JSX.Element {
   const requiresVerification = policy?.verification.required === true
   const verificationPassed = policy?.verification.passed === true
   const showTurnstile = requiresVerification && !verificationPassed
+  const shouldRenderTurnstile = showTurnstile && pendingNewEmail.trim().length > 0
   const isIpDeferred = policy?.ipBackstop.status === 'deferred'
 
   useEffect(() => {
@@ -212,12 +213,12 @@ export default function EmailChange(): JSX.Element {
   const submitDisabled =
     initiate.isPending ||
     isIpDeferred ||
-    (showTurnstile && (!turnstileToken || turnstileToken.length === 0))
+    (shouldRenderTurnstile && (!turnstileToken || turnstileToken.length === 0))
 
   const confirmDisabled =
     initiate.isPending ||
     accountPassword.length === 0 ||
-    (showTurnstile && (!turnstileToken || turnstileToken.length === 0))
+    (shouldRenderTurnstile && (!turnstileToken || turnstileToken.length === 0))
 
   return (
     <div className="grid gap-5">
@@ -232,7 +233,9 @@ export default function EmailChange(): JSX.Element {
                 current_password: accountPassword,
                 idempotencyKey,
                 ...(pendingOldEmail ? { old_email: pendingOldEmail } : {}),
-                ...(showTurnstile && turnstileToken ? { verificationToken: turnstileToken } : {}),
+                ...(shouldRenderTurnstile && turnstileToken
+                  ? { verificationToken: turnstileToken }
+                  : {}),
               }
               try {
                 await initiate.mutateAsync(payload)
@@ -326,7 +329,7 @@ export default function EmailChange(): JSX.Element {
               className="placeholder:text-muted-foreground"
             />
           </div>
-          {showTurnstile ? (
+          {shouldRenderTurnstile ? (
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">
                 Complete the verification step to send another email change request.
@@ -413,9 +416,12 @@ export default function EmailChange(): JSX.Element {
       </div>
 
       {notice ? (
-        <p className="text-sm text-foreground" role="status">
-          {notice}
-        </p>
+        <div className="space-y-1" role="status">
+          <p className="text-sm text-foreground">{notice}</p>
+          <p className="text-xs text-muted-foreground">
+            Delivery can take a short while. Check spam if it does not arrive promptly.
+          </p>
+        </div>
       ) : null}
       {error ? (
         <p className="text-sm text-destructive" role="alert">

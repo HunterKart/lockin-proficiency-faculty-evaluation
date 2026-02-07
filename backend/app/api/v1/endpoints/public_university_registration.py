@@ -244,7 +244,7 @@ async def create_university_registration(
             registrant_email=_require('registrantEmail'),
             registrant_phone=_optional('registrantPhone'),
             registrant_school_id=_require('registrantSchoolId'),
-            registrant_username=_require('registrantUsername'),
+            registrant_username=_optional('registrantUsername'),
             has_authority=_parse_bool(_require('hasAuthority'), field='hasAuthority'),
             accepted_terms=_parse_bool(_require('acceptedTerms'), field='acceptedTerms'),
             country_iso2=country_iso2,

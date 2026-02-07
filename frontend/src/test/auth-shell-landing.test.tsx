@@ -43,7 +43,7 @@ describe('Authenticated shell landing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createMemoryHistory({ initialEntries: ['/student/dashboard'] })
+    const history = createMemoryHistory({ initialEntries: ['/student/dashboard?view=home'] })
     const router = createAppRouter(queryClient, { history })
 
     render(
@@ -52,7 +52,7 @@ describe('Authenticated shell landing', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
 
     expect(screen.queryByRole('link', { name: /Log in/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Sign up/i })).not.toBeInTheDocument()

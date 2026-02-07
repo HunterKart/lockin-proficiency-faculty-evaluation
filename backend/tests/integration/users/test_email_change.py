@@ -13,11 +13,11 @@ from app.models.university import University
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.models.verification_token import VerificationIntent, VerificationToken
-from app.services.auth.email import MailSenderUnavailableError
 from app.services.auth.email_change_policy import (
     EmailChangePolicyService,
     get_email_change_policy_service,
 )
+from app.services.queue import EmailEnqueueError
 from fastapi import status
 from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
@@ -54,22 +54,21 @@ async def test_email_change_initiate_and_confirm_flow(
     user, password = student_user
     await _login(api_client, user, password)
 
-    class DummySender:
-        def __init__(self) -> None:
-            self.calls: list[dict[str, str]] = []
+    calls: list[dict[str, str]] = []
 
-        async def send_email_change_verification(
-            self,
-            *,
-            recipient: str,
-            token: str,
-            new_email: str,
-            background_tasks=None,
-        ) -> None:
-            self.calls.append({'recipient': recipient, 'token': token, 'new_email': new_email})
+    def _enqueue_email_change(
+        *,
+        recipient: str,
+        token: str,
+        new_email: str,
+        request_id: str | None = None,
+    ) -> str:
+        calls.append({'recipient': recipient, 'token': token, 'new_email': new_email})
+        return f'job-{token}'
 
-    sender = DummySender()
-    monkeypatch.setattr(users_module, 'get_auth_email_sender', lambda: sender)
+    monkeypatch.setattr(
+        users_module, 'enqueue_email_change_verification_email', _enqueue_email_change
+    )
 
     response = await api_client.post(
         '/api/v1/users/me/email/change-initiate',
@@ -85,8 +84,8 @@ async def test_email_change_initiate_and_confirm_flow(
     assert payload['policy']['accepted'] is True
     assert payload['policy']['attemptIndex'] == 1
     assert payload['policy']['verification']['required'] is False
-    assert len(sender.calls) == 1
-    token_id = sender.calls[0]['token']
+    assert len(calls) == 1
+    token_id = calls[0]['token']
 
     async with session_factory() as verify_session:
         tokens_stmt = select(VerificationToken).where(
@@ -189,7 +188,7 @@ async def test_email_change_confirm_activates_unverified_user(
 
 
 @pytest.mark.asyncio
-async def test_email_change_initiate_mail_failure_rolls_back(
+async def test_email_change_initiate_enqueue_failure_rolls_back(
     api_client: AsyncClient,
     student_user: tuple[User, str],
     session_factory: async_sessionmaker[AsyncSession],
@@ -199,11 +198,14 @@ async def test_email_change_initiate_mail_failure_rolls_back(
     user, password = student_user
     await _login(api_client, user, password)
 
-    class FailingSender:
-        async def send_email_change_verification(self, **kwargs) -> None:  # pragma: no cover - stub
-            raise MailSenderUnavailableError('mail not configured')
+    def _raise_enqueue_error(**kwargs) -> str:  # pragma: no cover - stub
+        raise EmailEnqueueError('queue unavailable')
 
-    monkeypatch.setattr(users_module, 'get_auth_email_sender', lambda: FailingSender())
+    monkeypatch.setattr(
+        users_module,
+        'enqueue_email_change_verification_email',
+        _raise_enqueue_error,
+    )
 
     response = await api_client.post(
         '/api/v1/users/me/email/change-initiate',

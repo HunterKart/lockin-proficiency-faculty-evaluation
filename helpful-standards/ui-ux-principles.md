@@ -64,6 +64,11 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 
 -   Every async view must expose loading, empty, error, and success states.
 -   Use skeletons or spinners for loading; use toasts for transient success/errors and inline messages for forms.
+-   Treat action feedback as a core UX contract: every user-triggered mutation (create, update, resend, change, delete, retry, etc.) must visibly acknowledge result states:
+    -   **Success:** confirm that the action completed and what changed.
+    -   **Error:** explain that the action did not complete, using user-safe language.
+    -   **Warning/partial success (when applicable):** clarify what succeeded, what did not, and any required next step.
+-   Prefer inline messages for field-level/form-level issues and toasts for cross-screen/transient confirmation; for modal actions that close on success, emit a toast and keep a short on-page confirmation whenever practical.
 
 #### **Interaction & Cursor States**
 

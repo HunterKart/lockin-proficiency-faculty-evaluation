@@ -6,6 +6,10 @@ import re
 import unicodedata
 
 _PLUS = '+'
+USERNAME_MIN_LENGTH = 8
+USERNAME_MAX_LENGTH = 25
+USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{6,23})[a-z0-9]$')
+SCHOOL_ID_PATTERN = re.compile(r'^[A-Za-z0-9]+$')
 
 
 def normalize_email(raw: str) -> str:
@@ -43,4 +47,80 @@ def normalize_phone(raw: str) -> str:
         candidate = _PLUS + candidate[2:]
     if not candidate.startswith(_PLUS):
         candidate = _PLUS + candidate.lstrip('0')
+    return candidate
+
+
+def normalize_school_id(raw: str, *, max_length: int = 100) -> str:
+    """Normalize and validate a university/school identifier."""
+
+    normalized = (raw or '').strip()
+    if not normalized:
+        raise ValueError('University/School ID is required.')
+    if len(normalized) > max_length:
+        raise ValueError(f'University/School ID must be {max_length} characters or fewer.')
+    if not SCHOOL_ID_PATTERN.fullmatch(normalized):
+        raise ValueError('University/School ID must contain letters and numbers only.')
+    return normalized
+
+
+def normalize_person_name(raw: str, *, field_label: str, max_length: int = 50) -> str:
+    """Normalize and validate person names using Unicode alphabetic characters."""
+
+    normalized = (raw or '').strip()
+    if not normalized:
+        raise ValueError(f'{field_label} is required.')
+    if len(normalized) > max_length:
+        raise ValueError(f'{field_label} must be {max_length} characters or fewer.')
+    if not normalized.isalpha():
+        raise ValueError(f'{field_label} must contain letters only.')
+    return normalized
+
+
+def _sanitize_username_token(raw: str) -> str:
+    token = (raw or '').strip().lower()
+    token = re.sub(r'[^a-z0-9]+', '', token)
+    return token
+
+
+def _sanitize_username_value(raw: str) -> str:
+    normalized = (raw or '').strip().lower()
+    normalized = re.sub(r'\s+', '-', normalized)
+    normalized = re.sub(r'[^a-z0-9.-]', '', normalized)
+    normalized = re.sub(r'-{2,}', '-', normalized)
+    normalized = re.sub(r'\.{2,}', '.', normalized)
+    return normalized.strip('.-')
+
+
+def derive_username_from_acronym_school_id(acronym: str, school_id: str) -> str:
+    """Derive a deterministic 8-25 character username from acronym and school ID."""
+
+    acronym_token = _sanitize_username_token(acronym) or 'user'
+    school_token = _sanitize_username_token(school_id)
+    candidate = _sanitize_username_value(f'{acronym_token}-{school_token}')
+
+    if len(candidate) > USERNAME_MAX_LENGTH:
+        max_school_length = max(1, USERNAME_MAX_LENGTH - len(acronym_token) - 1)
+        if len(school_token) > max_school_length:
+            if max_school_length >= 6:
+                prefix_length = max_school_length - 3
+                school_token = f'{school_token[:prefix_length]}{school_token[-3:]}'
+            else:
+                school_token = school_token[:max_school_length]
+        candidate = _sanitize_username_value(f'{acronym_token}-{school_token}')
+        candidate = candidate[:USERNAME_MAX_LENGTH].rstrip('.-')
+
+    if len(candidate) < USERNAME_MIN_LENGTH:
+        seed = school_token or acronym_token or 'user'
+        index = 0
+        while len(candidate) < USERNAME_MIN_LENGTH:
+            candidate += seed[index % len(seed)]
+            index += 1
+
+    candidate = candidate[:USERNAME_MAX_LENGTH].rstrip('.-')
+    if len(candidate) < USERNAME_MIN_LENGTH:
+        candidate = candidate.ljust(USERNAME_MIN_LENGTH, '0')
+
+    if not USERNAME_PATTERN.fullmatch(candidate):
+        raise ValueError('Unable to derive a valid username from University/School ID.')
+
     return candidate

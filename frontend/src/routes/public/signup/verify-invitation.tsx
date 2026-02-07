@@ -8,7 +8,6 @@ import axios from 'axios'
 
 import { verifyManualSignupAccessCode } from '@/api/manual-signup'
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
-import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
@@ -18,49 +17,32 @@ import {
   resetManualSignupDraft,
   setManualSignupDraftStep1,
 } from '@/lib/manual-signup/draft'
+import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
 import { publicPaths } from '@/routes/paths'
-
-const rawSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
-const SITE_KEY = rawSiteKey && rawSiteKey !== 'undefined' ? rawSiteKey : undefined
-const metaWithVitest = import.meta as ImportMeta & { vitest?: unknown }
-const isVitestRuntime = Boolean(metaWithVitest?.vitest)
-const nodeProcess =
-  typeof globalThis !== 'undefined'
-    ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
-    : undefined
-const isNodeTestEnv = nodeProcess?.env?.VITEST === 'true'
-const IS_TEST_ENV =
-  isVitestRuntime ||
-  isNodeTestEnv ||
-  import.meta.env.MODE === 'test' ||
-  import.meta.env?.VITEST === 'true'
 
 export default function VerifyInvitationRoute(): JSX.Element {
   const navigate = useNavigate()
   const routerState = useRouterState()
 
-  const origin =
-    (routerState.location.state as { from?: string } | undefined)?.from ?? publicPaths.signup
-
-  const backLabel = origin === publicPaths.login ? 'Back to Log in' : 'Back'
-
   const draft = getManualSignupDraft()
+  const draftOrigin = draft.step1?.origin
   const [accessCode, setAccessCode] = useState(draft.step1?.accessCode ?? '')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
-  const [turnstileReset, setTurnstileReset] = useState(0)
+  const [errorCode, setErrorCode] = useState<string | null>(null)
+  const [isDiscarding, setIsDiscarding] = useState(false)
+
+  const origin =
+    (routerState.location.state as { from?: string } | undefined)?.from ??
+    draftOrigin ??
+    publicPaths.signup
+  const backLabel = origin === publicPaths.login ? 'Back to Log in' : 'Back'
 
   const handleBack = useCallback(() => {
-    if (typeof window !== 'undefined' && window.history.length > 1) {
-      window.history.back()
-      return
-    }
     navigate({ to: origin })
   }, [navigate, origin])
 
   const trimmedCode = accessCode.trim()
-  const shouldShowTurnstile = Boolean(SITE_KEY) && !IS_TEST_ENV
-  const canSubmit = trimmedCode.length > 0 && (!shouldShowTurnstile || turnstileToken)
+  const canSubmit = trimmedCode.length > 0
   const hasUnsavedProgress = trimmedCode.length > 0
 
   const shouldBlockNavigation = useCallback<ShouldBlockFn>(
@@ -80,6 +62,7 @@ export default function VerifyInvitationRoute(): JSX.Element {
       resetManualSignupDraft()
       setManualSignupDraftStep1({
         accessCode: trimmedCode,
+        origin,
         ticket: data.ticket,
         ticketExpiresAt: data.ticketExpiresAt,
         role: data.role,
@@ -88,19 +71,20 @@ export default function VerifyInvitationRoute(): JSX.Element {
         programsLookup: data.programsLookup,
       })
       setErrorMessage(null)
-      setTurnstileToken(null)
-      setTurnstileReset((value) => value + 1)
+      setErrorCode(null)
       navigate({ to: publicPaths.signupAccountDetails })
     },
     onError: (error) => {
       if (axios.isAxiosError(error)) {
-        const response = error.response?.data as { error?: { message?: string } } | undefined
+        const response = error.response?.data as
+          | { error?: { message?: string; code?: string } }
+          | undefined
         setErrorMessage(response?.error?.message ?? 'Unable to verify the access code.')
+        setErrorCode(response?.error?.code ?? null)
       } else {
         setErrorMessage('Unable to verify the access code.')
+        setErrorCode(null)
       }
-      setTurnstileToken(null)
-      setTurnstileReset((value) => value + 1)
     },
   })
 
@@ -109,7 +93,6 @@ export default function VerifyInvitationRoute(): JSX.Element {
     if (!canSubmit || verifyMutation.isPending) return
     verifyMutation.mutate({
       accessCode: trimmedCode,
-      verificationToken: shouldShowTurnstile ? (turnstileToken ?? undefined) : undefined,
     })
   }
 
@@ -119,6 +102,16 @@ export default function VerifyInvitationRoute(): JSX.Element {
     }
     return errorMessage
   }, [errorMessage, verifyMutation.isPending])
+
+  const handleDiscardAndLeave = useCallback(async () => {
+    if (isDiscarding) {
+      return
+    }
+    setIsDiscarding(true)
+    await discardManualSignupProgress()
+    setIsDiscarding(false)
+    navigationGuard.proceed?.()
+  }, [isDiscarding, navigationGuard])
 
   return (
     <UniversitySignupShell
@@ -140,14 +133,20 @@ export default function VerifyInvitationRoute(): JSX.Element {
               const nextValue = event.target.value
               setAccessCode(nextValue)
               setErrorMessage(null)
+              setErrorCode(null)
               const existing = getManualSignupDraft().step1
-              setManualSignupDraftStep1({ ...existing, accessCode: nextValue })
+              setManualSignupDraftStep1({
+                ...existing,
+                accessCode: nextValue,
+                origin: existing?.origin ?? origin,
+              })
             }}
             placeholder="CODE0000"
             autoComplete="one-time-code"
           />
           <p className="text-sm leading-relaxed text-muted-foreground">
-            This code was provided by the EDP Section.
+            The following code above is or will be provided by your university's EDP or related
+            department/section.
           </p>
           {statusMessage ? (
             <p
@@ -158,29 +157,23 @@ export default function VerifyInvitationRoute(): JSX.Element {
               {statusMessage}
             </p>
           ) : null}
-        </div>
-
-        {shouldShowTurnstile ? (
-          <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">
-              Complete the verification challenge before continuing.
-            </p>
-            {SITE_KEY ? (
-              <div className="flex justify-center">
-                <CaptchaTurnstile
-                  siteKey={SITE_KEY}
-                  onVerify={setTurnstileToken}
-                  onExpire={() => setTurnstileToken(null)}
-                  resetSignal={turnstileReset}
-                />
-              </div>
-            ) : (
-              <p className="rounded-md border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
-                Verification is temporarily unavailable. Please try again later.
+          {errorCode === 'ACCESS_CODE_EXHAUSTED' ? (
+            <div className="mt-3 rounded-xl border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+              <p className="leading-relaxed">
+                If you already created your account, continue to Email Verification and use Resume
+                Verification to continue.
               </p>
-            )}
-          </div>
-        ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3"
+                onClick={() => navigate({ to: publicPaths.signupEmailVerification })}
+              >
+                Resume Pending Signup
+              </Button>
+            </div>
+          ) : null}
+        </div>
 
         <Button
           type="submit"
@@ -211,11 +204,12 @@ export default function VerifyInvitationRoute(): JSX.Element {
         }}
         onContinue={() => navigationGuard.reset?.()}
         onLeave={() => {
-          resetManualSignupDraft()
-          navigationGuard.proceed?.()
+          void handleDiscardAndLeave()
         }}
         continueLabel="Continue Editing"
         leaveLabel="Leave and discard inputs"
+        isLeaveDisabled={isDiscarding}
+        isContinueDisabled={isDiscarding}
       />
     </UniversitySignupShell>
   )

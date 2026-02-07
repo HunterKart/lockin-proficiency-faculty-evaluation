@@ -228,7 +228,7 @@ CREATE TABLE `users` (
     `first_name` VARCHAR(100) NOT NULL,
     `last_name` VARCHAR(100) NOT NULL,
     `middle_name` VARCHAR(100),
-    `username` VARCHAR(50) NOT NULL COMMENT 'At default, it is automated and based on the university acronym plus the school id (e.g., uclm-23210792) and later can be modified by the user to any username they want',
+    `username` VARCHAR(50) NOT NULL COMMENT 'Automatically derived from the university acronym plus school ID (e.g., uclm-23210792) and treated as immutable after account creation.',
     `email` VARCHAR(255) NULL UNIQUE,
     `password_hash` VARCHAR(255) NOT NULL,
     `is_active` TINYINT(1) NOT NULL DEFAULT 1 COMMENT 'FastAPI Users active flag.',

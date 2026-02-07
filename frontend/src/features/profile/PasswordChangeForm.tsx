@@ -48,6 +48,11 @@ export default function PasswordChangeForm(): JSX.Element {
   const requiresVerification = policy?.verification.required === true
   const verificationPassed = policy?.verification.passed === true
   const showTurnstile = requiresVerification && !verificationPassed
+  const hasMeaningfulPasswordInput =
+    currentPassword.trim().length > 0 &&
+    newPassword.trim().length > 0 &&
+    confirmNewPassword.trim().length > 0
+  const shouldRenderTurnstile = showTurnstile && hasMeaningfulPasswordInput
   const isIpDeferred = policy?.ipBackstop.status === 'deferred'
 
   useEffect(() => {
@@ -135,7 +140,7 @@ export default function PasswordChangeForm(): JSX.Element {
       current_password: currentPassword,
       new_password: newPassword,
       idempotencyKey,
-      ...(showTurnstile && turnstileToken ? { verificationToken: turnstileToken } : {}),
+      ...(shouldRenderTurnstile && turnstileToken ? { verificationToken: turnstileToken } : {}),
     })
   }
 
@@ -151,7 +156,10 @@ export default function PasswordChangeForm(): JSX.Element {
       setError('Password must meet all requirements.')
       return
     }
-    if (isIpDeferred || (showTurnstile && (!turnstileToken || turnstileToken.length === 0))) {
+    if (
+      isIpDeferred ||
+      (shouldRenderTurnstile && (!turnstileToken || turnstileToken.length === 0))
+    ) {
       return
     }
     if (!import.meta.env.TEST) {
@@ -196,10 +204,11 @@ export default function PasswordChangeForm(): JSX.Element {
     confirmMismatch ||
     confirmNewPassword.length === 0 ||
     isIpDeferred ||
-    (showTurnstile && (!turnstileToken || turnstileToken.length === 0))
+    (shouldRenderTurnstile && (!turnstileToken || turnstileToken.length === 0))
 
   const confirmDisabled =
-    mutation.isPending || (showTurnstile && (!turnstileToken || turnstileToken.length === 0))
+    mutation.isPending ||
+    (shouldRenderTurnstile && (!turnstileToken || turnstileToken.length === 0))
 
   return (
     <>
@@ -321,7 +330,7 @@ export default function PasswordChangeForm(): JSX.Element {
             Passwords do not match
           </p>
         ) : null}
-        {showTurnstile ? (
+        {shouldRenderTurnstile ? (
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">
               Complete the verification step to continue.

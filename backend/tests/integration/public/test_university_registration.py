@@ -44,17 +44,17 @@ def registration_payload_factory(geo_reference_records):
             'website': f'https://test{suffix}.edu',
             'street': '1 Innovation Way',
             'postalCode': '1200',
-            'registrantSchoolId': f'SCHOOL-{suffix[:6]}',
+            'registrantSchoolId': f'SCHOOL{suffix[:6]}',
             'registrantFirstName': 'Jamie',
             'registrantMiddleName': 'Lee',
             'registrantLastName': 'Santos',
             'registrantJobTitle': 'Program Director',
             'registrantEmail': f'jamie{suffix}@example.edu',
             'registrantPhone': '+639123456789',
-            'registrantUsername': f'tu-{suffix[:8]}',
             'hasAuthority': 'true',
             'acceptedTerms': 'true',
             'countryIso2': country['iso'],
+            'verificationToken': 'test-token',
         }
 
         if include_state:
@@ -136,6 +136,36 @@ async def test_registration_rejects_invalid_website(
         body['error']['message']
         == 'Website domain must include a dot (example: https://university.edu).'
     )
+
+
+@pytest.mark.asyncio
+async def test_registration_rejects_non_alphanumeric_school_id(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
+    data = registration_payload_factory('invalidschoolid')
+    data['registrantSchoolId'] = 'SCHOOL-01'
+
+    response = await api_client.post('/api/v1/public/university-registration', data=data)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    body = response.json()
+    assert body['error']['code'] == 'SCHOOL_ID_INVALID'
+    assert body['error']['message'] == 'University/School ID must contain letters and numbers only.'
+
+
+@pytest.mark.asyncio
+async def test_registration_rejects_first_name_with_non_letters(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
+    data = registration_payload_factory('invalidfirstname')
+    data['registrantFirstName'] = 'Jamie3'
+
+    response = await api_client.post('/api/v1/public/university-registration', data=data)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    body = response.json()
+    assert body['error']['code'] == 'FIRST_NAME_INVALID'
+    assert body['error']['message'] == 'First name must contain letters only.'
 
 
 @pytest.mark.asyncio

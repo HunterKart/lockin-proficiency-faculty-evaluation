@@ -3,6 +3,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -55,6 +56,21 @@ async def service_health() -> dict[str, str]:
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 
 
+def _sanitize_validation_errors(errors: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Convert non-JSON-serializable values in validation errors to safe primitives."""
+
+    def _sanitize(value: object) -> object:
+        if isinstance(value, BaseException):
+            return str(value)
+        if isinstance(value, dict):
+            return {key: _sanitize(inner) for key, inner in value.items()}
+        if isinstance(value, list):
+            return [_sanitize(item) for item in value]
+        return value
+
+    return [_sanitize(entry) for entry in errors]  # type: ignore[return-value]
+
+
 @app.exception_handler(RateLimitExceeded)
 async def rate_limit_exception_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
     request_id = getattr(request.state, 'request_id', str(uuid4()))
@@ -80,10 +96,11 @@ async def validation_exception_handler(
         'request_validation_error',
         extra={'request_id': request_id, 'path': str(request.url.path)},
     )
+    sanitized_errors = _sanitize_validation_errors(exc.errors())
     return error_response(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         code='REQUEST_VALIDATION_ERROR',
         message='The submitted data is invalid. Check the highlighted fields and try again.',
         request_id=request_id,
-        meta={'errors': exc.errors()},
+        meta={'errors': jsonable_encoder(sanitized_errors)},
     )

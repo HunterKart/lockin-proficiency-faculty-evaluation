@@ -41,7 +41,7 @@ export type SignupDetailsPayload = {
   email: string
   firstName: string
   lastName: string
-  username: string
+  username?: string | null
   departmentId: number
   programId?: number | null
 }
@@ -79,6 +79,11 @@ export type PendingSignupStatusResponse = {
   emailChangeRemaining?: number | null
 }
 
+export type PendingSignupDiscardResponse = {
+  ok: boolean
+  cleaned: boolean
+}
+
 export type PendingSignupResumeRequest = {
   identifier: string
   password: string
@@ -106,6 +111,7 @@ export type PendingPasswordResetConfirmResponse = {
 
 export type OtpVerifyRequest = {
   code: string
+  verificationToken?: string | null
 }
 
 export type OtpVerifyResponse = {
@@ -125,6 +131,7 @@ export type OtpResendResponse = {
 export type SignupEmailChangeRequest = {
   oldEmail: string
   newEmail: string
+  password: string
   verificationToken?: string | null
 }
 
@@ -133,6 +140,28 @@ export type SignupEmailChangeResponse = {
   otpExpiresAt: string
   resendAvailableAt: string
   emailChangeLockedUntil?: string | null
+}
+
+export type PendingSignupDetailsResponse = {
+  role: RoleName
+  universityAcronym: string
+  email: string
+  schoolId: string
+  firstName: string
+  lastName: string
+  username: string
+  departmentId: number
+  programId?: number | null
+  departments: DepartmentSummary[]
+  programs: ProgramSummary[]
+}
+
+export type PendingSignupDetailsUpdateRequest = {
+  schoolId: string
+  firstName: string
+  lastName: string
+  departmentId: number
+  programId?: number | null
 }
 
 export async function verifyManualSignupAccessCode(
@@ -183,6 +212,13 @@ export async function getPendingManualSignup(): Promise<PendingSignupStatusRespo
   return response.data
 }
 
+export async function discardPendingManualSignup(): Promise<PendingSignupDiscardResponse> {
+  const response = await apiClient.post<PendingSignupDiscardResponse>(
+    '/api/v1/public/manual-signup/pending/discard',
+  )
+  return response.data
+}
+
 export async function resumePendingManualSignup(
   payload: PendingSignupResumeRequest,
 ): Promise<PendingSignupStatusResponse> {
@@ -215,6 +251,33 @@ export async function changeManualSignupEmail(
   const response = await apiClient.post<SignupEmailChangeResponse>(
     '/api/v1/public/manual-signup/email/change',
     payload,
+  )
+  return response.data
+}
+
+export async function getPendingManualSignupDetails(): Promise<PendingSignupDetailsResponse> {
+  const response = await apiClient.get<PendingSignupDetailsResponse>(
+    '/api/v1/public/manual-signup/pending/details',
+  )
+  return response.data
+}
+
+export async function updatePendingManualSignupDetails(
+  payload: PendingSignupDetailsUpdateRequest,
+): Promise<PendingSignupDetailsResponse> {
+  const response = await apiClient.post<PendingSignupDetailsResponse>(
+    '/api/v1/public/manual-signup/pending/details',
+    payload,
+  )
+  return response.data
+}
+
+export async function listPendingManualSignupPrograms(
+  departmentId: number,
+): Promise<{ programs: ProgramSummary[] }> {
+  const response = await apiClient.get<{ programs: ProgramSummary[] }>(
+    '/api/v1/public/manual-signup/pending/programs',
+    { params: { departmentId } },
   )
   return response.data
 }

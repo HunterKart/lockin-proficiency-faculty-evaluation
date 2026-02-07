@@ -5,8 +5,17 @@ import { Moon, Sun } from 'lucide-react'
 import type { ThemeMode } from '@/api/users'
 import { Button } from '@/components/ui/button'
 import { applyTheme, getLocalTheme, isDarkTheme, setLocalTheme } from '@/lib/theme'
+import { cn } from '@/lib/utils'
 
-export default function PublicThemeToggle(): JSX.Element {
+type PublicThemeToggleProps = {
+  buttonClassName?: string
+  iconClassName?: string
+}
+
+export default function PublicThemeToggle({
+  buttonClassName,
+  iconClassName,
+}: PublicThemeToggleProps): JSX.Element {
   const firstRender = useRef(true)
   const [mode, setMode] = useState<ThemeMode>(() => getLocalTheme() ?? 'system')
 
@@ -38,7 +47,8 @@ export default function PublicThemeToggle(): JSX.Element {
     setMode(nextMode)
   }
 
-  const icon = isDark ? <Moon className="size-4" /> : <Sun className="size-4" />
+  const iconClass = cn('size-4', iconClassName)
+  const icon = isDark ? <Moon className={iconClass} /> : <Sun className={iconClass} />
   const label = isDark ? 'Switch to light mode' : 'Switch to dark mode'
 
   return (
@@ -48,7 +58,10 @@ export default function PublicThemeToggle(): JSX.Element {
       size="icon"
       onClick={onToggle}
       aria-label={label}
-      className="group size-9 cursor-pointer rounded-full border border-border/50 bg-background/70 text-foreground transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60"
+      className={cn(
+        'group size-9 cursor-pointer rounded-full border border-border/50 bg-background/70 text-foreground transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60',
+        buttonClassName,
+      )}
     >
       <span
         className={`inline-flex items-center justify-center transition-transform duration-200 ${

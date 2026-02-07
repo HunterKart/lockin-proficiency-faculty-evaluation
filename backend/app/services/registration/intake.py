@@ -18,6 +18,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.identifiers import (
+    derive_username_from_acronym_school_id,
+    normalize_person_name,
+    normalize_school_id,
+)
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.geo import City, Country, State
@@ -32,9 +37,9 @@ from app.schemas.university_registration import (
     MAX_ATTACHMENTS,
     MAX_TOTAL_ATTACHMENT_SIZE_BYTES,
 )
-from app.services.registration.email import (
-    MailSenderUnavailableError,
-    get_registration_email_sender,
+from app.services.queue import (
+    EmailEnqueueError,
+    enqueue_registration_confirmation_email,
 )
 from app.services.registration.notifications import create_notifications_for_super_admins
 
@@ -43,7 +48,6 @@ logger = logging.getLogger(__name__)
 STATIC_BASE_ROOT = Path(__file__).resolve().parents[2] / 'static' / 'uploads'
 
 SCHEME_PATTERN = re.compile(r'^[a-zA-Z][a-zA-Z0-9.+-]*://')
-USERNAME_ALLOWED_PATTERN = re.compile(r'^[a-z0-9.-]+$')
 DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 SEGMENT_STRIP_CHARS = ' \t\n\r,.-'
 
@@ -93,7 +97,7 @@ class RegistrationSubmissionPayload:
     registrant_email: str
     registrant_phone: str | None
     registrant_school_id: str
-    registrant_username: str
+    registrant_username: str | None
     has_authority: bool
     accepted_terms: bool
     country_iso2: str | None
@@ -266,14 +270,17 @@ def _normalize_required_text(
 
 
 def _normalize_school_id(value: str) -> str:
-    normalized = (value or '').strip()
-    if not normalized:
-        raise RegistrationIntakeError('SCHOOL_ID_REQUIRED', 'School ID is required.')
-    if len(normalized) > 100:
-        raise RegistrationIntakeError(
-            'SCHOOL_ID_TOO_LONG', 'School ID must be 100 characters or fewer.'
-        )
-    return normalized
+    try:
+        return normalize_school_id(value, max_length=100)
+    except ValueError as exc:
+        message = str(exc)
+        if 'required' in message.lower():
+            code = 'SCHOOL_ID_REQUIRED'
+        elif 'fewer' in message.lower():
+            code = 'SCHOOL_ID_TOO_LONG'
+        else:
+            code = 'SCHOOL_ID_INVALID'
+        raise RegistrationIntakeError(code, message) from exc
 
 
 def _normalize_middle_name(value: str | None) -> str | None:
@@ -290,27 +297,6 @@ def _normalize_postal_code(value: str) -> str:
     if len(normalized) > 20:
         raise RegistrationIntakeError(
             'POSTAL_CODE_TOO_LONG', 'Postal code must be 20 characters or fewer.'
-        )
-    return normalized
-
-
-def _validate_username(value: str) -> str:
-    normalized = (value or '').strip().lower()
-    if not normalized:
-        raise RegistrationIntakeError('USERNAME_REQUIRED', 'Username is required.')
-    if len(normalized) > 50:
-        raise RegistrationIntakeError(
-            'USERNAME_TOO_LONG', 'Username must be 50 characters or fewer.'
-        )
-    if normalized[0] in {'.', '-'} or normalized[-1] in {'.', '-'}:
-        raise RegistrationIntakeError(
-            'USERNAME_BOUNDARY_INVALID',
-            'Username cannot begin or end with a dot or hyphen.',
-        )
-    if not USERNAME_ALLOWED_PATTERN.fullmatch(normalized):
-        raise RegistrationIntakeError(
-            'USERNAME_INVALID',
-            'Username may contain lowercase letters, numbers, dots, and hyphens only.',
         )
     return normalized
 
@@ -559,20 +545,22 @@ async def submit_registration(
     province = geo_selection.state_name or ''
     country = geo_selection.country_name
     postal_code = _normalize_postal_code(payload.postal_code)
-    registrant_first_name = _normalize_required_text(
-        payload.registrant_first_name,
-        field_code='FIRST_NAME_REQUIRED',
-        message='First name is required.',
-        field_label='First name',
-        max_length=100,
-    )
-    registrant_last_name = _normalize_required_text(
-        payload.registrant_last_name,
-        field_code='LAST_NAME_REQUIRED',
-        message='Last name is required.',
-        field_label='Last name',
-        max_length=100,
-    )
+    try:
+        registrant_first_name = normalize_person_name(
+            payload.registrant_first_name, field_label='First name'
+        )
+    except ValueError as exc:
+        message = str(exc)
+        code = 'FIRST_NAME_REQUIRED' if 'required' in message.lower() else 'FIRST_NAME_INVALID'
+        raise RegistrationIntakeError(code, message) from exc
+    try:
+        registrant_last_name = normalize_person_name(
+            payload.registrant_last_name, field_label='Last name'
+        )
+    except ValueError as exc:
+        message = str(exc)
+        code = 'LAST_NAME_REQUIRED' if 'required' in message.lower() else 'LAST_NAME_INVALID'
+        raise RegistrationIntakeError(code, message) from exc
     registrant_job_title = _normalize_required_text(
         payload.registrant_job_title,
         field_code='JOB_TITLE_REQUIRED',
@@ -595,7 +583,13 @@ async def submit_registration(
     registrant_phone = _normalize_phone_number(payload.registrant_phone)
     official_website = _normalize_official_website(payload.official_website)
     school_id = _normalize_school_id(payload.registrant_school_id)
-    username = _validate_username(payload.registrant_username)
+    try:
+        username = derive_username_from_acronym_school_id(acronym, school_id)
+    except ValueError as exc:
+        raise RegistrationIntakeError(
+            'USERNAME_INVALID',
+            str(exc),
+        ) from exc
     middle_name = _normalize_middle_name(payload.registrant_middle_name)
 
     cleaned_street, street_cleaned, street_fallback = _deduplicate_street_segments(
@@ -693,31 +687,23 @@ async def submit_registration(
         action='UNIVERSITY_REQUEST_SUBMITTED',
     )
 
-    email_sender = get_registration_email_sender()
     confirmation_audit_action = 'REGISTRATION_CONFIRMATION_EMAIL_SENT'
     confirmation_audit_details: dict[str, str] | None = None
 
     try:
-        await email_sender.send_confirmation_email(
+        enqueue_registration_confirmation_email(
             recipient_email=payload.registrant_email,
             registrant_name=f'{payload.registrant_first_name} {payload.registrant_last_name}',
             university_name=payload.university_name,
-            request_id=request_record.id,
+            request_id_value=request_record.id,
             review_eta='within two to three business days',
         )
-    except MailSenderUnavailableError as exc:
+    except EmailEnqueueError as exc:
         confirmation_audit_action = 'REGISTRATION_CONFIRMATION_EMAIL_FAILED'
         confirmation_audit_details = {'reason': str(exc)}
         logger.warning(
-            'registration_email.confirmation_unavailable',
+            'registration_email.confirmation_enqueue_failed',
             extra={'request_id': request_record.id, 'reason': str(exc)},
-        )
-    except Exception as exc:  # pragma: no cover - unexpected mail failure
-        confirmation_audit_action = 'REGISTRATION_CONFIRMATION_EMAIL_FAILED'
-        confirmation_audit_details = {'reason': str(exc)}
-        logger.exception(
-            'registration_email.confirmation_error',
-            extra={'request_id': request_record.id},
         )
 
     session.add(
