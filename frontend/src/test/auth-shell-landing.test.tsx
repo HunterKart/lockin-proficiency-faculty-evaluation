@@ -12,6 +12,20 @@ import { server } from './msw/server'
 
 const API_BASE_URL = getTestApiBase()
 
+function renderAuthenticatedShell(initial: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const history = createMemoryHistory({ initialEntries: [initial] })
+  const router = createAppRouter(queryClient, { history })
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+
+  return { router }
+}
+
 describe('Authenticated shell landing', () => {
   it('hides public header/footer and lands by role', async () => {
     server.use(
@@ -42,15 +56,7 @@ describe('Authenticated shell landing', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createMemoryHistory({ initialEntries: ['/student/dashboard?view=home'] })
-    const router = createAppRouter(queryClient, { history })
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    )
+    const { router } = renderAuthenticatedShell('/student/dashboard?view=home')
 
     await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
 
@@ -62,5 +68,49 @@ describe('Authenticated shell landing', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
     })
+  })
+
+  it('keeps authenticated header controls edge-aligned inside the header row', async () => {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(
+          {
+            userId: 1,
+            role: 'student',
+            tenantId: 1,
+            redirectPath: '/student/dashboard',
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(
+          {
+            university_id: 1,
+            school_id: 'S-1001',
+            first_name: 'Student',
+            last_name: 'One',
+            middle_name: null,
+            username: 'student.one',
+            token_version: 1,
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAuthenticatedShell('/student/dashboard?view=home')
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+
+    const header = document.querySelector('[data-slot="sidebar-inset"] > header')
+    expect(header).toBeInTheDocument()
+    if (!(header instanceof HTMLElement)) {
+      throw new Error('Expected authenticated shell header to render')
+    }
+
+    expect(header).toHaveClass('justify-between', 'px-3', 'sm:px-4', 'lg:px-6')
+    expect(header).not.toHaveClass('px-8')
+    expect(header).not.toHaveClass('sm:px-12')
+    expect(header).not.toHaveClass('lg:px-16')
   })
 })

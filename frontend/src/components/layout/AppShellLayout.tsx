@@ -124,7 +124,7 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
           <SidebarRail className="before:absolute before:top-1/2 before:-translate-y-1/2 before:right-1 before:h-8 before:w-2.5 before:rounded-md before:bg-sidebar-border hover:before:bg-sidebar-accent" />
         </Sidebar>
         <SidebarInset>
-          <header className="flex h-14 items-center justify-between border-b border-border px-8 sm:px-12 lg:px-16">
+          <header className="flex h-14 items-center justify-between border-b border-border px-3 sm:px-4 lg:px-6">
             <div className="flex items-center gap-2">
               <SidebarTrigger />
             </div>
@@ -153,17 +153,21 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
             </div>
           </header>
           {logoutError ? (
-            <p className="mx-10 mt-4 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive sm:mx-12 lg:mx-16">
-              {logoutError}
-            </p>
+            <div className="px-3 pt-4 sm:px-4 lg:px-6">
+              <p className="mx-auto w-full max-w-screen-2xl rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                {logoutError}
+              </p>
+            </div>
           ) : null}
           {logoutNotice && !logoutError ? (
-            <p className="mx-10 mt-4 rounded-lg border border-muted bg-muted/30 px-4 py-3 text-sm text-muted-foreground sm:mx-12 lg:mx-16">
-              {logoutNotice}
-            </p>
+            <div className="px-3 pt-4 sm:px-4 lg:px-6">
+              <p className="mx-auto w-full max-w-screen-2xl rounded-lg border border-muted bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+                {logoutNotice}
+              </p>
+            </div>
           ) : null}
-          <div className="px-12 py-4 sm:px-16 sm:py-5 lg:px-20">
-            <div className="w-full max-w-screen-2xl">{children}</div>
+          <div className="px-3 py-4 sm:px-4 sm:py-5 lg:px-6">
+            <div className="mx-auto w-full max-w-screen-2xl">{children}</div>
           </div>
         </SidebarInset>
       </SidebarProvider>
