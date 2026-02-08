@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import { useEffect, useRef, type JSX } from 'react'
 
 import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
@@ -30,9 +30,14 @@ export default function DashboardRoleView({ initialSession }: DashboardRoleViewP
     initialData: initialSession,
     enabled: false,
   })
+  const hasMountedRef = useRef(false)
   const location = useRouterState({ select: (s) => s.location })
   const search = searchToObject(location.search)
   const viewKey = typeof search.view === 'string' && search.view.length > 0 ? search.view : 'home'
+
+  useEffect(() => {
+    hasMountedRef.current = true
+  }, [])
 
   return (
     <section className="space-y-4">
@@ -42,7 +47,7 @@ export default function DashboardRoleView({ initialSession }: DashboardRoleViewP
         }
         return null
       })()}
-      <div key={viewKey} className="dashboard-nav-transition">
+      <div key={viewKey} className={hasMountedRef.current ? 'dashboard-nav-transition' : ''}>
         <DashboardViewSwitch role={session.role} />
       </div>
     </section>

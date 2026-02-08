@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
@@ -215,6 +215,49 @@ describe('Protected dashboard routing', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const router = renderWithRouter('/login', queryClient)
 
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/student/dashboard')
+    })
+    await screen.findByRole('heading', { name: /Overview/i })
+  })
+
+  it('shows a Back to Dashboard CTA on public pages when session is active', async () => {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(rememberedSession, { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(studentProfile, { status: 200 }),
+      ),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderWithRouter('/contact', queryClient)
+
+    const backToDashboardLink = await screen.findByRole('link', { name: /Back to Dashboard/i })
+    expect(backToDashboardLink).toHaveAttribute('href', '/student/dashboard?view=home')
+    expect(screen.queryByRole('link', { name: /Log in/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Sign up/i })).not.toBeInTheDocument()
+  })
+
+  it('redirects back to dashboard when an authenticated user navigates to /login', async () => {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(rememberedSession, { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(studentProfile, { status: 200 }),
+      ),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = renderWithRouter('/contact', queryClient)
+
+    await screen.findByRole('link', { name: /Back to Dashboard/i })
+
+    await act(async () => {
+      await router.navigate({ to: '/login' })
+    })
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
     })

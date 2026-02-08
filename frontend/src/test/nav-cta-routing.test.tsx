@@ -41,4 +41,13 @@ describe('Navbar CTA routing', () => {
       expect(link).toHaveAttribute('href', '/login')
     })
   })
+
+  it('shows Back to Dashboard and hides auth CTAs when already authenticated', () => {
+    render(<PublicHeader authenticatedRedirectPath="/student/dashboard" />)
+
+    const backToDashboard = screen.getByRole('link', { name: /Back to Dashboard/i })
+    expect(backToDashboard).toHaveAttribute('href', '/student/dashboard?view=home')
+    expect(screen.queryByRole('link', { name: /Log in/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Sign up/i })).not.toBeInTheDocument()
+  })
 })
