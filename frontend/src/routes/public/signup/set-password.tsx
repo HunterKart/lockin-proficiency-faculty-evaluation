@@ -28,8 +28,7 @@ export default function SetPasswordRoute(): JSX.Element {
   const [isDiscarding, setIsDiscarding] = useState(false)
   const draftMissing = !step1 || !step2
 
-  const hasUnsavedProgress =
-    !draftMissing && (password.trim().length > 0 || confirmPassword.trim().length > 0)
+  const hasUnsavedProgress = !draftMissing
 
   const shouldBlockNavigation = useCallback<ShouldBlockFn>(
     ({ next }) => !next.pathname.startsWith('/signup/university'),

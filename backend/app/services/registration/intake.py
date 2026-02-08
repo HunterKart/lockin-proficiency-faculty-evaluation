@@ -286,8 +286,14 @@ def _normalize_school_id(value: str) -> str:
 def _normalize_middle_name(value: str | None) -> str | None:
     if value is None:
         return None
-    normalized = value.strip()
-    return normalized or None
+    if not value.strip():
+        return None
+    try:
+        return normalize_person_name(value, field_label='Middle name', max_length=100)
+    except ValueError as exc:
+        message = str(exc)
+        code = 'MIDDLE_NAME_TOO_LONG' if 'fewer' in message.lower() else 'MIDDLE_NAME_INVALID'
+        raise RegistrationIntakeError(code, message) from exc
 
 
 def _normalize_postal_code(value: str) -> str:

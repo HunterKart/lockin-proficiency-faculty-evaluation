@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { resetManualSignupDraft } from '@/lib/manual-signup/draft'
+import { resetManualSignupDraft, setManualSignupDraftStep1 } from '@/lib/manual-signup/draft'
 import { publicPaths } from '@/routes/paths'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
@@ -81,8 +81,8 @@ describe('Sign up with your University flow', () => {
 
     await user.type(screen.getByLabelText(/University\/School ID/i), '23210792')
     await user.type(screen.getByLabelText(/Email/i), 'account@gmail.com')
-    await user.type(screen.getByLabelText(/First Name/i), 'John')
-    await user.type(screen.getByLabelText(/Last Name/i), 'Doe')
+    await user.type(screen.getByLabelText(/First Name/i), 'John Angel')
+    await user.type(screen.getByLabelText(/Last Name/i), 'De Jesus')
     await waitFor(() => expect(screen.getByLabelText(/Username/i)).toHaveValue('tu-23210792'))
 
     await user.click(screen.getByRole('button', { name: /Continue/i }))
@@ -115,6 +115,50 @@ describe('Sign up with your University flow', () => {
 
     await user.click(screen.getByRole('button', { name: /Back$/i }))
     await waitFor(() => expect(router.state.location.pathname).toBe(publicPaths.signup))
+  })
+
+  it('redirects Step 2 to Step 1 when signup progress is missing', async () => {
+    mockNoSession()
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = renderWithRouter(publicPaths.signupAccountDetails, queryClient)
+
+    expect(await screen.findByRole('heading', { name: /Verify Invitation/i })).toBeTruthy()
+    expect(await screen.findByText(/couldn’t find your previous signup steps/i)).toBeTruthy()
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(publicPaths.signupVerifyInvitation),
+    )
+  })
+
+  it('redirects Step 3 to Step 1 when signup progress is missing', async () => {
+    mockNoSession()
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = renderWithRouter(publicPaths.signupSetPassword, queryClient)
+
+    expect(await screen.findByRole('heading', { name: /Verify Invitation/i })).toBeTruthy()
+    expect(await screen.findByText(/couldn’t find your previous signup steps/i)).toBeTruthy()
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(publicPaths.signupVerifyInvitation),
+    )
+  })
+
+  it('redirects expired signup tickets to Step 1 with an expiry notice', async () => {
+    mockNoSession()
+    setManualSignupDraftStep1({
+      accessCode: 'CODE0000',
+      ticket: 'ticket-expired',
+      ticketExpiresAt: new Date(Date.now() - 60_000).toISOString(),
+    })
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = renderWithRouter(publicPaths.signupAccountDetails, queryClient)
+
+    expect(await screen.findByRole('heading', { name: /Verify Invitation/i })).toBeTruthy()
+    expect(await screen.findByText(/verification session expired/i)).toBeTruthy()
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(publicPaths.signupVerifyInvitation),
+    )
   })
 
   it('returns to /login when Step 1 is opened from login', async () => {
@@ -406,6 +450,44 @@ describe('Sign up with your University flow', () => {
 
       const accessCode = await screen.findByLabelText(/Access Code/i)
       expect(accessCode).toHaveValue('')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('prompts before leaving Step 3 even when password fields are empty', async () => {
+    mockNoSession()
+
+    vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const router = renderWithBrowserRouter(publicPaths.signupVerifyInvitation, queryClient)
+      const user = userEvent.setup()
+
+      await user.type(await screen.findByLabelText(/Access Code/i), 'CODE0000')
+      await user.click(screen.getByRole('button', { name: /Verify Code/i }))
+      expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
+
+      await user.selectOptions(screen.getByLabelText(/Department/i), '1')
+      const programSelect = screen.getByLabelText(/Program/i)
+      await waitFor(() => expect(programSelect).not.toBeDisabled())
+      await user.selectOptions(programSelect, '11')
+
+      await user.type(screen.getByLabelText(/University\/School ID/i), '23210792')
+      await user.type(screen.getByLabelText(/Email/i), 'account@gmail.com')
+      await user.type(screen.getByLabelText(/First Name/i), 'John')
+      await user.type(screen.getByLabelText(/Last Name/i), 'Doe')
+
+      await user.click(screen.getByRole('button', { name: /Continue/i }))
+      expect(await screen.findByRole('heading', { name: /Set Password/i })).toBeTruthy()
+
+      await user.click(screen.getByRole('link', { name: /Go to Home/i }))
+      expect(await screen.findByRole('dialog', { name: /Unsaved changes/i })).toBeTruthy()
+
+      await user.click(screen.getByRole('button', { name: /Continue Editing/i }))
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe(publicPaths.signupSetPassword),
+      )
     } finally {
       vi.unstubAllGlobals()
     }

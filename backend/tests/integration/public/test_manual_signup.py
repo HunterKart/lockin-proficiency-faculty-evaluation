@@ -871,6 +871,38 @@ async def test_pending_details_update_rejects_invalid_school_id(
 
 
 @pytest.mark.asyncio
+async def test_pending_details_update_accepts_and_normalizes_spaced_names(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    department = manual_signup_seed['department']
+    program = manual_signup_seed['program']
+    await _create_pending_user(api_client, manual_signup_seed)
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/pending/details',
+        json={
+            'schoolId': '99283741',
+            'firstName': '  Chad   Michael ',
+            'lastName': '  De   Jesus ',
+            'departmentId': department.id,
+            'programId': program.id,
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    assert payload['firstName'] == 'Chad Michael'
+    assert payload['lastName'] == 'De Jesus'
+
+    user_result = await db_session.execute(select(User).where(User.username == 'tu-99283741'))
+    user = user_result.scalar_one()
+    assert user.first_name == 'Chad Michael'
+    assert user.last_name == 'De Jesus'
+
+
+@pytest.mark.asyncio
 async def test_change_email_requires_correct_pending_password(
     api_client: AsyncClient,
     db_session: AsyncSession,

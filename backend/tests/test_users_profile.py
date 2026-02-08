@@ -137,6 +137,74 @@ async def test_patch_users_me_rejects_username_change_and_allows_name_updates(
 
 
 @pytest.mark.asyncio
+async def test_patch_users_me_accepts_and_normalizes_spaced_names(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='spaced.user',
+        email='spaced@example.edu',
+        password='ValidPass!1',
+    )
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    response = await api_client.patch(
+        '/api/v1/users/me',
+        json={
+            'first_name': '  Chad   Michael ',
+            'middle_name': ' Maria   Luisa ',
+            'last_name': '  De   Jesus ',
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    assert payload['first_name'] == 'Chad Michael'
+    assert payload['middle_name'] == 'Maria Luisa'
+    assert payload['last_name'] == 'De Jesus'
+
+
+@pytest.mark.asyncio
+async def test_patch_users_me_rejects_middle_name_with_symbols(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='middle.user',
+        email='middle@example.edu',
+        password='ValidPass!1',
+    )
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    response = await api_client.patch('/api/v1/users/me', json={'middle_name': 'Maria3'})
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    payload = response.json()
+    assert payload['error']['code'] == 'USER_MIDDLE_NAME_INVALID'
+    assert payload['error']['meta']['field'] == 'middle_name'
+
+
+@pytest.mark.asyncio
 async def test_patch_users_me_rejects_any_username_change(
     api_client: AsyncClient,
     db_session: AsyncSession,

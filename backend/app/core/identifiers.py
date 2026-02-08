@@ -66,13 +66,13 @@ def normalize_school_id(raw: str, *, max_length: int = 100) -> str:
 def normalize_person_name(raw: str, *, field_label: str, max_length: int = 50) -> str:
     """Normalize and validate person names using Unicode alphabetic characters."""
 
-    normalized = (raw or '').strip()
+    normalized = ' '.join((raw or '').split())
     if not normalized:
         raise ValueError(f'{field_label} is required.')
     if len(normalized) > max_length:
         raise ValueError(f'{field_label} must be {max_length} characters or fewer.')
-    if not normalized.isalpha():
-        raise ValueError(f'{field_label} must contain letters only.')
+    if any(not token.isalpha() for token in normalized.split(' ')):
+        raise ValueError(f'{field_label} must contain letters and spaces only.')
     return normalized
 
 

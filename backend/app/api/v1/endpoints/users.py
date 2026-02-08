@@ -96,6 +96,16 @@ async def update_current_user(
                 str(update_data['last_name']),
                 field_label='Last name',
             )
+        if 'middle_name' in update_data:
+            raw_middle_name = str(update_data['middle_name'])
+            if not raw_middle_name.strip():
+                update_data['middle_name'] = None
+            else:
+                update_data['middle_name'] = normalize_person_name(
+                    raw_middle_name,
+                    field_label='Middle name',
+                    max_length=100,
+                )
     except ValueError as exc:
         message = str(exc)
         lowered = message.lower()
@@ -105,6 +115,9 @@ async def update_current_user(
         elif lowered.startswith('last name'):
             code = 'USER_LAST_NAME_INVALID'
             field = 'last_name'
+        elif lowered.startswith('middle name'):
+            code = 'USER_MIDDLE_NAME_INVALID'
+            field = 'middle_name'
         else:
             code = 'USER_PROFILE_INVALID'
             field = None
@@ -115,22 +128,6 @@ async def update_current_user(
             request_id=request_id,
             meta={'field': field} if field else None,
         )
-
-    middle_name = update_data.get('middle_name')
-    if middle_name is not None:
-        normalized_middle = str(middle_name).strip()
-        if not normalized_middle:
-            update_data['middle_name'] = None
-        elif len(normalized_middle) > 100:
-            return error_response(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                code='USER_MIDDLE_NAME_INVALID',
-                message='Middle name must be 100 characters or fewer.',
-                request_id=request_id,
-                meta={'field': 'middle_name'},
-            )
-        else:
-            update_data['middle_name'] = normalized_middle
 
     for field, value in update_data.items():
         setattr(user, field, value)

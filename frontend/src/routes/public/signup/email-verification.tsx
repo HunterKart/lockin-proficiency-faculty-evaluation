@@ -41,6 +41,7 @@ import {
   shouldShowChangeEmailTurnstile,
 } from '@/lib/manual-signup/captcha-rules'
 import { generateUsernameSuggestion } from '@/lib/strings/acronym'
+import { isValidPersonName, normalizePersonName } from '@/lib/validation'
 import { publicPaths } from '@/routes/paths'
 
 const rawSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
@@ -59,7 +60,6 @@ const IS_TEST_ENV =
   import.meta.env?.VITEST === 'true'
 
 const SCHOOL_ID_PATTERN = /^[A-Za-z0-9]+$/
-const NAME_PATTERN = /^\p{L}+$/u
 
 export default function EmailVerificationRoute(): JSX.Element {
   const navigate = useNavigate()
@@ -460,38 +460,26 @@ export default function EmailVerificationRoute(): JSX.Element {
 
   const editPrograms =
     pendingProgramsQuery.data?.programs ?? pendingDetailsQuery.data?.programs ?? []
+  const normalizedEditFirstName = normalizePersonName(editFirstName)
+  const normalizedEditLastName = normalizePersonName(editLastName)
 
   const canSaveEditedDetails = useMemo(() => {
     if (!pendingDetailsQuery.data) return false
     const normalizedSchoolId = editSchoolId.trim()
     if (normalizedSchoolId.length === 0 || !SCHOOL_ID_PATTERN.test(normalizedSchoolId)) return false
-    const normalizedFirstName = editFirstName.trim()
-    if (
-      normalizedFirstName.length === 0 ||
-      normalizedFirstName.length > 50 ||
-      !NAME_PATTERN.test(normalizedFirstName)
-    ) {
-      return false
-    }
-    const normalizedLastName = editLastName.trim()
-    if (
-      normalizedLastName.length === 0 ||
-      normalizedLastName.length > 50 ||
-      !NAME_PATTERN.test(normalizedLastName)
-    ) {
-      return false
-    }
+    if (!isValidPersonName(normalizedEditFirstName)) return false
+    if (!isValidPersonName(normalizedEditLastName)) return false
     if (typeof editDepartmentId !== 'number') return false
     if (editIsStudent && typeof editProgramId !== 'number') return false
     if (updatePendingDetailsMutation.isPending) return false
     return true
   }, [
     editDepartmentId,
-    editFirstName,
     editIsStudent,
-    editLastName,
     editProgramId,
     editSchoolId,
+    normalizedEditFirstName,
+    normalizedEditLastName,
     pendingDetailsQuery.data,
     updatePendingDetailsMutation.isPending,
   ])
@@ -503,15 +491,13 @@ export default function EmailVerificationRoute(): JSX.Element {
       : null)
   const editFirstNameError =
     editFieldErrors.firstName ??
-    (editFirstName.trim().length > 0 &&
-    (editFirstName.trim().length > 50 || !NAME_PATTERN.test(editFirstName.trim()))
-      ? 'First Name must contain letters only (1–50 characters).'
+    (normalizedEditFirstName.length > 0 && !isValidPersonName(normalizedEditFirstName)
+      ? 'First Name must contain letters and spaces only (1–50 characters).'
       : null)
   const editLastNameError =
     editFieldErrors.lastName ??
-    (editLastName.trim().length > 0 &&
-    (editLastName.trim().length > 50 || !NAME_PATTERN.test(editLastName.trim()))
-      ? 'Last Name must contain letters only (1–50 characters).'
+    (normalizedEditLastName.length > 0 && !isValidPersonName(normalizedEditLastName)
+      ? 'Last Name must contain letters and spaces only (1–50 characters).'
       : null)
   const editUsernameError = editFieldErrors.username ?? null
 
@@ -1208,8 +1194,8 @@ export default function EmailVerificationRoute(): JSX.Element {
                         if (typeof editDepartmentId !== 'number') return
                         updatePendingDetailsMutation.mutate({
                           schoolId: editSchoolId.trim(),
-                          firstName: editFirstName.trim(),
-                          lastName: editLastName.trim(),
+                          firstName: normalizedEditFirstName,
+                          lastName: normalizedEditLastName,
                           departmentId: editDepartmentId,
                           programId: editIsStudent
                             ? typeof editProgramId === 'number'

@@ -165,7 +165,49 @@ async def test_registration_rejects_first_name_with_non_letters(
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     body = response.json()
     assert body['error']['code'] == 'FIRST_NAME_INVALID'
-    assert body['error']['message'] == 'First name must contain letters only.'
+    assert body['error']['message'] == 'First name must contain letters and spaces only.'
+
+
+@pytest.mark.asyncio
+async def test_registration_accepts_and_normalizes_spaced_names(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    registration_payload_factory,
+) -> None:
+    data = registration_payload_factory('spacednames')
+    data['registrantFirstName'] = '  Chad   Michael  '
+    data['registrantMiddleName'] = '  Maria   Luisa  '
+    data['registrantLastName'] = '  De   Jesus  '
+
+    response = await api_client.post('/api/v1/public/university-registration', data=data)
+
+    assert response.status_code == status.HTTP_201_CREATED
+    body = response.json()
+    request_id = int(body['requestId'])
+
+    record = await db_session.get(UniversityRegistrationRequest, request_id)
+    assert record is not None
+    assert record.registrant_first_name == 'Chad Michael'
+    assert record.registrant_last_name == 'De Jesus'
+    details = record.details if isinstance(record.details, dict) else {}
+    pre_approval = details.get('preApprovalAccount', {}) if isinstance(details, dict) else {}
+    assert pre_approval.get('middleName') == 'Maria Luisa'
+
+
+@pytest.mark.asyncio
+async def test_registration_rejects_middle_name_with_non_letters(
+    api_client: AsyncClient,
+    registration_payload_factory,
+) -> None:
+    data = registration_payload_factory('invalidmiddlename')
+    data['registrantMiddleName'] = 'Maria3'
+
+    response = await api_client.post('/api/v1/public/university-registration', data=data)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    body = response.json()
+    assert body['error']['code'] == 'MIDDLE_NAME_INVALID'
+    assert body['error']['message'] == 'Middle name must contain letters and spaces only.'
 
 
 @pytest.mark.asyncio

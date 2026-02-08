@@ -15,11 +15,11 @@ import { findIssueMessageForField, parseApiError } from '@/lib/api-error'
 import { getManualSignupDraft, setManualSignupDraftStep2 } from '@/lib/manual-signup/draft'
 import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
 import { generateUsernameSuggestion } from '@/lib/strings/acronym'
+import { isValidPersonName, normalizePersonName } from '@/lib/validation'
 import { publicPaths } from '@/routes/paths'
 
 const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{8,25}(?<![.-])$/
 const SCHOOL_ID_PATTERN = /^[A-Za-z0-9]+$/
-const NAME_PATTERN = /^\p{L}+$/u
 
 function roleLabel(role?: string): string {
   switch (role) {
@@ -61,6 +61,8 @@ export default function AccountDetailsRoute(): JSX.Element {
     () => generateUsernameSuggestion(step1?.university?.acronym ?? '', schoolId),
     [schoolId, step1?.university?.acronym],
   )
+  const normalizedFirstName = normalizePersonName(firstName)
+  const normalizedLastName = normalizePersonName(lastName)
 
   const hasUnsavedProgress =
     !draftMissing &&
@@ -92,13 +94,22 @@ export default function AccountDetailsRoute(): JSX.Element {
     setManualSignupDraftStep2({
       schoolId,
       email,
-      firstName,
-      lastName,
+      firstName: normalizedFirstName,
+      lastName: normalizedLastName,
       username,
       departmentId: typeof departmentId === 'number' ? departmentId : undefined,
       programId: typeof programId === 'number' ? programId : undefined,
     })
-  }, [step1, schoolId, email, firstName, lastName, username, departmentId, programId])
+  }, [
+    step1,
+    schoolId,
+    email,
+    normalizedFirstName,
+    normalizedLastName,
+    username,
+    departmentId,
+    programId,
+  ])
 
   const programsQuery = useQuery({
     queryKey: ['manual-signup-programs', step1?.ticket, departmentId],
@@ -114,8 +125,8 @@ export default function AccountDetailsRoute(): JSX.Element {
       setManualSignupDraftStep2({
         schoolId,
         email,
-        firstName,
-        lastName,
+        firstName: normalizedFirstName,
+        lastName: normalizedLastName,
         username,
         departmentId: typeof departmentId === 'number' ? departmentId : undefined,
         programId: typeof programId === 'number' ? programId : undefined,
@@ -170,17 +181,23 @@ export default function AccountDetailsRoute(): JSX.Element {
     if (normalizedSchoolId.length === 0) return false
     if (!SCHOOL_ID_PATTERN.test(normalizedSchoolId)) return false
     if (email.trim().length === 0) return false
-    const normalizedFirstName = firstName.trim()
-    if (normalizedFirstName.length === 0) return false
-    if (normalizedFirstName.length > 50 || !NAME_PATTERN.test(normalizedFirstName)) return false
-    const normalizedLastName = lastName.trim()
-    if (normalizedLastName.length === 0) return false
-    if (normalizedLastName.length > 50 || !NAME_PATTERN.test(normalizedLastName)) return false
+    if (!isValidPersonName(normalizedFirstName)) return false
+    if (!isValidPersonName(normalizedLastName)) return false
     if (!USERNAME_PATTERN.test(username)) return false
     if (typeof departmentId !== 'number') return false
     if (isStudent && typeof programId !== 'number') return false
     return true
-  }, [step1, schoolId, email, firstName, lastName, username, departmentId, programId, isStudent])
+  }, [
+    step1,
+    schoolId,
+    email,
+    normalizedFirstName,
+    normalizedLastName,
+    username,
+    departmentId,
+    programId,
+    isStudent,
+  ])
 
   const schoolIdError =
     fieldErrors.schoolId ??
@@ -189,15 +206,13 @@ export default function AccountDetailsRoute(): JSX.Element {
       : null)
   const firstNameError =
     fieldErrors.firstName ??
-    (firstName.trim().length > 0 &&
-    (firstName.trim().length > 50 || !NAME_PATTERN.test(firstName.trim()))
-      ? 'First Name must contain letters only (1–50 characters).'
+    (normalizedFirstName.length > 0 && !isValidPersonName(normalizedFirstName)
+      ? 'First Name must contain letters and spaces only (1–50 characters).'
       : null)
   const lastNameError =
     fieldErrors.lastName ??
-    (lastName.trim().length > 0 &&
-    (lastName.trim().length > 50 || !NAME_PATTERN.test(lastName.trim()))
-      ? 'Last Name must contain letters only (1–50 characters).'
+    (normalizedLastName.length > 0 && !isValidPersonName(normalizedLastName)
+      ? 'Last Name must contain letters and spaces only (1–50 characters).'
       : null)
   const emailError = fieldErrors.email ?? null
   const usernameError = fieldErrors.username ?? null
@@ -216,8 +231,8 @@ export default function AccountDetailsRoute(): JSX.Element {
       details: {
         schoolId: schoolId.trim(),
         email,
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
+        firstName: normalizedFirstName,
+        lastName: normalizedLastName,
         departmentId: Number(departmentId),
         programId: isStudent ? Number(programId) : null,
       },

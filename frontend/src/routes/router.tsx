@@ -5,6 +5,8 @@ import { lazy } from 'react'
 
 import AppShell from '@/App'
 import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/auth'
+import { getManualSignupDraft } from '@/lib/manual-signup/draft'
+import { getManualSignupDraftGuardNotice } from '@/lib/manual-signup/flow-state'
 import { publicPaths } from '@/routes/paths'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 import { allowedViewsForRole } from '@/routes/role-menu'
@@ -81,12 +83,32 @@ const signupAccountDetailsRoute = new Route({
   getParentRoute: () => rootRoute,
   path: publicPaths.signupAccountDetails,
   component: SignupAccountDetailsRoute,
+  beforeLoad: () => {
+    const notice = getManualSignupDraftGuardNotice(getManualSignupDraft(), 'step1')
+    if (notice) {
+      throw redirect({
+        to: publicPaths.signupVerifyInvitation,
+        search: { notice },
+        replace: true,
+      })
+    }
+  },
 })
 
 const signupSetPasswordRoute = new Route({
   getParentRoute: () => rootRoute,
   path: publicPaths.signupSetPassword,
   component: SignupSetPasswordRoute,
+  beforeLoad: () => {
+    const notice = getManualSignupDraftGuardNotice(getManualSignupDraft(), 'step2')
+    if (notice) {
+      throw redirect({
+        to: publicPaths.signupVerifyInvitation,
+        search: { notice },
+        replace: true,
+      })
+    }
+  },
 })
 
 const signupEmailVerificationRoute = new Route({

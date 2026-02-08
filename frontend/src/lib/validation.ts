@@ -14,6 +14,32 @@ type OptionalTextFieldOptions = {
   maxLength?: number
 }
 
+type PersonNameValidationOptions = {
+  maxLength?: number
+}
+
+export const PERSON_NAME_PATTERN = /^\p{L}+(?: \p{L}+)*$/u
+
+export function normalizeInlineWhitespace(value: string): string {
+  return value.trim().replace(/\s+/g, ' ')
+}
+
+export function normalizePersonName(value: string): string {
+  return normalizeInlineWhitespace(value)
+}
+
+export function isValidPersonName(
+  value: string,
+  options: PersonNameValidationOptions = {},
+): boolean {
+  const { maxLength = 50 } = options
+  const normalized = normalizePersonName(value)
+  if (normalized.length === 0 || normalized.length > maxLength) {
+    return false
+  }
+  return PERSON_NAME_PATTERN.test(normalized)
+}
+
 export function requiredTextField(options: RequiredTextFieldOptions): z.ZodString {
   const {
     fieldLabel,

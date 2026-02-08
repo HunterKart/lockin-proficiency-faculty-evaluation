@@ -61,7 +61,12 @@ import { normalizeWebsiteInput } from '@/lib/urls'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { cn } from '@/lib/utils'
-import { optionalTextField, requiredTextField } from '@/lib/validation'
+import {
+  isValidPersonName,
+  normalizePersonName,
+  optionalTextField,
+  requiredTextField,
+} from '@/lib/validation'
 import { toast } from 'sonner'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 
@@ -98,7 +103,6 @@ const IS_TEST_ENV =
   import.meta.env?.VITEST === 'true'
 
 const schoolIdPattern = /^[A-Za-z0-9]+$/
-const unicodeLettersPattern = /^\p{L}+$/u
 
 type AddressSegment = {
   original: string
@@ -247,17 +251,25 @@ const registrationSchema = z.object({
     fieldLabel: 'First name',
     minLength: 1,
     maxLength: 50,
-  }).refine((value) => unicodeLettersPattern.test(value), {
-    message: 'First name must contain letters only (1–50 characters).',
-  }),
-  registrantMiddleName: optionalTextField({ fieldLabel: 'Middle name', maxLength: 100 }),
+  })
+    .transform((value) => normalizePersonName(value))
+    .refine((value) => isValidPersonName(value), {
+      message: 'First name must contain letters and spaces only (1–50 characters).',
+    }),
+  registrantMiddleName: optionalTextField({ fieldLabel: 'Middle name', maxLength: 100 })
+    .transform((value) => (typeof value === 'string' ? normalizePersonName(value) : value))
+    .refine((value) => !value || isValidPersonName(value, { maxLength: 100 }), {
+      message: 'Middle name must contain letters and spaces only (1–100 characters).',
+    }),
   registrantLastName: requiredTextField({
     fieldLabel: 'Last name',
     minLength: 1,
     maxLength: 50,
-  }).refine((value) => unicodeLettersPattern.test(value), {
-    message: 'Last name must contain letters only (1–50 characters).',
-  }),
+  })
+    .transform((value) => normalizePersonName(value))
+    .refine((value) => isValidPersonName(value), {
+      message: 'Last name must contain letters and spaces only (1–50 characters).',
+    }),
   registrantJobTitle: requiredTextField({ fieldLabel: 'Job title', minLength: 2, maxLength: 150 }),
   registrantEmail: requiredTextField({ fieldLabel: 'Work email', maxLength: 255 }).email(
     'Enter a valid email address.',
@@ -271,7 +283,10 @@ const registrationSchema = z.object({
   }),
 })
 
-const defaultValues: RegistrationFormValues = {
+type RegistrationFormInputValues = z.input<typeof registrationSchema>
+type RegistrationFormValues = z.output<typeof registrationSchema>
+
+const defaultValues: RegistrationFormInputValues = {
   universityName: '',
   acronym: '',
   website: '',
@@ -292,8 +307,6 @@ const defaultValues: RegistrationFormValues = {
   acceptedTerms: false,
 }
 
-type RegistrationFormValues = z.infer<typeof registrationSchema>
-
 interface SubmissionResult {
   requestId: number
   reviewEta: string
@@ -301,7 +314,7 @@ interface SubmissionResult {
 
 type WizardStep = 1 | 2 | 3
 
-const stepFields: Record<WizardStep, (keyof RegistrationFormValues)[]> = {
+const stepFields: Record<WizardStep, (keyof RegistrationFormInputValues)[]> = {
   1: [
     'universityName',
     'acronym',
@@ -324,7 +337,7 @@ const stepFields: Record<WizardStep, (keyof RegistrationFormValues)[]> = {
   3: ['hasAuthority', 'acceptedTerms'],
 }
 
-const wizardFieldOrder: (keyof RegistrationFormValues)[] = [
+const wizardFieldOrder: (keyof RegistrationFormInputValues)[] = [
   ...stepFields[1],
   ...stepFields[2],
   ...stepFields[3],
@@ -354,7 +367,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
     navigate({ to: origin })
   }, [navigate, origin])
 
-  const form = useForm<RegistrationFormValues>({
+  const form = useForm<RegistrationFormInputValues, undefined, RegistrationFormValues>({
     resolver: zodResolver(registrationSchema),
     defaultValues,
     mode: 'onBlur',
@@ -712,13 +725,18 @@ export default function RegisterUniversityRoute(): JSX.Element {
         setStep(2)
         setFormError(nextMessage)
       } else if (code === 'FIRST_NAME_REQUIRED' || code === 'FIRST_NAME_INVALID') {
-        const nextMessage = message ?? 'First name must contain letters only.'
+        const nextMessage = message ?? 'First name must contain letters and spaces only.'
         form.setError('registrantFirstName', { type: 'server', message: nextMessage })
         setStep(2)
         setFormError(nextMessage)
       } else if (code === 'LAST_NAME_REQUIRED' || code === 'LAST_NAME_INVALID') {
-        const nextMessage = message ?? 'Last name must contain letters only.'
+        const nextMessage = message ?? 'Last name must contain letters and spaces only.'
         form.setError('registrantLastName', { type: 'server', message: nextMessage })
+        setStep(2)
+        setFormError(nextMessage)
+      } else if (code === 'MIDDLE_NAME_INVALID' || code === 'MIDDLE_NAME_TOO_LONG') {
+        const nextMessage = message ?? 'Middle name must contain letters and spaces only.'
+        form.setError('registrantMiddleName', { type: 'server', message: nextMessage })
         setStep(2)
         setFormError(nextMessage)
       } else {
