@@ -161,6 +161,7 @@ type ImportWarningSummary = {
   summary: string
   action?: string
   count: number
+  examples?: string[]
 }
 
 type ImportWarningRule = {
@@ -189,11 +190,18 @@ type ImportErrorState = {
 
 type WizardIntent = 'activate' | 'save_draft'
 
-type NameConflictState = {
-  intent: WizardIntent
-  baseName: string
-  nextIndex: number
-}
+type NameConflictState =
+  | {
+      context: 'submit'
+      intent: WizardIntent
+      baseName: string
+      nextIndex: number
+    }
+  | {
+      context: 'step1'
+      baseName: string
+      nextIndex: number
+    }
 
 type ApiErrorResponse = {
   error?: {
@@ -370,10 +378,18 @@ const IMPORT_WARNING_RULES: ImportWarningRule[] = [
   {
     key: 'question_types',
     severity: 'info',
-    title: 'Question types inferred',
-    summary: 'Some question types were inferred.',
+    title: 'Question types gathered',
+    summary: 'Some question types were gathered automatically.',
     action: 'Review rating and open-ended questions.',
     patterns: [/question_type/i, /unknown question type/i, /auto-healed/i],
+  },
+  {
+    key: 'inferred_headings',
+    severity: 'info',
+    title: 'Section titles gathered',
+    summary: 'Some section titles were detected from formatting.',
+    action: 'Review section titles in the Criteria step.',
+    patterns: [/heading "[^"]+" was inferred from formatting/i],
   },
   {
     key: 'skipped_rows',
@@ -438,14 +454,16 @@ function summarizeImportWarnings(entries: ImportWarningEntry[]): ImportWarningSu
     const key = rule?.key ?? 'other'
     const severity = rule?.severity ?? entry.severity
     const existing = grouped.get(key)
+    const example = extractWarningExample(key, entry.message)
     if (!existing) {
       grouped.set(key, {
         key,
         severity,
-        title: rule?.title ?? 'Additional notes',
-        summary: rule?.summary ?? 'Review the details below.',
+        title: rule?.title ?? 'Other items to review',
+        summary: rule?.summary ?? 'We found other items worth checking.',
         action: rule?.action,
         count: 1,
+        examples: example ? [example] : [],
       })
       return
     }
@@ -453,10 +471,83 @@ function summarizeImportWarnings(entries: ImportWarningEntry[]): ImportWarningSu
     if (WARNING_SEVERITY_ORDER[severity] < WARNING_SEVERITY_ORDER[existing.severity]) {
       existing.severity = severity
     }
+    if (example && !existing.examples?.includes(example) && (existing.examples?.length ?? 0) < 5) {
+      existing.examples = [...(existing.examples ?? []), example]
+    }
   })
   return Array.from(grouped.values()).sort(
     (a, b) => WARNING_SEVERITY_ORDER[a.severity] - WARNING_SEVERITY_ORDER[b.severity],
   )
+}
+
+function extractWarningExample(key: string, message: string): string | null {
+  if (key === 'inferred_headings') {
+    const match = message.match(/Heading "([^"]+)"/i)
+    return match?.[1]?.trim() ?? null
+  }
+  if (key === 'question_types' || key === 'metadata') {
+    const match = message.match(/"([^"]+)"/)
+    return match?.[1]?.trim() ?? null
+  }
+  return null
+}
+
+function formatWarningExamples(examples: string[] | undefined): string {
+  if (!examples || examples.length === 0) return ''
+  if (examples.length === 1) return examples[0]
+  if (examples.length === 2) return `${examples[0]} and ${examples[1]}`
+  const [first, second, ...rest] = examples
+  return `${first}, ${second}, and ${rest.length} more`
+}
+
+function buildWarningDetailMessage(item: ImportWarningSummary): string {
+  if (item.key === 'inferred_headings') {
+    const noun = item.count === 1 ? 'section title' : 'section titles'
+    const verb = item.count === 1 ? 'was' : 'were'
+    const examples = formatWarningExamples(item.examples)
+    return [
+      `${item.count} ${noun} ${verb} gathered from formatting.`,
+      examples ? `Examples: ${examples}.` : '',
+      'Review section titles in the Criteria step.',
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
+  if (item.key === 'question_types') {
+    const noun = item.count === 1 ? 'question type was' : 'question types were'
+    const examples = formatWarningExamples(item.examples)
+    return [
+      `${item.count} ${noun} adjusted or gathered automatically.`,
+      examples ? `Examples: ${examples}.` : '',
+      'Review rating and open-ended question types.',
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
+  if (item.key === 'metadata') {
+    const noun = item.count === 1 ? 'metadata value was' : 'metadata values were'
+    const examples = formatWarningExamples(item.examples)
+    return [
+      `${item.count} ${noun} not recognized.`,
+      examples ? `Values: ${examples}.` : '',
+      'Confirm the template details before saving.',
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
+  const countPrefix = item.count > 1 ? `${item.count} related items found. ` : ''
+  const action = item.action ? ` ${item.action}` : ''
+  return `${countPrefix}${item.summary}${action}`.trim()
+}
+
+function buildWarningDetailEntries(summary: ImportWarningSummary[]): ImportWarningEntry[] {
+  if (summary.length === 0) {
+    return []
+  }
+  return summary.map((item) => ({
+    severity: item.severity,
+    message: buildWarningDetailMessage(item),
+  }))
 }
 
 function countWarningSummaries(summary: ImportWarningSummary[]) {
@@ -599,8 +690,10 @@ function ImportWarningPanel({
   if (summary.length === 0) {
     return null
   }
-  const tone = warningPanelTone(resolveWarningTone(summary))
+  const resolvedTone = resolveWarningTone(summary)
+  const tone = warningPanelTone(resolvedTone)
   const counts = countWarningSummaries(summary)
+  const detailCount = warnings.length
   return (
     <div
       role="group"
@@ -687,9 +780,12 @@ function ImportWarningPanel({
       <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
         <CollapsibleTrigger
           type="button"
-          className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition hover:text-foreground"
+          className={cn(
+            'inline-flex items-center gap-2 text-xs font-medium transition',
+            warningSeverityClass(resolvedTone),
+          )}
         >
-          {detailsOpen ? 'Hide details' : 'Show details'}
+          {detailsOpen ? `Hide details (${detailCount})` : `Show details (${detailCount})`}
           <ChevronDown
             className={cn('h-3.5 w-3.5 transition-transform', detailsOpen ? 'rotate-180' : '')}
             aria-hidden
@@ -915,24 +1011,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 severity: 'high',
                 title: 'Template name already exists',
                 summary: 'This name is already used in your templates.',
-                action: 'Choose a different name to avoid save errors.',
+                action: 'Choose a different name to continue.',
                 count: 1,
               },
             ]
           : [],
       [hasNameConflictWarning],
-    )
-    const nameConflictWarnings = useMemo<ImportWarningEntry[]>(
-      () =>
-        hasNameConflictWarning
-          ? [
-              {
-                message: `A template named “${name.trim() || 'this name'}” already exists.`,
-                severity: 'high',
-              },
-            ]
-          : [],
-      [hasNameConflictWarning, name],
     )
     const reviewWarningSummary = useMemo<ImportWarningSummary[]>(() => {
       const summary: ImportWarningSummary[] = []
@@ -944,16 +1028,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }
       return summary
     }, [hasNameConflictWarning, importWarningSummary, isImportMode, nameConflictSummary])
-    const reviewWarningEntries = useMemo<ImportWarningEntry[]>(() => {
-      const warnings: ImportWarningEntry[] = []
-      if (hasNameConflictWarning) {
-        warnings.push(...nameConflictWarnings)
-      }
-      if (isImportMode) {
-        warnings.push(...importWarnings)
-      }
-      return warnings
-    }, [hasNameConflictWarning, importWarnings, isImportMode, nameConflictWarnings])
+    const reviewWarningDetails = useMemo(
+      () => buildWarningDetailEntries(reviewWarningSummary),
+      [reviewWarningSummary],
+    )
     const hasReviewWarnings = reviewWarningSummary.length > 0
     const reviewPanelHeading = isImportMode ? 'Import review' : 'Review before saving'
     const reviewPanelDescription = isImportMode
@@ -1509,6 +1587,14 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setStepIndex((prev) => Math.max(prev - 1, 0))
     }
 
+    const openStep1NameConflictDialog = useCallback(() => {
+      if (!isImportMode) return
+      const conflictName = name.trim()
+      if (!conflictName || nameCheckStatus !== 'conflict') return
+      const { baseName, nextIndex } = buildAutoRenameBase(conflictName)
+      setNameConflict({ context: 'step1', baseName, nextIndex })
+    }, [isImportMode, name, nameCheckStatus])
+
     const totalWeight = criteria.reduce((sum, criterion) => sum + Number(criterion.weight || 0), 0)
     const hasInvalidWeights = criteria.some(
       (criterion) => !Number.isFinite(criterion.weight) || criterion.weight <= 0,
@@ -1537,7 +1623,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const canProceedFromDetails = Boolean(name.trim())
     const canProceedFromFirstStep = isImportMode
-      ? hasGeneratedPreview && step1Status === 'analyzed'
+      ? hasGeneratedPreview &&
+        step1Status === 'analyzed' &&
+        nameCheckStatus !== 'checking' &&
+        nameCheckStatus !== 'conflict'
       : canProceedFromDetails
     const canProceedFromCriteria = criteriaStepErrors.length === 0
     const hasDanglingLikertRefs = questions.some(
@@ -1590,6 +1679,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const nameConflictSuggestion = nameConflict
       ? buildAutoRenameCandidate(nameConflict.baseName, nameConflict.nextIndex)
       : ''
+    const nameConflictPrimaryActionLabel =
+      nameConflict?.context === 'step1' ? 'Use suggested name and continue' : 'Use suggested name'
 
     const criteriaStepIndex = 1
     const likertStepIndex = 2
@@ -1724,7 +1815,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               setNameCheckStatus('conflict')
               lastNameCheckedRef.current = conflictName.toLowerCase()
               if (!options?.suppressNameConflict) {
-                setNameConflict({ intent, baseName, nextIndex })
+                setNameConflict({ context: 'submit', intent, baseName, nextIndex })
               }
               return { success: false, nameConflict: true }
             }
@@ -1778,6 +1869,38 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       try {
         let attempt = nameConflict.nextIndex
         const maxAttempts = attempt + 8
+        if (nameConflict.context === 'step1') {
+          setNameCheckStatus('checking')
+          while (attempt <= maxAttempts) {
+            const candidate = buildAutoRenameCandidate(nameConflict.baseName, attempt)
+            try {
+              const response = await checkTemplateName({
+                name: candidate,
+                excludeId: initialTemplate?.id ?? undefined,
+              })
+              if (!response.available) {
+                attempt += 1
+                continue
+              }
+            } catch {
+              setNameCheckStatus('error')
+              setFormError('Unable to verify template names right now. Try again in a moment.')
+              return
+            }
+            lastNameCheckedRef.current = candidate.trim().toLowerCase()
+            setNameCheckStatus('available')
+            setNameError(null)
+            updateName(candidate)
+            setNameConflict(null)
+            setStepIndex((prev) => Math.min(prev + 1, steps.length - 1))
+            return
+          }
+          setNameCheckStatus('conflict')
+          setNameConflict(null)
+          setFormError('Unable to find a unique name. Please choose a different name.')
+          return
+        }
+
         while (attempt <= maxAttempts) {
           const candidate = buildAutoRenameCandidate(nameConflict.baseName, attempt)
           const result = await handleSubmit(nameConflict.intent, {
@@ -1799,7 +1922,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       } finally {
         setIsAutoRenaming(false)
       }
-    }, [handleSubmit, nameConflict])
+    }, [handleSubmit, initialTemplate?.id, nameConflict, steps.length, updateName])
 
     const allowNavigationOnce = useCallback((action: () => void) => {
       allowNavigationRef.current = true
@@ -1920,6 +2043,15 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
 
     const currentStep = steps[stepIndex]
+    const isStep1NameConflictBlocked =
+      isImportMode &&
+      stepIndex === 0 &&
+      hasGeneratedPreview &&
+      step1Status === 'analyzed' &&
+      hasNameConflictWarning
+    const isStep1ResolveDisabled =
+      isPreviewing || isImporting || isAutoRenaming || nameCheckStatus === 'checking'
+    const nextButtonLabel = isStep1NameConflictBlocked ? 'Resolve' : 'Next'
     const showPromptErrors = stepIndex === likertStepIndex || stepIndex === openEndedStepIndex
     const totalStepsLabel = steps.length
     return (
@@ -2323,7 +2455,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             {step1Status === 'analyzed' && hasReviewWarnings ? (
                               <ImportWarningPanel
                                 summary={reviewWarningSummary}
-                                warnings={reviewWarningEntries}
+                                warnings={reviewWarningDetails}
                                 heading={reviewPanelHeading}
                                 description={step1ReviewDescription}
                                 listId={importWarningListId}
@@ -2358,7 +2490,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     {hasReviewWarnings ? (
                       <ImportWarningPanel
                         summary={reviewWarningSummary}
-                        warnings={reviewWarningEntries}
+                        warnings={reviewWarningDetails}
                         heading={reviewPanelHeading}
                         description={step1ReviewDescription}
                         listId={nameWarningListId}
@@ -2978,7 +3110,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   <div className="space-y-3">
                     <ImportWarningPanel
                       summary={reviewWarningSummary}
-                      warnings={reviewWarningEntries}
+                      warnings={reviewWarningDetails}
                       heading={reviewPanelHeading}
                       description={reviewPanelDescription}
                       listId={reviewWarningListId}
@@ -3045,11 +3177,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               ) : null}
               {stepIndex < steps.length - 1 ? (
                 <Button
-                  onClick={goToNextStep}
+                  onClick={isStep1NameConflictBlocked ? openStep1NameConflictDialog : goToNextStep}
                   type="button"
                   disabled={
                     stepIndex === 0
-                      ? !canProceedFromFirstStep || isPreviewing || isImporting
+                      ? isStep1NameConflictBlocked
+                        ? isStep1ResolveDisabled
+                        : !canProceedFromFirstStep || isPreviewing || isImporting
                       : stepIndex === criteriaStepIndex
                         ? !canProceedFromCriteria
                         : stepIndex === likertStepIndex
@@ -3059,7 +3193,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             : false
                   }
                 >
-                  Next
+                  {nextButtonLabel}
                 </Button>
               ) : (
                 <Button
@@ -3262,7 +3396,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     Renaming…
                   </>
                 ) : (
-                  'Use suggested name'
+                  nameConflictPrimaryActionLabel
                 )}
               </Button>
             </DialogFooter>

@@ -1009,19 +1009,25 @@ describe('TemplateWizard import mode', () => {
     ).not.toBeInTheDocument()
 
     const warningGroup = screen.getByRole('group', { name: /Import review/i })
-    await user.click(within(warningGroup).getByRole('button', { name: /show details/i }))
+    const verifyDetailsToggle = within(warningGroup).getByRole('button', {
+      name: /show details \(3\)/i,
+    })
+    await user.click(verifyDetailsToggle)
     const detailSection = within(warningGroup)
       .getByText(/Detailed notes/i)
       .closest('div') as HTMLElement
     const metadataItems = within(detailSection).getAllByRole('listitem')
     expect(metadataItems).toHaveLength(3)
-    expect(metadataItems[0].textContent).toContain(highWarning)
+    expect(metadataItems[0]).toHaveTextContent(/Imported weights add up to more than 100%/i)
     const metadataRemainder = metadataItems
       .slice(1)
       .map((item) => item.textContent ?? '')
       .join(' ')
-    expect(metadataRemainder).toContain(mediumWarning)
-    expect(metadataRemainder).toContain(infoWarning)
+    expect(metadataRemainder).toContain('could not confirm this file came from Proficiency')
+    expect(metadataRemainder).toContain('normalized or split weights to reach 100%')
+    expect(within(detailSection).queryByText(highWarning)).not.toBeInTheDocument()
+    expect(within(detailSection).queryByText(mediumWarning)).not.toBeInTheDocument()
+    expect(within(detailSection).queryByText(infoWarning)).not.toBeInTheDocument()
 
     const nextButton = screen.getByRole('button', { name: /^next$/i })
     await waitFor(() => expect(nextButton).toBeEnabled())
@@ -1030,18 +1036,137 @@ describe('TemplateWizard import mode', () => {
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     const reviewGroup = screen.getByRole('group', { name: /Import review/i })
-    await user.click(within(reviewGroup).getByRole('button', { name: /show details/i }))
+    const reviewDetailsToggle = within(reviewGroup).getByRole('button', {
+      name: /show details \(3\)/i,
+    })
+    await user.click(reviewDetailsToggle)
     const reviewDetails = within(reviewGroup)
       .getByText(/Detailed notes/i)
       .closest('div') as HTMLElement
     const reviewItems = within(reviewDetails).getAllByRole('listitem')
-    expect(reviewItems[0].textContent).toContain(highWarning)
+    expect(reviewItems).toHaveLength(3)
+    expect(reviewItems[0]).toHaveTextContent(/Imported weights add up to more than 100%/i)
     const reviewRemainder = reviewItems
       .slice(1)
       .map((item) => item.textContent ?? '')
       .join(' ')
-    expect(reviewRemainder).toContain(mediumWarning)
-    expect(reviewRemainder).toContain(infoWarning)
+    expect(reviewRemainder).toContain('could not confirm this file came from Proficiency')
+    expect(reviewRemainder).toContain('normalized or split weights to reach 100%')
+  })
+
+  it('groups repeated heading warnings into one clear detail line', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: [
+          'Heading "Instruction Clarity" was inferred from formatting.',
+          'Heading "Engagement" was inferred from formatting.',
+          'Heading "Support" was inferred from formatting.',
+        ],
+        structural_warnings: [],
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(
+      fileInput,
+      new File(['docx-bytes'], 'inferred-headings.docx', {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    const warningGroup = screen.getByRole('group', { name: /Import review/i })
+    await user.click(within(warningGroup).getByRole('button', { name: /show details \(1\)/i }))
+
+    const detailSection = within(warningGroup)
+      .getByText(/Detailed notes/i)
+      .closest('div') as HTMLElement
+    const detailItems = within(detailSection).getAllByRole('listitem')
+    expect(detailItems).toHaveLength(1)
+    expect(detailItems[0]).toHaveTextContent(/3 section titles were gathered from formatting/i)
+    expect(detailItems[0]).toHaveTextContent(
+      /Examples: Instruction Clarity, Engagement, and 1 more/i,
+    )
+    expect(detailSection).not.toHaveTextContent(/Heading "Instruction Clarity" was inferred/i)
+  })
+
+  it('blocks import step one on duplicate names and resolves with suggested name', async () => {
+    const previewResponse = {
+      data: {
+        criteria: [
+          {
+            id: -1,
+            title: 'Imported Criterion',
+            description: null,
+            weight_pct: 100,
+            order_index: 0,
+          },
+        ],
+        questions: [
+          {
+            id: -11,
+            criterion_id: -1,
+            type: 'likert',
+            prompt: 'Imported rating question',
+            placeholder: null,
+            is_required: true,
+            order_index: 0,
+          },
+        ],
+        warnings: [],
+        suggested_name: 'Student Faculty Evaluation',
+      },
+    }
+    const onImportPreview = vi.fn().mockResolvedValue(previewResponse)
+    const { user, onSubmit } = renderWizard({
+      mode: 'import',
+      onImportPreview,
+    })
+
+    const fileInput = screen.getByTestId('dropzone-input')
+    await user.upload(fileInput, new File(['csv'], 'duplicate.csv', { type: 'text/csv' }))
+    await user.click(screen.getByRole('button', { name: /analyze file/i }))
+    await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    const resolveButton = await screen.findByRole('button', { name: /^resolve$/i })
+    await waitFor(() => expect(resolveButton).toBeEnabled())
+    await user.click(resolveButton)
+
+    const dialog = await screen.findByRole('dialog', { name: /Template name already exists/i })
+    await user.click(
+      within(dialog).getByRole('button', { name: /Use suggested name and continue/i }),
+    )
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Modify Criteria/i })).toBeInTheDocument(),
+    )
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('keeps all format guidance inside the guidelines modal', async () => {
