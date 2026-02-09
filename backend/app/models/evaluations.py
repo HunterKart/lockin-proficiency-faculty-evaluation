@@ -209,7 +209,7 @@ class EvaluationTemplateVersion(Base):
 
 
 class TemplateCriterion(Base):
-    """Exactly three weighted criteria per template."""
+    """Weighted criteria per template."""
 
     __tablename__ = 'template_criteria'
     __table_args__ = (

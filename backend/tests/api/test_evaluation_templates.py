@@ -240,7 +240,7 @@ async def test_create_template_returns_draft_with_blockers_when_likert_counts_lo
     await login_admin(api_client, admin_context)
     payload = build_template_payload(
         name='Needs More Questions',
-        likert_counts=[2, 3, 3],
+        likert_counts=[1, 2, 2],
     )
 
     response = await api_client.post('/api/v1/evaluations/templates', json=payload)
@@ -250,9 +250,28 @@ async def test_create_template_returns_draft_with_blockers_when_likert_counts_lo
     assert body['activation_ready'] is False
     assert len(body['activation_blockers']) == 1
     assert (
-        'Criterion "Criterion 1" requires at least 3 Likert questions'
+        'Criterion "Criterion 1" requires at least 2 Likert questions'
         in body['activation_blockers'][0]
     )
+
+
+@pytest.mark.asyncio
+async def test_create_template_requires_at_least_two_criteria(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(
+        name='Single Criterion Form',
+        criteria_weights=[100.0],
+        likert_counts=[2],
+    )
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    body = response.json()
+    assert body['error']['code'] == 'TEMPLATE_VALIDATION_ERROR'
+    assert body['error']['message'] == 'Criteria must be between 2 and 10 entries.'
 
 
 @pytest.mark.asyncio

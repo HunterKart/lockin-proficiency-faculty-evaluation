@@ -29,6 +29,23 @@ function createBrowserHistoryWithEntry(entry: string) {
   return createBrowserHistory()
 }
 
+async function fillLikertPrompts(user: ReturnType<typeof userEvent.setup>) {
+  const fields = screen.getAllByLabelText(/likert question/i)
+  for (const [index, field] of fields.entries()) {
+    const node = field as HTMLTextAreaElement
+    if (!node.value.trim()) {
+      await user.type(field, `Likert prompt ${index + 1}`)
+    }
+  }
+}
+
+async function removeBlankEntriesAndContinue(user: ReturnType<typeof userEvent.setup>) {
+  const dialog = await screen.findByRole('dialog', { name: /remove blank question entries/i })
+  await user.click(
+    within(dialog).getByRole('button', { name: /remove blank entries and continue/i }),
+  )
+}
+
 describe('Evaluation template wizard routing', () => {
   beforeEach(() => {
     resetServerState()
@@ -297,6 +314,7 @@ describe('Evaluation template wizard routing', () => {
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
 
     await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
+    await removeBlankEntriesAndContinue(user)
 
     await waitFor(() => {
       expect(draftRequests.length).toBe(1)
@@ -360,10 +378,12 @@ describe('Evaluation template wizard routing', () => {
 
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await fillLikertPrompts(user)
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
 
     await user.click(screen.getByRole('button', { name: /save template/i }))
+    await removeBlankEntriesAndContinue(user)
 
     await waitFor(() => {
       expect(createRequests.length).toBe(1)
@@ -537,6 +557,7 @@ describe('Evaluation template wizard routing', () => {
 
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
     await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
+    await removeBlankEntriesAndContinue(user)
 
     await waitFor(() => {
       expect(draftRequests.length).toBe(1)
@@ -586,6 +607,7 @@ describe('Evaluation template wizard routing', () => {
 
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
     await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
+    await removeBlankEntriesAndContinue(user)
 
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({

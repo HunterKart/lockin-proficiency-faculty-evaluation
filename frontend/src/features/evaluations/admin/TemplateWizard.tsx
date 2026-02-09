@@ -67,14 +67,17 @@ import {
   templateLikertRowSpacerClass,
 } from '@/features/evaluations/components/template-preview-layout'
 
-const MIN_CRITERIA = 1
+const MIN_CRITERIA = 2
 const MAX_CRITERIA = 10
 const WEIGHT_TOLERANCE = 0.01
 const MIN_CRITERION_WEIGHT_WARNING = 5
-const MIN_LIKERT_QUESTIONS = 3
+const MIN_LIKERT_QUESTIONS = 2
 const MAX_LIKERT_QUESTIONS = 25
 const MAX_OPEN_ENDED = 5
 const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
+const DEFAULT_CRITERION_TITLE_PLACEHOLDER = 'Enter criterion title here'
+const DEFAULT_LIKERT_PROMPT_PLACEHOLDER = 'Enter evaluation question here'
+const DEFAULT_OPEN_ENDED_PROMPT_PLACEHOLDER = 'Enter open-ended question here'
 const WARNING_SEVERITY_ORDER: Record<WarningSeverity, number> = {
   high: 0,
   medium: 1,
@@ -190,6 +193,26 @@ type ImportErrorState = {
 
 type WizardIntent = 'activate' | 'save_draft'
 
+type SubmitContext = 'activate' | 'save_draft_exit' | 'save_draft_leave'
+
+type SubmitOptions = {
+  context?: SubmitContext
+  nameOverride?: string
+  suppressNameConflict?: boolean
+  questionOverride?: DraftQuestion[]
+  skipBlankPromptCheck?: boolean
+}
+
+type BlankPromptDialogState = {
+  context: SubmitContext
+  intent: WizardIntent
+  nameOverride?: string
+  suppressNameConflict?: boolean
+  total: number
+  likert: number
+  openEnded: number
+}
+
 type NameConflictState =
   | {
       context: 'submit'
@@ -235,9 +258,8 @@ function isQuestionValidationMessage(message: string) {
 
 function createDefaultCriteria(): DraftCriterion[] {
   return [
-    { key: 'criterion-1', title: 'Instruction Clarity', description: '', weight: 34 },
-    { key: 'criterion-2', title: 'Engagement', description: '', weight: 33 },
-    { key: 'criterion-3', title: 'Support', description: '', weight: 33 },
+    { key: 'criterion-1', title: 'Criterion 1', description: '', weight: 50 },
+    { key: 'criterion-2', title: 'Criterion 2', description: '', weight: 50 },
   ]
 }
 
@@ -253,13 +275,13 @@ function createCriterionDraft(index: number): DraftCriterion {
 function createDefaultQuestions(criteria: DraftCriterion[]): DraftQuestion[] {
   const questions: DraftQuestion[] = []
   for (const criterion of criteria) {
-    for (let idx = 0; idx < 3; idx += 1) {
+    for (let idx = 0; idx < 2; idx += 1) {
       questions.push({
         key: `${criterion.key}-q-${idx}`,
         criterionKey: criterion.key,
         type: 'likert',
-        prompt: `${criterion.title} question ${idx + 1}`,
-        placeholder: '',
+        prompt: '',
+        placeholder: DEFAULT_LIKERT_PROMPT_PLACEHOLDER,
         isRequired: true,
       })
     }
@@ -268,11 +290,31 @@ function createDefaultQuestions(criteria: DraftCriterion[]): DraftQuestion[] {
     key: 'open-1',
     criterionKey: null,
     type: 'open_ended',
-    prompt: 'What helped or hindered your learning the most?',
-    placeholder: 'Share a specific example to help faculty improve.',
+    prompt: '',
+    placeholder: DEFAULT_OPEN_ENDED_PROMPT_PLACEHOLDER,
     isRequired: false,
   })
   return questions
+}
+
+function summarizeBlankQuestionPrompts(questions: DraftQuestion[]) {
+  let likert = 0
+  let openEnded = 0
+  questions.forEach((question) => {
+    if (question.prompt.trim()) {
+      return
+    }
+    if (question.type === 'likert') {
+      likert += 1
+      return
+    }
+    openEnded += 1
+  })
+  return {
+    total: likert + openEnded,
+    likert,
+    openEnded,
+  }
 }
 
 const WARNING_SEVERITY_RULES: Array<{ severity: WarningSeverity; pattern: RegExp }> = [
@@ -846,7 +888,7 @@ function createLikertQuestionDraft(criterionKey: string, seed: string | number):
     criterionKey,
     type: 'likert',
     prompt: '',
-    placeholder: '',
+    placeholder: DEFAULT_LIKERT_PROMPT_PLACEHOLDER,
     isRequired: true,
   }
 }
@@ -984,8 +1026,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [serverQuestionErrors, setServerQuestionErrors] = useState<string[]>([])
     const [activationBlockers, setActivationBlockers] = useState<string[]>([])
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
+    const [touchedPromptKeys, setTouchedPromptKeys] = useState<Set<string>>(() => new Set())
     const [unsavedPromptOpen, setUnsavedPromptOpen] = useState(false)
     const [isSavingDraftToExit, setIsSavingDraftToExit] = useState(false)
+    const [blankPromptDialog, setBlankPromptDialog] = useState<BlankPromptDialogState | null>(null)
     const allowNavigationRef = useRef(false)
     const baselineSnapshotRef = useRef<string>('')
     const [guidelinesOpen, setGuidelinesOpen] = useState(false)
@@ -1118,6 +1162,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     }, [])
 
     useEffect(() => {
+      setTouchedPromptKeys(new Set())
+      setBlankPromptDialog(null)
       if (initialTemplate) {
         updateName(initialTemplate.name)
         setIntendedEvaluator(initialTemplate.intended_evaluator)
@@ -1354,6 +1400,15 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       setActivationBlockers([])
     }, [questions])
 
+    useEffect(() => {
+      setTouchedPromptKeys((prev) => {
+        if (prev.size === 0) return prev
+        const validKeys = new Set(questions.map((question) => question.key))
+        const next = new Set(Array.from(prev).filter((key) => validKeys.has(key)))
+        return next.size === prev.size ? prev : next
+      })
+    }, [questions])
+
     function updateCriterion(index: number, updates: Partial<DraftCriterion>) {
       setCriteria((prev) => {
         const next = [...prev]
@@ -1370,7 +1425,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         ...prev,
         createLikertQuestionDraft(newCriterion.key, `${Date.now()}-1`),
         createLikertQuestionDraft(newCriterion.key, `${Date.now()}-2`),
-        createLikertQuestionDraft(newCriterion.key, `${Date.now()}-3`),
       ])
     }
 
@@ -1405,6 +1459,15 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       })
     }
 
+    function markPromptTouched(questionKey: string) {
+      setTouchedPromptKeys((prev) => {
+        if (prev.has(questionKey)) return prev
+        const next = new Set(prev)
+        next.add(questionKey)
+        return next
+      })
+    }
+
     function addLikertQuestion(criterionKey: string) {
       const likertCount = questions.filter(
         (question) => question.type === 'likert' && question.criterionKey === criterionKey,
@@ -1419,7 +1482,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           criterionKey,
           type: 'likert',
           prompt: '',
-          placeholder: '',
+          placeholder: DEFAULT_LIKERT_PROMPT_PLACEHOLDER,
           isRequired: true,
         },
       ])
@@ -1437,7 +1500,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           criterionKey: null,
           type: 'open_ended',
           prompt: '',
-          placeholder: 'Share specifics to help faculty improve.',
+          placeholder: DEFAULT_OPEN_ENDED_PROMPT_PLACEHOLDER,
           isRequired: false,
         },
       ])
@@ -1445,6 +1508,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     function removeQuestion(questionKey: string) {
       setQuestions((prev) => prev.filter((question) => question.key !== questionKey))
+      setTouchedPromptKeys((prev) => {
+        if (!prev.has(questionKey)) return prev
+        const next = new Set(prev)
+        next.delete(questionKey)
+        return next
+      })
     }
 
     const isStep1Analyzing = isImportMode && step1Status === 'analyzing'
@@ -1637,8 +1706,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
     const likertStepErrors: string[] = []
     const openEndedStepErrors: string[] = []
-    const likertPromptErrors = new Set<string>()
-    const openEndedPromptErrors = new Set<string>()
+    const missingLikertPromptKeys = new Set<string>()
+    const visibleLikertPromptErrors = new Set<string>()
     if (hasDanglingLikertRefs) {
       likertStepErrors.push('All rating questions must reference an existing criterion.')
     }
@@ -1654,26 +1723,24 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       openEndedStepErrors.push(`Only ${MAX_OPEN_ENDED} open-ended questions are allowed.`)
     }
     questions.forEach((question) => {
+      if (question.type !== 'likert') {
+        return
+      }
       if (!question.prompt.trim()) {
-        if (question.type === 'likert') {
-          likertPromptErrors.add(question.key)
-        } else {
-          openEndedPromptErrors.add(question.key)
+        missingLikertPromptKeys.add(question.key)
+        if (touchedPromptKeys.has(question.key)) {
+          visibleLikertPromptErrors.add(question.key)
         }
       }
     })
-    if (likertPromptErrors.size > 0) {
+    if (missingLikertPromptKeys.size > 0 && visibleLikertPromptErrors.size > 0) {
       likertStepErrors.push('Every question needs a prompt before continuing.')
-    }
-    if (openEndedPromptErrors.size > 0) {
-      openEndedStepErrors.push('Every question needs a prompt before continuing.')
     }
 
     const combinedLikertErrors = [...serverQuestionErrors, ...likertStepErrors]
     const combinedOpenEndedErrors = [...serverQuestionErrors, ...openEndedStepErrors]
-    const canProceedFromLikert = likertStepErrors.length === 0 && likertPromptErrors.size === 0
-    const canProceedFromOpenEnded =
-      openEndedStepErrors.length === 0 && openEndedPromptErrors.size === 0
+    const canProceedFromLikert = likertStepErrors.length === 0 && missingLikertPromptKeys.size === 0
+    const canProceedFromOpenEnded = openEndedStepErrors.length === 0
     const openEndedLimitReached = openEndedQuestions.length >= MAX_OPEN_ENDED
     const likertScaleOptions = getLikertScaleOptions(likertScale)
     const nameConflictSuggestion = nameConflict
@@ -1715,7 +1782,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
 
     const buildPayload = useCallback(
-      (intent: WizardIntent, overrides?: { name?: string }): TemplateUpsertPayload => {
+      (
+        intent: WizardIntent,
+        overrides?: { name?: string; questions?: DraftQuestion[] },
+      ): TemplateUpsertPayload => {
+        const sourceQuestions = overrides?.questions ?? questions
         const criteriaPayload = criteria.map((criterion, index) => ({
           id: typeof criterion.id === 'number' ? criterion.id : null,
           title: criterion.title.trim(),
@@ -1723,7 +1794,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           weight_pct: Number(criterion.weight),
           order_index: index,
         }))
-        const questionsPayload = questions.map((question, index) => ({
+        const questionsPayload = sourceQuestions.map((question, index) => ({
           id: typeof question.id === 'number' ? question.id : null,
           criterion_id: question.criterionKey
             ? (criterionIdMap.get(question.criterionKey) ?? null)
@@ -1756,10 +1827,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
 
     const handleSubmit = useCallback(
-      async (
-        intent: WizardIntent = 'activate',
-        options?: { nameOverride?: string; suppressNameConflict?: boolean },
-      ) => {
+      async (intent: WizardIntent = 'activate', options?: SubmitOptions) => {
         try {
           setFormError(null)
           setServerCriteriaErrors([])
@@ -1767,19 +1835,40 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           if (intent !== 'activate') {
             setActivationBlockers([])
           }
+          const effectiveQuestions = options?.questionOverride ?? questions
+          if (!options?.skipBlankPromptCheck) {
+            const blankPromptSummary = summarizeBlankQuestionPrompts(effectiveQuestions)
+            if (blankPromptSummary.total > 0) {
+              const fallbackContext: SubmitContext =
+                intent === 'activate' ? 'activate' : 'save_draft_exit'
+              setBlankPromptDialog({
+                context: options?.context ?? fallbackContext,
+                intent,
+                nameOverride: options?.nameOverride,
+                suppressNameConflict: options?.suppressNameConflict,
+                total: blankPromptSummary.total,
+                likert: blankPromptSummary.likert,
+                openEnded: blankPromptSummary.openEnded,
+              })
+              return { success: false, blockedByBlankPrompts: true }
+            }
+          }
           if (intent === 'activate' && shouldRequireImportAcknowledgement && !acknowledgeWarnings) {
             setFormError('Review and acknowledge the import items before activating.')
             setStepIndex(reviewStepIndex)
             return { success: false }
           }
           const effectiveName = (options?.nameOverride ?? name).trim()
-          const payload = buildPayload(intent, { name: effectiveName })
+          const payload = buildPayload(intent, {
+            name: effectiveName,
+            questions: effectiveQuestions,
+          })
           const snapshotAtSubmit = serializeWizardState({
             name: effectiveName,
             intendedEvaluator,
             likertScale,
             criteria,
-            questions,
+            questions: effectiveQuestions,
           })
           const result = await onSubmit(payload)
           baselineSnapshotRef.current = snapshotAtSubmit
@@ -1906,6 +1995,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           const result = await handleSubmit(nameConflict.intent, {
             nameOverride: candidate,
             suppressNameConflict: true,
+            context: nameConflict.intent === 'activate' ? 'activate' : 'save_draft_exit',
           })
           if (result?.success) {
             setNameConflict(null)
@@ -1961,11 +2051,14 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       onCancel()
     }, [hasUnsavedChanges, onCancel])
 
-    async function handleSaveDraftAndExit() {
+    async function handleSaveDraftAndExit(options?: SubmitOptions) {
       if (!canSaveDraft || isDraftActionDisabled) return
       setIsSavingDraftToExit(true)
       try {
-        const result = await handleSubmit('save_draft')
+        const result = await handleSubmit('save_draft', {
+          context: 'save_draft_exit',
+          ...options,
+        })
         if (result.success) {
           toast.success('Evaluation Form Draft saved')
           setUnsavedPromptOpen(false)
@@ -1976,14 +2069,38 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }
     }
 
-    async function handleSaveDraftAndLeave() {
+    async function handleSaveDraftAndLeave(options?: SubmitOptions) {
       if (!canSaveDraft || isDraftActionDisabled) return
       setIsSavingDraftToExit(true)
       try {
+        const submitOptions: SubmitOptions = {
+          context: 'save_draft_leave',
+          ...options,
+        }
         if (navigationGuard.isBlocked) {
+          if (!submitOptions.skipBlankPromptCheck) {
+            const effectiveQuestions = submitOptions.questionOverride ?? questions
+            const blankPromptSummary = summarizeBlankQuestionPrompts(effectiveQuestions)
+            if (blankPromptSummary.total > 0) {
+              setBlankPromptDialog({
+                context: 'save_draft_leave',
+                intent: 'save_draft',
+                nameOverride: submitOptions.nameOverride,
+                suppressNameConflict: submitOptions.suppressNameConflict,
+                total: blankPromptSummary.total,
+                likert: blankPromptSummary.likert,
+                openEnded: blankPromptSummary.openEnded,
+              })
+              setUnsavedPromptOpen(true)
+              return
+            }
+          }
           setUnsavedPromptOpen(true)
           const proceeded = await navigationGuard.proceedAfterSave(async () => {
-            const result = await handleSubmit('save_draft')
+            const result = await handleSubmit('save_draft', {
+              ...submitOptions,
+              skipBlankPromptCheck: true,
+            })
             if (!result.success) {
               throw new Error('save_draft_failed')
             }
@@ -1994,7 +2111,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           setUnsavedPromptOpen(false)
           return
         }
-        const result = await handleSubmit('save_draft')
+        const result = await handleSubmit('save_draft', {
+          ...submitOptions,
+        })
         if (result.success) {
           toast.success('Evaluation Form Draft saved')
           setUnsavedPromptOpen(false)
@@ -2017,10 +2136,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       allowNavigationOnce(onCancel)
     }
 
-    async function handleActivateAndExit() {
+    async function handleActivateAndExit(options?: SubmitOptions) {
       if (isSubmitting || isImporting || isSavingDraftToExit) return
-      const result = await handleSubmit('activate')
+      const result = await handleSubmit('activate', { context: 'activate', ...options })
       if (!result.success) {
+        if (result.blockedByBlankPrompts) {
+          return
+        }
         toast.error('Unable to save the template. Review the errors and try again.')
         return
       }
@@ -2032,6 +2154,34 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       const actionLabel = mode === 'create' ? 'created' : mode === 'import' ? 'imported' : 'updated'
       toast.success(`Evaluation form template ${actionLabel}.`)
       allowNavigationOnce(onCancel)
+    }
+
+    async function handleBlankPromptDialogRemoveAndContinue() {
+      if (!blankPromptDialog) return
+      const pendingAction = blankPromptDialog
+      const sanitizedQuestions = questions.filter((question) => question.prompt.trim())
+      setQuestions(sanitizedQuestions)
+      setBlankPromptDialog(null)
+
+      const sharedOptions: SubmitOptions = {
+        nameOverride: pendingAction.nameOverride,
+        suppressNameConflict: pendingAction.suppressNameConflict,
+        questionOverride: sanitizedQuestions,
+        skipBlankPromptCheck: true,
+      }
+      if (pendingAction.context === 'activate') {
+        await handleActivateAndExit(sharedOptions)
+        return
+      }
+      if (pendingAction.context === 'save_draft_leave') {
+        await handleSaveDraftAndLeave(sharedOptions)
+        return
+      }
+      await handleSaveDraftAndExit(sharedOptions)
+    }
+
+    function handleBlankPromptDialogContinueEditing() {
+      setBlankPromptDialog(null)
     }
 
     useImperativeHandle(
@@ -2052,7 +2202,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const isStep1ResolveDisabled =
       isPreviewing || isImporting || isAutoRenaming || nameCheckStatus === 'checking'
     const nextButtonLabel = isStep1NameConflictBlocked ? 'Resolve' : 'Next'
-    const showPromptErrors = stepIndex === likertStepIndex || stepIndex === openEndedStepIndex
     const totalStepsLabel = steps.length
     return (
       <div className="space-y-6">
@@ -2582,6 +2731,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                     updateCriterion(index, { title: event.target.value })
                                   }
                                   className="mt-2"
+                                  placeholder={DEFAULT_CRITERION_TITLE_PLACEHOLDER}
                                 />
                               </div>
                               <div>
@@ -2696,7 +2846,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    Provide at least three rating questions per criterion (maximum of{' '}
+                    Provide at least two rating questions per criterion (maximum of{' '}
                     {MAX_LIKERT_QUESTIONS} each). You’ll add optional open-ended prompts in the next
                     step.
                   </p>
@@ -2705,6 +2855,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   {criteria.map((criterion) => {
                     const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
                     const likertLimitReached = criterionQuestions.length >= MAX_LIKERT_QUESTIONS
+                    const criterionLabel = criterion.title.trim() || 'Untitled criterion'
                     return (
                       <div
                         key={criterion.key}
@@ -2712,7 +2863,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       >
                         <div className="flex flex-col gap-2 border-b border-border/60 pb-2 sm:flex-row sm:items-start sm:justify-between">
                           <div>
-                            <h4 className="text-xl font-bold leading-tight">{criterion.title}</h4>
+                            <h4 className="text-xl font-bold leading-tight">{criterionLabel}</h4>
                           </div>
                           <div className="flex flex-col items-start gap-1 sm:items-end">
                             <Button
@@ -2736,7 +2887,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <div className="mt-2 divide-y">
                           {criterionQuestions.map((question, index) => {
                             const promptHasError =
-                              showPromptErrors && likertPromptErrors.has(question.key)
+                              touchedPromptKeys.has(question.key) &&
+                              missingLikertPromptKeys.has(question.key)
                             return (
                               <div key={question.key} className="py-2">
                                 <div className="flex items-start justify-between gap-3">
@@ -2764,8 +2916,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                       { prompt: event.target.value },
                                     )
                                   }
+                                  onBlur={() => markPromptTouched(question.key)}
                                   className="mt-1"
-                                  placeholder="Describe the behaviour you want evaluators to rate"
+                                  placeholder={DEFAULT_LIKERT_PROMPT_PLACEHOLDER}
                                   aria-invalid={promptHasError}
                                 />
                                 {promptHasError ? (
@@ -2842,8 +2995,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     ) : null}
 
                     {openEndedQuestions.map((question, index) => {
-                      const promptHasError =
-                        showPromptErrors && openEndedPromptErrors.has(question.key)
                       return (
                         <div
                           key={question.key}
@@ -2878,14 +3029,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               )
                             }
                             className="mt-2"
-                            placeholder="Invite qualitative feedback"
-                            aria-invalid={promptHasError}
+                            placeholder={DEFAULT_OPEN_ENDED_PROMPT_PLACEHOLDER}
                           />
-                          {promptHasError ? (
-                            <p className="mt-1 text-xs text-destructive">
-                              Question prompt is required.
-                            </p>
-                          ) : null}
                           <div className="mt-2 flex items-center gap-2">
                             <Switch
                               id={`${question.key}-required`}
@@ -3161,7 +3306,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   <Button
                     variant="outline"
                     type="button"
-                    onClick={handleSaveDraftAndExit}
+                    onClick={() => {
+                      void handleSaveDraftAndExit()
+                    }}
                     disabled={isDraftActionDisabled}
                   >
                     {isSavingDraftToExit ? 'Saving draft…' : 'Save as draft and exit'}
@@ -3198,7 +3345,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               ) : (
                 <Button
                   type="button"
-                  onClick={handleActivateAndExit}
+                  onClick={() => {
+                    void handleActivateAndExit()
+                  }}
                   disabled={
                     isSubmitting ||
                     isImporting ||
@@ -3398,6 +3547,58 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 ) : (
                   nameConflictPrimaryActionLabel
                 )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <Dialog
+          open={Boolean(blankPromptDialog)}
+          onOpenChange={(open) => {
+            if (!open) {
+              handleBlankPromptDialogContinueEditing()
+            }
+          }}
+        >
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Remove blank question entries?</DialogTitle>
+              <DialogDescription>
+                {blankPromptDialog ? (
+                  <>
+                    We found{' '}
+                    <span className="font-semibold text-foreground">{blankPromptDialog.total}</span>{' '}
+                    question entries without a prompt. Remove them to continue, or keep editing and
+                    enter prompts.
+                  </>
+                ) : null}
+              </DialogDescription>
+            </DialogHeader>
+            {blankPromptDialog ? (
+              <ul className="space-y-1 rounded-lg border border-border/70 bg-muted/30 p-3 text-sm text-foreground">
+                {blankPromptDialog.likert > 0 ? (
+                  <li>
+                    {blankPromptDialog.likert} blank rating question
+                    {blankPromptDialog.likert === 1 ? '' : 's'}
+                  </li>
+                ) : null}
+                {blankPromptDialog.openEnded > 0 ? (
+                  <li>
+                    {blankPromptDialog.openEnded} blank open-ended question
+                    {blankPromptDialog.openEnded === 1 ? '' : 's'}
+                  </li>
+                ) : null}
+              </ul>
+            ) : null}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleBlankPromptDialogContinueEditing}
+              >
+                Continue editing
+              </Button>
+              <Button type="button" onClick={handleBlankPromptDialogRemoveAndContinue}>
+                Remove blank entries and continue
               </Button>
             </DialogFooter>
           </DialogContent>

@@ -42,7 +42,9 @@ SOFT_DELETE_DAYS = 30
 WEIGHT_TARGET = Decimal('100.00')
 WEIGHT_TOLERANCE = Decimal('0.01')
 MAX_OPEN_ENDED = 5
-MIN_LIKERT_PER_CRITERION = 3
+MIN_CRITERIA = 2
+MAX_CRITERIA = 10
+MIN_LIKERT_PER_CRITERION = 2
 MAX_LIKERT_PER_CRITERION = 25
 BATCH_LIMIT = 50
 
@@ -617,8 +619,10 @@ class TemplatesService(BaseEvaluationService):
         allow_partial: bool = False,
     ) -> PreparedTemplateStructure:
         criteria_count = len(payload.criteria)
-        if criteria_count < 1 or criteria_count > 10:
-            raise TemplateValidationError('Criteria must be between 1 and 10 entries.')
+        if criteria_count < MIN_CRITERIA or criteria_count > MAX_CRITERIA:
+            raise TemplateValidationError(
+                f'Criteria must be between {MIN_CRITERIA} and {MAX_CRITERIA} entries.'
+            )
         total_weight = Decimal('0')
         seen_orders: set[int] = set()
         criterion_lookup: dict[int, TemplateCriterion] = {}

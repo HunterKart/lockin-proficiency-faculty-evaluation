@@ -63,22 +63,44 @@ async function openUnsavedChangesDialog(user: ReturnType<(typeof userEvent)['set
   return screen.findByRole('dialog', { name: /leave the template builder/i })
 }
 
+async function ensureImportCriteriaMinimums(user: ReturnType<(typeof userEvent)['setup']>) {
+  if (!screen.queryByText(/criteria \(1\)/i)) {
+    return
+  }
+  await user.click(screen.getByRole('button', { name: /add criterion/i }))
+  const titleInputs = screen.getAllByLabelText(/^criterion \d+$/i)
+  const newTitleInput = titleInputs[titleInputs.length - 1] as HTMLInputElement
+  if (!newTitleInput.value.trim()) {
+    await user.type(newTitleInput, 'Criterion 2')
+  }
+  const weightInputs = screen.getAllByLabelText(/weight %/i)
+  await user.clear(weightInputs[0])
+  await user.type(weightInputs[0], '50')
+  const secondWeight = weightInputs[weightInputs.length - 1]
+  await user.clear(secondWeight)
+  await user.type(secondWeight, '50')
+}
+
+async function ensureImportLikertMinimums(user: ReturnType<(typeof userEvent)['setup']>) {
+  await fillLikertPrompts(user)
+  const nextButton = screen.getByRole('button', { name: /^next$/i })
+  let attempts = 0
+  while (nextButton.hasAttribute('disabled') && attempts < 4) {
+    const addButtons = screen.getAllByRole('button', { name: /^add questions$/i })
+    await user.click(addButtons[0])
+    await fillLikertPrompts(user)
+    attempts += 1
+  }
+}
+
 async function advanceImportWizardToReview(user: ReturnType<(typeof userEvent)['setup']>) {
   const nextButton = screen.getByRole('button', { name: /^next$/i })
   await waitFor(() => expect(nextButton).toBeEnabled())
   await user.click(nextButton)
+  await ensureImportCriteriaMinimums(user)
   await user.click(screen.getByRole('button', { name: /^next$/i }))
-  const addButtons = screen.getAllByRole('button', { name: /^add questions$/i })
-  const primaryAddButton = addButtons[0]
-  await user.click(primaryAddButton)
-  await user.click(primaryAddButton)
-  const likertPrompts = screen.getAllByLabelText(/Likert question/i)
-  for (const prompt of likertPrompts) {
-    const element = prompt as HTMLTextAreaElement
-    if (!element.value.trim()) {
-      await user.type(element, 'Auto prompt')
-    }
-  }
+  await ensureImportLikertMinimums(user)
+  await waitFor(() => expect(screen.getByRole('button', { name: /^next$/i })).toBeEnabled())
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
 }
@@ -172,6 +194,12 @@ describe('TemplateWizard draft behaviour', () => {
 
     const dialog = await openUnsavedChangesDialog(user)
     await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
+    const blankPromptDialog = await screen.findByRole('dialog', {
+      name: /remove blank question entries/i,
+    })
+    await user.click(
+      within(blankPromptDialog).getByRole('button', { name: /remove blank entries and continue/i }),
+    )
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -292,6 +320,7 @@ describe('TemplateWizard draft behaviour', () => {
     await user.type(screen.getByLabelText(/template name/i), 'Draft questions flow')
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await fillLikertPrompts(user)
 
     for (let i = 0; i < 2; i += 1) {
       const removeButtons = screen.getAllByRole('button', { name: /remove question/i })
@@ -300,6 +329,12 @@ describe('TemplateWizard draft behaviour', () => {
 
     const dialog = await openUnsavedChangesDialog(user)
     await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
+    const blankPromptDialog = await screen.findByRole('dialog', {
+      name: /remove blank question entries/i,
+    })
+    await user.click(
+      within(blankPromptDialog).getByRole('button', { name: /remove blank entries and continue/i }),
+    )
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -315,6 +350,16 @@ async function navigateToQuestionsStep(user: ReturnType<typeof userEvent.setup>)
   await user.click(screen.getByRole('button', { name: /^next$/i }))
 }
 
+async function fillLikertPrompts(user: ReturnType<typeof userEvent.setup>) {
+  const likertPrompts = screen.getAllByLabelText(/Likert question/i)
+  for (const [index, field] of likertPrompts.entries()) {
+    const node = field as HTMLTextAreaElement
+    if (!node.value.trim()) {
+      await user.type(field, `Likert prompt ${index + 1}`)
+    }
+  }
+}
+
 async function navigateToPreviewStep(
   user: ReturnType<typeof userEvent.setup>,
   opts?: { likertScale?: '4_point' | '5_point' | '7_point' },
@@ -325,6 +370,7 @@ async function navigateToPreviewStep(
   }
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
+  await fillLikertPrompts(user)
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
 }
@@ -399,18 +445,9 @@ describe('TemplateWizard import mode', () => {
     await user.click(nextAfterAnalysis)
     expect(screen.getByText(/criteria \(1\)/i)).toBeVisible()
 
+    await ensureImportCriteriaMinimums(user)
     await user.click(screen.getByRole('button', { name: /^next$/i }))
-
-    const addQuestionButtons = screen.getAllByRole('button', { name: /^add questions$/i })
-    await user.click(addQuestionButtons[0])
-    await user.click(addQuestionButtons[0])
-
-    const likertPrompts = screen.getAllByLabelText(/likert question/i)
-    for (const prompt of likertPrompts) {
-      if (!(prompt as HTMLTextAreaElement).value.trim()) {
-        await user.type(prompt, 'Additional imported prompt')
-      }
-    }
+    await ensureImportLikertMinimums(user)
 
     const questionsNext = screen.getByRole('button', { name: /^next$/i })
     await waitFor(() => expect(questionsNext).toBeEnabled())
@@ -1032,7 +1069,9 @@ describe('TemplateWizard import mode', () => {
     const nextButton = screen.getByRole('button', { name: /^next$/i })
     await waitFor(() => expect(nextButton).toBeEnabled())
     await user.click(nextButton)
+    await ensureImportCriteriaMinimums(user)
     await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await ensureImportLikertMinimums(user)
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     const reviewGroup = screen.getByRole('group', { name: /Import review/i })
@@ -1450,26 +1489,21 @@ describe('TemplateWizard import mode', () => {
 })
 
 describe('TemplateWizard question step validation', () => {
-  it('disables Next when any criterion has fewer than three Likert questions', async () => {
+  it('disables Next when any criterion has fewer than two Likert questions', async () => {
     const { user } = renderWizard()
     await navigateToQuestionsStep(user)
+    await fillLikertPrompts(user)
 
     const removeButtons = screen.getAllByRole('button', { name: /remove question/i })
     await user.click(removeButtons[0])
 
-    expect(screen.getByText(/requires at least 3 rating questions/i)).toBeInTheDocument()
+    expect(screen.getByText(/requires at least 2 rating questions/i)).toBeInTheDocument()
     const nextButton = screen.getByRole('button', { name: /^next$/i })
     expect(nextButton).toBeDisabled()
 
     const addButtons = screen.getAllByRole('button', { name: /^add questions$/i })
     await user.click(addButtons[0])
-    const likertPrompts = screen.getAllByLabelText(/Likert question/i)
-    for (const field of likertPrompts) {
-      const node = field as HTMLTextAreaElement
-      if (!node.value.trim()) {
-        await user.type(field, 'Restored question prompt')
-      }
-    }
+    await fillLikertPrompts(user)
     await waitFor(() => {
       expect(nextButton).toBeEnabled()
     })
@@ -1478,6 +1512,7 @@ describe('TemplateWizard question step validation', () => {
   it('lets admins toggle required flags for both Likert and open-ended questions', async () => {
     const { user } = renderWizard()
     await navigateToQuestionsStep(user)
+    await fillLikertPrompts(user)
 
     const likertSwitches = screen.getAllByRole('switch', { name: /required/i })
     expect(likertSwitches.length).toBeGreaterThan(0)
@@ -1507,11 +1542,13 @@ describe('TemplateWizard question step validation', () => {
     await navigateToQuestionsStep(user)
 
     const likertPrompts = screen.getAllByLabelText(/Likert question/i)
+    await user.type(likertPrompts[0], 'Temporary prompt')
     await user.clear(likertPrompts[0])
+    fireEvent.blur(likertPrompts[0])
 
     const nextButton = screen.getByRole('button', { name: /^next$/i })
     expect(nextButton).toBeDisabled()
-    expect(screen.getAllByText(/question prompt is required/i).length).toBeGreaterThan(0)
+    expect(screen.getByText(/question prompt is required/i)).toBeInTheDocument()
   })
 })
 
@@ -1522,13 +1559,14 @@ describe('TemplateWizard removal confirmations', () => {
 
     await user.type(screen.getByLabelText(/template name/i), 'Removal confirmation')
     await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await user.click(screen.getByRole('button', { name: /add criterion/i }))
 
     await user.click(screen.getAllByRole('button', { name: /^remove$/i })[0])
 
     expect(confirmSpy).not.toHaveBeenCalled()
 
     const dialog = await screen.findByRole('dialog', { name: /delete criterion/i })
-    expect(within(dialog).getByText(/3 rating question/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/2 rating question/i)).toBeInTheDocument()
     expect(within(dialog).getByText(/This action cannot be undone/i)).toBeInTheDocument()
 
     await user.click(within(dialog).getByRole('button', { name: /^cancel$/i }))
@@ -1601,6 +1639,12 @@ describe('TemplateWizard unsaved changes guard', () => {
     const dialog = await openUnsavedChangesDialog(user)
 
     await user.click(within(dialog).getByRole('button', { name: /save as draft/i }))
+    const blankPromptDialog = await screen.findByRole('dialog', {
+      name: /remove blank question entries/i,
+    })
+    await user.click(
+      within(blankPromptDialog).getByRole('button', { name: /remove blank entries and continue/i }),
+    )
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -1622,8 +1666,8 @@ describe('TemplateWizard preview rendering', () => {
     const { user } = renderWizard()
     await navigateToPreviewStep(user, { likertScale: scale as '4_point' | '5_point' | '7_point' })
 
-    const firstCriterion = screen.getByRole('region', { name: /Instruction Clarity/i })
-    const prompt = within(firstCriterion).getByText(/Instruction Clarity question 1/i)
+    const firstCriterion = screen.getByRole('region', { name: /Criterion 1/i })
+    const prompt = within(firstCriterion).getByText(/Likert prompt 1/i)
     const row = prompt.parentElement?.parentElement as HTMLElement
     expect(row).toBeTruthy()
 
@@ -1652,7 +1696,7 @@ describe('TemplateWizard preview rendering', () => {
     const { user } = renderWizard()
     await navigateToPreviewStep(user)
 
-    const requiredPrompt = screen.getByText(/Instruction Clarity question 1/i)
+    const requiredPrompt = screen.getByText(/Likert prompt 1/i)
     expect(within(requiredPrompt).getByText('*')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /open-ended questions/i })).toBeInTheDocument()
   })
@@ -1670,6 +1714,8 @@ describe('TemplateWizard preview rendering', () => {
     await waitFor(() => expect(nextButton).toBeEnabled())
     await user.click(nextButton)
     await user.click(screen.getByRole('button', { name: /^next$/i }))
+    await fillLikertPrompts(user)
+    await waitFor(() => expect(screen.getByRole('button', { name: /^next$/i })).toBeEnabled())
     await user.click(screen.getByRole('button', { name: /^next$/i }))
     await user.click(screen.getByRole('button', { name: /^next$/i }))
 
@@ -1692,7 +1738,7 @@ describe('TemplateWizard preview rendering', () => {
     })
 
     expect(criteriaButton).toBeEnabled()
-    expect(reviewButton).toBeEnabled()
+    expect(reviewButton).toBeDisabled()
 
     await user.click(criteriaButton)
     expect(
@@ -1709,6 +1755,12 @@ describe('TemplateWizard backend validation handling', () => {
 
     await navigateToPreviewStep(user)
     await user.click(screen.getByRole('button', { name: /save template/i }))
+    const blankPromptDialog = await screen.findByRole('dialog', {
+      name: /remove blank question entries/i,
+    })
+    await user.click(
+      within(blankPromptDialog).getByRole('button', { name: /remove blank entries and continue/i }),
+    )
 
     const messages = await screen.findAllByText(/Criterion weights must total 100%/i)
     expect(messages.length).toBeGreaterThan(0)
@@ -1724,6 +1776,12 @@ describe('TemplateWizard backend validation handling', () => {
 
     await navigateToPreviewStep(user)
     await user.click(screen.getByRole('button', { name: /save template/i }))
+    const blankPromptDialog = await screen.findByRole('dialog', {
+      name: /remove blank question entries/i,
+    })
+    await user.click(
+      within(blankPromptDialog).getByRole('button', { name: /remove blank entries and continue/i }),
+    )
 
     const messages = await screen.findAllByText(/Question prompt is required/i)
     expect(messages.length).toBeGreaterThan(0)
@@ -1739,6 +1797,12 @@ describe('TemplateWizard backend validation handling', () => {
 
     await user.type(screen.getByLabelText(/template name/i), 'Faculty Evaluation')
     await user.click(screen.getByRole('button', { name: /save as draft and exit/i }))
+    const blankPromptDialog = await screen.findByRole('dialog', {
+      name: /remove blank question entries/i,
+    })
+    await user.click(
+      within(blankPromptDialog).getByRole('button', { name: /remove blank entries and continue/i }),
+    )
 
     const dialog = await screen.findByRole('dialog', { name: /Template name already exists/i })
     expect(dialog).toBeVisible()
@@ -1756,6 +1820,12 @@ describe('TemplateWizard backend validation handling', () => {
 
     await navigateToPreviewStep(user)
     await user.click(screen.getByRole('button', { name: /save template/i }))
+    const blankPromptDialog = await screen.findByRole('dialog', {
+      name: /remove blank question entries/i,
+    })
+    await user.click(
+      within(blankPromptDialog).getByRole('button', { name: /remove blank entries and continue/i }),
+    )
 
     await screen.findByText(/Resolve these items to activate/i)
     expect(

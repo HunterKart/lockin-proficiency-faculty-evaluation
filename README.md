@@ -33,7 +33,7 @@ Inspired by the flexibility of tools like Google Forms, this feature provides Un
 -   **Template Lifecycle & Management:**
     -   **Status: `draft` vs. `active`:**
         -   A template is automatically saved as a `draft` if it's incomplete or abandoned.
-        -   It transitions to `active` only when it meets all validation rules: required metadata is present, criteria weights sum to 100, and each criterion has at least three Likert-type questions; open-ended questions are again not required at default so its not part of the validation rules to make a form `active`.
+        -   It transitions to `active` only when it meets all validation rules: required metadata is present, criteria weights sum to 100, and each criterion has at least two Likert-type questions; open-ended questions are again not required at default so its not part of the validation rules to make a form `active`.
         -   Editing an `active` template automatically reverts its status to `draft` until it is re-validated and saved.
     -   **Archival (Soft Deletion):**
         -   Admins can archive templates they no longer need. This sets the template's status to `archived` and moves it from the main list to a separate "Archived" view.

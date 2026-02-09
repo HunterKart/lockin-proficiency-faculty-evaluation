@@ -56,7 +56,7 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 
 **Goal**: Allow University Admins to create, edit, activate, and archive reusable evaluation templates with a clear lifecycle and validation rules.
 
-**Independent Test**: Using only evaluation template screens and APIs, an admin can create a valid template (with 1–10 criteria whose weights total 100 and at least three but no more than twenty-five questions per criterion), see it marked Active, edit it back to Draft when rules are broken, and archive it with a typed confirmation phrase while respecting assigned-lock constraints.
+**Independent Test**: Using only evaluation template screens and APIs, an admin can create a valid template (with 2–10 criteria whose weights total 100 and at least two but no more than twenty-five questions per criterion), see it marked Active, edit it back to Draft when rules are broken, and archive it with a typed confirmation phrase while respecting assigned-lock constraints.
 
 ### Tests for User Story 1
 
@@ -74,7 +74,7 @@ description: "Task list for implementing Faculty Evaluation Lifecycle"
 - [X] T020 [P] [US1] Implement multi-step template wizard UI (metadata, criteria/weights, questions, preview, confirm) using shadcn/ui components in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
 - [X] T021 [US1] Implement template data hooks (`useEvaluationTemplates`, create/update/archive mutations) backed by Axios + TanStack Query in `frontend/src/hooks/useEvaluationTemplates.ts`
 - [X] T022 [US1] Implement template preview modal and archival confirmation dialog in `frontend/src/features/evaluations/admin/TemplatePreviewAndArchive.tsx`
-- [X] T023 [US1] Ensure client-side validations (1–10 criteria counts, weights sum to 100, per-criterion Likert minimums/maximums, open-ended caps) mirror backend rules and surface inline errors in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
+- [X] T023 [US1] Ensure client-side validations (2–10 criteria counts, weights sum to 100, per-criterion Likert minimums/maximums, open-ended caps) mirror backend rules and surface inline errors in `frontend/src/features/evaluations/admin/TemplateWizard.tsx`
 - [x] T083 [US1] Improve template wizard validation UX by replaying backend validation messages per-step, keeping the wizard open when activation blockers occur, and rendering the blockers panel in `frontend/src/features/evaluations/admin/TemplateWizard.tsx` plus related hooks/routes.
 - [x] T081 [US1] Implement template unarchive service + endpoint + tests (dynamic confirmation messaging, soft-delete window enforcement) in `backend/app/services/evaluations/templates.py`, `backend/app/api/v1/endpoints/evaluations_templates.py`, and `backend/tests/api/test_evaluation_templates.py`
 - [x] T082 [US1] Add frontend unarchive UX (list action, confirmation dialog, TanStack Query mutation, MSW/Vitest coverage) in `frontend/src/features/evaluations/admin/TemplatesPage.tsx`, `frontend/src/features/evaluations/admin/TemplatePreviewAndArchive.tsx`, `frontend/src/hooks/useEvaluationTemplates.ts`, `frontend/src/api/evaluations/templates.ts`, and `frontend/src/test/evaluations/template-preview-and-archive.test.tsx`
