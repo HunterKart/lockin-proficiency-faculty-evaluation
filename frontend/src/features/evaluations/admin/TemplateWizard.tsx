@@ -3031,7 +3031,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                     {likertScaleOptions.map((option) => (
                                       <div
                                         key={option.value}
-                                        className="flex min-w-[64px] flex-col items-center text-center"
+                                        className="flex min-w-16 flex-col items-center text-center"
                                       >
                                         <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
                                           {option.value}
