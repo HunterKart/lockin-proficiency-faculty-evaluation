@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Loader2,
   Pencil,
   Plus,
   Search,
@@ -29,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Table,
   TableBody,
@@ -50,6 +52,17 @@ type UserRow = {
 }
 
 type UiState = 'loaded' | 'loading' | 'error'
+
+type UserModalMode = 'add' | 'edit'
+
+type UserFormState = {
+  universityId: string
+  role: UserRole
+  department: string
+  program: string
+  lastName: string
+  firstName: string
+}
 
 const BASE_ROWS: UserRow[] = [
   {
@@ -116,6 +129,81 @@ const DEPARTMENT_FILTERS: Array<{ value: string; label: string }> = [
   { value: 'CCS', label: 'CCS' },
   { value: 'SHS', label: 'SHS' },
 ]
+
+const DEPARTMENT_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: '', label: 'Select department' },
+  { value: 'College of Computer Studies', label: 'College of Computer Studies' },
+  { value: 'Senior High School', label: 'Senior High School' },
+]
+
+const PROGRAM_OPTIONS_BY_DEPARTMENT: Record<string, Array<{ value: string; label: string }>> = {
+  'College of Computer Studies': [
+    { value: '', label: 'Select program' },
+    { value: 'BSIT', label: 'BSIT' },
+    { value: 'BSCS', label: 'BSCS' },
+  ],
+  'Senior High School': [
+    { value: '', label: 'Select program' },
+    { value: 'SH', label: 'SH' },
+  ],
+}
+
+const ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
+  { value: 'Student', label: 'Student' },
+  { value: 'Faculty', label: 'Faculty' },
+  { value: 'Dept Head', label: 'Dept Head' },
+  { value: 'Admin', label: 'Admin' },
+]
+
+function emptyUserForm(): UserFormState {
+  return {
+    universityId: '',
+    role: 'Student',
+    department: '',
+    program: '',
+    lastName: '',
+    firstName: '',
+  }
+}
+
+function formFromRow(row: UserRow): UserFormState {
+  return {
+    universityId: row.id,
+    role: row.role,
+    department: row.department === 'CCS' ? 'College of Computer Studies' : row.department === 'SHS' ? 'Senior High School' : '',
+    program: row.program === '-' ? '' : row.program,
+    lastName: row.lastName,
+    firstName: row.firstName,
+  }
+}
+
+function SelectField(props: {
+  id: string
+  value: string
+  onChange: (next: string) => void
+  options: Array<{ value: string; label: string }>
+  disabled?: boolean
+}): JSX.Element {
+  const { id, value, onChange, options, disabled } = props
+  return (
+    <div className="relative">
+      <select
+        id={id}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        className="flex h-11 w-full appearance-none rounded-md border border-input bg-background px-4 pr-10 text-sm text-foreground shadow-sm transition placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+    </div>
+  )
+}
 
 function RoleBadge({ role }: { role: UserRole }): JSX.Element {
   const classes =
@@ -211,6 +299,12 @@ export default function UsersPage(): JSX.Element {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<UserRow | null>(null)
 
+  const [userModalOpen, setUserModalOpen] = useState(false)
+  const [userModalMode, setUserModalMode] = useState<UserModalMode>('add')
+  const [userForm, setUserForm] = useState<UserFormState>(() => emptyUserForm())
+  const [savePending, setSavePending] = useState(false)
+  const [showValidation, setShowValidation] = useState(false)
+
   const pageSize = 5
 
   const filtered = useMemo(() => {
@@ -250,6 +344,39 @@ export default function UsersPage(): JSX.Element {
     setDeleteOpen(true)
   }
 
+  const openAddUser = () => {
+    setUserModalMode('add')
+    setUserForm(emptyUserForm())
+    setShowValidation(false)
+    setSavePending(false)
+    setUserModalOpen(true)
+  }
+
+  const openEditUser = (row: UserRow) => {
+    setUserModalMode('edit')
+    setUserForm(formFromRow(row))
+    setShowValidation(false)
+    setSavePending(false)
+    setUserModalOpen(true)
+  }
+
+  const programOptions = useMemo(() => {
+    return PROGRAM_OPTIONS_BY_DEPARTMENT[userForm.department] ?? [{ value: '', label: 'Select program' }]
+  }, [userForm.department])
+
+  const requiredErrors = useMemo(() => {
+    const errors: Partial<Record<keyof UserFormState, string>> = {}
+    if (!userForm.universityId.trim()) errors.universityId = 'University ID is required.'
+    if (!userForm.role) errors.role = 'User role is required.'
+    if (!userForm.department) errors.department = 'Department is required.'
+    if (!userForm.program) errors.program = 'Program is required.'
+    if (!userForm.lastName.trim()) errors.lastName = 'Last name is required.'
+    if (!userForm.firstName.trim()) errors.firstName = 'First name is required.'
+    return errors
+  }, [userForm])
+
+  const canSubmit = Object.keys(requiredErrors).length === 0 && !savePending
+
   const confirmDelete = () => {
     setDeleteOpen(false)
     setDeleteTarget(null)
@@ -271,7 +398,7 @@ export default function UsersPage(): JSX.Element {
             <Upload className="mr-2 size-4" />
             Import CSV
           </Button>
-          <Button size="sm" onClick={() => undefined}>
+          <Button size="sm" onClick={openAddUser}>
             <Plus className="mr-2 size-4" />
             Add User
           </Button>
@@ -386,7 +513,7 @@ export default function UsersPage(): JSX.Element {
                         variant="ghost"
                         className="h-8 w-8"
                         aria-label={`Edit user ${row.id}`}
-                        onClick={() => undefined}
+                        onClick={() => openEditUser(row)}
                       >
                         <Pencil className="size-4" />
                       </Button>
@@ -472,6 +599,147 @@ export default function UsersPage(): JSX.Element {
             </Button>
             <Button variant="destructive" onClick={confirmDelete}>
               Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={userModalOpen}
+        onOpenChange={(next) => {
+          if (!next) {
+            setSavePending(false)
+            setShowValidation(false)
+          }
+          setUserModalOpen(next)
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{userModalMode === 'edit' ? 'Edit User' : 'Add New User'}</DialogTitle>
+            <DialogDescription>
+              {userModalMode === 'edit'
+                ? 'Enter the details of the user you want to modify.'
+                : 'Enter the details of the user you want to add to the system.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="universityId">
+                University ID <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="universityId"
+                value={userForm.universityId}
+                onChange={(e) => setUserForm((prev) => ({ ...prev, universityId: e.target.value }))}
+              />
+              {showValidation && requiredErrors.universityId && (
+                <p className="text-xs text-destructive">{requiredErrors.universityId}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="role">
+                User Role <span className="text-destructive">*</span>
+              </Label>
+              <SelectField
+                id="role"
+                value={userForm.role}
+                onChange={(next) => setUserForm((prev) => ({ ...prev, role: next as UserRole }))}
+                options={ROLE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+              />
+              {showValidation && requiredErrors.role && (
+                <p className="text-xs text-destructive">{requiredErrors.role}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="department">
+                Department <span className="text-destructive">*</span>
+              </Label>
+              <SelectField
+                id="department"
+                value={userForm.department}
+                onChange={(next) =>
+                  setUserForm((prev) => ({
+                    ...prev,
+                    department: next,
+                    program: '',
+                  }))
+                }
+                options={DEPARTMENT_OPTIONS}
+              />
+              {showValidation && requiredErrors.department && (
+                <p className="text-xs text-destructive">{requiredErrors.department}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="program">
+                Program <span className="text-destructive">*</span>
+              </Label>
+              <SelectField
+                id="program"
+                value={userForm.program}
+                disabled={!userForm.department}
+                onChange={(next) => setUserForm((prev) => ({ ...prev, program: next }))}
+                options={programOptions}
+              />
+              {showValidation && requiredErrors.program && (
+                <p className="text-xs text-destructive">{requiredErrors.program}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="lastName">
+                Last Name <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="lastName"
+                value={userForm.lastName}
+                onChange={(e) => setUserForm((prev) => ({ ...prev, lastName: e.target.value }))}
+              />
+              {showValidation && requiredErrors.lastName && (
+                <p className="text-xs text-destructive">{requiredErrors.lastName}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="firstName">
+                First Name <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="firstName"
+                value={userForm.firstName}
+                onChange={(e) => setUserForm((prev) => ({ ...prev, firstName: e.target.value }))}
+              />
+              {showValidation && requiredErrors.firstName && (
+                <p className="text-xs text-destructive">{requiredErrors.firstName}</p>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className="sm:justify-between">
+            <Button variant="ghost" onClick={() => setUserModalOpen(false)} disabled={savePending}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                if (!canSubmit) {
+                  setShowValidation(true)
+                  return
+                }
+                setSavePending(true)
+                window.setTimeout(() => {
+                  setSavePending(false)
+                  setUserModalOpen(false)
+                }, 650)
+              }}
+              disabled={!canSubmit}
+            >
+              {savePending && <Loader2 className="mr-2 size-4 animate-spin" />}
+              {userModalMode === 'edit' ? 'Save Changes' : 'Continue'}
             </Button>
           </DialogFooter>
         </DialogContent>
