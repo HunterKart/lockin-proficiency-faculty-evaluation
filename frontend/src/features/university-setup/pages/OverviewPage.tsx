@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 import { useMemo } from 'react'
 
-import { Link, useRouterState } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   Archive,
   BookOpen,
@@ -29,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import OnboardingActivityHistoryModal from '@/features/university-setup/components/OnboardingActivityHistoryModal'
 
 type SetupCard = {
   key: string
@@ -86,6 +87,18 @@ const CARDS: SetupCard[] = [
     view: 'university_setup_historical_data',
   },
 ]
+
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
+  return search as Record<string, unknown>
+}
 
 const RECENT_ACTIVITY: ActivityRow[] = [
   {
@@ -156,7 +169,28 @@ function StatusBadge({ status }: { status: ActivityStatus }): JSX.Element {
 }
 
 export default function OverviewPage(): JSX.Element {
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const navigate = useNavigate()
+  const location = useRouterState({ select: (s) => s.location })
+  const pathname = location.pathname
+  const currentSearch = useMemo(() => searchToObject(location.search), [location.search])
+  const onboardingHistoryOpen =
+    currentSearch.onboardingHistory === '1' || currentSearch.onboardingHistory === 1
+
+  const openOnboardingHistory = () => {
+    navigate({
+      to: pathname,
+      search: { ...currentSearch, onboardingHistory: '1' },
+    } as { to: string; search: Record<string, unknown> })
+  }
+
+  const closeOnboardingHistory = () => {
+    const nextSearch = { ...currentSearch }
+    delete nextSearch.onboardingHistory
+    navigate({
+      to: pathname,
+      search: nextSearch,
+    } as { to: string; search: Record<string, unknown> })
+  }
 
   return (
     <section aria-label="University setup overview" className="space-y-8">
@@ -202,13 +236,13 @@ export default function OverviewPage(): JSX.Element {
       <section aria-label="Recent setup activity" className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <h3 className="text-base font-semibold text-foreground">Recent Setup Activity</h3>
-          <Link
-            to={pathname}
-            search={{ view: 'university_setup_historical_data' }}
+          <button
+            type="button"
+            onClick={openOnboardingHistory}
             className="text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             View All History
-          </Link>
+          </button>
         </div>
 
         <div className="overflow-hidden rounded-xl border border-border bg-background">
@@ -267,6 +301,17 @@ export default function OverviewPage(): JSX.Element {
           </Table>
         </div>
       </section>
+
+      <OnboardingActivityHistoryModal
+        open={!!onboardingHistoryOpen}
+        onOpenChange={(next) => {
+          if (next) {
+            openOnboardingHistory()
+          } else {
+            closeOnboardingHistory()
+          }
+        }}
+      />
     </section>
   )
 }
