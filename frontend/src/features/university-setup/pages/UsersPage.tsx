@@ -937,46 +937,71 @@ export default function UsersPage(): JSX.Element {
               </DialogHeader>
 
               <div className="space-y-4">
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' && e.key !== ' ') return
-                    const input = document.getElementById('import-users-file') as HTMLInputElement | null
-                    input?.click()
-                  }}
-                  onClick={() => {
-                    const input = document.getElementById('import-users-file') as HTMLInputElement | null
-                    input?.click()
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault()
-                    setImportDragging(true)
-                  }}
-                  onDragLeave={() => setImportDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    setImportDragging(false)
-                    const dropped = e.dataTransfer.files?.[0]
-                    if (dropped) selectImportFile(dropped)
-                  }}
-                  className={
-                    importDragging
-                      ? 'rounded-xl border border-dashed border-primary bg-primary/5 p-10 text-center transition'
-                      : 'rounded-xl border border-dashed border-border bg-muted/10 p-10 text-center transition'
-                  }
-                  aria-label="Upload CSV/XLSX"
-                >
-                  <div className="mx-auto flex max-w-md flex-col items-center gap-3">
-                    <div className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
-                      <Upload className="size-6" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold text-foreground">Click to upload or drag and drop</p>
-                      <p className="text-xs text-muted-foreground">CSV, XLS, or XLSX files only (Max. 10MB)</p>
+                {!importFile ? (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      const input = document.getElementById('import-users-file') as HTMLInputElement | null
+                      input?.click()
+                    }}
+                    onClick={() => {
+                      const input = document.getElementById('import-users-file') as HTMLInputElement | null
+                      input?.click()
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setImportDragging(true)
+                    }}
+                    onDragLeave={() => setImportDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setImportDragging(false)
+                      const dropped = e.dataTransfer.files?.[0]
+                      if (dropped) selectImportFile(dropped)
+                    }}
+                    className={
+                      importDragging
+                        ? 'animate-in fade-in-0 slide-in-from-top-1 rounded-xl border border-dashed border-primary bg-primary/5 p-10 text-center transition'
+                        : 'animate-in fade-in-0 slide-in-from-top-1 rounded-xl border border-dashed border-border bg-muted/10 p-10 text-center transition'
+                    }
+                    aria-label="Upload CSV/XLSX"
+                  >
+                    <div className="mx-auto flex max-w-md flex-col items-center gap-3">
+                      <div className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
+                        <Upload className="size-6" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-foreground">Click to upload or drag and drop</p>
+                        <p className="text-xs text-muted-foreground">CSV, XLS, or XLSX files only (Max. 10MB)</p>
+                      </div>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="animate-in fade-in-0 slide-in-from-top-1">
+                    <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
+                      <div className="flex items-center gap-3">
+                        <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                          <FileSpreadsheet className="size-5" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
+                          <p className="text-xs text-muted-foreground">{formatBytes(importFile.size)} · READY TO UPLOAD</p>
+                        </div>
+                      </div>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-9 w-9"
+                        aria-label="Remove file"
+                        onClick={clearImportFile}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
 
                 <input
                   id="import-users-file"
@@ -993,29 +1018,6 @@ export default function UsersPage(): JSX.Element {
                 {importValidation.status === 'upload_error' && (
                   <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                     {importValidation.message}
-                  </div>
-                )}
-
-                {importFile && (
-                  <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
-                        <p className="text-xs text-muted-foreground">{formatBytes(importFile.size)} · READY TO UPLOAD</p>
-                      </div>
-                    </div>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-9 w-9"
-                      aria-label="Remove file"
-                      onClick={clearImportFile}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
                   </div>
                 )}
 
