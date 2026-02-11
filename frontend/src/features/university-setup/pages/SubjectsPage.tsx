@@ -1,14 +1,31 @@
 import type { JSX } from 'react'
 import { useMemo, useState } from 'react'
 
-import { ChevronDown, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+} from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Progress } from '@/components/ui/progress'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 type UiState = 'loaded' | 'loading' | 'error'
 
@@ -23,10 +40,31 @@ type SubjectRow = {
 
 type SubjectModalMode = 'add' | 'edit'
 
+type ImportStep = 'upload' | 'ready' | 'review' | 'complete'
+
+type ImportValidationState =
+  | { status: 'idle' }
+  | { status: 'validating'; progress: number }
+  | {
+      status: 'validated'
+      totalRows: number
+      invalidRows: number
+    }
+  | { status: 'upload_error'; message: string }
+
 type SubjectFormState = {
   courseCode: string
   descriptiveTitle: string
   departmentCode: DepartmentCode | ''
+}
+
+type ImportPreviewRow = {
+  index: number
+  courseCode: string
+  descriptiveTitle: string
+  departmentCode: string
+  isValid: boolean
+  errorReason?: string
 }
 
 const DEPARTMENT_FILTERS: Array<{ value: DepartmentCode | 'all'; label: string }> = [
@@ -62,6 +100,70 @@ const MOCK_SUBJECTS: SubjectRow[] = Array.from({ length: 24 }, (_, index) => {
     courseCode: `${base.courseCode}${index % 2 === 0 ? '' : ''}`,
   }
 })
+
+const IMPORT_PREVIEW_ROWS: ImportPreviewRow[] = [
+  {
+    index: 1,
+    courseCode: 'ENGL 100',
+    descriptiveTitle: 'Communication Arts',
+    departmentCode: 'CCS',
+    isValid: true,
+  },
+  {
+    index: 2,
+    courseCode: 'ST 101',
+    descriptiveTitle: 'Living in the IT Era',
+    departmentCode: 'CCS',
+    isValid: true,
+  },
+  {
+    index: 3,
+    courseCode: '545',
+    descriptiveTitle: 'College Mathematics',
+    departmentCode: 'CCS',
+    isValid: false,
+    errorReason: 'Invalid format',
+  },
+  {
+    index: 4,
+    courseCode: 'PSYCH 101',
+    descriptiveTitle: 'Understanding the Self',
+    departmentCode: 'CCS',
+    isValid: true,
+  },
+  {
+    index: 5,
+    courseCode: 'CC-COMPROG11',
+    descriptiveTitle: 'Computer Programming 1',
+    departmentCode: 'CCS',
+    isValid: true,
+  },
+]
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
+  const val = bytes / 1024 ** idx
+  return `${val.toFixed(idx === 0 ? 0 : 2)} ${units[idx]}`
+}
+
+function isAllowedImportFile(file: File): boolean {
+  const name = file.name.toLowerCase()
+  return name.endsWith('.csv') || name.endsWith('.xls') || name.endsWith('.xlsx')
+}
+
+function downloadTextFile(filename: string, contents: string, type = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([contents], { type })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
 
 function emptySubjectForm(): SubjectFormState {
   return {
@@ -143,6 +245,13 @@ export default function SubjectsPage(): JSX.Element {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<SubjectRow | null>(null)
 
+  const [importOpen, setImportOpen] = useState(false)
+  const [importStep, setImportStep] = useState<ImportStep>('upload')
+  const [importDragging, setImportDragging] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importValidation, setImportValidation] = useState<ImportValidationState>({ status: 'idle' })
+  const [importPending, setImportPending] = useState(false)
+
   const pageSize = 5
 
   const filtered = useMemo(() => {
@@ -174,6 +283,62 @@ export default function SubjectsPage(): JSX.Element {
   }, [safePage, totalResults])
 
   const resetToFirstPage = () => setPage(1)
+
+  const openImportSubjects = () => {
+    setImportOpen(true)
+    setImportStep('upload')
+    setImportFile(null)
+    setImportDragging(false)
+    setImportPending(false)
+    setImportValidation({ status: 'idle' })
+  }
+
+  const clearImportFile = () => {
+    setImportFile(null)
+    setImportStep('upload')
+    setImportValidation({ status: 'idle' })
+  }
+
+  const selectImportFile = (file: File) => {
+    const maxBytes = 10 * 1024 * 1024
+    if (!isAllowedImportFile(file)) {
+      setImportFile(null)
+      setImportStep('upload')
+      setImportValidation({ status: 'upload_error', message: 'Unsupported file type. Please upload CSV, XLS, or XLSX.' })
+      return
+    }
+    if (file.size > maxBytes) {
+      setImportFile(null)
+      setImportStep('upload')
+      setImportValidation({ status: 'upload_error', message: 'File is too large. Max file size is 10MB.' })
+      return
+    }
+    setImportFile(file)
+    setImportStep('ready')
+    setImportValidation({ status: 'idle' })
+  }
+
+  const startValidation = () => {
+    if (!importFile) return
+    setImportStep('review')
+    setImportValidation({ status: 'validating', progress: 40 })
+    window.setTimeout(() => {
+      setImportValidation({ status: 'validating', progress: 100 })
+      window.setTimeout(() => {
+        const hasErrors = importFile.name.toLowerCase().includes('error') || importFile.name.toLowerCase().includes('template')
+        setImportValidation({ status: 'validated', totalRows: 150, invalidRows: hasErrors ? 1 : 0 })
+      }, 250)
+    }, 650)
+  }
+
+  const finishImport = () => {
+    if (importPending) return
+    setImportPending(true)
+    window.setTimeout(() => {
+      setImportPending(false)
+      setImportStep('complete')
+    }, 650)
+  }
 
   const openAddSubject = () => {
     setSubjectModalMode('add')
@@ -239,7 +404,7 @@ export default function SubjectsPage(): JSX.Element {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => undefined}>
+          <Button size="sm" variant="outline" onClick={openImportSubjects}>
             <Upload className="mr-2 size-4" />
             Import Subject
           </Button>
@@ -503,6 +668,419 @@ export default function SubjectsPage(): JSX.Element {
               {subjectModalMode === 'edit' ? 'Save Changes' : 'Add Subject'}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={importOpen}
+        onOpenChange={(next) => {
+          if (!next) {
+            setImportStep('upload')
+            setImportFile(null)
+            setImportDragging(false)
+            setImportPending(false)
+            setImportValidation({ status: 'idle' })
+          }
+          setImportOpen(next)
+        }}
+      >
+        <DialogContent className={importStep === 'complete' ? 'sm:max-w-md' : 'sm:max-w-3xl'}>
+          {importStep === 'upload' || importStep === 'ready' ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Import Subjects</DialogTitle>
+                <DialogDescription>
+                  Upload your CSV or XLSX file to bulk add subjects to the university prospectus.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4">
+                {!importFile ? (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      const input = document.getElementById('import-subjects-file') as HTMLInputElement | null
+                      input?.click()
+                    }}
+                    onClick={() => {
+                      const input = document.getElementById('import-subjects-file') as HTMLInputElement | null
+                      input?.click()
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setImportDragging(true)
+                    }}
+                    onDragLeave={() => setImportDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setImportDragging(false)
+                      const dropped = e.dataTransfer.files?.[0]
+                      if (dropped) selectImportFile(dropped)
+                    }}
+                    className={
+                      importDragging
+                        ? 'animate-in fade-in-0 slide-in-from-top-1 rounded-xl border border-dashed border-primary bg-primary/5 p-10 text-center transition'
+                        : 'animate-in fade-in-0 slide-in-from-top-1 rounded-xl border border-dashed border-border bg-muted/10 p-10 text-center transition'
+                    }
+                    aria-label="Upload CSV/XLSX"
+                  >
+                    <div className="mx-auto flex max-w-md flex-col items-center gap-3">
+                      <div className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
+                        <Upload className="size-6" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-foreground">Click to upload or drag and drop</p>
+                        <p className="text-xs text-muted-foreground">CSV, XLS, or XLSX files only (Max. 10MB)</p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="animate-in fade-in-0 slide-in-from-top-1">
+                    <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
+                      <div className="flex items-center gap-3">
+                        <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                          <FileSpreadsheet className="size-5" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
+                          <p className="text-xs text-muted-foreground">{formatBytes(importFile.size)} · READY TO UPLOAD</p>
+                        </div>
+                      </div>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-9 w-9"
+                        aria-label="Remove file"
+                        onClick={clearImportFile}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                <input
+                  id="import-subjects-file"
+                  type="file"
+                  accept=".csv,.xls,.xlsx"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) selectImportFile(f)
+                    e.currentTarget.value = ''
+                  }}
+                />
+
+                {importValidation.status === 'upload_error' && (
+                  <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                    {importValidation.message}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between rounded-xl border border-border bg-muted/10 p-4">
+                  <div className="flex items-center gap-3">
+                    <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+                      <Download className="size-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-foreground">Need a template?</p>
+                      <p className="text-xs text-muted-foreground">Use our pre-formatted file to ensure correct data mapping.</p>
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-primary"
+                    onClick={() =>
+                      downloadTextFile(
+                        'subject_import_template.csv',
+                        'course_code,descriptive_title,department\n',
+                        'text/csv;charset=utf-8',
+                      )
+                    }
+                  >
+                    Download Template
+                    <Download className="ml-2 size-4" />
+                  </Button>
+                </div>
+              </div>
+
+              <DialogFooter className="sm:justify-between">
+                <Button variant="outline" onClick={() => setImportOpen(false)}>
+                  Cancel
+                </Button>
+                <Button onClick={startValidation} disabled={!importFile || importValidation.status === 'upload_error'}>
+                  Upload & Preview
+                  <ChevronRight className="ml-2 size-4" />
+                </Button>
+              </DialogFooter>
+            </>
+          ) : importStep === 'review' ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Import Subject</DialogTitle>
+                <DialogDescription>Review and validate your data before importing.</DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4">
+                <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                      <FileSpreadsheet className="size-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-foreground">{importFile?.name ?? '—'}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {importFile ? `${formatBytes(importFile.size)} · ` : ''}
+                        {importValidation.status === 'validated'
+                          ? `${importValidation.totalRows} rows detected`
+                          : 'Analyzing file...'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="w-full max-w-xs space-y-2 sm:text-right">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground sm:justify-end sm:gap-2">
+                      <span className="hidden sm:inline">Analysis</span>
+                      <span className="font-medium text-foreground">
+                        {importValidation.status === 'validated' ? 'Complete' : 'In progress'}
+                      </span>
+                      <span>
+                        {importValidation.status === 'validating'
+                          ? `${importValidation.progress}%`
+                          : importValidation.status === 'validated'
+                            ? '100%'
+                            : '—'}
+                      </span>
+                    </div>
+                    <Progress
+                      value={
+                        importValidation.status === 'validating'
+                          ? importValidation.progress
+                          : importValidation.status === 'validated'
+                            ? 100
+                            : 0
+                      }
+                    />
+                  </div>
+                </div>
+
+                {importValidation.status === 'validated' && importValidation.invalidRows > 0 && (
+                  <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4">
+                    <div className="flex items-start gap-3">
+                      <div className="grid size-9 place-items-center rounded-full bg-destructive/15 text-destructive">
+                        <CircleAlert className="size-5" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-destructive">Found {importValidation.invalidRows} error in your file</p>
+                        <p className="text-xs text-muted-foreground">
+                          These rows will be skipped during import unless fixed. You can edit the CSV and re-upload, or process
+                          only valid rows.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold text-foreground">Data Preview (Rows 1–5)</p>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1 text-muted-foreground">
+                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                          Valid
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-muted-foreground">
+                        <span className="inline-flex items-center rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-semibold text-destructive">
+                          Invalid
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="overflow-hidden rounded-xl border border-border bg-muted/10">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="w-10 text-xs font-semibold text-primary">#</TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">COURSE CODE</TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">DESCRIPTIVE TITLE</TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">DEPARTMENT</TableHead>
+                          <TableHead className="text-right text-xs font-semibold text-primary">ACTION</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {IMPORT_PREVIEW_ROWS.map((r) => {
+                          const rowClasses = r.isValid ? '' : 'bg-destructive/5'
+                          return (
+                            <TableRow key={r.index} className={rowClasses}>
+                              <TableCell className="text-xs text-muted-foreground">{r.index}</TableCell>
+                              <TableCell className="font-medium text-foreground">
+                                <div className="inline-flex items-center gap-2">
+                                  <span className={r.isValid ? '' : 'text-destructive'}>{r.courseCode}</span>
+                                  {r.isValid ? (
+                                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                      Valid
+                                    </span>
+                                  ) : (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <span className="inline-flex cursor-help items-center rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-semibold text-destructive">
+                                          Invalid Format
+                                        </span>
+                                      </TooltipTrigger>
+                                      <TooltipContent sideOffset={6}>{r.errorReason ?? 'Invalid row'}</TooltipContent>
+                                    </Tooltip>
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-muted-foreground">{r.descriptiveTitle}</TableCell>
+                              <TableCell className="text-muted-foreground">{r.departmentCode}</TableCell>
+                              <TableCell className="text-right">
+                                <div className="inline-flex items-center gap-1">
+                                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Edit row" disabled>
+                                    <Pencil className="size-4" />
+                                  </Button>
+                                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Remove row" disabled>
+                                    <Trash2 className="size-4" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })}
+                      </TableBody>
+                    </Table>
+
+                    <div className="flex items-center justify-between border-t border-border px-4 py-3">
+                      <p className="text-xs text-muted-foreground">Showing 1 to 5 of 24 results</p>
+                      <div className="flex items-center gap-1">
+                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Previous">
+                          <ChevronLeft className="size-4" />
+                        </Button>
+                        <Button size="icon" className="h-8 w-8" disabled aria-label="Page 1">
+                          1
+                        </Button>
+                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Page 2">
+                          2
+                        </Button>
+                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Page 3">
+                          3
+                        </Button>
+                        <span className="px-1 text-xs text-muted-foreground">…</span>
+                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Next">
+                          <ChevronRight className="size-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+                <Button
+                  variant="ghost"
+                  className="justify-start px-0 text-destructive hover:bg-transparent hover:text-destructive/90"
+                  onClick={clearImportFile}
+                >
+                  <Trash2 className="mr-2 size-4" />
+                  Discard File
+                </Button>
+
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button variant="outline" onClick={() => setImportOpen(false)} disabled={importPending}>
+                    Cancel
+                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span>
+                        <Button
+                          onClick={finishImport}
+                          disabled={
+                            importValidation.status !== 'validated' ||
+                            importPending ||
+                            importValidation.totalRows - importValidation.invalidRows <= 0
+                          }
+                        >
+                          {importPending && <Loader2 className="mr-2 size-4 animate-spin" />}
+                          Process Valid Rows Only
+                        </Button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent sideOffset={6}>
+                      {importValidation.status === 'validated'
+                        ? `${importValidation.invalidRows} row with error will be skipped. ${importValidation.totalRows - importValidation.invalidRows} subjects will be imported.`
+                        : 'Waiting for validation to complete.'}
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>Import Complete</DialogTitle>
+              </DialogHeader>
+
+              <div className="space-y-4 text-center">
+                <div className="mx-auto grid size-14 place-items-center rounded-full bg-primary/10 text-primary">
+                  <Check className="size-7" />
+                </div>
+
+                <div className="space-y-1">
+                  <p className="text-lg font-semibold text-foreground">Success!</p>
+                  <p className="text-sm text-muted-foreground">
+                    {importValidation.status === 'validated'
+                      ? `${importValidation.totalRows - importValidation.invalidRows} subjects successfully imported.`
+                      : 'Subjects successfully imported.'}
+                  </p>
+                </div>
+
+                {importValidation.status === 'validated' && importValidation.invalidRows > 0 && (
+                  <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4 text-left">
+                    <p className="text-sm font-semibold text-orange-700 dark:text-orange-300">
+                      {importValidation.invalidRows} invalid row{importValidation.invalidRows === 1 ? '' : 's'} was skipped
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      You can download an error report to review these records and fix any issues for a future import.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mt-3"
+                      onClick={() =>
+                        downloadTextFile(
+                          'import_subjects_error_report.csv',
+                          'row,course_code,error\n3,545,Invalid format\n',
+                          'text/csv;charset=utf-8',
+                        )
+                      }
+                    >
+                      Download Error Report (CSV)
+                      <Download className="ml-2 size-4" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <DialogFooter>
+                <Button
+                  className="w-full"
+                  onClick={() => {
+                    setImportOpen(false)
+                    setImportStep('upload')
+                    setImportFile(null)
+                    setImportValidation({ status: 'idle' })
+                  }}
+                >
+                  Go to Subject List
+                </Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </section>
