@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 
 import DepartmentsProgramsPage from '@/features/university-setup/pages/DepartmentsProgramsPage'
+import OverviewPage from '@/features/university-setup/pages/OverviewPage'
 import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
 import SubjectOfferingsPage from '@/features/university-setup/pages/SubjectOfferingsPage'
 import SubjectsPage from '@/features/university-setup/pages/SubjectsPage'
@@ -57,7 +58,7 @@ export function hasUniversitySetupView(view: string): view is UniversitySetupVie
 
 export function renderUniversitySetupView(view: UniversitySetupViewId): JSX.Element {
   if (view === 'university_setup') {
-    return <DepartmentsProgramsPage />
+    return <OverviewPage />
   }
   if (view === 'university_setup_departments_programs') {
     return <DepartmentsProgramsPage />

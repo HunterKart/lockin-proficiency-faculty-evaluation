@@ -131,7 +131,12 @@ export function allowedViewsForRole(role: RoleName): string[] {
   for (const section of sections) {
     for (const item of section.items) {
       if ('view' in item) views.push(item.view)
-      if ('children' in item) views.push(...item.children.map((c) => c.view))
+      if ('children' in item) {
+        views.push(...item.children.map((c) => c.view))
+        if (item.label === 'University Setup') {
+          views.push('university_setup')
+        }
+      }
     }
   }
   // Always allow profile from account footer

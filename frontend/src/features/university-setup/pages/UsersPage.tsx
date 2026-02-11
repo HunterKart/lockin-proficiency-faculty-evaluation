@@ -32,7 +32,7 @@ const SAMPLE_ROWS: Row[] = [
 function StatusBadge({ status }: { status: 'active' | 'archived' }): JSX.Element {
   const classes =
     status === 'active'
-      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+      ? 'bg-primary/10 text-primary'
       : 'bg-muted text-muted-foreground'
   const label = status === 'active' ? 'Active' : 'Archived'
   return (

@@ -74,6 +74,11 @@ describe('Sidebar collapsed indicator and group state persistence', () => {
     await user.click(toggle)
 
     // Active view should stay highlighted by icon (data-active=true)
-    await waitFor(() => expect(setupGroup).toHaveAttribute('data-active', 'true'))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'University Setup' })).toHaveAttribute(
+        'data-active',
+        'true',
+      ),
+    )
   })
 })
