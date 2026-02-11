@@ -63,15 +63,17 @@ describe('Sidebar collapsed indicator and group state persistence', () => {
     await user.click(groupTriggerPre)
     await screen.findByRole('link', { name: 'Reports Center' })
 
-    // Navigate to a top-level item to test collapsed indicator
-    const setupBtn = await screen.findByRole('button', { name: 'University Setup' })
-    await user.click(setupBtn)
+    // Expand University Setup and navigate to a sub-item to test collapsed indicator
+    const setupGroup = await screen.findByRole('button', { name: 'University Setup' })
+    await user.click(setupGroup)
+    const departmentsLink = await screen.findByRole('link', { name: 'Departments & Programs' })
+    await user.click(departmentsLink)
 
     // Collapse via rail
     const toggle = screen.getByLabelText(/Toggle Sidebar/i)
     await user.click(toggle)
 
     // Active view should stay highlighted by icon (data-active=true)
-    await waitFor(() => expect(setupBtn).toHaveAttribute('data-active', 'true'))
+    await waitFor(() => expect(setupGroup).toHaveAttribute('data-active', 'true'))
   })
 })

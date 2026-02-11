@@ -83,7 +83,16 @@ const universityAdminMenu: RoleMenu = {
             { label: 'Flagged Evaluations', view: 'flagged_evaluations' },
           ],
         },
-        { label: 'University Setup', view: 'university_setup' },
+        {
+          label: 'University Setup',
+          children: [
+            { label: 'Departments & Programs', view: 'university_setup_departments_programs' },
+            { label: 'Users', view: 'university_setup_users' },
+            { label: 'Subjects', view: 'university_setup_subjects' },
+            { label: 'Subject Offerings', view: 'university_setup_subject_offerings' },
+            { label: 'Historical Data', view: 'university_setup_historical_data' },
+          ],
+        },
         { label: 'Registration Management', view: 'registration_management' },
       ],
     },

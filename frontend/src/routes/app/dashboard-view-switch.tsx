@@ -3,6 +3,7 @@ import { useRouterState } from '@tanstack/react-router'
 
 import type { RoleName } from '@/api/auth'
 import { hasEvaluationView, renderEvaluationView } from '@/features/evaluations'
+import { hasUniversitySetupView, renderUniversitySetupView } from '@/features/university-setup'
 import ManageProfile from '@/features/profile/ManageProfile'
 import ContactView from '@/features/shell/ContactView'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
@@ -56,6 +57,17 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
 
   if (view === 'contact') {
     return <ContactView />
+  }
+
+  if (hasUniversitySetupView(view)) {
+    if (role !== 'university_admin') {
+      return (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
+          You do not have access to University Setup.
+        </div>
+      )
+    }
+    return renderUniversitySetupView(view)
   }
 
   if (hasEvaluationView(view)) {

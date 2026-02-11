@@ -93,6 +93,13 @@ function iconForView(view: string) {
   return ScrollText
 }
 
+function iconForGroupLabel(label: string) {
+  if (label === 'Evaluation Results') return BarChart3
+  if (label === 'Evaluation Management') return FileText
+  if (label === 'University Setup') return SettingsIcon
+  return ScrollText
+}
+
 function KeySquareIconFallback() {
   // Use a simple key-like glyph using FileText as fallback
   return <FileText />
@@ -182,6 +189,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
     // group with Collapsible
     const isGroupActive = item.children.some((c) => c.view === activeView)
     const open = groupState[item.label] ?? isGroupActive
+    const GroupIcon = iconForGroupLabel(item.label)
     return (
       <SidebarMenuItem key={item.label}>
         <Collapsible
@@ -200,10 +208,10 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
             <SidebarMenuButton
               tooltip={item.label}
               size="lg"
-              isActive={false}
+              isActive={isGroupActive}
               className="text-sm font-medium group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
             >
-              <ScrollText />
+              <GroupIcon />
               <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
               <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 group-data-[collapsible=icon]:hidden" />
             </SidebarMenuButton>
