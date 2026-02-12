@@ -1499,7 +1499,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 </div>
 
                 {importValidation.status === 'validated' && importValidation.invalidRows > 0 && (
-                  <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4 text-left">
+                  <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4 text-center">
                     <p className="text-sm font-semibold text-orange-700 dark:text-orange-300">
                       {importValidation.invalidRows} invalid row{importValidation.invalidRows === 1 ? '' : 's'} were skipped
                     </p>
