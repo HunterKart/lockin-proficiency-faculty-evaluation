@@ -2,9 +2,13 @@ import type { JSX } from 'react'
 import { useCallback, useMemo, useState } from 'react'
 
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
+  FileSpreadsheet,
+  Loader2,
   Pencil,
   Plus,
   Search,
@@ -23,6 +27,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Progress } from '@/components/ui/progress'
 import {
   Table,
   TableBody,
@@ -51,6 +56,28 @@ type DepartmentRow = {
 }
 
 type DepartmentModalMode = 'add' | 'edit'
+
+type ImportKind = 'departments' | 'programs' | 'combined'
+
+type ImportStep = 'select' | 'upload' | 'review' | 'complete'
+
+type ImportValidationState =
+  | { status: 'idle' }
+  | { status: 'upload_error'; message: string }
+  | { status: 'validating'; progress: number }
+  | { status: 'validated'; progress: 100; totalRows: number; validRows: number; invalidRows: number }
+
+type ImportPreviewRow = {
+  index: number
+  isValid: boolean
+  error?: string
+  departmentName?: string
+  departmentCode?: string
+  departmentHead?: string
+  programName?: string
+  programCode?: string
+  targetDepartment?: string
+}
 
 type DepartmentFormState = {
   name: string
@@ -118,6 +145,134 @@ function newId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`
 }
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
+  const value = bytes / Math.pow(1024, idx)
+  return `${value.toFixed(value >= 10 || idx === 0 ? 0 : 1)} ${units[idx]}`
+}
+
+function isAllowedImportFile(file: File): boolean {
+  const allowed = ['.csv', '.xls', '.xlsx']
+  const name = file.name.toLowerCase()
+  const okExt = allowed.some((ext) => name.endsWith(ext))
+  const maxBytes = 10 * 1024 * 1024
+  return okExt && file.size <= maxBytes
+}
+
+function downloadTextFile(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 500)
+}
+
+const IMPORT_KIND_OPTIONS: Array<{
+  kind: ImportKind
+  title: string
+  description: string
+}> = [
+  {
+    kind: 'departments',
+    title: 'Departments Only',
+    description: 'Perfect for setting up high-level academic units without adding programs yet.',
+  },
+  {
+    kind: 'programs',
+    title: 'Programs Only',
+    description: 'Use this to add specific degree programs to your existing departments already in the system.',
+  },
+  {
+    kind: 'combined',
+    title: 'Departments & Programs',
+    description: 'Bulk import your complete academic hierarchy in a single process.',
+  },
+]
+
+const IMPORT_TEMPLATES: Record<ImportKind, { filename: string; headers: string }> = {
+  departments: {
+    filename: 'departments_template.csv',
+    headers: 'department_name,department_code,department_head\n',
+  },
+  programs: {
+    filename: 'programs_template.csv',
+    headers: 'program_name,program_code,target_department\n',
+  },
+  combined: {
+    filename: 'department_programs_template.csv',
+    headers: 'department_name,department_code,program_name,program_code,department_head\n',
+  },
+}
+
+const IMPORT_PREVIEW_ROWS: Record<ImportKind, ImportPreviewRow[]> = {
+  departments: [
+    { index: 1, isValid: true, departmentName: 'College of Computer Studies', departmentCode: 'CCS', departmentHead: 'Dr. Janette Tanquis' },
+    { index: 2, isValid: true, departmentName: 'College of Engineering', departmentCode: 'COE', departmentHead: 'Engr. Roland B. Fernandez' },
+    { index: 3, isValid: false, departmentName: 'College of Engineering', departmentCode: 'COE', departmentHead: 'Engr. Roland B. Fernandez', error: 'Department code already exists.' },
+    { index: 4, isValid: true, departmentName: 'College of Nursing', departmentCode: 'CON', departmentHead: 'Dr. Carmen P. Villarante' },
+    { index: 5, isValid: true, departmentName: 'College of Arts and Sciences', departmentCode: 'CAS', departmentHead: '' },
+  ],
+  programs: [
+    { index: 1, isValid: true, programName: 'BS in Computer Science', programCode: 'BSCS', targetDepartment: 'College of Computer Studies' },
+    { index: 2, isValid: false, programName: 'BS in Civil Engineering', programCode: 'BSCE', targetDepartment: 'Engineering Dept.', error: 'Target department not found.' },
+    { index: 3, isValid: true, programName: 'BS in Information Technology', programCode: 'BSIT', targetDepartment: 'College of Computer Studies' },
+    { index: 4, isValid: true, programName: 'Bachelor of Elementary Education', programCode: 'BEED', targetDepartment: 'College of Teacher Education' },
+    { index: 5, isValid: true, programName: 'BS in Nursing', programCode: 'BSN', targetDepartment: 'College of Nursing' },
+  ],
+  combined: [
+    {
+      index: 1,
+      isValid: true,
+      departmentName: 'College of Computer Studies',
+      departmentCode: 'CCS',
+      programName: 'BSIT',
+      programCode: 'BSIT',
+      departmentHead: 'Dr. Janette Tanquis',
+    },
+    {
+      index: 2,
+      isValid: true,
+      departmentName: 'Senior High School Department',
+      departmentCode: 'SHS',
+      programName: 'ABM',
+      programCode: 'ABM',
+      departmentHead: 'Dr. Danielita Patindol',
+    },
+    {
+      index: 3,
+      isValid: false,
+      departmentName: 'College of Teacher Education',
+      departmentCode: 'CTE',
+      programName: 'BEED',
+      programCode: 'BEED',
+      departmentHead: 'Ms. Elna Ballista Sabornido',
+      error: 'Duplicate program code detected.',
+    },
+    {
+      index: 4,
+      isValid: true,
+      departmentName: 'College of Nursing',
+      departmentCode: 'CON',
+      programName: 'BSN',
+      programCode: 'BSN',
+      departmentHead: 'Dr. Carmen P. Villarante',
+    },
+    {
+      index: 5,
+      isValid: true,
+      departmentName: 'College of Engineering',
+      departmentCode: 'COE',
+      programName: 'BSCHE',
+      programCode: 'BSCHE',
+      departmentHead: 'Engr. Roland B. Fernandez',
+    },
+  ],
+}
+
 function isBlank(value: string): boolean {
   return value.trim().length === 0
 }
@@ -160,6 +315,14 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [currentPage, setCurrentPage] = useState(1)
   const pageSize = 5
+
+  const [importOpen, setImportOpen] = useState(false)
+  const [importStep, setImportStep] = useState<ImportStep>('select')
+  const [importKind, setImportKind] = useState<ImportKind | null>(null)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importDragging, setImportDragging] = useState(false)
+  const [importPending, setImportPending] = useState(false)
+  const [importValidation, setImportValidation] = useState<ImportValidationState>({ status: 'idle' })
 
   const [deptModalOpen, setDeptModalOpen] = useState(false)
   const [deptModalMode, setDeptModalMode] = useState<DepartmentModalMode>('add')
@@ -319,6 +482,60 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     setDeleteOpen(true)
   }
 
+  const resetImportState = () => {
+    setImportStep('select')
+    setImportKind(null)
+    setImportFile(null)
+    setImportDragging(false)
+    setImportPending(false)
+    setImportValidation({ status: 'idle' })
+  }
+
+  const openImportFlow = () => {
+    resetImportState()
+    setImportOpen(true)
+  }
+
+  const clearImportFile = () => {
+    setImportFile(null)
+    setImportValidation({ status: 'idle' })
+  }
+
+  const selectImportFile = (file: File) => {
+    if (!isAllowedImportFile(file)) {
+      setImportFile(null)
+      setImportValidation({ status: 'upload_error', message: 'Invalid file. Please upload a CSV, XLS, or XLSX file (Max. 10MB).' })
+      return
+    }
+    setImportFile(file)
+    setImportValidation({ status: 'idle' })
+  }
+
+  const startValidation = () => {
+    if (!importFile || !importKind) return
+    setImportPending(true)
+    setImportStep('review')
+    setImportValidation({ status: 'validating', progress: 35 })
+    window.setTimeout(() => {
+      const rows = IMPORT_PREVIEW_ROWS[importKind]
+      const validRows = rows.filter((r) => r.isValid).length
+      const invalidRows = rows.length - validRows
+      setImportValidation({ status: 'validated', progress: 100, totalRows: rows.length, validRows, invalidRows })
+      setImportPending(false)
+    }, 650)
+  }
+
+  const finishImport = () => {
+    setImportStep('complete')
+  }
+
+  const importTitle = useMemo(() => {
+    if (importKind === 'departments') return 'Import Departments'
+    if (importKind === 'programs') return 'Import Programs'
+    if (importKind === 'combined') return 'Import Departments & Programs'
+    return 'Import'
+  }, [importKind])
+
   const deleteInfo = (() => {
     if (!deleteTarget) return null
 
@@ -413,7 +630,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled>
+          <Button size="sm" variant="outline" onClick={openImportFlow}>
             <Upload className="mr-2 size-4" />
             Import
           </Button>
@@ -530,8 +747,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                           variant="ghost"
                           className="h-8 w-8"
                           aria-label="Edit department"
-                          onClickCapture={(e) => e.stopPropagation()}
-                          onClick={() => openEditDepartment(dept)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            openEditDepartment(dept)
+                          }}
                         >
                           <Pencil className="size-4" />
                         </Button>
@@ -540,8 +759,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                           variant="ghost"
                           className="h-8 w-8 text-destructive"
                           aria-label="Delete department"
-                          onClickCapture={(e) => e.stopPropagation()}
-                          onClick={() => requestDeleteDepartment(dept)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            requestDeleteDepartment(dept)
+                          }}
                         >
                           <Trash2 className="size-4" />
                         </Button>
@@ -855,6 +1076,427 @@ export default function DepartmentsProgramsPage(): JSX.Element {
               Delete
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={importOpen}
+        onOpenChange={(next) => {
+          if (!next) resetImportState()
+          setImportOpen(next)
+        }}
+      >
+        <DialogContent className={importStep === 'complete' ? 'sm:max-w-md' : importStep === 'select' ? 'sm:max-w-lg' : 'sm:max-w-3xl'}>
+          {importStep === 'select' ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>What would you like to import?</DialogTitle>
+                <DialogDescription>Choose the type of academic data to onboard.</DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-3">
+                {IMPORT_KIND_OPTIONS.map((opt) => {
+                  const selected = importKind === opt.kind
+                  return (
+                    <button
+                      key={opt.kind}
+                      type="button"
+                      onClick={() => setImportKind(opt.kind)}
+                      className={
+                        selected
+                          ? 'flex w-full items-start justify-between gap-4 rounded-xl border border-primary bg-primary/5 p-4 text-left transition'
+                          : 'flex w-full items-start justify-between gap-4 rounded-xl border border-border bg-background p-4 text-left transition hover:bg-muted/10'
+                      }
+                    >
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-foreground">{opt.title}</p>
+                        <p className="text-xs text-muted-foreground">{opt.description}</p>
+                      </div>
+                      <div
+                        className={
+                          selected
+                            ? 'grid size-7 place-items-center rounded-full bg-primary text-primary-foreground'
+                            : 'grid size-7 place-items-center rounded-full border border-border text-muted-foreground'
+                        }
+                        aria-hidden
+                      >
+                        {selected && <Check className="size-4" />}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <DialogFooter className="sm:justify-between">
+                <Button variant="outline" onClick={() => setImportOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => {
+                    if (!importKind) return
+                    setImportStep('upload')
+                  }}
+                  disabled={!importKind}
+                >
+                  Next
+                  <ChevronRight className="ml-2 size-4" />
+                </Button>
+              </DialogFooter>
+            </>
+          ) : importStep === 'upload' ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>{importTitle}</DialogTitle>
+                <DialogDescription>Upload your CSV or XLSX file to import academic data.</DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4">
+                {!importFile ? (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      const input = document.getElementById('import-dept-prog-file') as HTMLInputElement | null
+                      input?.click()
+                    }}
+                    onClick={() => {
+                      const input = document.getElementById('import-dept-prog-file') as HTMLInputElement | null
+                      input?.click()
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setImportDragging(true)
+                    }}
+                    onDragLeave={() => setImportDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setImportDragging(false)
+                      const dropped = e.dataTransfer.files?.[0]
+                      if (dropped) selectImportFile(dropped)
+                    }}
+                    className={
+                      importDragging
+                        ? 'animate-in fade-in-0 slide-in-from-top-1 rounded-xl border border-dashed border-primary bg-primary/5 p-10 text-center transition'
+                        : 'animate-in fade-in-0 slide-in-from-top-1 rounded-xl border border-dashed border-border bg-muted/10 p-10 text-center transition'
+                    }
+                    aria-label="Upload CSV/XLSX"
+                  >
+                    <div className="mx-auto flex max-w-md flex-col items-center gap-3">
+                      <div className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
+                        <Upload className="size-6" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-foreground">Click to upload or drag and drop</p>
+                        <p className="text-xs text-muted-foreground">CSV, XLS, or XLSX files only (Max. 10MB)</p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="animate-in fade-in-0 slide-in-from-top-1">
+                    <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
+                      <div className="flex items-center gap-3">
+                        <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                          <FileSpreadsheet className="size-5" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
+                          <p className="text-xs text-muted-foreground">{formatBytes(importFile.size)} · READY TO UPLOAD</p>
+                        </div>
+                      </div>
+                      <Button size="icon" variant="ghost" className="h-9 w-9" aria-label="Remove file" onClick={clearImportFile}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                <input
+                  id="import-dept-prog-file"
+                  type="file"
+                  accept=".csv,.xls,.xlsx"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) selectImportFile(f)
+                    e.currentTarget.value = ''
+                  }}
+                />
+
+                {importValidation.status === 'upload_error' && (
+                  <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                    {importValidation.message}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between rounded-xl border border-border bg-muted/10 p-4">
+                  <div className="flex items-center gap-3">
+                    <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+                      <Download className="size-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-foreground">Need a template?</p>
+                      <p className="text-xs text-muted-foreground">Use our pre-formatted file to ensure correct data mapping.</p>
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-primary"
+                    disabled={!importKind}
+                    onClick={() => {
+                      if (!importKind) return
+                      const tpl = IMPORT_TEMPLATES[importKind]
+                      downloadTextFile(tpl.filename, tpl.headers, 'text/csv;charset=utf-8')
+                    }}
+                  >
+                    Download Template
+                    <Download className="ml-2 size-4" />
+                  </Button>
+                </div>
+              </div>
+
+              <DialogFooter className="sm:justify-between">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setImportStep('select')
+                    setImportFile(null)
+                    setImportValidation({ status: 'idle' })
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button onClick={startValidation} disabled={!importFile || !importKind || importValidation.status === 'upload_error' || importPending}>
+                  {importPending && <Loader2 className="mr-2 size-4 animate-spin" />}
+                  Upload & Preview
+                  <ChevronRight className="ml-2 size-4" />
+                </Button>
+              </DialogFooter>
+            </>
+          ) : importStep === 'review' ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>{importTitle}</DialogTitle>
+                <DialogDescription>Review and validate your data before importing.</DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4">
+                <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                      <FileSpreadsheet className="size-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-foreground">{importFile?.name ?? '—'}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {importFile ? `${formatBytes(importFile.size)} · ` : ''}
+                        {importValidation.status === 'validated' ? `${importValidation.totalRows} rows detected` : 'Analyzing file...'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="w-full max-w-xs space-y-2 sm:text-right">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground sm:justify-end sm:gap-2">
+                      <span className="hidden sm:inline">Analysis</span>
+                      <span className="font-medium text-foreground">{importValidation.status === 'validated' ? 'Complete' : 'In progress'}</span>
+                      <span>
+                        {importValidation.status === 'validating'
+                          ? `${importValidation.progress}%`
+                          : importValidation.status === 'validated'
+                            ? '100%'
+                            : '—'}
+                      </span>
+                    </div>
+                    <Progress
+                      value={
+                        importValidation.status === 'validating'
+                          ? importValidation.progress
+                          : importValidation.status === 'validated'
+                            ? 100
+                            : 0
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold text-foreground">Data Preview (Rows 1–5)</p>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1 text-muted-foreground">
+                        <span className="size-2 rounded-full bg-muted" /> Valid
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-muted-foreground">
+                        <span className="size-2 rounded-full bg-destructive" /> Invalid
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="overflow-hidden rounded-xl border border-border bg-muted/10">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="w-10 text-xs font-semibold text-primary">#</TableHead>
+                          {importKind === 'departments' && (
+                            <>
+                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT NAME</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT CODE</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT HEAD</TableHead>
+                            </>
+                          )}
+                          {importKind === 'programs' && (
+                            <>
+                              <TableHead className="text-xs font-semibold text-primary">PROGRAM NAME</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">PROGRAM CODE</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">TARGET DEPARTMENT</TableHead>
+                            </>
+                          )}
+                          {importKind === 'combined' && (
+                            <>
+                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT NAME</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT CODE</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">PROGRAM NAME</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">PROGRAM CODE</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT HEAD</TableHead>
+                            </>
+                          )}
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {(importKind ? IMPORT_PREVIEW_ROWS[importKind] : []).map((r) => (
+                          <TableRow key={r.index} className={r.isValid ? '' : 'bg-destructive/5'}>
+                            <TableCell className="text-xs text-muted-foreground">{r.index}</TableCell>
+                            {importKind === 'departments' && (
+                              <>
+                                <TableCell className={r.isValid ? 'font-medium text-foreground' : 'font-medium text-destructive'}>
+                                  {r.departmentName}
+                                  {!r.isValid && r.error && <p className="mt-1 text-xs text-destructive">{r.error}</p>}
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">{r.departmentCode}</TableCell>
+                                <TableCell className="text-sm text-muted-foreground">{r.departmentHead || '—'}</TableCell>
+                              </>
+                            )}
+                            {importKind === 'programs' && (
+                              <>
+                                <TableCell className={r.isValid ? 'font-medium text-foreground' : 'font-medium text-destructive'}>
+                                  {r.programName}
+                                  {!r.isValid && r.error && <p className="mt-1 text-xs text-destructive">{r.error}</p>}
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">{r.programCode}</TableCell>
+                                <TableCell className="text-sm text-muted-foreground">{r.targetDepartment}</TableCell>
+                              </>
+                            )}
+                            {importKind === 'combined' && (
+                              <>
+                                <TableCell className={r.isValid ? 'font-medium text-foreground' : 'font-medium text-destructive'}>
+                                  {r.departmentName}
+                                  {!r.isValid && r.error && <p className="mt-1 text-xs text-destructive">{r.error}</p>}
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">{r.departmentCode}</TableCell>
+                                <TableCell className="text-sm text-muted-foreground">{r.programName}</TableCell>
+                                <TableCell className="text-sm text-muted-foreground">{r.programCode}</TableCell>
+                                <TableCell className="text-sm text-muted-foreground">{r.departmentHead || '—'}</TableCell>
+                              </>
+                            )}
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="sm:justify-between">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setImportStep('upload')
+                    setImportValidation({ status: 'idle' })
+                    setImportPending(false)
+                  }}
+                >
+                  Back
+                </Button>
+                <Button
+                  onClick={finishImport}
+                  disabled={
+                    importValidation.status !== 'validated' ||
+                    (importValidation.status === 'validated' && importValidation.validRows === 0)
+                  }
+                >
+                  {importKind === 'departments'
+                    ? 'Import Departments'
+                    : importKind === 'programs'
+                      ? 'Import Programs'
+                      : 'Import Departments'}
+                </Button>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>Import Complete</DialogTitle>
+              </DialogHeader>
+
+              <div className="space-y-4 text-center">
+                <div className="mx-auto grid size-14 place-items-center rounded-full bg-primary/10 text-primary">
+                  <Check className="size-7" />
+                </div>
+
+                <div className="space-y-1">
+                  <p className="text-lg font-semibold text-foreground">Success!</p>
+                  <p className="text-sm text-muted-foreground">
+                    {importValidation.status === 'validated'
+                      ? `${importValidation.validRows} ${
+                          importKind === 'programs'
+                            ? `program${importValidation.validRows === 1 ? '' : 's'}`
+                            : importKind === 'combined'
+                              ? 'records'
+                              : `department${importValidation.validRows === 1 ? '' : 's'}`
+                        } successfully imported.`
+                      : 'Import completed successfully.'}
+                  </p>
+                </div>
+
+                {importValidation.status === 'validated' && importValidation.invalidRows > 0 && (
+                  <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4 text-center">
+                    <p className="text-sm font-semibold text-orange-700 dark:text-orange-300">
+                      {importValidation.invalidRows} invalid row{importValidation.invalidRows === 1 ? '' : 's'} were skipped
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      You can download an error report to review these records and fix any issues for a future import.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mt-3"
+                      onClick={() =>
+                        downloadTextFile(
+                          importKind === 'programs'
+                            ? 'import_programs_error_report.csv'
+                            : importKind === 'combined'
+                              ? 'import_departments_programs_error_report.csv'
+                              : 'import_departments_error_report.csv',
+                          'row,error\n3,Invalid row\n',
+                          'text/csv;charset=utf-8',
+                        )
+                      }
+                    >
+                      Download Error Report (CSV)
+                      <Download className="ml-2 size-4" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <DialogFooter>
+                <Button className="w-full" onClick={() => setImportOpen(false)}>
+                  {importKind === 'programs' ? 'Go to Program List' : 'Go to Department List'}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </section>
