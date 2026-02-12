@@ -61,7 +61,6 @@ type DepartmentFormState = {
 
 type DeleteTarget =
   | { kind: 'department'; departmentId: string }
-  | { kind: 'program'; departmentId: string; programId: string }
   | { kind: 'draft_program'; programId: string }
 
 const DEPARTMENT_HEAD_OPTIONS: Array<{ value: string; label: string }> = [
@@ -125,10 +124,6 @@ function isBlank(value: string): boolean {
 
 function rowIdForDepartment(deptId: string): string {
   return `d:${deptId}`
-}
-
-function rowIdForProgram(programId: string): string {
-  return `p:${programId}`
 }
 
 function SelectField(props: {
@@ -213,15 +208,8 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   }, [expanded, pagedDepartments, query])
 
   const pageRowIds = useMemo(() => {
-    const ids: string[] = []
-    for (const d of pagedDepartments) {
-      ids.push(rowIdForDepartment(d.id))
-      if (effectiveExpanded.has(d.id)) {
-        for (const p of d.programs) ids.push(rowIdForProgram(p.id))
-      }
-    }
-    return ids
-  }, [effectiveExpanded, pagedDepartments])
+    return pagedDepartments.map((d) => rowIdForDepartment(d.id))
+  }, [pagedDepartments])
 
   const bulkSelection = usePageBulkSelection(pageRowIds)
 
@@ -326,11 +314,6 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     setDeleteOpen(true)
   }
 
-  const requestDeleteProgram = (deptId: string, programId: string) => {
-    setDeleteTarget({ kind: 'program', departmentId: deptId, programId })
-    setDeleteOpen(true)
-  }
-
   const requestDeleteDraftProgram = (programId: string) => {
     setDeleteTarget({ kind: 'draft_program', programId })
     setDeleteOpen(true)
@@ -381,24 +364,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       }
     }
 
-    const prog = dept.programs.find((p) => p.id === deleteTarget.programId)
-    if (!prog) return null
-    const cannotDelete = !!dept.linked || !!prog.linked
-    return {
-      title: 'Delete program?',
-      name: prog.name,
-      description: cannotDelete
-        ? 'This program is linked to existing data and cannot be deleted.'
-        : 'This will remove the program from the department. This action cannot be undone.',
-      cannotDelete,
-      onConfirm: () => {
-        setDepartments((prev) =>
-          prev.map((d) => (d.id === dept.id ? { ...d, programs: d.programs.filter((p) => p.id !== prog.id) } : d)),
-        )
-        setDeleteOpen(false)
-        setDeleteTarget(null)
-      },
-    }
+    return null
   })()
 
   const submitDepartment = () => {
@@ -507,13 +473,25 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             ) : (
               pagedDepartments.flatMap((dept) => {
                 const deptRow: JSX.Element = (
-                  <TableRow key={dept.id} className="bg-muted/10">
+                  <TableRow
+                    key={dept.id}
+                    className="cursor-pointer bg-muted/10"
+                    tabIndex={0}
+                    onClick={() => toggleExpand(dept.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        toggleExpand(dept.id)
+                      }
+                    }}
+                  >
                     <TableCell>
                       <input
                         type="checkbox"
                         aria-label={`Select department ${dept.name}`}
                         className="h-4 w-4 rounded border-border bg-background"
                         checked={bulkSelection.selectedIds.has(rowIdForDepartment(dept.id))}
+                        onClick={(e) => e.stopPropagation()}
                         onChange={(e) => bulkSelection.toggleOne(rowIdForDepartment(dept.id), e.currentTarget.checked)}
                       />
                     </TableCell>
@@ -524,7 +502,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                           variant="ghost"
                           className="h-7 w-7"
                           aria-label={effectiveExpanded.has(dept.id) ? 'Collapse department' : 'Expand department'}
-                          onClick={() => toggleExpand(dept.id)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            toggleExpand(dept.id)
+                          }}
                         >
                           <ChevronRight
                             className={
@@ -549,6 +530,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                           variant="ghost"
                           className="h-8 w-8"
                           aria-label="Edit department"
+                          onClickCapture={(e) => e.stopPropagation()}
                           onClick={() => openEditDepartment(dept)}
                         >
                           <Pencil className="size-4" />
@@ -558,6 +540,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                           variant="ghost"
                           className="h-8 w-8 text-destructive"
                           aria-label="Delete department"
+                          onClickCapture={(e) => e.stopPropagation()}
                           onClick={() => requestDeleteDepartment(dept)}
                         >
                           <Trash2 className="size-4" />
@@ -572,13 +555,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                 const programRows = dept.programs.map((prog) => (
                   <TableRow key={prog.id}>
                     <TableCell>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select program ${prog.name}`}
-                        className="h-4 w-4 rounded border-border bg-background"
-                        checked={bulkSelection.selectedIds.has(rowIdForProgram(prog.id))}
-                        onChange={(e) => bulkSelection.toggleOne(rowIdForProgram(prog.id), e.currentTarget.checked)}
-                      />
+                      <div className="h-4 w-4" aria-hidden />
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       <div className="flex items-center gap-2 pl-9">
@@ -588,29 +565,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     <TableCell className="text-muted-foreground">{prog.code}</TableCell>
                     <TableCell className="text-muted-foreground">—</TableCell>
                     <TableCell className="text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8"
-                          aria-label="Edit program"
-                          onClick={() => {
-                            openEditDepartment(dept)
-                            window.setTimeout(() => startEditProgram(prog), 0)
-                          }}
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8 text-destructive"
-                          aria-label="Delete program"
-                          onClick={() => requestDeleteProgram(dept.id, prog.id)}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </div>
+                      <div className="h-8" aria-hidden />
                     </TableCell>
                   </TableRow>
                 ))
