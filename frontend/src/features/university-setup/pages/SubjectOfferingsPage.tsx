@@ -1,10 +1,11 @@
 import type { JSX } from 'react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Loader2,
   Lock,
   Pencil,
@@ -40,6 +41,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 
 type UiState = 'loaded' | 'loading' | 'error'
 
@@ -51,7 +53,6 @@ type OfferingRow = {
   days: string
   startTime: string
   endTime: string
-  room: string
   program: string
   instructor: string
   locked?: boolean
@@ -61,20 +62,30 @@ type OfferingModalMode = 'add' | 'edit'
 
 type OfferingFormState = {
   edpCode: string
-  subjectKey: string
+  courseCode: string
   days: string
-  room: string
   startTime: string
   endTime: string
   instructor: string
   program: string
 }
 
-const PROGRAM_OPTIONS = [
-  { value: 'all', label: 'All Programs' },
-  { value: 'BSIT', label: 'BSIT' },
-  { value: 'BSCS', label: 'BSCS' },
-  { value: 'BSBA', label: 'BSBA' },
+type SubjectCatalogItem = {
+  courseCode: string
+  descriptiveTitle: string
+}
+
+const SUBJECT_CATALOG: SubjectCatalogItem[] = [
+  { courseCode: 'CC-ACCTG21', descriptiveTitle: 'Fundamentals of Accounting' },
+  { courseCode: 'CC-DASTRUC21', descriptiveTitle: 'Data Structures' },
+  { courseCode: 'CC-DIGILOG21', descriptiveTitle: 'Digital Logic Design' },
+  { courseCode: 'CC-TWRITE21', descriptiveTitle: 'Technical Writing' },
+  { courseCode: 'IT-OOPROG21', descriptiveTitle: 'Object-Oriented Programming' },
+]
+
+const COURSE_FILTER_OPTIONS = [
+  { value: 'all', label: 'All Course' },
+  ...SUBJECT_CATALOG.map((s) => ({ value: s.courseCode, label: s.courseCode })),
 ]
 
 const INSTRUCTOR_OPTIONS = [
@@ -91,19 +102,8 @@ const DAYS_OPTIONS = [
   { value: 'TTHSU', label: 'TTHSU' },
 ]
 
-const ROOM_OPTIONS = [
-  { value: 'A35', label: 'A35' },
-  { value: 'A31', label: 'A31' },
-  { value: 'C4', label: 'C4' },
-  { value: '212', label: '212' },
-]
-
 const SUBJECT_OPTIONS = [
-  { value: 'CC-ACCTG21', label: 'CC-ACCTG21 — Fundamentals of Accounting' },
-  { value: 'CC-DASTRUC21', label: 'CC-DASTRUC21 — Data Structures' },
-  { value: 'CC-DIGILOG21', label: 'CC-DIGILOG21 — Digital Logic Design' },
-  { value: 'CC-TWRITE21', label: 'CC-TWRITE21 — Technical Writing' },
-  { value: 'IT-OOPROG21', label: 'IT-OOPROG21 — Object-Oriented Programming' },
+  ...SUBJECT_CATALOG.map((s) => ({ value: s.courseCode, label: s.courseCode })),
 ]
 
 const PROGRAM_FULL_OPTIONS = [
@@ -114,14 +114,47 @@ const PROGRAM_FULL_OPTIONS = [
 ]
 
 function toMinutes(time: string): number {
-  const [h, m] = time.split(':').map((v) => Number(v))
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return NaN
-  return h * 60 + m
+  const trimmed = time.trim()
+  if (!trimmed) return NaN
+  const normalized = trimmed.toUpperCase()
+
+  const ampmMatch = normalized.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/)
+  if (ampmMatch) {
+    const hh = Number(ampmMatch[1])
+    const mm = Number(ampmMatch[2])
+    const mer = ampmMatch[3]
+    if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 1 || hh > 12 || mm < 0 || mm > 59) return NaN
+    const hour24 = mer === 'AM' ? (hh === 12 ? 0 : hh) : hh === 12 ? 12 : hh + 12
+    return hour24 * 60 + mm
+  }
+
+  const match24 = normalized.match(/^(\d{1,2}):(\d{2})$/)
+  if (match24) {
+    const hh = Number(match24[1])
+    const mm = Number(match24[2])
+    if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return NaN
+    return hh * 60 + mm
+  }
+
+  return NaN
+}
+
+function formatTimeValue(value: string): string {
+  const minutes = toMinutes(value)
+  if (!Number.isFinite(minutes)) return value
+  const hh24 = Math.floor(minutes / 60)
+  const mm = minutes % 60
+  const mer = hh24 >= 12 ? 'PM' : 'AM'
+  const h12 = ((hh24 + 11) % 12) + 1
+  return `${String(h12).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${mer}`
 }
 
 function formatTimeRange(start: string, end: string): string {
   const fmt = (t: string) => {
-    const [hh, mm] = t.split(':').map((v) => Number(v))
+    const minutes = toMinutes(t)
+    if (!Number.isFinite(minutes)) return t
+    const hh = Math.floor(minutes / 60)
+    const mm = minutes % 60
     if (!Number.isFinite(hh) || !Number.isFinite(mm)) return t
     const mer = hh >= 12 ? 'PM' : 'AM'
     const h12 = ((hh + 11) % 12) + 1
@@ -134,9 +167,8 @@ function formatTimeRange(start: string, end: string): string {
 function emptyOfferingForm(): OfferingFormState {
   return {
     edpCode: '',
-    subjectKey: '',
+    courseCode: '',
     days: '',
-    room: '',
     startTime: '',
     endTime: '',
     instructor: '',
@@ -207,7 +239,6 @@ const BASE_OFFERINGS: OfferingRow[] = [
     days: 'TTHSU',
     startTime: '14:30',
     endTime: '15:30',
-    room: 'A35',
     program: 'BSIT',
     instructor: 'Dr. Janette Tanquis',
   },
@@ -219,7 +250,6 @@ const BASE_OFFERINGS: OfferingRow[] = [
     days: 'TTH',
     startTime: '13:30',
     endTime: '14:30',
-    room: 'A31',
     program: 'BSIT',
     instructor: 'Dr. Janette Tanquis',
   },
@@ -231,7 +261,6 @@ const BASE_OFFERINGS: OfferingRow[] = [
     days: 'MW',
     startTime: '12:00',
     endTime: '13:00',
-    room: 'A35',
     program: 'BSIT',
     instructor: 'Dr. Janette Tanquis',
   },
@@ -243,7 +272,6 @@ const BASE_OFFERINGS: OfferingRow[] = [
     days: 'TTH',
     startTime: '07:30',
     endTime: '09:00',
-    room: 'C4',
     program: 'BSIT',
     instructor: 'Dr. Janette Tanquis',
     locked: true,
@@ -256,7 +284,6 @@ const BASE_OFFERINGS: OfferingRow[] = [
     days: 'MW',
     startTime: '16:30',
     endTime: '18:00',
-    room: '212',
     program: 'BSIT',
     instructor: 'Dr. Janette Tanquis',
   },
@@ -277,7 +304,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const uiState: UiState = 'loaded'
 
   const [search, setSearch] = useState('')
-  const [programFilter, setProgramFilter] = useState<string>('all')
+  const [courseFilter, setCourseFilter] = useState<string>('all')
   const [teacherFilter, setTeacherFilter] = useState<string>('all')
 
   const [page, setPage] = useState(1)
@@ -299,7 +326,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return MOCK_OFFERINGS.filter((row) => {
-      if (programFilter !== 'all' && row.program !== programFilter) return false
+      if (courseFilter !== 'all' && row.courseCode !== courseFilter) return false
       if (teacherFilter !== 'all' && row.instructor !== teacherFilter) return false
       if (!q) return true
       return (
@@ -308,7 +335,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
         row.descriptiveTitle.toLowerCase().includes(q)
       )
     })
-  }, [programFilter, search, teacherFilter])
+  }, [courseFilter, search, teacherFilter])
 
   const totalResults = filtered.length
   const totalPages = Math.max(1, Math.ceil(totalResults / pageSize))
@@ -317,6 +344,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
     const start = (safePage - 1) * pageSize
     return filtered.slice(start, start + pageSize)
   }, [filtered, safePage])
+
+  const pageRowIds = useMemo(() => pageRows.map((r) => r.id), [pageRows])
+  const bulkSelection = usePageBulkSelection(pageRowIds, { disabled: uiState !== 'loaded' })
 
   const rangeLabel = useMemo(() => {
     if (totalResults === 0) return 'Showing 0 results'
@@ -349,11 +379,10 @@ export default function SubjectOfferingsPage(): JSX.Element {
     setOfferingEditingId(row.id)
     setOfferingForm({
       edpCode: row.edpCode,
-      subjectKey: row.courseCode,
+      courseCode: row.courseCode,
       days: row.days,
-      room: row.room,
-      startTime: row.startTime,
-      endTime: row.endTime,
+      startTime: formatTimeValue(row.startTime),
+      endTime: formatTimeValue(row.endTime),
       instructor: row.instructor,
       program: row.program,
     })
@@ -368,13 +397,12 @@ export default function SubjectOfferingsPage(): JSX.Element {
     setDeleteOpen(true)
   }
 
-  const validateOfferingForm = (): Partial<Record<keyof OfferingFormState | 'timeRange', string>> => {
+  const validateOfferingForm = useCallback((): Partial<Record<keyof OfferingFormState | 'timeRange', string>> => {
     const errors: Partial<Record<keyof OfferingFormState | 'timeRange', string>> = {}
     const required: Array<keyof OfferingFormState> = [
       'edpCode',
-      'subjectKey',
+      'courseCode',
       'days',
-      'room',
       'startTime',
       'endTime',
       'instructor',
@@ -414,33 +442,14 @@ export default function SubjectOfferingsPage(): JSX.Element {
       if (conflicts) errors.instructor = 'Instructor has an existing schedule during this time.'
     }
 
-    if (
-      offeringForm.days &&
-      offeringForm.startTime &&
-      offeringForm.endTime &&
-      offeringForm.room &&
-      Number.isFinite(start) &&
-      Number.isFinite(end)
-    ) {
-      const conflicts = MOCK_OFFERINGS.some((o) => {
-        if (offeringModalMode === 'edit' && o.id === offeringEditingId) return false
-        if (o.days !== offeringForm.days) return false
-        if (o.room !== offeringForm.room) return false
-        const s = toMinutes(o.startTime)
-        const e = toMinutes(o.endTime)
-        return start < e && end > s
-      })
-      if (conflicts) errors.room = 'Room has an existing schedule during this time.'
-    }
-
     return errors
-  }
+  }, [offeringEditingId, offeringForm, offeringModalMode])
 
   const canSave = useMemo(() => {
     if (offeringModalMode === 'edit' && offeringIsLocked) return false
     const errors = validateOfferingForm()
     return Object.keys(errors).length === 0
-  }, [offeringForm, offeringIsLocked, offeringModalMode, offeringEditingId])
+  }, [offeringIsLocked, offeringModalMode, validateOfferingForm])
 
   return (
     <section aria-label="University setup subject offerings" className="space-y-6">
@@ -487,20 +496,20 @@ export default function SubjectOfferingsPage(): JSX.Element {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="sm" variant="outline" className="justify-between">
-                  {programFilter === 'all' ? 'Filter by Program' : programFilter}
+                  {courseFilter === 'all' ? 'Filter by Course' : courseFilter}
                   <ChevronDown className="ml-2 size-4 text-muted-foreground" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-48">
-                {PROGRAM_OPTIONS.map((opt) => {
+                {COURSE_FILTER_OPTIONS.map((opt) => {
                   return (
                     <DropdownMenuItem
                       key={opt.value}
                       onClick={() => {
-                        setProgramFilter(opt.value)
+                        setCourseFilter(opt.value)
                         resetToFirstPage()
                       }}
-                      className={programFilter === opt.value ? 'font-semibold' : ''}
+                      className={courseFilter === opt.value ? 'font-semibold' : ''}
                     >
                       {opt.label}
                     </DropdownMenuItem>
@@ -547,17 +556,21 @@ export default function SubjectOfferingsPage(): JSX.Element {
             <TableRow>
               <TableHead className="w-10">
                 <input
+                  ref={bulkSelection.selectAllRef}
                   type="checkbox"
-                  aria-label="Select all offerings"
+                  aria-label="Select all"
                   className="h-4 w-4 rounded border-border bg-background"
-                  onChange={() => undefined}
+                  checked={bulkSelection.allSelectedOnPage}
+                  disabled={bulkSelection.headerDisabled}
+                  onChange={(e) => {
+                    bulkSelection.toggleAllOnPage(e.currentTarget.checked)
+                  }}
                 />
               </TableHead>
               <TableHead className="text-xs font-semibold text-primary">EDP CODE</TableHead>
               <TableHead className="text-xs font-semibold text-primary">COURSE CODE</TableHead>
               <TableHead className="text-xs font-semibold text-primary">DAYS</TableHead>
               <TableHead className="text-xs font-semibold text-primary">TIME</TableHead>
-              <TableHead className="text-xs font-semibold text-primary">ROOM</TableHead>
               <TableHead className="text-xs font-semibold text-primary">COURSE</TableHead>
               <TableHead className="text-xs font-semibold text-primary">INSTRUCTOR</TableHead>
               <TableHead className="text-right text-xs font-semibold text-primary">ACTION</TableHead>
@@ -566,7 +579,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
           <TableBody>
             {uiState === 'loading' ? (
               <TableRow>
-                <TableCell colSpan={9} className="p-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={8} className="p-8 text-center text-sm text-muted-foreground">
                   <span className="inline-flex items-center gap-2">
                     <Loader2 className="size-4 animate-spin" />
                     Loading offerings…
@@ -575,14 +588,14 @@ export default function SubjectOfferingsPage(): JSX.Element {
               </TableRow>
             ) : uiState === 'error' ? (
               <TableRow>
-                <TableCell colSpan={9} className="p-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={8} className="p-8 text-center text-sm text-muted-foreground">
                   Unable to load offerings. Please try again.
                 </TableCell>
               </TableRow>
             ) : totalResults === 0 ? (
               <TableRow>
-                <TableCell colSpan={9} className="p-8 text-center text-sm text-muted-foreground">
-                  {search.trim() || programFilter !== 'all' || teacherFilter !== 'all'
+                <TableCell colSpan={8} className="p-8 text-center text-sm text-muted-foreground">
+                  {search.trim() || courseFilter !== 'all' || teacherFilter !== 'all'
                     ? 'No offerings match your current filters.'
                     : 'No offerings available yet.'}
                 </TableCell>
@@ -597,14 +610,16 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         type="checkbox"
                         aria-label={`Select offering ${row.edpCode}`}
                         className="h-4 w-4 rounded border-border bg-background"
-                        onChange={() => undefined}
+                        checked={bulkSelection.selectedIds.has(row.id)}
+                        onChange={(e) => {
+                          bulkSelection.toggleOne(row.id, e.currentTarget.checked)
+                        }}
                       />
                     </TableCell>
                     <TableCell className="font-medium text-foreground">{row.edpCode}</TableCell>
                     <TableCell className="text-muted-foreground">{row.courseCode}</TableCell>
                     <TableCell className="text-muted-foreground">{row.days}</TableCell>
                     <TableCell className="text-muted-foreground">{formatTimeRange(row.startTime, row.endTime)}</TableCell>
-                    <TableCell className="text-muted-foreground">{row.room}</TableCell>
                     <TableCell className="text-muted-foreground">{row.program}</TableCell>
                     <TableCell className="text-muted-foreground">{row.instructor}</TableCell>
                     <TableCell className="text-right">
@@ -752,7 +767,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     value={offeringForm.edpCode}
                     onChange={(e) => setOfferingForm((p) => ({ ...p, edpCode: e.target.value }))}
                     placeholder="e.g., 49626"
-                    disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                    disabled={savePending || offeringModalMode === 'edit' || (offeringModalMode === 'edit' && offeringIsLocked)}
                     className={
                       showValidation && (fieldErrors.edpCode || validateOfferingForm().edpCode)
                         ? 'border-destructive'
@@ -776,62 +791,103 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 />
 
                 <SelectField
-                  id="room"
-                  label="Room"
-                  value={offeringForm.room}
-                  placeholder="Select room"
-                  options={ROOM_OPTIONS}
+                  id="program"
+                  label="Program"
+                  value={offeringForm.program}
+                  placeholder="Select program"
+                  options={PROGRAM_FULL_OPTIONS}
                   disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
-                  onChange={(v) => setOfferingForm((p) => ({ ...p, room: v }))}
-                  error={showValidation ? fieldErrors.room ?? validateOfferingForm().room : undefined}
+                  onChange={(v) => setOfferingForm((p) => ({ ...p, program: v }))}
+                  error={showValidation ? fieldErrors.program ?? validateOfferingForm().program : undefined}
                 />
               </div>
 
               <div className="space-y-4">
-                <SelectField
-                  id="subjectKey"
-                  label="Subject / Descriptive Title"
-                  value={offeringForm.subjectKey}
-                  placeholder="Select subject"
-                  options={SUBJECT_OPTIONS}
-                  disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
-                  onChange={(v) => setOfferingForm((p) => ({ ...p, subjectKey: v }))}
-                  error={showValidation ? fieldErrors.subjectKey ?? validateOfferingForm().subjectKey : undefined}
-                />
+                {offeringModalMode === 'edit' ? (
+                  <div className="space-y-1.5">
+                    <label htmlFor="courseCode" className="text-sm font-medium text-foreground">
+                      Subject / Descriptive Title
+                    </label>
+                    <Input id="courseCode" value={offeringForm.courseCode} disabled className="bg-muted/30" />
+                  </div>
+                ) : (
+                  <SelectField
+                    id="courseCode"
+                    label="Subject / Descriptive Title"
+                    value={offeringForm.courseCode}
+                    placeholder="Select course code"
+                    options={SUBJECT_OPTIONS}
+                    disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                    onChange={(v) => setOfferingForm((p) => ({ ...p, courseCode: v }))}
+                    error={showValidation ? fieldErrors.courseCode ?? validateOfferingForm().courseCode : undefined}
+                  />
+                )}
 
                 <div className="space-y-1.5">
-                  <p className="text-sm font-medium text-foreground">Time Range</p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <p className="text-sm font-medium text-foreground">Days</p>
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                     <div className="space-y-1">
-                      <Input
-                        type="time"
-                        value={offeringForm.startTime}
-                        onChange={(e) => setOfferingForm((p) => ({ ...p, startTime: e.target.value }))}
-                        disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
-                        className={showValidation && (fieldErrors.startTime || validateOfferingForm().startTime) ? 'border-destructive' : ''}
-                        aria-label="Start time"
-                      />
+                      <div className="relative">
+                        <Input
+                          value={offeringForm.startTime}
+                          onChange={(e) => setOfferingForm((p) => ({ ...p, startTime: e.target.value }))}
+                          onBlur={(e) => {
+                            const v = e.target.value.trim()
+                            if (!v) return
+                            setOfferingForm((p) => ({ ...p, startTime: formatTimeValue(v) }))
+                          }}
+                          placeholder="02:30 PM"
+                          disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                          className={
+                            showValidation && (fieldErrors.startTime || validateOfferingForm().startTime)
+                              ? 'pr-9 border-destructive'
+                              : 'pr-9'
+                          }
+                          aria-label="Start time"
+                        />
+                        <Clock className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                      </div>
                       {showValidation && (fieldErrors.startTime || validateOfferingForm().startTime) && (
-                        <p className="text-xs text-destructive">{fieldErrors.startTime ?? validateOfferingForm().startTime}</p>
+                        <p className="text-xs text-destructive">
+                          {fieldErrors.startTime ?? validateOfferingForm().startTime}
+                        </p>
                       )}
                     </div>
 
+                    <span className="text-sm text-muted-foreground">-</span>
+
                     <div className="space-y-1">
-                      <Input
-                        type="time"
-                        value={offeringForm.endTime}
-                        onChange={(e) => setOfferingForm((p) => ({ ...p, endTime: e.target.value }))}
-                        disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
-                        className={showValidation && (fieldErrors.endTime || validateOfferingForm().endTime) ? 'border-destructive' : ''}
-                        aria-label="End time"
-                      />
+                      <div className="relative">
+                        <Input
+                          value={offeringForm.endTime}
+                          onChange={(e) => setOfferingForm((p) => ({ ...p, endTime: e.target.value }))}
+                          onBlur={(e) => {
+                            const v = e.target.value.trim()
+                            if (!v) return
+                            setOfferingForm((p) => ({ ...p, endTime: formatTimeValue(v) }))
+                          }}
+                          placeholder="03:30 PM"
+                          disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                          className={
+                            showValidation && (fieldErrors.endTime || validateOfferingForm().endTime)
+                              ? 'pr-9 border-destructive'
+                              : 'pr-9'
+                          }
+                          aria-label="End time"
+                        />
+                        <Clock className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                      </div>
                       {showValidation && (fieldErrors.endTime || validateOfferingForm().endTime) && (
-                        <p className="text-xs text-destructive">{fieldErrors.endTime ?? validateOfferingForm().endTime}</p>
+                        <p className="text-xs text-destructive">
+                          {fieldErrors.endTime ?? validateOfferingForm().endTime}
+                        </p>
                       )}
                     </div>
                   </div>
                   {showValidation && (fieldErrors.timeRange || validateOfferingForm().timeRange) && (
-                    <p className="text-xs text-destructive">{fieldErrors.timeRange ?? validateOfferingForm().timeRange}</p>
+                    <p className="text-xs text-destructive">
+                      {fieldErrors.timeRange ?? validateOfferingForm().timeRange}
+                    </p>
                   )}
                 </div>
 
@@ -847,17 +903,6 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 />
               </div>
             </div>
-
-            <SelectField
-              id="program"
-              label="Program"
-              value={offeringForm.program}
-              placeholder="Select program"
-              options={PROGRAM_FULL_OPTIONS}
-              disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
-              onChange={(v) => setOfferingForm((p) => ({ ...p, program: v }))}
-              error={showValidation ? fieldErrors.program ?? validateOfferingForm().program : undefined}
-            />
           </div>
 
           <DialogFooter>
@@ -879,7 +924,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
               disabled={!canSave || savePending}
             >
               {savePending && <Loader2 className="mr-2 size-4 animate-spin" />}
-              {offeringModalMode === 'edit' ? 'Save Changes' : 'Add Offerings'}
+              {offeringModalMode === 'edit' ? 'Edit Offerings' : 'Add Offerings'}
             </Button>
           </DialogFooter>
         </DialogContent>

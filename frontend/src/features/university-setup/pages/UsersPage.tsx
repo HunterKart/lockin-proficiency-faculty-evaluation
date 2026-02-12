@@ -45,6 +45,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 
 type UserRole = 'Student' | 'Faculty' | 'Dept Head' | 'Admin'
 
@@ -403,7 +404,7 @@ export default function UsersPage(): JSX.Element {
 
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<UserRole | 'all'>('all')
-  const [departmentFilter, setDepartmentFilter] = useState('all')
+  const [departmentFilter, setDepartmentFilter] = useState<string>('all')
   const [page, setPage] = useState(1)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<UserRow | null>(null)
@@ -445,6 +446,9 @@ export default function UsersPage(): JSX.Element {
     const start = (safePage - 1) * pageSize
     return filtered.slice(start, start + pageSize)
   }, [filtered, safePage])
+
+  const pageItemIds = useMemo(() => pageItems.map((row) => row.id), [pageItems])
+  const bulkSelection = usePageBulkSelection(pageItemIds, { disabled: uiState !== 'loaded' })
 
   const rangeLabel = useMemo(() => {
     if (totalResults === 0) return 'Showing 0 results'
@@ -627,9 +631,15 @@ export default function UsersPage(): JSX.Element {
             <TableRow>
               <TableHead className="w-12">
                 <input
+                  ref={bulkSelection.selectAllRef}
                   type="checkbox"
                   className="size-4 rounded border-border align-middle"
-                  aria-label="Select all users"
+                  aria-label="Select all"
+                  checked={bulkSelection.allSelectedOnPage}
+                  disabled={bulkSelection.headerDisabled}
+                  onChange={(e) => {
+                    bulkSelection.toggleAllOnPage(e.currentTarget.checked)
+                  }}
                 />
               </TableHead>
               <TableHead className="text-xs font-semibold text-primary">ID</TableHead>
@@ -664,6 +674,10 @@ export default function UsersPage(): JSX.Element {
                       type="checkbox"
                       className="size-4 rounded border-border align-middle"
                       aria-label={`Select user ${row.id}`}
+                      checked={bulkSelection.selectedIds.has(row.id)}
+                      onChange={(e) => {
+                        bulkSelection.toggleOne(row.id, e.currentTarget.checked)
+                      }}
                     />
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">{row.id}</TableCell>

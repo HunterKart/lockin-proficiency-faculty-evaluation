@@ -26,6 +26,7 @@ import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 
 type UiState = 'loaded' | 'loading' | 'error'
 
@@ -275,6 +276,9 @@ export default function SubjectsPage(): JSX.Element {
     return filtered.slice(start, start + pageSize)
   }, [filtered, safePage])
 
+  const pageItemIds = useMemo(() => pageItems.map((row) => row.id), [pageItems])
+  const bulkSelection = usePageBulkSelection(pageItemIds, { disabled: uiState !== 'loaded' })
+
   const rangeLabel = useMemo(() => {
     if (totalResults === 0) return 'Showing 0 results'
     const from = (safePage - 1) * pageSize + 1
@@ -453,7 +457,17 @@ export default function SubjectsPage(): JSX.Element {
           <TableHeader>
             <TableRow>
               <TableHead className="w-12">
-                <input type="checkbox" className="size-4 rounded border-border align-middle" aria-label="Select all subjects" />
+                <input
+                  ref={bulkSelection.selectAllRef}
+                  type="checkbox"
+                  className="size-4 rounded border-border align-middle"
+                  aria-label="Select all"
+                  checked={bulkSelection.allSelectedOnPage}
+                  disabled={bulkSelection.headerDisabled}
+                  onChange={(e) => {
+                    bulkSelection.toggleAllOnPage(e.currentTarget.checked)
+                  }}
+                />
               </TableHead>
               <TableHead className="text-xs font-semibold text-primary">COURSE CODE</TableHead>
               <TableHead className="text-xs font-semibold text-primary">DESCRIPTIVE TITLE</TableHead>
@@ -484,7 +498,15 @@ export default function SubjectsPage(): JSX.Element {
               pageItems.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell>
-                    <input type="checkbox" className="size-4 rounded border-border align-middle" aria-label={`Select subject ${row.courseCode}`} />
+                    <input
+                      type="checkbox"
+                      className="size-4 rounded border-border align-middle"
+                      aria-label={`Select subject ${row.courseCode}`}
+                      checked={bulkSelection.selectedIds.has(row.id)}
+                      onChange={(e) => {
+                        bulkSelection.toggleOne(row.id, e.currentTarget.checked)
+                      }}
+                    />
                   </TableCell>
                   <TableCell className="font-medium text-foreground">{row.courseCode}</TableCell>
                   <TableCell className="text-muted-foreground">{row.descriptiveTitle}</TableCell>
