@@ -236,7 +236,8 @@ function toMinutes(time: string): number {
     const hh = Number(ampmMatch[1])
     const mm = Number(ampmMatch[2])
     const mer = ampmMatch[3]
-    if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 1 || hh > 12 || mm < 0 || mm > 59) return NaN
+    if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 1 || hh > 12 || mm < 0 || mm > 59)
+      return NaN
     const hour24 = mer === 'AM' ? (hh === 12 ? 0 : hh) : hh === 12 ? 12 : hh + 12
     return hour24 * 60 + mm
   }
@@ -245,7 +246,8 @@ function toMinutes(time: string): number {
   if (match24) {
     const hh = Number(match24[1])
     const mm = Number(match24[2])
-    if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return NaN
+    if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59)
+      return NaN
     return hh * 60 + mm
   }
 
@@ -429,7 +431,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const [offeringForm, setOfferingForm] = useState<OfferingFormState>(() => emptyOfferingForm())
   const [showValidation, setShowValidation] = useState(false)
   const [savePending, setSavePending] = useState(false)
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof OfferingFormState | 'timeRange', string>>>({})
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<keyof OfferingFormState | 'timeRange', string>>
+  >({})
 
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<OfferingRow | null>(null)
@@ -438,7 +442,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const [importStep, setImportStep] = useState<ImportStep>('upload')
   const [importDragging, setImportDragging] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
-  const [importValidation, setImportValidation] = useState<ImportValidationState>({ status: 'idle' })
+  const [importValidation, setImportValidation] = useState<ImportValidationState>({
+    status: 'idle',
+  })
   const [importPending, setImportPending] = useState(false)
 
   const filtered = useMemo(() => {
@@ -534,12 +540,18 @@ export default function SubjectOfferingsPage(): JSX.Element {
     const maxBytes = 10 * 1024 * 1024
     if (!isAllowedImportFile(file)) {
       setImportFile(null)
-      setImportValidation({ status: 'upload_error', message: 'Unsupported file type. Please upload CSV, XLS, or XLSX.' })
+      setImportValidation({
+        status: 'upload_error',
+        message: 'Unsupported file type. Please upload CSV, XLS, or XLSX.',
+      })
       return
     }
     if (file.size > maxBytes) {
       setImportFile(null)
-      setImportValidation({ status: 'upload_error', message: 'File is too large. Max file size is 10MB.' })
+      setImportValidation({
+        status: 'upload_error',
+        message: 'File is too large. Max file size is 10MB.',
+      })
       return
     }
     setImportFile(file)
@@ -553,7 +565,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
     window.setTimeout(() => {
       setImportValidation({ status: 'validating', progress: 100 })
       window.setTimeout(() => {
-        const hasErrors = importFile.name.toLowerCase().includes('error') || importFile.name.toLowerCase().includes('template')
+        const hasErrors =
+          importFile.name.toLowerCase().includes('error') ||
+          importFile.name.toLowerCase().includes('template')
         setImportValidation({ status: 'validated', totalRows: 150, invalidRows: hasErrors ? 2 : 0 })
       }, 250)
     }, 650)
@@ -568,7 +582,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
     }, 650)
   }
 
-  const validateOfferingForm = useCallback((): Partial<Record<keyof OfferingFormState | 'timeRange', string>> => {
+  const validateOfferingForm = useCallback((): Partial<
+    Record<keyof OfferingFormState | 'timeRange', string>
+  > => {
     const errors: Partial<Record<keyof OfferingFormState | 'timeRange', string>> = {}
     const required: Array<keyof OfferingFormState> = [
       'edpCode',
@@ -626,8 +642,12 @@ export default function SubjectOfferingsPage(): JSX.Element {
     <section aria-label="University setup subject offerings" className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
-          <p className="text-xs font-semibold tracking-wide text-muted-foreground">UNIVERSITY SET UP</p>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Subject Offerings Management</h2>
+          <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+            UNIVERSITY SET UP
+          </p>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            Subject Offerings Management
+          </h2>
           <p className="text-sm text-muted-foreground">
             Manage class schedules and faculty assignments for the current semester.
           </p>
@@ -714,7 +734,13 @@ export default function SubjectOfferingsPage(): JSX.Element {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <Button size="icon" variant="outline" className="h-9 w-9" aria-label="Advanced filters" onClick={() => undefined}>
+            <Button
+              size="icon"
+              variant="outline"
+              className="h-9 w-9"
+              aria-label="Advanced filters"
+              onClick={() => undefined}
+            >
               <SlidersHorizontal className="size-4" />
             </Button>
           </div>
@@ -744,7 +770,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
               <TableHead className="text-xs font-semibold text-primary">TIME</TableHead>
               <TableHead className="text-xs font-semibold text-primary">COURSE</TableHead>
               <TableHead className="text-xs font-semibold text-primary">INSTRUCTOR</TableHead>
-              <TableHead className="text-right text-xs font-semibold text-primary">ACTION</TableHead>
+              <TableHead className="text-right text-xs font-semibold text-primary">
+                ACTION
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -790,7 +818,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     <TableCell className="font-medium text-foreground">{row.edpCode}</TableCell>
                     <TableCell className="text-muted-foreground">{row.courseCode}</TableCell>
                     <TableCell className="text-muted-foreground">{row.days}</TableCell>
-                    <TableCell className="text-muted-foreground">{formatTimeRange(row.startTime, row.endTime)}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {formatTimeRange(row.startTime, row.endTime)}
+                    </TableCell>
                     <TableCell className="text-muted-foreground">{row.program}</TableCell>
                     <TableCell className="text-muted-foreground">{row.instructor}</TableCell>
                     <TableCell className="text-right">
@@ -810,7 +840,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                               </Button>
                             </span>
                           </TooltipTrigger>
-                          {actionDisabled && <TooltipContent sideOffset={6}>Locked – cannot modify</TooltipContent>}
+                          {actionDisabled && (
+                            <TooltipContent sideOffset={6}>Locked – cannot modify</TooltipContent>
+                          )}
                         </Tooltip>
 
                         <Tooltip>
@@ -828,7 +860,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                               </Button>
                             </span>
                           </TooltipTrigger>
-                          {actionDisabled && <TooltipContent sideOffset={6}>Locked – cannot modify</TooltipContent>}
+                          {actionDisabled && (
+                            <TooltipContent sideOffset={6}>Locked – cannot modify</TooltipContent>
+                          )}
                         </Tooltip>
                       </div>
                     </TableCell>
@@ -923,7 +957,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 )}
               </span>
             </DialogTitle>
-            <DialogDescription>Enter the details for the Subject Offerings entry.</DialogDescription>
+            <DialogDescription>
+              Enter the details for the Subject Offerings entry.
+            </DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4">
@@ -938,7 +974,11 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     value={offeringForm.edpCode}
                     onChange={(e) => setOfferingForm((p) => ({ ...p, edpCode: e.target.value }))}
                     placeholder="e.g., 49626"
-                    disabled={savePending || offeringModalMode === 'edit' || (offeringModalMode === 'edit' && offeringIsLocked)}
+                    disabled={
+                      savePending ||
+                      offeringModalMode === 'edit' ||
+                      (offeringModalMode === 'edit' && offeringIsLocked)
+                    }
                     className={
                       showValidation && (fieldErrors.edpCode || validateOfferingForm().edpCode)
                         ? 'border-destructive'
@@ -946,7 +986,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     }
                   />
                   {showValidation && (fieldErrors.edpCode || validateOfferingForm().edpCode) && (
-                    <p className="text-xs text-destructive">{fieldErrors.edpCode ?? validateOfferingForm().edpCode}</p>
+                    <p className="text-xs text-destructive">
+                      {fieldErrors.edpCode ?? validateOfferingForm().edpCode}
+                    </p>
                   )}
                 </div>
 
@@ -958,7 +1000,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                   options={DAYS_OPTIONS}
                   disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
                   onChange={(v) => setOfferingForm((p) => ({ ...p, days: v }))}
-                  error={showValidation ? fieldErrors.days ?? validateOfferingForm().days : undefined}
+                  error={
+                    showValidation ? (fieldErrors.days ?? validateOfferingForm().days) : undefined
+                  }
                 />
 
                 <SelectField
@@ -969,7 +1013,11 @@ export default function SubjectOfferingsPage(): JSX.Element {
                   options={PROGRAM_FULL_OPTIONS}
                   disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
                   onChange={(v) => setOfferingForm((p) => ({ ...p, program: v }))}
-                  error={showValidation ? fieldErrors.program ?? validateOfferingForm().program : undefined}
+                  error={
+                    showValidation
+                      ? (fieldErrors.program ?? validateOfferingForm().program)
+                      : undefined
+                  }
                 />
               </div>
 
@@ -979,7 +1027,12 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     <label htmlFor="courseCode" className="text-sm font-medium text-foreground">
                       Subject / Descriptive Title
                     </label>
-                    <Input id="courseCode" value={offeringForm.courseCode} disabled className="bg-muted/30" />
+                    <Input
+                      id="courseCode"
+                      value={offeringForm.courseCode}
+                      disabled
+                      className="bg-muted/30"
+                    />
                   </div>
                 ) : (
                   <SelectField
@@ -990,7 +1043,11 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     options={SUBJECT_OPTIONS}
                     disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
                     onChange={(v) => setOfferingForm((p) => ({ ...p, courseCode: v }))}
-                    error={showValidation ? fieldErrors.courseCode ?? validateOfferingForm().courseCode : undefined}
+                    error={
+                      showValidation
+                        ? (fieldErrors.courseCode ?? validateOfferingForm().courseCode)
+                        : undefined
+                    }
                   />
                 )}
 
@@ -1001,16 +1058,21 @@ export default function SubjectOfferingsPage(): JSX.Element {
                       <div className="relative">
                         <Input
                           value={offeringForm.startTime}
-                          onChange={(e) => setOfferingForm((p) => ({ ...p, startTime: e.target.value }))}
+                          onChange={(e) =>
+                            setOfferingForm((p) => ({ ...p, startTime: e.target.value }))
+                          }
                           onBlur={(e) => {
                             const v = e.target.value.trim()
                             if (!v) return
                             setOfferingForm((p) => ({ ...p, startTime: formatTimeValue(v) }))
                           }}
                           placeholder="02:30 PM"
-                          disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                          disabled={
+                            savePending || (offeringModalMode === 'edit' && offeringIsLocked)
+                          }
                           className={
-                            showValidation && (fieldErrors.startTime || validateOfferingForm().startTime)
+                            showValidation &&
+                            (fieldErrors.startTime || validateOfferingForm().startTime)
                               ? 'pr-9 border-destructive'
                               : 'pr-9'
                           }
@@ -1018,11 +1080,12 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         />
                         <Clock className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                       </div>
-                      {showValidation && (fieldErrors.startTime || validateOfferingForm().startTime) && (
-                        <p className="text-xs text-destructive">
-                          {fieldErrors.startTime ?? validateOfferingForm().startTime}
-                        </p>
-                      )}
+                      {showValidation &&
+                        (fieldErrors.startTime || validateOfferingForm().startTime) && (
+                          <p className="text-xs text-destructive">
+                            {fieldErrors.startTime ?? validateOfferingForm().startTime}
+                          </p>
+                        )}
                     </div>
 
                     <span className="text-sm text-muted-foreground">-</span>
@@ -1031,16 +1094,21 @@ export default function SubjectOfferingsPage(): JSX.Element {
                       <div className="relative">
                         <Input
                           value={offeringForm.endTime}
-                          onChange={(e) => setOfferingForm((p) => ({ ...p, endTime: e.target.value }))}
+                          onChange={(e) =>
+                            setOfferingForm((p) => ({ ...p, endTime: e.target.value }))
+                          }
                           onBlur={(e) => {
                             const v = e.target.value.trim()
                             if (!v) return
                             setOfferingForm((p) => ({ ...p, endTime: formatTimeValue(v) }))
                           }}
                           placeholder="03:30 PM"
-                          disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                          disabled={
+                            savePending || (offeringModalMode === 'edit' && offeringIsLocked)
+                          }
                           className={
-                            showValidation && (fieldErrors.endTime || validateOfferingForm().endTime)
+                            showValidation &&
+                            (fieldErrors.endTime || validateOfferingForm().endTime)
                               ? 'pr-9 border-destructive'
                               : 'pr-9'
                           }
@@ -1048,18 +1116,20 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         />
                         <Clock className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                       </div>
-                      {showValidation && (fieldErrors.endTime || validateOfferingForm().endTime) && (
-                        <p className="text-xs text-destructive">
-                          {fieldErrors.endTime ?? validateOfferingForm().endTime}
-                        </p>
-                      )}
+                      {showValidation &&
+                        (fieldErrors.endTime || validateOfferingForm().endTime) && (
+                          <p className="text-xs text-destructive">
+                            {fieldErrors.endTime ?? validateOfferingForm().endTime}
+                          </p>
+                        )}
                     </div>
                   </div>
-                  {showValidation && (fieldErrors.timeRange || validateOfferingForm().timeRange) && (
-                    <p className="text-xs text-destructive">
-                      {fieldErrors.timeRange ?? validateOfferingForm().timeRange}
-                    </p>
-                  )}
+                  {showValidation &&
+                    (fieldErrors.timeRange || validateOfferingForm().timeRange) && (
+                      <p className="text-xs text-destructive">
+                        {fieldErrors.timeRange ?? validateOfferingForm().timeRange}
+                      </p>
+                    )}
                 </div>
 
                 <SelectField
@@ -1070,14 +1140,22 @@ export default function SubjectOfferingsPage(): JSX.Element {
                   options={INSTRUCTOR_OPTIONS.filter((o) => o.value !== 'all')}
                   disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
                   onChange={(v) => setOfferingForm((p) => ({ ...p, instructor: v }))}
-                  error={showValidation ? fieldErrors.instructor ?? validateOfferingForm().instructor : undefined}
+                  error={
+                    showValidation
+                      ? (fieldErrors.instructor ?? validateOfferingForm().instructor)
+                      : undefined
+                  }
                 />
               </div>
             </div>
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOfferingModalOpen(false)} disabled={savePending}>
+            <Button
+              variant="outline"
+              onClick={() => setOfferingModalOpen(false)}
+              disabled={savePending}
+            >
               Cancel
             </Button>
             <Button
@@ -1112,7 +1190,8 @@ export default function SubjectOfferingsPage(): JSX.Element {
           <DialogHeader>
             <DialogTitle>Delete offering?</DialogTitle>
             <DialogDescription>
-              This will remove the offering from active schedules. You can restore it later if needed.
+              This will remove the offering from active schedules. You can restore it later if
+              needed.
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-xl border border-border bg-muted/10 p-4 text-sm">
@@ -1162,11 +1241,15 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     tabIndex={0}
                     onKeyDown={(e) => {
                       if (e.key !== 'Enter' && e.key !== ' ') return
-                      const input = document.getElementById('import-offerings-file') as HTMLInputElement | null
+                      const input = document.getElementById(
+                        'import-offerings-file',
+                      ) as HTMLInputElement | null
                       input?.click()
                     }}
                     onClick={() => {
-                      const input = document.getElementById('import-offerings-file') as HTMLInputElement | null
+                      const input = document.getElementById(
+                        'import-offerings-file',
+                      ) as HTMLInputElement | null
                       input?.click()
                     }}
                     onDragOver={(e) => {
@@ -1192,8 +1275,12 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         <Upload className="size-6" />
                       </div>
                       <div className="space-y-1">
-                        <p className="text-sm font-semibold text-foreground">Click to upload or drag and drop</p>
-                        <p className="text-xs text-muted-foreground">CSV, XLS, or XLSX files only (Max. 10MB)</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          Click to upload or drag and drop
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          CSV, XLS, or XLSX files only (Max. 10MB)
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -1206,7 +1293,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         </div>
                         <div>
                           <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
-                          <p className="text-xs text-muted-foreground">{formatBytes(importFile.size)} · READY TO UPLOAD</p>
+                          <p className="text-xs text-muted-foreground">
+                            {formatBytes(importFile.size)} · READY TO UPLOAD
+                          </p>
                         </div>
                       </div>
                       <Button
@@ -1274,7 +1363,10 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 <Button variant="outline" onClick={() => setImportOpen(false)}>
                   Cancel
                 </Button>
-                <Button onClick={startValidation} disabled={!importFile || importValidation.status === 'upload_error'}>
+                <Button
+                  onClick={startValidation}
+                  disabled={!importFile || importValidation.status === 'upload_error'}
+                >
                   Upload & Preview
                   <ChevronRight className="ml-2 size-4" />
                 </Button>
@@ -1284,7 +1376,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
             <>
               <DialogHeader>
                 <DialogTitle>Import Subject Offerings</DialogTitle>
-                <DialogDescription>Review and validate your data before importing.</DialogDescription>
+                <DialogDescription>
+                  Review and validate your data before importing.
+                </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-4">
@@ -1294,7 +1388,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                       <FileSpreadsheet className="size-5" />
                     </div>
                     <div>
-                      <p className="text-sm font-semibold text-foreground">{importFile?.name ?? '—'}</p>
+                      <p className="text-sm font-semibold text-foreground">
+                        {importFile?.name ?? '—'}
+                      </p>
                       <p className="text-xs text-muted-foreground">
                         {importFile ? `${formatBytes(importFile.size)} · ` : ''}
                         {importValidation.status === 'validated'
@@ -1338,11 +1434,12 @@ export default function SubjectOfferingsPage(): JSX.Element {
                       </div>
                       <div className="space-y-1">
                         <p className="text-sm font-semibold text-destructive">
-                          Found {importValidation.invalidRows} error{importValidation.invalidRows === 1 ? '' : 's'} in your file
+                          Found {importValidation.invalidRows} error
+                          {importValidation.invalidRows === 1 ? '' : 's'} in your file
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          These rows will be skipped during import unless fixed. You can edit the CSV and re-upload, or process
-                          only valid rows.
+                          These rows will be skipped during import unless fixed. You can edit the
+                          CSV and re-upload, or process only valid rows.
                         </p>
                       </div>
                     </div>
@@ -1366,14 +1463,26 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead className="w-10 text-xs font-semibold text-primary">#</TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">EDP CODE</TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">COURSE CODE</TableHead>
+                          <TableHead className="w-10 text-xs font-semibold text-primary">
+                            #
+                          </TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">
+                            EDP CODE
+                          </TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">
+                            COURSE CODE
+                          </TableHead>
                           <TableHead className="text-xs font-semibold text-primary">DAYS</TableHead>
                           <TableHead className="text-xs font-semibold text-primary">TIME</TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">PROGRAM</TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">INSTRUCTOR</TableHead>
-                          <TableHead className="text-right text-xs font-semibold text-primary">ACTION</TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">
+                            PROGRAM
+                          </TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">
+                            INSTRUCTOR
+                          </TableHead>
+                          <TableHead className="text-right text-xs font-semibold text-primary">
+                            ACTION
+                          </TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1381,8 +1490,16 @@ export default function SubjectOfferingsPage(): JSX.Element {
                           const rowClasses = r.isValid ? '' : 'bg-destructive/5'
                           return (
                             <TableRow key={r.index} className={rowClasses}>
-                              <TableCell className="text-xs text-muted-foreground">{r.index}</TableCell>
-                              <TableCell className={r.isValid ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>
+                              <TableCell className="text-xs text-muted-foreground">
+                                {r.index}
+                              </TableCell>
+                              <TableCell
+                                className={
+                                  r.isValid
+                                    ? 'text-xs text-muted-foreground'
+                                    : 'text-xs text-destructive'
+                                }
+                              >
                                 {r.isValid ? (
                                   r.edpCode
                                 ) : (
@@ -1395,21 +1512,41 @@ export default function SubjectOfferingsPage(): JSX.Element {
                                         </span>
                                       </span>
                                     </TooltipTrigger>
-                                    <TooltipContent sideOffset={6}>{r.errorReason ?? 'Invalid row'}</TooltipContent>
+                                    <TooltipContent sideOffset={6}>
+                                      {r.errorReason ?? 'Invalid row'}
+                                    </TooltipContent>
                                   </Tooltip>
                                 )}
                               </TableCell>
-                              <TableCell className="font-medium text-foreground">{r.courseCode}</TableCell>
+                              <TableCell className="font-medium text-foreground">
+                                {r.courseCode}
+                              </TableCell>
                               <TableCell className="text-muted-foreground">{r.days}</TableCell>
-                              <TableCell className="text-muted-foreground">{formatTimeRange(r.startTime, r.endTime)}</TableCell>
+                              <TableCell className="text-muted-foreground">
+                                {formatTimeRange(r.startTime, r.endTime)}
+                              </TableCell>
                               <TableCell className="text-muted-foreground">{r.program}</TableCell>
-                              <TableCell className="text-muted-foreground">{r.instructor}</TableCell>
+                              <TableCell className="text-muted-foreground">
+                                {r.instructor}
+                              </TableCell>
                               <TableCell className="text-right">
                                 <div className="inline-flex items-center gap-1">
-                                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Edit row" disabled>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-8 w-8"
+                                    aria-label="Edit row"
+                                    disabled
+                                  >
                                     <Pencil className="size-4" />
                                   </Button>
-                                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Remove row" disabled>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-8 w-8"
+                                    aria-label="Remove row"
+                                    disabled
+                                  >
                                     <Trash2 className="size-4" />
                                   </Button>
                                 </div>
@@ -1423,20 +1560,44 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     <div className="flex items-center justify-between border-t border-border px-4 py-3">
                       <p className="text-xs text-muted-foreground">Showing 1 to 5 of 24 results</p>
                       <div className="flex items-center gap-1">
-                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Previous">
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="h-8 w-8"
+                          disabled
+                          aria-label="Previous"
+                        >
                           <ChevronLeft className="size-4" />
                         </Button>
                         <Button size="icon" className="h-8 w-8" disabled aria-label="Page 1">
                           1
                         </Button>
-                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Page 2">
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="h-8 w-8"
+                          disabled
+                          aria-label="Page 2"
+                        >
                           2
                         </Button>
-                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Page 3">
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="h-8 w-8"
+                          disabled
+                          aria-label="Page 3"
+                        >
                           3
                         </Button>
                         <span className="px-1 text-xs text-muted-foreground">…</span>
-                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Next">
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="h-8 w-8"
+                          disabled
+                          aria-label="Next"
+                        >
                           <ChevronRight className="size-4" />
                         </Button>
                       </div>
@@ -1459,7 +1620,11 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 </Button>
 
                 <div className="flex flex-wrap justify-end gap-2">
-                  <Button variant="outline" onClick={() => setImportOpen(false)} disabled={importPending}>
+                  <Button
+                    variant="outline"
+                    onClick={() => setImportOpen(false)}
+                    disabled={importPending}
+                  >
                     Cancel
                   </Button>
                   <Button
@@ -1501,10 +1666,12 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 {importValidation.status === 'validated' && importValidation.invalidRows > 0 && (
                   <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4 text-center">
                     <p className="text-sm font-semibold text-orange-700 dark:text-orange-300">
-                      {importValidation.invalidRows} invalid row{importValidation.invalidRows === 1 ? '' : 's'} were skipped
+                      {importValidation.invalidRows} invalid row
+                      {importValidation.invalidRows === 1 ? '' : 's'} were skipped
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      You can download an error report to review these records and fix any issues for a future import.
+                      You can download an error report to review these records and fix any issues
+                      for a future import.
                     </p>
                     <Button
                       size="sm"

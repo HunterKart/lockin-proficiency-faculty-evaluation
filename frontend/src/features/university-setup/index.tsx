@@ -23,7 +23,8 @@ type UniversitySetupViewConfig = {
 const universitySetupViewRegistry: Record<UniversitySetupViewId, UniversitySetupViewConfig> = {
   university_setup: {
     title: 'University Setup',
-    description: 'Configure your university’s academic structure and foundational data used across the system.',
+    description:
+      'Configure your university’s academic structure and foundational data used across the system.',
   },
   university_setup_departments_programs: {
     title: 'Departments & Programs',

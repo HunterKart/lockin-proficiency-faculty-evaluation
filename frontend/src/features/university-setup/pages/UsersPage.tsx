@@ -253,7 +253,11 @@ function isAllowedImportFile(file: File): boolean {
   return name.endsWith('.csv') || name.endsWith('.xls') || name.endsWith('.xlsx')
 }
 
-function downloadTextFile(filename: string, contents: string, type = 'text/plain;charset=utf-8'): void {
+function downloadTextFile(
+  filename: string,
+  contents: string,
+  type = 'text/plain;charset=utf-8',
+): void {
   const blob = new Blob([contents], { type })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -280,7 +284,12 @@ function formFromRow(row: UserRow): UserFormState {
   return {
     universityId: row.id,
     role: row.role,
-    department: row.department === 'CCS' ? 'College of Computer Studies' : row.department === 'SHS' ? 'Senior High School' : '',
+    department:
+      row.department === 'CCS'
+        ? 'College of Computer Studies'
+        : row.department === 'SHS'
+          ? 'Senior High School'
+          : '',
     program: row.program === '-' ? '' : row.program,
     lastName: row.lastName,
     firstName: row.firstName,
@@ -326,7 +335,9 @@ function RoleBadge({ role }: { role: UserRole }): JSX.Element {
           : 'bg-muted text-muted-foreground'
 
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${classes}`}>
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${classes}`}
+    >
       {role}
     </span>
   )
@@ -419,7 +430,9 @@ export default function UsersPage(): JSX.Element {
   const [importStep, setImportStep] = useState<ImportStep>('upload')
   const [importDragging, setImportDragging] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
-  const [importValidation, setImportValidation] = useState<ImportValidationState>({ status: 'idle' })
+  const [importValidation, setImportValidation] = useState<ImportValidationState>({
+    status: 'idle',
+  })
   const [importPending, setImportPending] = useState(false)
 
   const pageSize = 5
@@ -481,7 +494,9 @@ export default function UsersPage(): JSX.Element {
   }
 
   const programOptions = useMemo(() => {
-    return PROGRAM_OPTIONS_BY_DEPARTMENT[userForm.department] ?? [{ value: '', label: 'Select program' }]
+    return (
+      PROGRAM_OPTIONS_BY_DEPARTMENT[userForm.department] ?? [{ value: '', label: 'Select program' }]
+    )
   }, [userForm.department])
 
   const openImportUsers = () => {
@@ -502,12 +517,18 @@ export default function UsersPage(): JSX.Element {
     const maxBytes = 10 * 1024 * 1024
     if (!isAllowedImportFile(file)) {
       setImportFile(null)
-      setImportValidation({ status: 'upload_error', message: 'Unsupported file type. Please upload CSV, XLS, or XLSX.' })
+      setImportValidation({
+        status: 'upload_error',
+        message: 'Unsupported file type. Please upload CSV, XLS, or XLSX.',
+      })
       return
     }
     if (file.size > maxBytes) {
       setImportFile(null)
-      setImportValidation({ status: 'upload_error', message: 'File is too large. Max file size is 10MB.' })
+      setImportValidation({
+        status: 'upload_error',
+        message: 'File is too large. Max file size is 10MB.',
+      })
       return
     }
     setImportFile(file)
@@ -521,7 +542,9 @@ export default function UsersPage(): JSX.Element {
     window.setTimeout(() => {
       setImportValidation({ status: 'validating', progress: 100 })
       window.setTimeout(() => {
-        const hasErrors = importFile.name.toLowerCase().includes('error') || importFile.name.toLowerCase().includes('fall')
+        const hasErrors =
+          importFile.name.toLowerCase().includes('error') ||
+          importFile.name.toLowerCase().includes('fall')
         setImportValidation({ status: 'validated', totalRows: 150, invalidRows: hasErrors ? 1 : 0 })
       }, 250)
     }, 650)
@@ -558,7 +581,9 @@ export default function UsersPage(): JSX.Element {
     <section aria-label="University setup users management" className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
-          <p className="text-xs font-semibold tracking-wide text-muted-foreground">UNIVERSITY SET UP</p>
+          <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+            UNIVERSITY SET UP
+          </p>
           <h2 className="text-2xl font-semibold tracking-tight text-foreground">User Management</h2>
           <p className="text-sm text-muted-foreground">
             Manage faculty, students, and staff accounts across departments.
@@ -648,7 +673,9 @@ export default function UsersPage(): JSX.Element {
               <TableHead className="text-xs font-semibold text-primary">ROLE</TableHead>
               <TableHead className="text-xs font-semibold text-primary">DEPARTMENT</TableHead>
               <TableHead className="text-xs font-semibold text-primary">PROGRAM</TableHead>
-              <TableHead className="text-right text-xs font-semibold text-primary">ACTION</TableHead>
+              <TableHead className="text-right text-xs font-semibold text-primary">
+                ACTION
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -730,18 +757,20 @@ export default function UsersPage(): JSX.Element {
               <ChevronLeft className="size-4" />
             </Button>
 
-            {[1, 2, 3].filter((p) => p <= totalPages).map((p) => (
-              <Button
-                key={p}
-                size="icon"
-                variant={p === safePage ? 'default' : 'outline'}
-                className="h-8 w-8"
-                onClick={() => setPage(p)}
-                aria-label={`Page ${p}`}
-              >
-                {p}
-              </Button>
-            ))}
+            {[1, 2, 3]
+              .filter((p) => p <= totalPages)
+              .map((p) => (
+                <Button
+                  key={p}
+                  size="icon"
+                  variant={p === safePage ? 'default' : 'outline'}
+                  className="h-8 w-8"
+                  onClick={() => setPage(p)}
+                  aria-label={`Page ${p}`}
+                >
+                  {p}
+                </Button>
+              ))}
 
             {totalPages > 3 && <span className="px-1 text-xs text-muted-foreground">…</span>}
 
@@ -957,11 +986,15 @@ export default function UsersPage(): JSX.Element {
                     tabIndex={0}
                     onKeyDown={(e) => {
                       if (e.key !== 'Enter' && e.key !== ' ') return
-                      const input = document.getElementById('import-users-file') as HTMLInputElement | null
+                      const input = document.getElementById(
+                        'import-users-file',
+                      ) as HTMLInputElement | null
                       input?.click()
                     }}
                     onClick={() => {
-                      const input = document.getElementById('import-users-file') as HTMLInputElement | null
+                      const input = document.getElementById(
+                        'import-users-file',
+                      ) as HTMLInputElement | null
                       input?.click()
                     }}
                     onDragOver={(e) => {
@@ -987,8 +1020,12 @@ export default function UsersPage(): JSX.Element {
                         <Upload className="size-6" />
                       </div>
                       <div className="space-y-1">
-                        <p className="text-sm font-semibold text-foreground">Click to upload or drag and drop</p>
-                        <p className="text-xs text-muted-foreground">CSV, XLS, or XLSX files only (Max. 10MB)</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          Click to upload or drag and drop
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          CSV, XLS, or XLSX files only (Max. 10MB)
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -1001,7 +1038,9 @@ export default function UsersPage(): JSX.Element {
                         </div>
                         <div>
                           <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
-                          <p className="text-xs text-muted-foreground">{formatBytes(importFile.size)} · READY TO UPLOAD</p>
+                          <p className="text-xs text-muted-foreground">
+                            {formatBytes(importFile.size)} · READY TO UPLOAD
+                          </p>
                         </div>
                       </div>
                       <Button
@@ -1069,7 +1108,10 @@ export default function UsersPage(): JSX.Element {
                 <Button variant="outline" onClick={() => setImportOpen(false)}>
                   Cancel
                 </Button>
-                <Button onClick={startValidation} disabled={!importFile || importValidation.status === 'upload_error'}>
+                <Button
+                  onClick={startValidation}
+                  disabled={!importFile || importValidation.status === 'upload_error'}
+                >
                   Upload & Preview
                   <ChevronRight className="ml-2 size-4" />
                 </Button>
@@ -1079,7 +1121,9 @@ export default function UsersPage(): JSX.Element {
             <>
               <DialogHeader>
                 <DialogTitle>Import Users</DialogTitle>
-                <DialogDescription>Review and validate your data before importing.</DialogDescription>
+                <DialogDescription>
+                  Review and validate your data before importing.
+                </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-4">
@@ -1089,7 +1133,9 @@ export default function UsersPage(): JSX.Element {
                       <FileSpreadsheet className="size-5" />
                     </div>
                     <div>
-                      <p className="text-sm font-semibold text-foreground">{importFile?.name ?? '—'}</p>
+                      <p className="text-sm font-semibold text-foreground">
+                        {importFile?.name ?? '—'}
+                      </p>
                       <p className="text-xs text-muted-foreground">
                         {importFile ? `${formatBytes(importFile.size)} · ` : ''}
                         {importValidation.status === 'validated'
@@ -1133,11 +1179,12 @@ export default function UsersPage(): JSX.Element {
                       </div>
                       <div className="space-y-1">
                         <p className="text-sm font-semibold text-destructive">
-                          Found {importValidation.invalidRows} error{importValidation.invalidRows === 1 ? '' : 's'} in your file
+                          Found {importValidation.invalidRows} error
+                          {importValidation.invalidRows === 1 ? '' : 's'} in your file
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          These rows will be skipped during import unless fixed. You can edit the CSV and re-upload, or
-                          process only valid rows.
+                          These rows will be skipped during import unless fixed. You can edit the
+                          CSV and re-upload, or process only valid rows.
                         </p>
                       </div>
                     </div>
@@ -1161,26 +1208,44 @@ export default function UsersPage(): JSX.Element {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead className="w-10 text-xs font-semibold text-primary">#</TableHead>
+                          <TableHead className="w-10 text-xs font-semibold text-primary">
+                            #
+                          </TableHead>
                           <TableHead className="text-xs font-semibold text-primary">ID</TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">LAST NAME</TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">FIRST NAME</TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">
+                            LAST NAME
+                          </TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">
+                            FIRST NAME
+                          </TableHead>
                           <TableHead className="text-xs font-semibold text-primary">ROLE</TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">DEPARTMENT</TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">PROGRAM</TableHead>
-                          <TableHead className="text-right text-xs font-semibold text-primary">ACTION</TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">
+                            DEPARTMENT
+                          </TableHead>
+                          <TableHead className="text-xs font-semibold text-primary">
+                            PROGRAM
+                          </TableHead>
+                          <TableHead className="text-right text-xs font-semibold text-primary">
+                            ACTION
+                          </TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {IMPORT_PREVIEW_ROWS.map((r) => {
-                          const rowClasses = r.isValid
-                            ? ''
-                            : 'bg-destructive/5'
+                          const rowClasses = r.isValid ? '' : 'bg-destructive/5'
 
                           return (
                             <TableRow key={r.index} className={rowClasses}>
-                              <TableCell className="text-xs text-muted-foreground">{r.index}</TableCell>
-                              <TableCell className={r.isValid ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>
+                              <TableCell className="text-xs text-muted-foreground">
+                                {r.index}
+                              </TableCell>
+                              <TableCell
+                                className={
+                                  r.isValid
+                                    ? 'text-xs text-muted-foreground'
+                                    : 'text-xs text-destructive'
+                                }
+                              >
                                 {r.isValid ? (
                                   r.id
                                 ) : (
@@ -1193,23 +1258,43 @@ export default function UsersPage(): JSX.Element {
                                         </span>
                                       </span>
                                     </TooltipTrigger>
-                                    <TooltipContent sideOffset={6}>{r.errorReason ?? 'Invalid row'}</TooltipContent>
+                                    <TooltipContent sideOffset={6}>
+                                      {r.errorReason ?? 'Invalid row'}
+                                    </TooltipContent>
                                   </Tooltip>
                                 )}
                               </TableCell>
-                              <TableCell className="font-medium text-foreground">{r.lastName}</TableCell>
-                              <TableCell className="font-medium text-foreground">{r.firstName}</TableCell>
+                              <TableCell className="font-medium text-foreground">
+                                {r.lastName}
+                              </TableCell>
+                              <TableCell className="font-medium text-foreground">
+                                {r.firstName}
+                              </TableCell>
                               <TableCell>
                                 <RoleBadge role={r.role} />
                               </TableCell>
-                              <TableCell className="text-muted-foreground">{r.department}</TableCell>
+                              <TableCell className="text-muted-foreground">
+                                {r.department}
+                              </TableCell>
                               <TableCell className="text-muted-foreground">{r.program}</TableCell>
                               <TableCell className="text-right">
                                 <div className="inline-flex items-center gap-1">
-                                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Edit row" disabled>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-8 w-8"
+                                    aria-label="Edit row"
+                                    disabled
+                                  >
                                     <Pencil className="size-4" />
                                   </Button>
-                                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Remove row" disabled>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-8 w-8"
+                                    aria-label="Remove row"
+                                    disabled
+                                  >
                                     <Trash2 className="size-4" />
                                   </Button>
                                 </div>
@@ -1223,20 +1308,44 @@ export default function UsersPage(): JSX.Element {
                     <div className="flex items-center justify-between border-t border-border px-4 py-3">
                       <p className="text-xs text-muted-foreground">Showing 1 to 5 of 24 results</p>
                       <div className="flex items-center gap-1">
-                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Previous">
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="h-8 w-8"
+                          disabled
+                          aria-label="Previous"
+                        >
                           <ChevronLeft className="size-4" />
                         </Button>
                         <Button size="icon" className="h-8 w-8" disabled aria-label="Page 1">
                           1
                         </Button>
-                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Page 2">
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="h-8 w-8"
+                          disabled
+                          aria-label="Page 2"
+                        >
                           2
                         </Button>
-                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Page 3">
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="h-8 w-8"
+                          disabled
+                          aria-label="Page 3"
+                        >
                           3
                         </Button>
                         <span className="px-1 text-xs text-muted-foreground">…</span>
-                        <Button size="icon" variant="outline" className="h-8 w-8" disabled aria-label="Next">
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="h-8 w-8"
+                          disabled
+                          aria-label="Next"
+                        >
                           <ChevronRight className="size-4" />
                         </Button>
                       </div>
@@ -1259,7 +1368,11 @@ export default function UsersPage(): JSX.Element {
                 </Button>
 
                 <div className="flex flex-wrap justify-end gap-2">
-                  <Button variant="outline" onClick={() => setImportOpen(false)} disabled={importPending}>
+                  <Button
+                    variant="outline"
+                    onClick={() => setImportOpen(false)}
+                    disabled={importPending}
+                  >
                     Cancel
                   </Button>
                   <Button
@@ -1299,10 +1412,12 @@ export default function UsersPage(): JSX.Element {
                 {importValidation.status === 'validated' && importValidation.invalidRows > 0 && (
                   <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4 text-center">
                     <p className="text-sm font-semibold text-orange-700 dark:text-orange-300">
-                      {importValidation.invalidRows} invalid row{importValidation.invalidRows === 1 ? '' : 's'} were skipped
+                      {importValidation.invalidRows} invalid row
+                      {importValidation.invalidRows === 1 ? '' : 's'} were skipped
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      You can download an error report to review these records and fix any issues for a future import.
+                      You can download an error report to review these records and fix any issues
+                      for a future import.
                     </p>
                     <Button
                       size="sm"

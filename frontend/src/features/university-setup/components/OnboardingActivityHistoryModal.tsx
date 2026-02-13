@@ -293,9 +293,7 @@ export default function OnboardingActivityHistoryModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-w-[calc(100%-2rem)] w-full sm:max-w-6xl h-[calc(100vh-2rem)] sm:h-[calc(100vh-4rem)] overflow-hidden p-0"
-      >
+      <DialogContent className="max-w-[calc(100%-2rem)] w-full sm:max-w-6xl h-[calc(100vh-2rem)] sm:h-[calc(100vh-4rem)] overflow-hidden p-0">
         <div className="flex h-full flex-col">
           <div className="border-b border-border p-6">
             <DialogHeader className="space-y-1 text-left">
@@ -367,7 +365,10 @@ export default function OnboardingActivityHistoryModal({
                 <TableBody>
                   {pageItems.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="p-6 text-center text-sm text-muted-foreground">
+                      <TableCell
+                        colSpan={7}
+                        className="p-6 text-center text-sm text-muted-foreground"
+                      >
                         No activity entries match your filters.
                       </TableCell>
                     </TableRow>
@@ -388,7 +389,9 @@ export default function OnboardingActivityHistoryModal({
                                 <Icon className="size-4" />
                               </span>
                               <div className="min-w-0">
-                                <p className="truncate font-medium text-foreground">{row.filename}</p>
+                                <p className="truncate font-medium text-foreground">
+                                  {row.filename}
+                                </p>
                                 <p className="text-xs text-muted-foreground">{row.detail}</p>
                               </div>
                             </div>

@@ -200,10 +200,13 @@ export default function HistoricalDataPage(): JSX.Element {
   } | null>(null)
 
   const yearOptions = useMemo(() => {
-    const years = Array.from(new Set(archiveRows.filter((r) => !r.deleted).map((r) => r.academicYear))).sort((a, b) =>
-      b.localeCompare(a),
-    )
-    return [{ value: 'all', label: 'All Academic Years' }, ...years.map((y) => ({ value: y, label: y }))]
+    const years = Array.from(
+      new Set(archiveRows.filter((r) => !r.deleted).map((r) => r.academicYear)),
+    ).sort((a, b) => b.localeCompare(a))
+    return [
+      { value: 'all', label: 'All Academic Years' },
+      ...years.map((y) => ({ value: y, label: y })),
+    ]
   }, [archiveRows])
 
   const filtered = useMemo(() => {
@@ -239,7 +242,8 @@ export default function HistoricalDataPage(): JSX.Element {
     }
     return count
   }, [selectedIds, visibleRowIds])
-  const allVisibleSelected = visibleRowIds.length > 0 && visibleSelectedCount === visibleRowIds.length
+  const allVisibleSelected =
+    visibleRowIds.length > 0 && visibleSelectedCount === visibleRowIds.length
   const someVisibleSelected = visibleSelectedCount > 0 && !allVisibleSelected
 
   useEffect(() => {
@@ -269,13 +273,20 @@ export default function HistoricalDataPage(): JSX.Element {
   }
 
   const requestDelete = (r: HistoricalArchiveRow) => {
-    setDeleteTarget({ id: r.id, fileName: r.fileName, academicYear: r.academicYear, semester: r.semester })
+    setDeleteTarget({
+      id: r.id,
+      fileName: r.fileName,
+      academicYear: r.academicYear,
+      semester: r.semester,
+    })
     setDeleteOpen(true)
   }
 
   const confirmDelete = () => {
     if (!deleteTarget) return
-    setArchiveRows((prev) => prev.map((x) => (x.id === deleteTarget.id ? { ...x, deleted: true } : x)))
+    setArchiveRows((prev) =>
+      prev.map((x) => (x.id === deleteTarget.id ? { ...x, deleted: true } : x)),
+    )
     setDeleteOpen(false)
     setDeleteTarget(null)
   }
@@ -310,7 +321,11 @@ export default function HistoricalDataPage(): JSX.Element {
     if (!importFile) return
     if (!metaType || !metaSemester || !metaYearStart || !metaYearEnd) return
 
-    const uploadedAt = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' })
+    const uploadedAt = new Date().toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+    })
     const academicYear = `${metaYearStart}-${metaYearEnd}`
     const nextRow: HistoricalArchiveRow = {
       id: newId('hist'),
@@ -335,8 +350,12 @@ export default function HistoricalDataPage(): JSX.Element {
     <section aria-label="University setup historical evaluation" className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
-          <p className="text-xs font-semibold tracking-wide text-muted-foreground">UNIVERSITY SET UP</p>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Historical Evaluation</h2>
+          <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+            UNIVERSITY SET UP
+          </p>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            Historical Evaluation
+          </h2>
           <p className="text-sm text-muted-foreground">
             Secure repository for legacy student evaluation records and uploaded documentation.
           </p>
@@ -404,7 +423,9 @@ export default function HistoricalDataPage(): JSX.Element {
               <TableHead className="text-xs font-semibold text-primary">SEMESTER</TableHead>
               <TableHead className="text-xs font-semibold text-primary">TYPE</TableHead>
               <TableHead className="text-xs font-semibold text-primary">DATE UPLOADED</TableHead>
-              <TableHead className="w-24 text-right text-xs font-semibold text-primary">ACTION</TableHead>
+              <TableHead className="w-24 text-right text-xs font-semibold text-primary">
+                ACTION
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -468,7 +489,9 @@ export default function HistoricalDataPage(): JSX.Element {
 
         <div className="flex items-center justify-between border-t border-border px-4 py-3">
           <p className="text-xs text-muted-foreground">
-            {filtered.length === 0 ? 'Showing 0 results' : `Showing ${startIdx} to ${endIdx} of ${filtered.length} results`}
+            {filtered.length === 0
+              ? 'Showing 0 results'
+              : `Showing ${startIdx} to ${endIdx} of ${filtered.length} results`}
           </p>
           <div className="flex items-center gap-1">
             <Button
@@ -508,7 +531,9 @@ export default function HistoricalDataPage(): JSX.Element {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Delete archived file?</DialogTitle>
-            <DialogDescription>This will remove the file from the archive list. You can restore later.</DialogDescription>
+            <DialogDescription>
+              This will remove the file from the archive list. You can restore later.
+            </DialogDescription>
           </DialogHeader>
 
           <div className="rounded-xl border border-border bg-muted/10 p-4 text-sm">
@@ -541,7 +566,9 @@ export default function HistoricalDataPage(): JSX.Element {
             <>
               <DialogHeader>
                 <DialogTitle>Historical Data Information</DialogTitle>
-                <DialogDescription>Provide archive details before uploading the file.</DialogDescription>
+                <DialogDescription>
+                  Provide archive details before uploading the file.
+                </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-5">
@@ -581,7 +608,9 @@ export default function HistoricalDataPage(): JSX.Element {
                     })}
                   </div>
                   <div className="min-h-4">
-                    {showMetaValidation && !metaType ? <p className="text-xs text-destructive">Type is required.</p> : null}
+                    {showMetaValidation && !metaType ? (
+                      <p className="text-xs text-destructive">Type is required.</p>
+                    ) : null}
                   </div>
                 </div>
 
@@ -609,15 +638,32 @@ export default function HistoricalDataPage(): JSX.Element {
                       {(() => {
                         if (!showMetaValidation) return null
                         if (!metaYearStart || !metaYearEnd) {
-                          return <p className="text-xs text-destructive">Academic year range is required.</p>
+                          return (
+                            <p className="text-xs text-destructive">
+                              Academic year range is required.
+                            </p>
+                          )
                         }
                         const start = Number.parseInt(metaYearStart, 10)
                         const end = Number.parseInt(metaYearEnd, 10)
-                        if (!Number.isFinite(start) || !Number.isFinite(end) || metaYearStart.length !== 4 || metaYearEnd.length !== 4) {
-                          return <p className="text-xs text-destructive">Use a valid 4-digit year range.</p>
+                        if (
+                          !Number.isFinite(start) ||
+                          !Number.isFinite(end) ||
+                          metaYearStart.length !== 4 ||
+                          metaYearEnd.length !== 4
+                        ) {
+                          return (
+                            <p className="text-xs text-destructive">
+                              Use a valid 4-digit year range.
+                            </p>
+                          )
                         }
                         if (end <= start) {
-                          return <p className="text-xs text-destructive">End year must be greater than start year.</p>
+                          return (
+                            <p className="text-xs text-destructive">
+                              End year must be greater than start year.
+                            </p>
+                          )
                         }
                         return null
                       })()}
@@ -627,22 +673,25 @@ export default function HistoricalDataPage(): JSX.Element {
                   <div className="space-y-2">
                     <Label>Semester</Label>
                     <div className="grid grid-cols-2 gap-2">
-                      {[{ value: '1st Semester', label: '1st SEM' }, { value: '2nd Semester', label: '2nd SEM' }].map(
-                        (opt) => {
-                          const active = metaSemester === opt.value
-                          return (
-                            <Button
-                              key={opt.value}
-                              type="button"
-                              variant="outline"
-                              onClick={() => setMetaSemester(opt.value)}
-                              className={active ? 'h-11 border-primary bg-primary/5 text-primary' : 'h-11'}
-                            >
-                              <span className="text-xs font-semibold tracking-wide">{opt.label}</span>
-                            </Button>
-                          )
-                        },
-                      )}
+                      {[
+                        { value: '1st Semester', label: '1st SEM' },
+                        { value: '2nd Semester', label: '2nd SEM' },
+                      ].map((opt) => {
+                        const active = metaSemester === opt.value
+                        return (
+                          <Button
+                            key={opt.value}
+                            type="button"
+                            variant="outline"
+                            onClick={() => setMetaSemester(opt.value)}
+                            className={
+                              active ? 'h-11 border-primary bg-primary/5 text-primary' : 'h-11'
+                            }
+                          >
+                            <span className="text-xs font-semibold tracking-wide">{opt.label}</span>
+                          </Button>
+                        )
+                      })}
                     </div>
                     <div className="min-h-4">
                       {showMetaValidation && !metaSemester ? (
@@ -663,7 +712,13 @@ export default function HistoricalDataPage(): JSX.Element {
                     if (!metaType || !metaSemester || !metaYearStart || !metaYearEnd) return
                     const start = Number.parseInt(metaYearStart, 10)
                     const end = Number.parseInt(metaYearEnd, 10)
-                    if (!Number.isFinite(start) || !Number.isFinite(end) || metaYearStart.length !== 4 || metaYearEnd.length !== 4) return
+                    if (
+                      !Number.isFinite(start) ||
+                      !Number.isFinite(end) ||
+                      metaYearStart.length !== 4 ||
+                      metaYearEnd.length !== 4
+                    )
+                      return
                     if (end <= start) return
                     setImportStep('upload')
                   }}
@@ -676,7 +731,9 @@ export default function HistoricalDataPage(): JSX.Element {
             <>
               <DialogHeader>
                 <DialogTitle>Upload Historical Evaluation File</DialogTitle>
-                <DialogDescription>Upload legacy evaluation file into secure archive storage.</DialogDescription>
+                <DialogDescription>
+                  Upload legacy evaluation file into secure archive storage.
+                </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-4">
@@ -687,9 +744,15 @@ export default function HistoricalDataPage(): JSX.Element {
                     aria-label="Upload CSV/XLS/XLSX"
                     onKeyDown={(e) => {
                       if (e.key !== 'Enter' && e.key !== ' ') return
-                      ;(document.getElementById('historical-import-file') as HTMLInputElement | null)?.click()
+                      ;(
+                        document.getElementById('historical-import-file') as HTMLInputElement | null
+                      )?.click()
                     }}
-                    onClick={() => (document.getElementById('historical-import-file') as HTMLInputElement | null)?.click()}
+                    onClick={() =>
+                      (
+                        document.getElementById('historical-import-file') as HTMLInputElement | null
+                      )?.click()
+                    }
                     onDragOver={(e) => {
                       e.preventDefault()
                       setImportDragging(true)
@@ -712,8 +775,12 @@ export default function HistoricalDataPage(): JSX.Element {
                         <Upload className="size-6" />
                       </div>
                       <div className="space-y-1">
-                        <p className="text-sm font-semibold text-foreground">Click to upload or drag and drop</p>
-                        <p className="text-xs text-muted-foreground">CSV/XLS/XLSX only (Max. 10MB)</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          Click to upload or drag and drop
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          CSV/XLS/XLSX only (Max. 10MB)
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -725,7 +792,9 @@ export default function HistoricalDataPage(): JSX.Element {
                       </div>
                       <div>
                         <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
-                        <p className="text-xs text-muted-foreground">{formatBytes(importFile.size)} · READY TO UPLOAD</p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatBytes(importFile.size)} · READY TO UPLOAD
+                        </p>
                       </div>
                     </div>
                     <Button
@@ -768,7 +837,9 @@ export default function HistoricalDataPage(): JSX.Element {
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-foreground">Need a template?</p>
-                      <p className="text-xs text-muted-foreground">Download a starter file for consistent columns.</p>
+                      <p className="text-xs text-muted-foreground">
+                        Download a starter file for consistent columns.
+                      </p>
                     </div>
                   </div>
                   <Button
@@ -776,7 +847,11 @@ export default function HistoricalDataPage(): JSX.Element {
                     variant="ghost"
                     className="text-primary"
                     onClick={() =>
-                      downloadTextFile('historical_data_template.csv', 'academic_year,semester,type\n', 'text/csv;charset=utf-8')
+                      downloadTextFile(
+                        'historical_data_template.csv',
+                        'academic_year,semester,type\n',
+                        'text/csv;charset=utf-8',
+                      )
                     }
                   >
                     Download Template
@@ -817,7 +892,9 @@ export default function HistoricalDataPage(): JSX.Element {
             <>
               <DialogHeader>
                 <DialogTitle>Import Historical Data</DialogTitle>
-                <DialogDescription>Review and confirm the archive metadata before storing this file.</DialogDescription>
+                <DialogDescription>
+                  Review and confirm the archive metadata before storing this file.
+                </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-4">
@@ -829,7 +906,9 @@ export default function HistoricalDataPage(): JSX.Element {
                       </div>
                       <div>
                         <p className="text-sm font-semibold text-foreground">File Summary</p>
-                        <p className="text-xs text-muted-foreground">Metadata-only validation (no file content is shown).</p>
+                        <p className="text-xs text-muted-foreground">
+                          Metadata-only validation (no file content is shown).
+                        </p>
                       </div>
                     </div>
                     <Button size="sm" variant="ghost" onClick={() => setImportStep('upload')}>
@@ -844,10 +923,14 @@ export default function HistoricalDataPage(): JSX.Element {
                     </div>
                     <div className="flex items-center justify-between">
                       <p className="text-xs font-semibold text-muted-foreground">FILE SIZE</p>
-                      <p className="font-medium text-foreground">{importFile ? formatBytes(importFile.size) : '—'}</p>
+                      <p className="font-medium text-foreground">
+                        {importFile ? formatBytes(importFile.size) : '—'}
+                      </p>
                     </div>
                     <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold text-muted-foreground">TOTAL ROWS DETECTED</p>
+                      <p className="text-xs font-semibold text-muted-foreground">
+                        TOTAL ROWS DETECTED
+                      </p>
                       <p
                         className={
                           analyzeStatus === 'errors'
@@ -885,7 +968,8 @@ export default function HistoricalDataPage(): JSX.Element {
                     <div>
                       <p className="text-sm font-semibold text-foreground">Validation Summary</p>
                       <p className="text-xs text-muted-foreground">
-                        File structure validation, required header checks, corruption/readability checks.
+                        File structure validation, required header checks, corruption/readability
+                        checks.
                       </p>
                     </div>
                     <span
@@ -908,7 +992,8 @@ export default function HistoricalDataPage(): JSX.Element {
                   {analyzeStatus === 'errors' ? (
                     <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <p className="text-xs text-muted-foreground">
-                        {analyzeErrorCount} critical errors detected. Download the error report and re-upload a corrected file.
+                        {analyzeErrorCount} critical errors detected. Download the error report and
+                        re-upload a corrected file.
                       </p>
                       <Button
                         size="sm"
@@ -926,7 +1011,8 @@ export default function HistoricalDataPage(): JSX.Element {
                     </div>
                   ) : analyzeStatus === 'warnings' ? (
                     <p className="mt-3 text-xs text-muted-foreground">
-                      Warnings detected but import can proceed. Please verify the file format for audit accuracy.
+                      Warnings detected but import can proceed. Please verify the file format for
+                      audit accuracy.
                     </p>
                   ) : null}
                 </div>
@@ -939,8 +1025,9 @@ export default function HistoricalDataPage(): JSX.Element {
                     <div className="space-y-1">
                       <p className="text-sm font-semibold text-foreground">Security Notice</p>
                       <p className="text-xs text-muted-foreground">
-                        This file will be stored as an immutable object. Individual records will NOT be parsed into the active database.
-                        The file will be securely archived and available for audit purposes only.
+                        This file will be stored as an immutable object. Individual records will NOT
+                        be parsed into the active database. The file will be securely archived and
+                        available for audit purposes only.
                       </p>
                     </div>
                   </div>
@@ -973,20 +1060,27 @@ export default function HistoricalDataPage(): JSX.Element {
                   <Check className="size-7" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-lg font-semibold text-foreground">File successfully imported</p>
+                  <p className="text-lg font-semibold text-foreground">
+                    File successfully imported
+                  </p>
                   <p className="text-sm text-muted-foreground">
-                    {importFile?.name ?? 'The file'} has been securely stored in the repository and is now available for download.
+                    {importFile?.name ?? 'The file'} has been securely stored in the repository and
+                    is now available for download.
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-muted/10 p-4 text-left">
                   <div className="grid grid-cols-2 gap-3 text-sm">
                     <div>
                       <p className="text-xs font-semibold text-muted-foreground">DATE UPLOADED</p>
-                      <p className="font-medium text-foreground">{completedInfo?.uploadedAt ?? '—'}</p>
+                      <p className="font-medium text-foreground">
+                        {completedInfo?.uploadedAt ?? '—'}
+                      </p>
                     </div>
                     <div>
                       <p className="text-xs font-semibold text-muted-foreground">FILE SIZE</p>
-                      <p className="font-medium text-foreground">{completedInfo?.sizeLabel ?? '—'}</p>
+                      <p className="font-medium text-foreground">
+                        {completedInfo?.sizeLabel ?? '—'}
+                      </p>
                     </div>
                     <div>
                       <p className="text-xs font-semibold text-muted-foreground">TYPE</p>
@@ -994,11 +1088,15 @@ export default function HistoricalDataPage(): JSX.Element {
                     </div>
                     <div>
                       <p className="text-xs font-semibold text-muted-foreground">ACADEMIC YEAR</p>
-                      <p className="font-medium text-foreground">{completedInfo?.academicYear ?? '—'}</p>
+                      <p className="font-medium text-foreground">
+                        {completedInfo?.academicYear ?? '—'}
+                      </p>
                     </div>
                     <div>
                       <p className="text-xs font-semibold text-muted-foreground">SEMESTER</p>
-                      <p className="font-medium text-foreground">{completedInfo?.semester ?? '—'}</p>
+                      <p className="font-medium text-foreground">
+                        {completedInfo?.semester ?? '—'}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -1008,9 +1106,7 @@ export default function HistoricalDataPage(): JSX.Element {
                 <Button variant="outline" onClick={() => setImportOpen(false)}>
                   Close
                 </Button>
-                <Button onClick={() => setImportOpen(false)}>
-                  Go to Historical Archive
-                </Button>
+                <Button onClick={() => setImportOpen(false)}>Go to Historical Archive</Button>
               </DialogFooter>
             </>
           )}

@@ -65,7 +65,13 @@ type ImportValidationState =
   | { status: 'idle' }
   | { status: 'upload_error'; message: string }
   | { status: 'validating'; progress: number }
-  | { status: 'validated'; progress: 100; totalRows: number; validRows: number; invalidRows: number }
+  | {
+      status: 'validated'
+      progress: 100
+      totalRows: number
+      validRows: number
+      invalidRows: number
+    }
 
 type ImportPreviewRow = {
   index: number
@@ -184,7 +190,8 @@ const IMPORT_KIND_OPTIONS: Array<{
   {
     kind: 'programs',
     title: 'Programs Only',
-    description: 'Use this to add specific degree programs to your existing departments already in the system.',
+    description:
+      'Use this to add specific degree programs to your existing departments already in the system.',
   },
   {
     kind: 'combined',
@@ -210,18 +217,80 @@ const IMPORT_TEMPLATES: Record<ImportKind, { filename: string; headers: string }
 
 const IMPORT_PREVIEW_ROWS: Record<ImportKind, ImportPreviewRow[]> = {
   departments: [
-    { index: 1, isValid: true, departmentName: 'College of Computer Studies', departmentCode: 'CCS', departmentHead: 'Dr. Janette Tanquis' },
-    { index: 2, isValid: true, departmentName: 'College of Engineering', departmentCode: 'COE', departmentHead: 'Engr. Roland B. Fernandez' },
-    { index: 3, isValid: false, departmentName: 'College of Engineering', departmentCode: 'COE', departmentHead: 'Engr. Roland B. Fernandez', error: 'Department code already exists.' },
-    { index: 4, isValid: true, departmentName: 'College of Nursing', departmentCode: 'CON', departmentHead: 'Dr. Carmen P. Villarante' },
-    { index: 5, isValid: true, departmentName: 'College of Arts and Sciences', departmentCode: 'CAS', departmentHead: '' },
+    {
+      index: 1,
+      isValid: true,
+      departmentName: 'College of Computer Studies',
+      departmentCode: 'CCS',
+      departmentHead: 'Dr. Janette Tanquis',
+    },
+    {
+      index: 2,
+      isValid: true,
+      departmentName: 'College of Engineering',
+      departmentCode: 'COE',
+      departmentHead: 'Engr. Roland B. Fernandez',
+    },
+    {
+      index: 3,
+      isValid: false,
+      departmentName: 'College of Engineering',
+      departmentCode: 'COE',
+      departmentHead: 'Engr. Roland B. Fernandez',
+      error: 'Department code already exists.',
+    },
+    {
+      index: 4,
+      isValid: true,
+      departmentName: 'College of Nursing',
+      departmentCode: 'CON',
+      departmentHead: 'Dr. Carmen P. Villarante',
+    },
+    {
+      index: 5,
+      isValid: true,
+      departmentName: 'College of Arts and Sciences',
+      departmentCode: 'CAS',
+      departmentHead: '',
+    },
   ],
   programs: [
-    { index: 1, isValid: true, programName: 'BS in Computer Science', programCode: 'BSCS', targetDepartment: 'College of Computer Studies' },
-    { index: 2, isValid: false, programName: 'BS in Civil Engineering', programCode: 'BSCE', targetDepartment: 'Engineering Dept.', error: 'Target department not found.' },
-    { index: 3, isValid: true, programName: 'BS in Information Technology', programCode: 'BSIT', targetDepartment: 'College of Computer Studies' },
-    { index: 4, isValid: true, programName: 'Bachelor of Elementary Education', programCode: 'BEED', targetDepartment: 'College of Teacher Education' },
-    { index: 5, isValid: true, programName: 'BS in Nursing', programCode: 'BSN', targetDepartment: 'College of Nursing' },
+    {
+      index: 1,
+      isValid: true,
+      programName: 'BS in Computer Science',
+      programCode: 'BSCS',
+      targetDepartment: 'College of Computer Studies',
+    },
+    {
+      index: 2,
+      isValid: false,
+      programName: 'BS in Civil Engineering',
+      programCode: 'BSCE',
+      targetDepartment: 'Engineering Dept.',
+      error: 'Target department not found.',
+    },
+    {
+      index: 3,
+      isValid: true,
+      programName: 'BS in Information Technology',
+      programCode: 'BSIT',
+      targetDepartment: 'College of Computer Studies',
+    },
+    {
+      index: 4,
+      isValid: true,
+      programName: 'Bachelor of Elementary Education',
+      programCode: 'BEED',
+      targetDepartment: 'College of Teacher Education',
+    },
+    {
+      index: 5,
+      isValid: true,
+      programName: 'BS in Nursing',
+      programCode: 'BSN',
+      targetDepartment: 'College of Nursing',
+    },
   ],
   combined: [
     {
@@ -322,12 +391,19 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importDragging, setImportDragging] = useState(false)
   const [importPending, setImportPending] = useState(false)
-  const [importValidation, setImportValidation] = useState<ImportValidationState>({ status: 'idle' })
+  const [importValidation, setImportValidation] = useState<ImportValidationState>({
+    status: 'idle',
+  })
 
   const [deptModalOpen, setDeptModalOpen] = useState(false)
   const [deptModalMode, setDeptModalMode] = useState<DepartmentModalMode>('add')
   const [editingDepartmentId, setEditingDepartmentId] = useState<string | null>(null)
-  const [deptForm, setDeptForm] = useState<DepartmentFormState>({ name: '', code: '', head: '', programs: [] })
+  const [deptForm, setDeptForm] = useState<DepartmentFormState>({
+    name: '',
+    code: '',
+    head: '',
+    programs: [],
+  })
   const [showValidation, setShowValidation] = useState(false)
 
   const [programsOpen, setProgramsOpen] = useState(false)
@@ -348,7 +424,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     return departments.filter((d) => {
       if (d.name.toLowerCase().includes(query)) return true
       if (d.code.toLowerCase().includes(query)) return true
-      return d.programs.some((p) => p.name.toLowerCase().includes(query) || p.code.toLowerCase().includes(query))
+      return d.programs.some(
+        (p) => p.name.toLowerCase().includes(query) || p.code.toLowerCase().includes(query),
+      )
     })
   }, [departments, query])
 
@@ -364,7 +442,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     const next = new Set(expanded)
     if (!query) return next
     for (const d of pagedDepartments) {
-      const matchesProgram = d.programs.some((p) => p.name.toLowerCase().includes(query) || p.code.toLowerCase().includes(query))
+      const matchesProgram = d.programs.some(
+        (p) => p.name.toLowerCase().includes(query) || p.code.toLowerCase().includes(query),
+      )
       if (matchesProgram) next.add(d.id)
     }
     return next
@@ -421,7 +501,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     if (isBlank(deptForm.name)) errors.name = 'Department name is required.'
     if (isBlank(deptForm.code)) errors.code = 'Department code is required.'
     const normalizedCode = deptForm.code.trim().toUpperCase()
-    const duplicate = departments.some((d) => d.code.toUpperCase() === normalizedCode && d.id !== editingDepartmentId)
+    const duplicate = departments.some(
+      (d) => d.code.toUpperCase() === normalizedCode && d.id !== editingDepartmentId,
+    )
     if (!errors.code && normalizedCode && duplicate) errors.code = 'Department code must be unique.'
     return errors
   }, [departments, deptForm.code, deptForm.name, editingDepartmentId])
@@ -431,7 +513,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     if (isBlank(programDraft.name)) errors.name = 'Program name is required.'
     if (isBlank(programDraft.code)) errors.code = 'Program code is required.'
     const normalizedCode = programDraft.code.trim().toUpperCase()
-    const duplicate = deptForm.programs.some((p) => p.code.toUpperCase() === normalizedCode && p.id !== editingProgramId)
+    const duplicate = deptForm.programs.some(
+      (p) => p.code.toUpperCase() === normalizedCode && p.id !== editingProgramId,
+    )
     if (!errors.code && normalizedCode && duplicate) errors.code = 'Program code must be unique.'
     return errors
   }, [deptForm.programs, editingProgramId, programDraft.code, programDraft.name])
@@ -461,7 +545,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       if (editingProgramId) {
         return {
           ...prev,
-          programs: prev.programs.map((p) => (p.id === editingProgramId ? { ...p, name: nextName, code: nextCode } : p)),
+          programs: prev.programs.map((p) =>
+            p.id === editingProgramId ? { ...p, name: nextName, code: nextCode } : p,
+          ),
         }
       }
       return {
@@ -504,7 +590,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   const selectImportFile = (file: File) => {
     if (!isAllowedImportFile(file)) {
       setImportFile(null)
-      setImportValidation({ status: 'upload_error', message: 'Invalid file. Please upload a CSV, XLS, or XLSX file (Max. 10MB).' })
+      setImportValidation({
+        status: 'upload_error',
+        message: 'Invalid file. Please upload a CSV, XLS, or XLSX file (Max. 10MB).',
+      })
       return
     }
     setImportFile(file)
@@ -520,7 +609,13 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       const rows = IMPORT_PREVIEW_ROWS[importKind]
       const validRows = rows.filter((r) => r.isValid).length
       const invalidRows = rows.length - validRows
-      setImportValidation({ status: 'validated', progress: 100, totalRows: rows.length, validRows, invalidRows })
+      setImportValidation({
+        status: 'validated',
+        progress: 100,
+        totalRows: rows.length,
+        validRows,
+        invalidRows,
+      })
       setImportPending(false)
     }, 650)
   }
@@ -545,10 +640,14 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       return {
         title: 'Delete program?',
         name: prog.name,
-        description: 'This will remove the program from the department draft. This action cannot be undone.',
+        description:
+          'This will remove the program from the department draft. This action cannot be undone.',
         cannotDelete: false,
         onConfirm: () => {
-          setDeptForm((prev) => ({ ...prev, programs: prev.programs.filter((p) => p.id !== prog.id) }))
+          setDeptForm((prev) => ({
+            ...prev,
+            programs: prev.programs.filter((p) => p.id !== prog.id),
+          }))
           modalProgramSelection.setSelectedIds((prev) => {
             const next = new Set(prev)
             next.delete(prog.id)
@@ -591,7 +690,11 @@ export default function DepartmentsProgramsPage(): JSX.Element {
 
     const nextName = deptForm.name.trim()
     const nextCode = deptForm.code.trim().toUpperCase()
-    const nextPrograms = deptForm.programs.map((p) => ({ ...p, name: p.name.trim(), code: p.code.trim().toUpperCase() }))
+    const nextPrograms = deptForm.programs.map((p) => ({
+      ...p,
+      name: p.name.trim(),
+      code: p.code.trim().toUpperCase(),
+    }))
 
     setDepartments((prev) => {
       if (deptModalMode === 'edit' && editingDepartmentId) {
@@ -601,7 +704,16 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             : d,
         )
       }
-      return [{ id: newId('dept'), name: nextName, code: nextCode, head: deptForm.head, programs: nextPrograms }, ...prev]
+      return [
+        {
+          id: newId('dept'),
+          name: nextName,
+          code: nextCode,
+          head: deptForm.head,
+          programs: nextPrograms,
+        },
+        ...prev,
+      ]
     })
     setDeptModalOpen(false)
   }
@@ -615,7 +727,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   const pageButtons = useMemo(() => {
     const max = 5
     if (totalPages <= max) return Array.from({ length: totalPages }, (_, i) => i + 1)
-    const around = [1, safePage - 1, safePage, safePage + 1, totalPages].filter((p) => p >= 1 && p <= totalPages)
+    const around = [1, safePage - 1, safePage, safePage + 1, totalPages].filter(
+      (p) => p >= 1 && p <= totalPages,
+    )
     return Array.from(new Set(around)).sort((a, b) => a - b)
   }, [safePage, totalPages])
 
@@ -623,8 +737,12 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     <section aria-label="University setup departments and programs" className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
-          <p className="text-xs font-semibold tracking-wide text-muted-foreground">UNIVERSITY SET UP</p>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Departments &amp; Programs</h2>
+          <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+            UNIVERSITY SET UP
+          </p>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            Departments &amp; Programs
+          </h2>
           <p className="text-sm text-muted-foreground">
             Manage academic hierarchy, departments, and associated programs.
           </p>
@@ -677,7 +795,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
               <TableHead className="text-xs font-semibold text-primary">NAME</TableHead>
               <TableHead className="w-32 text-xs font-semibold text-primary">CODE</TableHead>
               <TableHead className="text-xs font-semibold text-primary">DEPARTMENT HEAD</TableHead>
-              <TableHead className="w-28 text-right text-xs font-semibold text-primary">ACTION</TableHead>
+              <TableHead className="w-28 text-right text-xs font-semibold text-primary">
+                ACTION
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -709,7 +829,12 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                         className="h-4 w-4 rounded border-border bg-background"
                         checked={bulkSelection.selectedIds.has(rowIdForDepartment(dept.id))}
                         onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => bulkSelection.toggleOne(rowIdForDepartment(dept.id), e.currentTarget.checked)}
+                        onChange={(e) =>
+                          bulkSelection.toggleOne(
+                            rowIdForDepartment(dept.id),
+                            e.currentTarget.checked,
+                          )
+                        }
                       />
                     </TableCell>
                     <TableCell className="font-medium text-foreground">
@@ -718,7 +843,11 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                           size="icon"
                           variant="ghost"
                           className="h-7 w-7"
-                          aria-label={effectiveExpanded.has(dept.id) ? 'Collapse department' : 'Expand department'}
+                          aria-label={
+                            effectiveExpanded.has(dept.id)
+                              ? 'Collapse department'
+                              : 'Expand department'
+                          }
                           onClick={(e) => {
                             e.stopPropagation()
                             toggleExpand(dept.id)
@@ -856,9 +985,12 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       >
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{deptModalMode === 'edit' ? 'Edit Department & Program' : 'Add Department & Program'}</DialogTitle>
+            <DialogTitle>
+              {deptModalMode === 'edit' ? 'Edit Department & Program' : 'Add Department & Program'}
+            </DialogTitle>
             <DialogDescription>
-              Provide the details to {deptModalMode === 'edit' ? 'update' : 'create'} an academic department.
+              Provide the details to {deptModalMode === 'edit' ? 'update' : 'create'} an academic
+              department.
             </DialogDescription>
           </DialogHeader>
 
@@ -875,7 +1007,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                   placeholder="e.g., College of Computer Science"
                 />
                 <div className="min-h-4">
-                  {showValidation && deptErrors.name && <p className="text-xs text-destructive">{deptErrors.name}</p>}
+                  {showValidation && deptErrors.name && (
+                    <p className="text-xs text-destructive">{deptErrors.name}</p>
+                  )}
                 </div>
               </div>
 
@@ -890,7 +1024,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                   placeholder="e.g., CCS"
                 />
                 <div className="min-h-4">
-                  {showValidation && deptErrors.code && <p className="text-xs text-destructive">{deptErrors.code}</p>}
+                  {showValidation && deptErrors.code && (
+                    <p className="text-xs text-destructive">{deptErrors.code}</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -914,7 +1050,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                 Add Programs(Optional)
                 <ChevronDown
                   className={
-                    programsOpen ? 'size-4 rotate-180 transition-transform duration-200' : 'size-4 transition-transform duration-200'
+                    programsOpen
+                      ? 'size-4 rotate-180 transition-transform duration-200'
+                      : 'size-4 transition-transform duration-200'
                   }
                 />
               </span>
@@ -932,7 +1070,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                       placeholder="Program Name"
                     />
                     <div className="min-h-4">
-                      {programErrors.name && <p className="text-xs text-destructive">{programErrors.name}</p>}
+                      {programErrors.name && (
+                        <p className="text-xs text-destructive">{programErrors.name}</p>
+                      )}
                     </div>
                   </div>
 
@@ -945,7 +1085,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                       placeholder="e.g., BSCS"
                     />
                     <div className="min-h-4">
-                      {programErrors.code && <p className="text-xs text-destructive">{programErrors.code}</p>}
+                      {programErrors.code && (
+                        <p className="text-xs text-destructive">{programErrors.code}</p>
+                      )}
                     </div>
                   </div>
 
@@ -956,7 +1098,13 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                         {editingProgramId ? 'Update' : 'Add'}
                       </Button>
                       {editingProgramId && (
-                        <Button type="button" size="sm" variant="ghost" className="h-11" onClick={clearProgramDraft}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-11"
+                          onClick={clearProgramDraft}
+                        >
                           Cancel
                         </Button>
                       )}
@@ -977,18 +1125,29 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                             className="h-4 w-4 rounded border-border bg-background"
                             checked={modalProgramSelection.allSelectedOnPage}
                             disabled={modalProgramSelection.headerDisabled}
-                            onChange={(e) => modalProgramSelection.toggleAllOnPage(e.currentTarget.checked)}
+                            onChange={(e) =>
+                              modalProgramSelection.toggleAllOnPage(e.currentTarget.checked)
+                            }
                           />
                         </TableHead>
-                        <TableHead className="text-xs font-semibold text-primary">Program Name</TableHead>
-                        <TableHead className="text-xs font-semibold text-primary">Program Code</TableHead>
-                        <TableHead className="text-right text-xs font-semibold text-primary">Action</TableHead>
+                        <TableHead className="text-xs font-semibold text-primary">
+                          Program Name
+                        </TableHead>
+                        <TableHead className="text-xs font-semibold text-primary">
+                          Program Code
+                        </TableHead>
+                        <TableHead className="text-right text-xs font-semibold text-primary">
+                          Action
+                        </TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {deptForm.programs.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={4} className="p-4 text-center text-sm text-muted-foreground">
+                          <TableCell
+                            colSpan={4}
+                            className="p-4 text-center text-sm text-muted-foreground"
+                          >
                             No programs added.
                           </TableCell>
                         </TableRow>
@@ -1001,11 +1160,15 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                                 aria-label={`Select program ${p.name}`}
                                 className="h-4 w-4 rounded border-border bg-background"
                                 checked={modalProgramSelection.selectedIds.has(p.id)}
-                                onChange={(e) => modalProgramSelection.toggleOne(p.id, e.currentTarget.checked)}
+                                onChange={(e) =>
+                                  modalProgramSelection.toggleOne(p.id, e.currentTarget.checked)
+                                }
                               />
                             </TableCell>
                             <TableCell className="text-sm text-foreground">{p.name}</TableCell>
-                            <TableCell className="text-sm text-muted-foreground">{p.code}</TableCell>
+                            <TableCell className="text-sm text-muted-foreground">
+                              {p.code}
+                            </TableCell>
                             <TableCell className="text-right">
                               <div className="inline-flex items-center gap-1">
                                 <Button
@@ -1086,7 +1249,15 @@ export default function DepartmentsProgramsPage(): JSX.Element {
           setImportOpen(next)
         }}
       >
-        <DialogContent className={importStep === 'complete' ? 'sm:max-w-md' : importStep === 'select' ? 'sm:max-w-lg' : 'sm:max-w-3xl'}>
+        <DialogContent
+          className={
+            importStep === 'complete'
+              ? 'sm:max-w-md'
+              : importStep === 'select'
+                ? 'sm:max-w-lg'
+                : 'sm:max-w-3xl'
+          }
+        >
           {importStep === 'select' ? (
             <>
               <DialogHeader>
@@ -1147,7 +1318,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <>
               <DialogHeader>
                 <DialogTitle>{importTitle}</DialogTitle>
-                <DialogDescription>Upload your CSV or XLSX file to import academic data.</DialogDescription>
+                <DialogDescription>
+                  Upload your CSV or XLSX file to import academic data.
+                </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-4">
@@ -1157,11 +1330,15 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     tabIndex={0}
                     onKeyDown={(e) => {
                       if (e.key !== 'Enter' && e.key !== ' ') return
-                      const input = document.getElementById('import-dept-prog-file') as HTMLInputElement | null
+                      const input = document.getElementById(
+                        'import-dept-prog-file',
+                      ) as HTMLInputElement | null
                       input?.click()
                     }}
                     onClick={() => {
-                      const input = document.getElementById('import-dept-prog-file') as HTMLInputElement | null
+                      const input = document.getElementById(
+                        'import-dept-prog-file',
+                      ) as HTMLInputElement | null
                       input?.click()
                     }}
                     onDragOver={(e) => {
@@ -1187,8 +1364,12 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                         <Upload className="size-6" />
                       </div>
                       <div className="space-y-1">
-                        <p className="text-sm font-semibold text-foreground">Click to upload or drag and drop</p>
-                        <p className="text-xs text-muted-foreground">CSV, XLS, or XLSX files only (Max. 10MB)</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          Click to upload or drag and drop
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          CSV, XLS, or XLSX files only (Max. 10MB)
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -1201,10 +1382,18 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                         </div>
                         <div>
                           <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
-                          <p className="text-xs text-muted-foreground">{formatBytes(importFile.size)} · READY TO UPLOAD</p>
+                          <p className="text-xs text-muted-foreground">
+                            {formatBytes(importFile.size)} · READY TO UPLOAD
+                          </p>
                         </div>
                       </div>
-                      <Button size="icon" variant="ghost" className="h-9 w-9" aria-label="Remove file" onClick={clearImportFile}>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-9 w-9"
+                        aria-label="Remove file"
+                        onClick={clearImportFile}
+                      >
                         <Trash2 className="size-4" />
                       </Button>
                     </div>
@@ -1236,7 +1425,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-foreground">Need a template?</p>
-                      <p className="text-xs text-muted-foreground">Use our pre-formatted file to ensure correct data mapping.</p>
+                      <p className="text-xs text-muted-foreground">
+                        Use our pre-formatted file to ensure correct data mapping.
+                      </p>
                     </div>
                   </div>
                   <Button
@@ -1267,7 +1458,15 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                 >
                   Cancel
                 </Button>
-                <Button onClick={startValidation} disabled={!importFile || !importKind || importValidation.status === 'upload_error' || importPending}>
+                <Button
+                  onClick={startValidation}
+                  disabled={
+                    !importFile ||
+                    !importKind ||
+                    importValidation.status === 'upload_error' ||
+                    importPending
+                  }
+                >
                   {importPending && <Loader2 className="mr-2 size-4 animate-spin" />}
                   Upload & Preview
                   <ChevronRight className="ml-2 size-4" />
@@ -1278,7 +1477,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <>
               <DialogHeader>
                 <DialogTitle>{importTitle}</DialogTitle>
-                <DialogDescription>Review and validate your data before importing.</DialogDescription>
+                <DialogDescription>
+                  Review and validate your data before importing.
+                </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-4">
@@ -1288,10 +1489,14 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                       <FileSpreadsheet className="size-5" />
                     </div>
                     <div>
-                      <p className="text-sm font-semibold text-foreground">{importFile?.name ?? '—'}</p>
+                      <p className="text-sm font-semibold text-foreground">
+                        {importFile?.name ?? '—'}
+                      </p>
                       <p className="text-xs text-muted-foreground">
                         {importFile ? `${formatBytes(importFile.size)} · ` : ''}
-                        {importValidation.status === 'validated' ? `${importValidation.totalRows} rows detected` : 'Analyzing file...'}
+                        {importValidation.status === 'validated'
+                          ? `${importValidation.totalRows} rows detected`
+                          : 'Analyzing file...'}
                       </p>
                     </div>
                   </div>
@@ -1299,7 +1504,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                   <div className="w-full max-w-xs space-y-2 sm:text-right">
                     <div className="flex items-center justify-between text-xs text-muted-foreground sm:justify-end sm:gap-2">
                       <span className="hidden sm:inline">Analysis</span>
-                      <span className="font-medium text-foreground">{importValidation.status === 'validated' ? 'Complete' : 'In progress'}</span>
+                      <span className="font-medium text-foreground">
+                        {importValidation.status === 'validated' ? 'Complete' : 'In progress'}
+                      </span>
                       <span>
                         {importValidation.status === 'validating'
                           ? `${importValidation.progress}%`
@@ -1337,28 +1544,52 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead className="w-10 text-xs font-semibold text-primary">#</TableHead>
+                          <TableHead className="w-10 text-xs font-semibold text-primary">
+                            #
+                          </TableHead>
                           {importKind === 'departments' && (
                             <>
-                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT NAME</TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT CODE</TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT HEAD</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                DEPARTMENT NAME
+                              </TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                DEPARTMENT CODE
+                              </TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                DEPARTMENT HEAD
+                              </TableHead>
                             </>
                           )}
                           {importKind === 'programs' && (
                             <>
-                              <TableHead className="text-xs font-semibold text-primary">PROGRAM NAME</TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">PROGRAM CODE</TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">TARGET DEPARTMENT</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                PROGRAM NAME
+                              </TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                PROGRAM CODE
+                              </TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                TARGET DEPARTMENT
+                              </TableHead>
                             </>
                           )}
                           {importKind === 'combined' && (
                             <>
-                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT NAME</TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT CODE</TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">PROGRAM NAME</TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">PROGRAM CODE</TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">DEPARTMENT HEAD</TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                DEPARTMENT NAME
+                              </TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                DEPARTMENT CODE
+                              </TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                PROGRAM NAME
+                              </TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                PROGRAM CODE
+                              </TableHead>
+                              <TableHead className="text-xs font-semibold text-primary">
+                                DEPARTMENT HEAD
+                              </TableHead>
                             </>
                           )}
                         </TableRow>
@@ -1366,37 +1597,79 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                       <TableBody>
                         {(importKind ? IMPORT_PREVIEW_ROWS[importKind] : []).map((r) => (
                           <TableRow key={r.index} className={r.isValid ? '' : 'bg-destructive/5'}>
-                            <TableCell className="text-xs text-muted-foreground">{r.index}</TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {r.index}
+                            </TableCell>
                             {importKind === 'departments' && (
                               <>
-                                <TableCell className={r.isValid ? 'font-medium text-foreground' : 'font-medium text-destructive'}>
+                                <TableCell
+                                  className={
+                                    r.isValid
+                                      ? 'font-medium text-foreground'
+                                      : 'font-medium text-destructive'
+                                  }
+                                >
                                   {r.departmentName}
-                                  {!r.isValid && r.error && <p className="mt-1 text-xs text-destructive">{r.error}</p>}
+                                  {!r.isValid && r.error && (
+                                    <p className="mt-1 text-xs text-destructive">{r.error}</p>
+                                  )}
                                 </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">{r.departmentCode}</TableCell>
-                                <TableCell className="text-sm text-muted-foreground">{r.departmentHead || '—'}</TableCell>
+                                <TableCell className="text-sm text-muted-foreground">
+                                  {r.departmentCode}
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">
+                                  {r.departmentHead || '—'}
+                                </TableCell>
                               </>
                             )}
                             {importKind === 'programs' && (
                               <>
-                                <TableCell className={r.isValid ? 'font-medium text-foreground' : 'font-medium text-destructive'}>
+                                <TableCell
+                                  className={
+                                    r.isValid
+                                      ? 'font-medium text-foreground'
+                                      : 'font-medium text-destructive'
+                                  }
+                                >
                                   {r.programName}
-                                  {!r.isValid && r.error && <p className="mt-1 text-xs text-destructive">{r.error}</p>}
+                                  {!r.isValid && r.error && (
+                                    <p className="mt-1 text-xs text-destructive">{r.error}</p>
+                                  )}
                                 </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">{r.programCode}</TableCell>
-                                <TableCell className="text-sm text-muted-foreground">{r.targetDepartment}</TableCell>
+                                <TableCell className="text-sm text-muted-foreground">
+                                  {r.programCode}
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">
+                                  {r.targetDepartment}
+                                </TableCell>
                               </>
                             )}
                             {importKind === 'combined' && (
                               <>
-                                <TableCell className={r.isValid ? 'font-medium text-foreground' : 'font-medium text-destructive'}>
+                                <TableCell
+                                  className={
+                                    r.isValid
+                                      ? 'font-medium text-foreground'
+                                      : 'font-medium text-destructive'
+                                  }
+                                >
                                   {r.departmentName}
-                                  {!r.isValid && r.error && <p className="mt-1 text-xs text-destructive">{r.error}</p>}
+                                  {!r.isValid && r.error && (
+                                    <p className="mt-1 text-xs text-destructive">{r.error}</p>
+                                  )}
                                 </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">{r.departmentCode}</TableCell>
-                                <TableCell className="text-sm text-muted-foreground">{r.programName}</TableCell>
-                                <TableCell className="text-sm text-muted-foreground">{r.programCode}</TableCell>
-                                <TableCell className="text-sm text-muted-foreground">{r.departmentHead || '—'}</TableCell>
+                                <TableCell className="text-sm text-muted-foreground">
+                                  {r.departmentCode}
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">
+                                  {r.programName}
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">
+                                  {r.programCode}
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">
+                                  {r.departmentHead || '—'}
+                                </TableCell>
                               </>
                             )}
                           </TableRow>
@@ -1462,10 +1735,12 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                 {importValidation.status === 'validated' && importValidation.invalidRows > 0 && (
                   <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4 text-center">
                     <p className="text-sm font-semibold text-orange-700 dark:text-orange-300">
-                      {importValidation.invalidRows} invalid row{importValidation.invalidRows === 1 ? '' : 's'} were skipped
+                      {importValidation.invalidRows} invalid row
+                      {importValidation.invalidRows === 1 ? '' : 's'} were skipped
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      You can download an error report to review these records and fix any issues for a future import.
+                      You can download an error report to review these records and fix any issues
+                      for a future import.
                     </p>
                     <Button
                       size="sm"

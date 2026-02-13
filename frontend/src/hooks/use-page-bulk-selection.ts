@@ -4,7 +4,10 @@ type UsePageBulkSelectionOptions = {
   disabled?: boolean
 }
 
-export function usePageBulkSelection(pageIds: readonly string[], options: UsePageBulkSelectionOptions = {}) {
+export function usePageBulkSelection(
+  pageIds: readonly string[],
+  options: UsePageBulkSelectionOptions = {},
+) {
   const { disabled = false } = options
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())

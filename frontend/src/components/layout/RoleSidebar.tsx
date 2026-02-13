@@ -38,6 +38,7 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from '@/components/ui/sidebar'
+import { useSidebar } from '@/components/ui/use-sidebar'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   DropdownMenu,
@@ -107,6 +108,7 @@ function KeySquareIconFallback() {
 
 export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.Element {
   const navigate = useNavigate()
+  const { state: sidebarState } = useSidebar()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const searchStr = useRouterState({
     select: (s) => s.location.searchStr,
@@ -190,6 +192,10 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
     const isGroupActive =
       item.children.some((c) => c.view === activeView) ||
       (item.label === 'University Setup' && activeView === 'university_setup')
+    const shouldHighlightGroupTrigger =
+      sidebarState === 'collapsed'
+        ? isGroupActive
+        : item.label === 'University Setup' && activeView === 'university_setup'
     const open = groupState[item.label] ?? isGroupActive
     const GroupIcon = iconForGroupLabel(item.label)
     return (
@@ -210,7 +216,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
             <SidebarMenuButton
               tooltip={item.label}
               size="lg"
-              isActive={isGroupActive}
+              isActive={shouldHighlightGroupTrigger}
               className="text-sm font-medium group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
               onClick={() => {
                 if (item.label !== 'University Setup') return

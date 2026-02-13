@@ -996,6 +996,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [analysisProgress, setAnalysisProgress] = useState(0)
     const [analysisStepLabel, setAnalysisStepLabel] = useState<string | null>(null)
     const analysisAbortRef = useRef<AbortController | null>(null)
+    const metadataPromiseRef = useRef<Promise<void> | null>(null)
     const metadataRequestIdRef = useRef(0)
     const [name, setName] = useState('')
     const [intendedEvaluator, setIntendedEvaluator] = useState<
@@ -1316,7 +1317,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         if (onImportMetadata) {
           const requestId = metadataRequestIdRef.current + 1
           metadataRequestIdRef.current = requestId
-          void (async () => {
+          const metadataPromise = (async () => {
             try {
               const response = await onImportMetadata({ file })
               if (metadataRequestIdRef.current !== requestId) return
@@ -1335,6 +1336,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               logger.error({ error, context: 'TemplateWizard:importMetadata' })
             }
           })()
+          metadataPromiseRef.current = metadataPromise
         }
       },
       [markPreviewStale, onImportMetadata, setInlineImportError, updateName],
@@ -1342,6 +1344,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const handleRemoveImportFile = useCallback(() => {
       metadataRequestIdRef.current += 1
+      metadataPromiseRef.current = null
       if (analysisAbortRef.current) {
         analysisAbortRef.current.abort()
         analysisAbortRef.current = null
@@ -1517,7 +1520,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     }
 
     const isStep1Analyzing = isImportMode && step1Status === 'analyzing'
-    const isStep1Editable = isImportMode && step1Status === 'analyzed'
+    const shouldShowStep1Verification =
+      isImportMode && step1Status !== 'idle' && step1Status !== 'error'
 
     function mapPreviewToDrafts(preview: TemplateImportPreviewResponse['data']) {
       const mappedCriteria = preview.criteria.map((criterion, index) => {
@@ -1562,6 +1566,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setInlineImportError('Choose a file to import before generating a preview.')
         return
       }
+
+      const pendingMetadata = metadataPromiseRef.current
+      if (pendingMetadata) {
+        await pendingMetadata
+      }
+
       if (analysisAbortRef.current) {
         analysisAbortRef.current.abort()
       }
@@ -2532,7 +2542,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       </PopoverContent>
                     </Popover>
 
-                    {isStep1Editable ? (
+                    {shouldShowStep1Verification ? (
                       <div className="rounded-lg bg-muted/10 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <h3 className="text-xl font-bold">Verify & Adjust</h3>
@@ -2543,76 +2553,75 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           ) : null}
                         </div>
 
-                        {isStep1Editable ? (
-                          <div className="mt-4 space-y-4">
-                            <div className="grid gap-4 sm:grid-cols-2">
-                              <div className="sm:col-span-2">
-                                <Label htmlFor="verify-template-name">Template Name</Label>
-                                <Input
-                                  id="verify-template-name"
-                                  ref={nameInputRef}
-                                  value={name}
-                                  onChange={(event) => updateName(event.target.value)}
-                                  className={cn(
-                                    'mt-2',
-                                    nameError
-                                      ? 'border-destructive focus-visible:ring-destructive'
-                                      : '',
-                                  )}
-                                  aria-invalid={Boolean(nameError)}
-                                />
-                                {nameError ? (
-                                  <p className="mt-2 text-xs text-destructive">{nameError}</p>
-                                ) : null}
-                              </div>
-                              <div>
-                                <Label htmlFor="verify-intended-evaluator">
-                                  Intended Evaluator
-                                </Label>
-                                <select
-                                  id="verify-intended-evaluator"
-                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                                  value={intendedEvaluator}
-                                  onChange={(event) =>
-                                    setIntendedEvaluator(
-                                      event.target.value as typeof intendedEvaluator,
-                                    )
-                                  }
-                                >
-                                  <option value="student">Students</option>
-                                  <option value="department_head">Department Heads</option>
-                                  <option value="shared">Shared</option>
-                                </select>
-                              </div>
-                              <div>
-                                <Label htmlFor="verify-likert-scale">Likert Scale</Label>
-                                <select
-                                  id="verify-likert-scale"
-                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                                  value={likertScale}
-                                  onChange={(event) =>
-                                    setLikertScale(event.target.value as typeof likertScale)
-                                  }
-                                >
-                                  <option value="4_point">4</option>
-                                  <option value="5_point">5</option>
-                                  <option value="7_point">7</option>
-                                </select>
-                              </div>
-                            </div>
-
-                            {step1Status === 'analyzed' && hasReviewWarnings ? (
-                              <ImportWarningPanel
-                                summary={reviewWarningSummary}
-                                warnings={reviewWarningDetails}
-                                heading={reviewPanelHeading}
-                                description={step1ReviewDescription}
-                                listId={importWarningListId}
-                                ariaLive="polite"
+                        <div className="mt-4 space-y-4">
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="sm:col-span-2">
+                              <Label htmlFor="verify-template-name">Template Name</Label>
+                              <Input
+                                id="verify-template-name"
+                                ref={nameInputRef}
+                                value={name}
+                                onChange={(event) => updateName(event.target.value)}
+                                disabled={isStep1Analyzing || isPreviewing || isImporting}
+                                className={cn(
+                                  'mt-2',
+                                  nameError
+                                    ? 'border-destructive focus-visible:ring-destructive'
+                                    : '',
+                                )}
+                                aria-invalid={Boolean(nameError)}
                               />
-                            ) : null}
+                              {nameError ? (
+                                <p className="mt-2 text-xs text-destructive">{nameError}</p>
+                              ) : null}
+                            </div>
+                            <div>
+                              <Label htmlFor="verify-intended-evaluator">Intended Evaluator</Label>
+                              <select
+                                id="verify-intended-evaluator"
+                                className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                value={intendedEvaluator}
+                                disabled={isStep1Analyzing || isPreviewing || isImporting}
+                                onChange={(event) =>
+                                  setIntendedEvaluator(
+                                    event.target.value as typeof intendedEvaluator,
+                                  )
+                                }
+                              >
+                                <option value="student">Students</option>
+                                <option value="department_head">Department Heads</option>
+                                <option value="shared">Shared</option>
+                              </select>
+                            </div>
+                            <div>
+                              <Label htmlFor="verify-likert-scale">Likert Scale</Label>
+                              <select
+                                id="verify-likert-scale"
+                                className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                value={likertScale}
+                                disabled={isStep1Analyzing || isPreviewing || isImporting}
+                                onChange={(event) =>
+                                  setLikertScale(event.target.value as typeof likertScale)
+                                }
+                              >
+                                <option value="4_point">4</option>
+                                <option value="5_point">5</option>
+                                <option value="7_point">7</option>
+                              </select>
+                            </div>
                           </div>
-                        ) : null}
+
+                          {step1Status === 'analyzed' && hasReviewWarnings ? (
+                            <ImportWarningPanel
+                              summary={reviewWarningSummary}
+                              warnings={reviewWarningDetails}
+                              heading={reviewPanelHeading}
+                              description={step1ReviewDescription}
+                              listId={importWarningListId}
+                              ariaLive="polite"
+                            />
+                          ) : null}
+                        </div>
                       </div>
                     ) : null}
                   </>
