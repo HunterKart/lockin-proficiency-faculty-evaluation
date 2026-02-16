@@ -1,7 +1,7 @@
 <!--
 Sync Impact Report:
-- Version change: 1.1.0 → 1.1.1 (patch: documented Ruff import order + TanStack router mock guardrail)
-- Modified principles: III. Rigorous Testing and Quality Assurance; Development Workflow
+- Version change: 1.1.2 → 1.1.3 (patch: documentation authority + environment variable clarification)
+- Modified principles: Development Workflow
 - Added sections: N/A
 - Removed sections: N/A
 - Templates requiring updates:
@@ -60,10 +60,11 @@ Development must follow the established workflows to ensure consistency and qual
 -   **Frontend Components:** Use the `shadcn/ui` CLI to add new UI components. Do not manually copy or fork components.
 -   **API Development:** Backend endpoints are added under `backend/app/api/v1/endpoints/` and mounted in the main router. The frontend interacts with the API via the pre-configured Axios client in `frontend/src/api/client.ts`.
 -   **Database Migrations:** All schema changes must be managed through Alembic migrations.
--   **Environment and Docs:** Configure `VITE_API_BASE_URL`. Fetch dependency docs via Context7 and align with pinned versions.
+-   **Environment and Docs:** Configure `VITE_API_BASE_URL` as the backend origin (example: `http://localhost:8000`, not `.../api`). Fetch dependency docs via Context7 and align with pinned versions.
 -   **Linting:** Maintain Ruff’s import grouping (`stdlib → third-party → first-party`) so `ruff check --select I` and `make lint` stay clean.
 -   **Frontend Tests:** Keep Vitest mocks aligned with runtime hooks—`@tanstack/react-router` mocks must expose `useNavigate` and `useRouterState` for login/signup flows.
 -   **Timezone Handling:** Persist and compare datetimes using the project helpers in `app.core.timezone`, which enforce Philippine Standard Time (Asia/Manila, UTC+08:00); never rely on naive `datetime.now()`.
+-   **Documentation:** Keep core docs aligned with the repo and CI. See `docs/README.md` for which docs are authoritative and how to label planned vs current behavior.
 
 ## Governance
 
@@ -73,4 +74,4 @@ This Constitution is the authoritative guide for the project. All development, r
 -   **Amendments:** Changes to this constitution require a pull request, discussion, and approval. Approved changes must be reflected in a version bump.
 -   **Versioning:** MAJOR for incompatible governance/principle removals or redefinitions; MINOR for new sections or materially expanded guidance; PATCH for clarifications, wording, and non-semantic refinements.
 
-**Version**: 1.1.2 | **Ratified**: 2025-10-23 | **Last Amended**: 2025-10-28
+**Version**: 1.1.3 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-02-16

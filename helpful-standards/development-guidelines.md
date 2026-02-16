@@ -14,7 +14,7 @@ description: Project-specific development guidelines for Proficiency covering ba
 - Prefer `Makefile` tasks:
   - Format/lint/test/typecheck: `make fmt-check`, `make lint`, `make test`, `make typecheck`, or `make ci`.
   - Dev servers: `make dev-backend`, `make dev-frontend`.
-  - Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`.
+  - Docker dev stack: `make build` (after Dockerfile/requirements changes), then `make up` / `make down` / `make clean`; then `make migrate-dc`.
 
 ## Configuration & Environments
 
@@ -86,7 +86,7 @@ description: Project-specific development guidelines for Proficiency covering ba
 
 ## Infrastructure & Local Dev
 
-- Start dev stack with `make up`; run `make migrate-dc` after backend reports ready.
+- Start dev stack with `make up` (run `make build` first when Dockerfiles/requirements change); run `make migrate-dc` after backend reports ready.
 - Tail logs with `make logs-*` targets. Scale workers via Compose when needed.
 - Use `infra/docker-compose.yml` for production-like composition; configure Caddy and Nginx appropriately.
 - MySQL timezone tables: populate once with `make db-tz-load` and verify with `make db-tz-check`.
