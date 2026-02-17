@@ -163,6 +163,9 @@ export type TemplateStatusFilter = 'all' | TemplateStatus
 export type TemplateListParams = {
   status?: TemplateStatusFilter
   search?: string
+  intended_evaluator?: IntendedEvaluator
+  page?: number
+  page_size?: number
 }
 
 export async function listTemplates(params: TemplateListParams): Promise<TemplateListResponse> {
@@ -170,8 +173,17 @@ export async function listTemplates(params: TemplateListParams): Promise<Templat
   if (params.status && params.status !== 'all') {
     query.status = params.status
   }
+  if (params.intended_evaluator) {
+    query.intended_evaluator = params.intended_evaluator
+  }
   if (params.search) {
     query.q = params.search
+  }
+  if (typeof params.page === 'number') {
+    query.page = String(params.page)
+  }
+  if (typeof params.page_size === 'number') {
+    query.page_size = String(params.page_size)
   }
   const response = await apiClient.get<TemplateListResponse>('/api/v1/evaluations/templates', {
     params: query,
