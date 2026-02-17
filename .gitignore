@@ -226,6 +226,7 @@ cython_debug/
 Thumbs.db
 *.swp
 .cursorindexingignore
+*:Zone.Identifier*
 
 # Marimo
 marimo/_static/

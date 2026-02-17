@@ -7,8 +7,25 @@ on:
         branches: [main]
 
 jobs:
+    repo_sanity:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Reject Zone.Identifier sidecars
+              run: |
+                  set -euo pipefail
+                  paths="$(git ls-files -- '*:Zone.Identifier*')"
+                  if [ -n "$paths" ]; then
+                      echo "::error::Tracked Zone.Identifier sidecar files detected. Remove them and keep *:Zone.Identifier* in .gitignore."
+                      echo "$paths"
+                      exit 1
+                  fi
+
     frontend:
         runs-on: ubuntu-latest
+        needs: repo_sanity
         defaults:
             run:
                 working-directory: frontend
@@ -43,6 +60,7 @@ jobs:
 
     backend:
         runs-on: ubuntu-latest
+        needs: repo_sanity
         env:
             PYTHONPATH: backend
         services:
