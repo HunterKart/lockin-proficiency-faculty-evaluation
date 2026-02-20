@@ -68,12 +68,13 @@ A university admin can efficiently monitor and review codes through KPI summarie
 11. **US3-S11** — **Given** an Active code has exactly one remaining allowed successful activation, **When** two registrants complete activation concurrently using the same code, **Then** at most one activation succeeds, the code does not exceed its maximum usage, and audit history reflects only the successful activation.
 12. **US3-S12** — **Given** a registrant verifies an Active code but does not complete activation (or activation fails), **When** the attempt ends, **Then** the code’s usage count does not increment; usage increments only for successful activations.
 13. **US3-S13** — **Given** lifecycle actions have occurred for a code (create/edit/extend expiry/revoke/archive/restore) and one or more activations succeeded, **When** an admin opens the code’s audit log view, **Then** the audit log lists those events with timestamps, admin actor identity for admin actions, and activated user identity for activation events.
+14. **US3-S14** — **Given** a non-revoked code simultaneously meets both terminal conditions (expiry time has passed and successful activations have reached the configured usage limit), **When** status is derived for list/details/KPIs, **Then** the code is shown as Expired (not Used) so status rendering remains deterministic.
 
 ### Edge Cases
 
 - A code has “unlimited uses”: it never transitions to Used due to usage, only due to expiry or revocation.
 - A code has “no expiry”: it never transitions to Expired due to time, only due to usage (if limited) or revocation.
-- A code reaches max usage at nearly the same time as expiry passes: the system still treats it as terminal, logs the correct final status, and blocks redemption.
+- A code reaches max usage at nearly the same time as expiry passes: the system treats it as terminal, and Expired takes precedence over Used for derived status if both conditions are true and the code is not revoked.
 - An admin attempts to extend expiry to a past date/time: the system blocks the change with a clear message.
 - An admin attempts to archive an Active code: the system blocks the action and explains only terminal codes can be archived.
 - Archived codes are excluded from operational KPIs and the main list, even if their underlying status is terminal.
@@ -97,7 +98,7 @@ A university admin can efficiently monitor and review codes through KPI summarie
 - **FR-006**: The system MUST support configuration of a usage limit per code, including an “unlimited uses” option.
 - **FR-007**: The system MUST support configuration of expiry per code, including a “no expiry” option.
 - **FR-008**: The system MUST prevent setting an expiry in the past during code generation and during expiry edits.
-- **FR-009**: The system MUST record the creating admin identity and creation timestamp for each Access Code.
+- **FR-009**: For access codes generated through Registration Management, the system MUST record the creating admin identity and creation timestamp. For legacy/pre-seeded codes that predate this metadata, the details view MUST still present creation metadata with a clear fallback creator label.
 - **FR-010**: The system MUST show KPI summaries for the admin’s university, including total generated codes and counts by status: Active, Used, Expired, and Revoked.
 - **FR-011**: KPI counts MUST exclude Archived codes and Permanently Deleted codes.
 - **FR-012**: The system MUST list Access Codes for the admin’s university in an operational table view, excluding Archived and Permanently Deleted codes.
@@ -112,13 +113,13 @@ A university admin can efficiently monitor and review codes through KPI summarie
 - **FR-021**: The system MUST provide an audit log view per Access Code that records: creation, configuration edits, status changes, archiving/restoration, permanent deletion, and successful activations tied to that code.
 - **FR-022**: Audit log entries MUST include event timestamp and the acting admin identity for admin-performed actions.
 - **FR-023**: Audit log entries for successful activations MUST include the activated user’s identity (as visible to authorized university admins) and the activation timestamp.
-- **FR-024**: The system MUST enforce a mutually exclusive status model: Active, Used, Expired, Revoked.
+- **FR-024**: The system MUST enforce a mutually exclusive status model: Active, Used, Expired, Revoked, with deterministic precedence when multiple terminal conditions are true at once: Revoked overrides Expired, and Expired overrides Used.
 - **FR-025**: A code shown as Active MUST be redeemable (subject only to scope/role validation and remaining usage/expiry); the system MUST NOT present “Active but unusable” states.
 - **FR-026**: When a code reaches its maximum successful activations, the system MUST treat it as Used (terminal) and block further successful activations.
 - **FR-027**: When current server time passes a code’s expiry timestamp, the system MUST treat it as Expired (terminal) and block redemption.
 - **FR-028**: Revocation MUST be available only for Active codes and MUST immediately and permanently block redemption.
 - **FR-029**: Revocation MUST require a hard-confirmation step where the admin types the exact phrase “Revoke Access Code.”
-- **FR-030**: For Active codes, admins MUST be able to edit usage limits and extend expiry with safeguards:
+- **FR-030**: For Active codes, admins MUST be able to edit usage limits, extend expiry, or change both in a single save, with safeguards:
   - maximum usage MUST NOT be reducible below current usage
   - expiry MUST NOT be set in the past
 - **FR-031**: For terminal codes (Used, Expired, Revoked), configuration MUST be read-only and MUST NOT be edited back into redeemability; the correct path to regain access is generating a new code.
@@ -128,7 +129,7 @@ A university admin can efficiently monitor and review codes through KPI summarie
 - **FR-035**: Archived codes MUST be isolated from operational views and visible only in an Archived view/tab.
 - **FR-036**: Archived codes MUST be restorable within 7 days of archiving.
 - **FR-037**: Restoring an archived code MUST return it to its prior terminal status and MUST NOT reactivate it.
-- **FR-038**: The system MUST automatically permanently delete archived codes after 7 days.
+- **FR-038**: The system MUST automatically enforce permanent deletion after 7 days from archiving so expired-restore-window codes are no longer restorable or discoverable without requiring manual admin cleanup actions.
 - **FR-039**: Permanently deleted codes MUST NOT be restorable and MUST NOT appear in operational or archived views.
 - **FR-040**: The system MUST prevent silent overwrites for admin actions by detecting stale data on save and blocking edits/revocations/archives when the code changed since it was opened, with a clear “updated by another admin” message and a required refresh.
 - **FR-041**: Expiry evaluation MUST use authoritative server time consistently across admin list views, details views, and registration validation.
@@ -160,7 +161,7 @@ Each functional requirement is validated by at least one acceptance scenario in 
 - **FR-021**: US3-S13
 - **FR-022**: US2-S3, US2-S5, US3-S13
 - **FR-023**: US3-S13
-- **FR-024**: US2-S5, US3-S5, US3-S6
+- **FR-024**: US2-S5, US3-S5, US3-S6, US3-S14
 - **FR-025**: US3-S5, US3-S6, US3-S11, US3-S12
 - **FR-026**: US3-S6
 - **FR-027**: US3-S5
@@ -190,6 +191,7 @@ Each functional requirement is validated by at least one acceptance scenario in 
 - **Status**: The code’s current usability state: Active (redeemable), Used/Expired/Revoked (terminal, non-redeemable).
 - **Archive State**: A lifecycle state that removes terminal codes from operational views, allows restore for 7 days, then triggers permanent deletion.
 - **Access Code Audit Event**: An immutable history record of lifecycle actions and successful activations tied to an access code.
+- **Canonical Role Tokens**: API tokens are `student`, `faculty`, and `department_head`; UI labels can remain human-friendly (for example, "Faculty/Teacher").
 
 ### Assumptions
 
