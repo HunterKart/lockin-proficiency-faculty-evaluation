@@ -146,10 +146,10 @@ export default function TemplatesPage() {
     () => ({
       status: statusFilter,
       search: searchTerm.trim() || undefined,
-      page: 1,
-      page_size: 100,
+      page: currentPage,
+      page_size: uiPageSize,
     }),
-    [searchTerm, statusFilter],
+    [currentPage, searchTerm, statusFilter],
   )
 
   const {
@@ -179,16 +179,16 @@ export default function TemplatesPage() {
   const paginationMeta = templatesQuery.data?.pagination
   const [searchInput, setSearchInput] = useState(searchTerm)
   const totalItems = paginationMeta?.total_items ?? templates.length
-  const safePage = Math.min(Math.max(1, currentPage), Math.max(1, Math.ceil(totalItems / uiPageSize)))
-  const pagedTemplates = useMemo(() => {
-    const start = (safePage - 1) * uiPageSize
-    return templates.slice(start, start + uiPageSize)
-  }, [safePage, templates, uiPageSize])
-  const pageTemplateIds = useMemo(
-    () => pagedTemplates.map((template) => template.id),
-    [pagedTemplates],
-  )
-  const pageCount = Math.max(1, Math.ceil(totalItems / uiPageSize))
+  const pageCount = Math.max(1, paginationMeta?.total_pages ?? 1)
+  const safePage = Math.min(Math.max(1, currentPage), pageCount)
+  const pagedTemplates = templates
+  const pageTemplateIds = useMemo(() => templates.map((template) => template.id), [templates])
+
+  useEffect(() => {
+    if (currentPage !== safePage) {
+      setCurrentPage(safePage)
+    }
+  }, [currentPage, safePage])
 
   const paginationTokens = useMemo(() => {
     if (pageCount <= 7) {
@@ -234,18 +234,15 @@ export default function TemplatesPage() {
   }, [selectedTemplateIds, templates])
   const hasSelection = selectedTemplateIds.length > 0
   const requiresBulkAcknowledgement = selectedTemplateIds.length > 1
-  const selectedTemplatesDetails = useMemo(
-    () => {
-      const list = selectedTemplateIds.map((id) => ({
-        id,
-        name: selectedTemplateMeta[id]?.name ?? `Template #${id}`,
-        code: selectedTemplateMeta[id]?.code ?? String(id),
-        status: selectedTemplateMeta[id]?.status,
-      }))
-      return list.sort((a, b) => a.name.localeCompare(b.name))
-    },
-    [selectedTemplateIds, selectedTemplateMeta],
-  )
+  const selectedTemplatesDetails = useMemo(() => {
+    const list = selectedTemplateIds.map((id) => ({
+      id,
+      name: selectedTemplateMeta[id]?.name ?? `Template #${id}`,
+      code: selectedTemplateMeta[id]?.code ?? String(id),
+      status: selectedTemplateMeta[id]?.status,
+    }))
+    return list.sort((a, b) => a.name.localeCompare(b.name))
+  }, [selectedTemplateIds, selectedTemplateMeta])
   const hasArchivedSelection = selectedTemplatesDetails.some(
     (template) => template.status === 'archived',
   )
@@ -343,11 +340,13 @@ export default function TemplatesPage() {
   )
 
   function handleStatusChange(nextStatus: TemplateStatusFilter) {
+    setCurrentPage(1)
     updateFilters({ templateStatus: nextStatus })
   }
 
   const handleSearchChange = useCallback(
     (nextValue: string) => {
+      setCurrentPage(1)
       updateFilters({ templateSearch: nextValue.length > 0 ? nextValue : undefined })
     },
     [updateFilters],
@@ -615,13 +614,15 @@ export default function TemplatesPage() {
                     {statusFilter === 'all'
                       ? 'Filter by Status'
                       : (STATUS_TABS.find((tab) => tab.value === statusFilter)?.label ??
-                          'Filter by Status')}
+                        'Filter by Status')}
                   </span>
                   <ChevronDown className="size-4 text-muted-foreground" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => handleStatusChange('all')}>All statuses</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleStatusChange('all')}>
+                  All statuses
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 {STATUS_TABS.filter((tab) => tab.value !== 'all').map((tab) => (
                   <DropdownMenuItem key={tab.value} onClick={() => handleStatusChange(tab.value)}>
@@ -830,7 +831,9 @@ export default function TemplatesPage() {
                     <TableCell className="w-[35%] px-4 py-3 align-middle">
                       <div className="min-w-0">
                         <p className="truncate font-medium text-foreground">{template.name}</p>
-                        <p className="truncate text-xs text-muted-foreground">Code: {template.code}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          Code: {template.code}
+                        </p>
                       </div>
                     </TableCell>
                     <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
@@ -1103,34 +1106,28 @@ function RowActionsMenu({
 
   return (
     <DropdownMenu>
-      <Tooltip>
-        <DropdownMenuTrigger asChild>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="relative size-8"
-              aria-label={`More actions for ${template.name}`}
-              aria-busy={isMutatingExport}
-              disabled={disableExport}
-            >
-              <MoreVertical className="size-4" aria-hidden="true" />
-              {isExportingThisTemplate ? (
-                <span
-                  aria-hidden="true"
-                  className="bg-primary absolute -right-0.5 -top-0.5 size-2 rounded-full animate-pulse"
-                />
-              ) : null}
-              <span className="sr-only">
-                {disableExport ? 'Processing template actions' : 'Open more template actions'}
-              </span>
-            </Button>
-          </TooltipTrigger>
-        </DropdownMenuTrigger>
-        <TooltipContent side="top" sideOffset={6}>
-          More
-        </TooltipContent>
-      </Tooltip>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative size-8"
+          aria-label={`More actions for ${template.name}`}
+          aria-busy={isMutatingExport}
+          disabled={disableExport}
+          title="More"
+        >
+          <MoreVertical className="size-4" aria-hidden="true" />
+          {isExportingThisTemplate ? (
+            <span
+              aria-hidden="true"
+              className="bg-primary absolute -right-0.5 -top-0.5 size-2 rounded-full animate-pulse"
+            />
+          ) : null}
+          <span className="sr-only">
+            {disableExport ? 'Processing template actions' : 'Open more template actions'}
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuSub>
           <DropdownMenuSubTrigger disabled={disableExport}>Export template</DropdownMenuSubTrigger>

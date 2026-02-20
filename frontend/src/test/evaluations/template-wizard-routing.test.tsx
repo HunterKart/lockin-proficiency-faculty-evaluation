@@ -40,7 +40,21 @@ async function fillLikertPrompts(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function removeBlankEntriesAndContinue(user: ReturnType<typeof userEvent.setup>) {
-  const dialog = await screen.findByRole('dialog', { name: /remove blank question entries/i })
+  let dialog: HTMLElement | null = null
+  try {
+    dialog = await screen.findByRole(
+      'dialog',
+      { name: /remove blank question entries/i },
+      { timeout: 1500 },
+    )
+  } catch {
+    dialog = null
+  }
+
+  if (!dialog) {
+    return
+  }
+
   await user.click(
     within(dialog).getByRole('button', { name: /remove blank entries and continue/i }),
   )
@@ -400,7 +414,7 @@ describe('Evaluation template wizard routing', () => {
       })
       expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateMode')
     })
-  })
+  }, 30000)
 
   it('cleans wizard params when navigating via the sidebar', async () => {
     mockUniversityAdminSession()

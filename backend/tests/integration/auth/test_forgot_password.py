@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from app.models.audit_log import AuditLog
@@ -112,6 +112,11 @@ async def test_forgot_password_rate_limit_blocks_additional_sends(
     calls: list[EmailCall] = []
     _patch_email_sender(monkeypatch, calls)
 
+    import app.services.auth.forgot_policy as forgot_policy_module
+
+    clock = {'now': datetime.now(tz=UTC)}
+    monkeypatch.setattr(forgot_policy_module, 'tz_now', lambda: clock['now'])
+
     forgot_policy_service._cooldown_seconds = 2
 
     first = await api_client.post(
@@ -134,7 +139,7 @@ async def test_forgot_password_rate_limit_blocks_additional_sends(
     assert policy['cooldown']['active'] is True
     assert len(calls) == 1
 
-    await asyncio.sleep(2.5)
+    clock['now'] = clock['now'] + timedelta(seconds=2.5)
 
     third = await api_client.post(
         '/api/v1/auth/forgot-password',
