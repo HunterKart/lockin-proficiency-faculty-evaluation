@@ -13,16 +13,16 @@ A university admin can generate new system-created Access Codes for a specific r
 
 **Why this priority**: This is the core operational need: admins must be able to create eligibility codes so manual registration can begin safely.
 
-**Independent Test**: An admin can open Registration Management, generate a code, copy/reveal it, and immediately see it in the list and KPI totals for their university.
+**Independent Test**: An admin can open Registration Management, generate a code, copy/reveal it, and see it in the list and KPI totals within the SC-002 target (≤10 seconds) for their university.
 
 **Acceptance Scenarios**:
 
 1. **US1-S1** — **Given** an admin belongs to a university with zero existing codes, **When** they open Registration Management, **Then** KPIs show zero and an empty state explains the module and offers “Generate Access Code.”
-2. **US1-S2** — **Given** an admin is on “Generate Access Code,” **When** they select a role, set a usage limit (including “unlimited”), set an expiry (including “no expiry”), and confirm generation, **Then** a new code is created for that university + role, appears in the main table immediately, KPIs update, and a success confirmation is shown.
+2. **US1-S2** — **Given** an admin is on “Generate Access Code,” **When** they select a role, set a usage limit (including “unlimited”), set an expiry (including “no expiry”), and confirm generation, **Then** a new code is created for that university + role, appears in the main table within the SC-002 target (≤10 seconds), KPIs update, and a success confirmation is shown.
 3. **US1-S3** — **Given** a code is successfully generated, **When** the admin reveals and copies the code value, **Then** the copy succeeds and user feedback is shown, and no audit entry is created for reveal/copy actions.
 4. **US1-S4** — **Given** an admin belongs to University A, **When** they open Registration Management, **Then** the list and KPIs show only University A’s codes and the admin cannot create, view, edit, or revoke codes for any other university.
 5. **US1-S5** — **Given** an admin selects an expiry date/time in the past during code generation, **When** they attempt to proceed, **Then** the system blocks generation and clearly explains the expiry must be in the future (or “no expiry” must be selected).
-6. **US1-S6** — **Given** a code is generated, **When** the system displays the literal code value, **Then** it matches the specified format and character rules (including avoidance of ambiguous characters) and is unique among all codes.
+6. **US1-S6** — **Given** a code is generated, **When** the system displays the literal code value, **Then** it matches the specified format and character rules (including correct `UNIVERSITY_TOKEN`/`ROLE_TOKEN` derivation and ambiguity-safe, CSPRNG-generated `RANDOM_TOKEN` generation) and is unique among all codes.
 
 ---
 
@@ -36,11 +36,11 @@ A university admin can open Access Code details and safely manage Active codes b
 
 **Acceptance Scenarios**:
 
-1. **US2-S1** — **Given** an admin opens Access Code details, **When** the details view loads, **Then** the literal code value is hidden by default, can be intentionally revealed and copied, and the view shows intended role, expiry information, usage statistics, and creation metadata (including creator identity and creation timestamp).
+1. **US2-S1** — **Given** an admin opens Access Code details, **When** the details view loads, **Then** the literal code value is hidden by default, can be intentionally revealed and copied, and the view shows intended role, expiry information, usage statistics, and creation metadata (including creator identity and creation timestamp). If creator identity is missing for a legacy/pre-seeded code, the creator label is shown as `System (Legacy)`.
 2. **US2-S2** — **Given** an Active code has current usage of 3, **When** an admin attempts to reduce the maximum usage limit to 2, **Then** the system blocks the change and explains the limit cannot be set below current usage.
 3. **US2-S3** — **Given** an Active code has an expiry set, **When** an admin extends the expiry to a future date/time, **Then** the updated expiry is saved and reflected in the details and list views, and an audit entry records the change and the admin actor.
 4. **US2-S4** — **Given** an Active code, **When** an admin attempts to set the expiry to a past date/time, **Then** the system blocks the change and clearly explains the expiry must be in the future (or “no expiry” must be selected).
-5. **US2-S5** — **Given** an Active code, **When** an admin revokes it and confirms by typing the exact phrase “Revoke Access Code,” **Then** the code becomes Revoked immediately, redemption is blocked immediately, and an audit entry records the revocation and the admin actor.
+5. **US2-S5** — **Given** an Active code, **When** an admin revokes it and confirms by typing the exact phrase “Revoke Access Code,” **Then** the code becomes Revoked, any redemption/activation attempt that begins after the revocation succeeds is rejected, and an audit entry records the revocation and the admin actor.
 6. **US2-S6** — **Given** a terminal code (Used, Expired, or Revoked), **When** an admin attempts to edit limits, extend expiry, or otherwise change configuration, **Then** the system blocks the action, keeps the code non-redeemable, and offers archiving as the primary lifecycle action.
 
 ---
@@ -55,7 +55,7 @@ A university admin can efficiently monitor and review codes through KPI summarie
 
 **Acceptance Scenarios**:
 
-1. **US3-S1** — **Given** an admin searches for “Faculty” or “Expired,” **When** they enter the term in smart search, **Then** matching codes appear based on code value, role terms, and status terms (and creator identity is not searchable from the list).
+1. **US3-S1** — **Given** an admin searches for “Faculty” or “Expired,” **When** they enter the term in smart search, **Then** matching codes appear based on code value, role terms, and status terms (and creator identity is not searchable from the list). If the normalized query is empty, the view behaves as “no search” (default list for the active tab, subject to explicit filters).
 2. **US3-S2** — **Given** an admin applies a role filter and/or status filter, **When** the filters are applied and then reset, **Then** the list reflects the selected filters and the reset action returns the view to the default (unfiltered) state.
 3. **US3-S3** — **Given** the operational list contains codes across multiple statuses, **When** the admin loads the default view, **Then** Active codes appear first, followed by Used, Expired, and Revoked.
 4. **US3-S4** — **Given** an admin selects the terminal-codes-focused view/mode, **When** it is active, **Then** only Used, Expired, and Revoked codes are shown (and Active codes are excluded).
@@ -67,7 +67,7 @@ A university admin can efficiently monitor and review codes through KPI summarie
 10. **US3-S10** — **Given** two admins open the same code, **When** one admin saves an edit/revocation/archive first and the second admin attempts an action based on stale data, **Then** the system blocks the second action, clearly states the code was updated by another admin, and requires a refresh before any further changes.
 11. **US3-S11** — **Given** an Active code has exactly one remaining allowed successful activation, **When** two registrants complete activation concurrently using the same code, **Then** at most one activation succeeds, the code does not exceed its maximum usage, and audit history reflects only the successful activation.
 12. **US3-S12** — **Given** a registrant verifies an Active code but does not complete activation (or activation fails), **When** the attempt ends, **Then** the code’s usage count does not increment; usage increments only for successful activations.
-13. **US3-S13** — **Given** lifecycle actions have occurred for a code (create/edit/extend expiry/revoke/archive/restore) and one or more activations succeeded, **When** an admin opens the code’s audit log view, **Then** the audit log lists those events with timestamps, admin actor identity for admin actions, and activated user identity for activation events.
+13. **US3-S13** — **Given** lifecycle actions have occurred for a code (create/edit/extend expiry/revoke/archive/restore) and one or more activations succeeded, **When** an admin opens the code’s audit log view, **Then** the audit log lists those events with timestamps, admin actor identity for admin actions (`UserSummary`: `id`, `fullName`), activated user identity for activation events (`UserSummary`: `id`, `fullName`), and system-derived transition events (Expired/Max Usage Reached/Deleted) appear at most once per code per action.
 14. **US3-S14** — **Given** a non-revoked code simultaneously meets both terminal conditions (expiry time has passed and successful activations have reached the configured usage limit), **When** status is derived for list/details/KPIs, **Then** the code is shown as Expired (not Used) so status rendering remains deterministic.
 
 ### Edge Cases
@@ -89,50 +89,71 @@ A university admin can efficiently monitor and review codes through KPI summarie
 - **FR-003**: The system MUST generate Access Codes automatically (admins MUST NOT be able to manually enter or override the code string).
 - **FR-004**: Each Access Code MUST be uniquely associated with exactly one university and exactly one intended role.
 - **FR-005**: The Access Code value MUST meet all of the following:
-  - follow the format `[UNIVERSITY_TOKEN]-[ROLE_TOKEN]-[RANDOM_TOKEN]`
+  - follow the format `[UNIVERSITY_TOKEN]-[ROLE_TOKEN]-[RANDOM_TOKEN]` with exactly two hyphen separators (`-`) (token segments MUST NOT include `-`)
   - use only uppercase letters (`A–Z`), digits (`0–9`), and hyphens (`-`) (no spaces or other symbols)
-  - exclude ambiguous characters (at minimum: `O`, `0`, `I`, `1`, and lowercase `l`)
-  - include a random token of at least 8 characters
+  - `UNIVERSITY_TOKEN` MUST be derived from the university acronym (normalize to uppercase; strip non-alphanumeric; truncate to ≤ 12 chars; if empty after normalization, use a stable fallback derived from the university ID, for example `UNIV42`; the fallback MUST still satisfy the same character and length constraints)
+  - `ROLE_TOKEN` MUST be derived from canonical role tokens and MUST be one of: `STUDENT` (from `student`), `FACULTY` (from `faculty`), `DEPARTMENTHEAD` (from `department_head`)
+  - `RANDOM_TOKEN` MUST be at least 8 characters, MUST be generated using a cryptographically secure random generator (CSPRNG), and MUST use an ambiguity-safe alphabet excluding at minimum: `O`, `0`, `I`, `1`, `L`
   - be unique (no two codes share the same value)
   - be no longer than 64 characters
 - **FR-006**: The system MUST support configuration of a usage limit per code, including an “unlimited uses” option.
 - **FR-007**: The system MUST support configuration of expiry per code, including a “no expiry” option.
 - **FR-008**: The system MUST prevent setting an expiry in the past during code generation and during expiry edits.
-- **FR-009**: For access codes generated through Registration Management, the system MUST record the creating admin identity and creation timestamp. For legacy/pre-seeded codes that predate this metadata, the details view MUST still present creation metadata with a clear fallback creator label.
-- **FR-010**: The system MUST show KPI summaries for the admin’s university, including total generated codes and counts by status: Active, Used, Expired, and Revoked.
-- **FR-011**: KPI counts MUST exclude Archived codes and Permanently Deleted codes.
+- **FR-009**: For access codes generated through Registration Management, the system MUST record the creating admin identity and creation timestamp. For legacy/pre-seeded codes that predate this metadata, the details view MUST still present creation metadata with a deterministic fallback creator label: `System (Legacy)`.
+- **FR-010**: The system MUST show KPI summaries for the admin’s university, including total operational codes and counts by status: Active, Used, Expired, and Revoked.
+- **FR-011**: All KPI counts (including “total”) MUST exclude Archived codes and Permanently Deleted codes.
 - **FR-012**: The system MUST list Access Codes for the admin’s university in an operational table view, excluding Archived and Permanently Deleted codes.
 - **FR-013**: The default ordering of the operational list MUST prioritize Active codes first, followed by Used, Expired, and Revoked.
-- **FR-014**: The system MUST provide smart search that matches (a) the literal Access Code value and (b) role and status terms.
+- **FR-014**: The system MUST provide smart search that matches (a) the literal Access Code value and (b) role and status terms, with deterministic semantics:
+  - Normalize the query: trim, collapse internal whitespace, and compare case-insensitively.
+  - If the normalized query is empty, treat it as “no search” and return the default list for the active tab (subject to any explicit filters).
+  - Tokenize by whitespace; tokens are combined with AND semantics (all tokens MUST match).
+  - For keyword matching, normalize each token by stripping non-alphanumeric characters (so `department-head`, `department_head`, `departmenthead` are equivalent).
+  - Each token MUST match at least one of: (1) a case-insensitive substring of the code value; (2) a role keyword (`student`, `faculty`, `teacher`, `departmenthead`, `depthead`, `dept`); (3) a status keyword (`active`, `used`, `expired`, `revoked`, `inactive`, `deactivated`, where `inactive`/`deactivated` are treated as `revoked`).
+  - Role/status keyword matches are evaluated against the code’s derived role/status; creator identity remains non-searchable (FR-015).
 - **FR-015**: Smart search MUST NOT match by creator identity from the list view.
 - **FR-016**: The system MUST provide explicit filters for role and status, and a reset action that returns to the default view.
 - **FR-017**: The system MUST provide a dedicated view or filtering mode that allows admins to focus on terminal codes (Used, Expired, Revoked) without them dominating the operational list.
 - **FR-018**: When an admin opens Access Code details, the literal code value MUST be hidden by default and revealable only by an intentional action; the code MUST be copyable when revealed.
 - **FR-019**: Viewing, revealing, and copying an Access Code value MUST NOT create audit log entries.
+  - This forbids audit events whose cause is viewing/revealing/copying. It does not forbid required system/lifecycle enforcement audit events (for example `ACCESS_CODE_EXPIRED`, `ACCESS_CODE_MAX_USAGE_REACHED`, `ACCESS_CODE_DELETED`) when those conditions are first observed.
 - **FR-020**: Access Code details MUST include: intended role, expiry information, usage statistics, and creation metadata including creator identity.
 - **FR-021**: The system MUST provide an audit log view per Access Code that records: creation, configuration edits, status changes, archiving/restoration, permanent deletion, and successful activations tied to that code.
+  - Derived terminal transitions and purge deletion MUST be represented as system events (no actor user) and MUST appear at most once per code per action in the audit log view (de-duplicated).
+  - De-duplication MUST be applied before pagination; pagination totals MUST reflect the de-duplicated set. If duplicates exist, the earliest timestamp entry MUST be kept.
 - **FR-022**: Audit log entries MUST include event timestamp and the acting admin identity for admin-performed actions.
-- **FR-023**: Audit log entries for successful activations MUST include the activated user’s identity (as visible to authorized university admins) and the activation timestamp.
+- **FR-023**: Audit log entries for successful activations MUST include the activated user as `UserSummary` (exactly: `id`, `fullName`) and the activation timestamp. The audit log payload MUST NOT include the activated user’s email/phone or other PII beyond `UserSummary`.
 - **FR-024**: The system MUST enforce a mutually exclusive status model: Active, Used, Expired, Revoked, with deterministic precedence when multiple terminal conditions are true at once: Revoked overrides Expired, and Expired overrides Used.
 - **FR-025**: A code shown as Active MUST be redeemable (subject only to scope/role validation and remaining usage/expiry); the system MUST NOT present “Active but unusable” states.
 - **FR-026**: When a code reaches its maximum successful activations, the system MUST treat it as Used (terminal) and block further successful activations.
 - **FR-027**: When current server time passes a code’s expiry timestamp, the system MUST treat it as Expired (terminal) and block redemption.
-- **FR-028**: Revocation MUST be available only for Active codes and MUST immediately and permanently block redemption.
+- **FR-028**: Revocation MUST be available only for Active codes and MUST permanently block redemption.
+  - “Immediately” means: once the revoke request succeeds, any redemption/activation attempt that begins afterwards MUST be rejected.
 - **FR-029**: Revocation MUST require a hard-confirmation step where the admin types the exact phrase “Revoke Access Code.”
-- **FR-030**: For Active codes, admins MUST be able to edit usage limits, extend expiry, or change both in a single save, with safeguards:
+- **FR-030**: For Active codes, admins MUST be able to edit usage limits, extend expiry, or change both in a single save. “Single save” means a single API request that may update both fields together, with safeguards:
   - maximum usage MUST NOT be reducible below current usage
-  - expiry MUST NOT be set in the past
+  - expiry MUST satisfy FR-008 (MUST NOT be set in the past)
 - **FR-031**: For terminal codes (Used, Expired, Revoked), configuration MUST be read-only and MUST NOT be edited back into redeemability; the correct path to regain access is generating a new code.
 - **FR-032**: Usage MUST increment only when a registrant successfully completes account activation using the code; redemption attempts and failed activations MUST NOT consume usage.
 - **FR-033**: The system MUST prevent usage overflow under concurrent activations so a code cannot exceed its maximum usage.
 - **FR-034**: The system MUST support archiving of terminal codes (Used, Expired, Revoked) as the primary lifecycle action for those codes.
 - **FR-035**: Archived codes MUST be isolated from operational views and visible only in an Archived view/tab.
 - **FR-036**: Archived codes MUST be restorable within 7 days of archiving.
+  - “Within 7 days” means restore is allowed iff authoritative server time `now()` is `<= archivedAt + 7 days`. (The boundary at exactly 7 days is restorable.)
 - **FR-037**: Restoring an archived code MUST return it to its prior terminal status and MUST NOT reactivate it.
 - **FR-038**: The system MUST automatically enforce permanent deletion after 7 days from archiving so expired-restore-window codes are no longer restorable or discoverable without requiring manual admin cleanup actions.
+  - “After 7 days” means authoritative server time `now()` is `> archivedAt + 7 days`. Once this is true, the code MUST be treated as permanently deleted: non-restorable, non-discoverable via list/search/detail (treated as not found), and exactly one deletion audit entry exists.
+  - “Automatic enforcement” means the system enforces this rule on relevant operations (including list/detail/restore) and may additionally use background automation; correctness MUST NOT depend on a separate manual cleanup step.
 - **FR-039**: Permanently deleted codes MUST NOT be restorable and MUST NOT appear in operational or archived views.
 - **FR-040**: The system MUST prevent silent overwrites for admin actions by detecting stale data on save and blocking edits/revocations/archives when the code changed since it was opened, with a clear “updated by another admin” message and a required refresh.
-- **FR-041**: Expiry evaluation MUST use authoritative server time consistently across admin list views, details views, and registration validation.
+- **FR-041**: Expiry evaluation MUST use authoritative server time consistently across admin list views, details views, and registration validation (see NFR-002).
+
+### Non-Functional Requirements
+
+- **NFR-001 (Quality Gate)**: Implementation MUST include automated backend and frontend tests for all new/changed behavior and MUST pass `make ci`.
+- **NFR-002 (Timezone & Server Time)**: All expiry/status comparisons MUST use authoritative server time via `app.core.timezone` (`now()`, `ensure_timezone()`); client time MUST NOT be used for eligibility decisions.
+- **NFR-003 (Performance & UX)**: List endpoints MUST be paginated; smart search MUST be debounced (~250–300ms) with a local input state to keep typing responsive and avoid UI “blink” refresh loops.
+- **NFR-004 (Security & Error Handling)**: Tenant isolation is enforced server-side; user-safe errors MUST include a `requestId`; application/runtime logs MUST NOT include secrets or PII (including access-code values). This does not prohibit the product audit-history feature in FR-021–FR-023, which is intentionally limited to `UserSummary` (`id`, `fullName`) and MUST NOT expose email/phone/IP address in the audit-log API.
 
 ### Acceptance Criteria Traceability
 
@@ -191,6 +212,7 @@ Each functional requirement is validated by at least one acceptance scenario in 
 - **Status**: The code’s current usability state: Active (redeemable), Used/Expired/Revoked (terminal, non-redeemable).
 - **Archive State**: A lifecycle state that removes terminal codes from operational views, allows restore for 7 days, then triggers permanent deletion.
 - **Access Code Audit Event**: An immutable history record of lifecycle actions and successful activations tied to an access code.
+- **UserSummary**: A minimal user identity representation used in audit log entries: `id` and `fullName` only (no email/phone or additional PII).
 - **Canonical Role Tokens**: API tokens are `student`, `faculty`, and `department_head`; UI labels can remain human-friendly (for example, "Faculty/Teacher").
 
 ### Assumptions
@@ -198,7 +220,7 @@ Each functional requirement is validated by at least one acceptance scenario in 
 - The manual registration flow can validate access codes for university scope, intended role, expiry, usage availability, and revoked status, and can reliably determine “successful account activation” for usage counting.
 - Admin identity and university association are securely available for authorization checks and for audit attribution.
 - The system has a single authoritative “current server time” used for expiry comparisons and for consistent status rendering.
-- If the admin UI uses a date-only picker for expiry, the chosen date is interpreted consistently (for example, expiring at the end of that date in the university’s standard timezone).
+- If the admin UI uses a date-only picker for expiry, the chosen date is interpreted consistently (for example, expiring at the end of that date in the project’s standard timezone (Asia/Manila) via `app.core.timezone`).
 
 ### Dependencies
 
@@ -217,9 +239,9 @@ Each functional requirement is validated by at least one acceptance scenario in 
 
 ### Measurable Outcomes
 
-- **SC-001**: An admin can generate a new access code and reach a “ready to copy” success state in under 60 seconds on a typical attempt.
+- **SC-001**: An admin can generate a new access code and reach a “ready to copy” success state in under 60 seconds (measured from initiating generation to seeing the success state, assuming no validation errors and excluding time spent reading help text).
 - **SC-002**: A newly generated code appears in the admin’s operational list and is usable for manual registration within 10 seconds of generation confirmation.
 - **SC-003**: Across defined concurrency tests, no access code ever results in more successful activations than its configured maximum usage (0 over-consumption incidents).
-- **SC-004**: For 100% of confirmed revocations, subsequent redemption/activation attempts using that code are rejected immediately after revocation.
+- **SC-004**: For 100% of confirmed revocations, any redemption/activation attempt that begins after the revoke request succeeds is rejected (no post-revoke successful activations).
 - **SC-005**: For 100% of lifecycle actions (create, edit limit, extend expiry, revoke, archive, restore, permanent delete) and successful activations, an audit entry exists with event type, timestamp, actor identity (where applicable), and target code identifier.
 - **SC-006**: Archived codes are restorable for up to 7 days; after the grace period, they are permanently deleted and cannot be restored or found via admin search (validated by automated tests and spot checks).

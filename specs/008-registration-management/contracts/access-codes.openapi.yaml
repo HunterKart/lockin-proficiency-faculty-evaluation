@@ -237,6 +237,9 @@ paths:
     get:
       tags: [university-admin-access-codes]
       summary: List audit log entries for an access code
+      description: >
+        System-derived transition/deletion events are de-duplicated before pagination.
+        Pagination totals reflect the de-duplicated set.
       parameters:
         - $ref: '#/components/parameters/AccessCodeId'
         - in: query
@@ -531,6 +534,11 @@ components:
         actorUser:
           $ref: '#/components/schemas/UserSummary'
           nullable: true
+          description: >
+            For `actorType=admin`, this is the acting admin. For `actorType=user`,
+            this is the activated user. For `actorType=system`, this is null.
+            This object is intentionally limited to `UserSummary` and must not
+            include additional PII (e.g., email/phone).
 
     AccessCodeAuditLogResponse:
       type: object

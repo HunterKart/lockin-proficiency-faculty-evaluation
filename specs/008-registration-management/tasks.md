@@ -9,13 +9,14 @@ description: "Executable task list for implementing Registration Management (Acc
 - `docs/feature-specs-temp/plans/registration-management-module-analysis.md`
 - `docs/feature-specs-temp/plans/registration-management-module-feature-brief.md`
 
-**Tests**: Not included (no explicit automated test requirement in `spec.md`). Manual smoke validation is included via `specs/008-registration-management/quickstart.md`.
+**Tests**: Required (constitution + `spec.md` NFR-001). Add backend integration tests (pytest) and frontend tests (Vitest + Testing Library + MSW) covering new/changed behavior; manual smoke validation remains in `specs/008-registration-management/quickstart.md`.
 
 ## Format: `- [ ] T### [P?] [US#?] Description with file path`
 
 - **[P]**: Can run in parallel (different files, no dependencies)
 - **[US#]**: Which user story this task belongs to (required only in user story phases)
 - Every task includes an exact file path in the description
+- Traceability: See “Traceability Index (Spec → Tasks)” for the authoritative mapping of `FR-*`/`NFR-*`/`SC-*` to primary task IDs; keep it updated as tasks change.
 
 ---
 
@@ -41,10 +42,10 @@ description: "Executable task list for implementing Registration Management (Acc
 - [ ] T007 [P] Update SQLAlchemy model for new columns/FKs in `backend/app/models/registration_code.py`
 - [ ] T008 [P] Implement DTOs to match OpenAPI in `backend/app/schemas/access_codes.py` (align with `specs/008-registration-management/contracts/access-codes.openapi.yaml`)
 - [ ] T009 [P] Define access-code constants + conversions in `backend/app/services/registration/access_codes.py` (e.g., `MAX_USES_UNLIMITED`, `usesLimit ↔ max_uses` sentinel mapping)
-- [ ] T010 Implement derived status helper in `backend/app/services/registration/access_codes.py` with precedence `revoked > expired > used` (align with `specs/008-registration-management/spec.md`)
-- [ ] T011 Implement code generator in `backend/app/services/registration/access_codes.py` (format + ambiguity-safe alphabet per `specs/008-registration-management/spec.md`)
-- [ ] T012 Implement access-code audit log helper + idempotency guard in `backend/app/services/registration/access_codes.py` (writes `AuditLog` in `backend/app/models/audit_log.py`)
-- [ ] T013 Implement opportunistic purge for expired archived codes in `backend/app/services/registration/access_codes.py` (sets `deleted_at`, logs `ACCESS_CODE_DELETED`)
+- [ ] T010 Implement derived status helper in `backend/app/services/registration/access_codes.py` using authoritative server time via `app.core.timezone.now()`/`ensure_timezone()` with precedence `revoked > expired > used` (align with `specs/008-registration-management/spec.md`)
+- [ ] T011 Implement code generator in `backend/app/services/registration/access_codes.py` (format + token derivation per `specs/008-registration-management/spec.md` FR-005; CSPRNG-generated ambiguity-safe `RANDOM_TOKEN` alphabet)
+- [ ] T012 Implement access-code audit log helper + idempotency guard in `backend/app/services/registration/access_codes.py` (writes `AuditLog` in `backend/app/models/audit_log.py`; supports admin/user/system actor semantics; no audit events for view/reveal/copy per FR-019)
+- [ ] T013 Implement opportunistic purge for archived codes whose 7-day restore window has elapsed in `backend/app/services/registration/access_codes.py` (sets `deleted_at`, logs `ACCESS_CODE_DELETED`, makes them non-discoverable + not restorable)
 
 **Checkpoint**: Foundation ready — user story implementation can begin.
 
@@ -54,17 +55,17 @@ description: "Executable task list for implementing Registration Management (Acc
 
 **Goal**: University admins can generate system-created codes and see them in KPIs + list for their tenant.
 
-**Independent Test**: Open Access Codes as a university admin → generate a code → it appears immediately in the list and summary for that university (and is invisible to other universities).
+**Independent Test**: Open Access Codes as a university admin → generate a code → it appears within 10 seconds in the list and summary for that university (and is invisible to other universities).
 
 ### Implementation (US1)
 
 - [ ] T014 [US1] Enforce university-admin RBAC + tenant scoping in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
 - [ ] T015 [US1] Implement list query params parsing (tab/role/status/q/paging) in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
-- [ ] T016 [US1] Implement list service (operational tab; KPIs excluding archived/deleted; role/status filters; smart search `q` matching code value + role/status terms but not creator identity; ordering) in `backend/app/services/registration/access_codes.py`
+- [ ] T016 [US1] Implement list service (operational tab; KPIs excluding archived/deleted; role/status filters; smart search `q` semantics per `specs/008-registration-management/spec.md` FR-014 (case-insensitive; whitespace tokens; AND semantics; role/status keywords; excludes creator identity); ordering) in `backend/app/services/registration/access_codes.py`
 - [ ] T017 [US1] Implement GET list endpoint in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
-- [ ] T018 [US1] Implement create service (system-generated only; creator metadata; uniqueness retry) in `backend/app/services/registration/access_codes.py`
+- [ ] T018 [US1] Implement create service (system-generated only; creator metadata; expiry validation uses authoritative server time; uniqueness retry) in `backend/app/services/registration/access_codes.py`
 - [ ] T019 [US1] Implement POST generate endpoint in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
-- [ ] T020 [P] [US1] Implement list/create API wrappers + types in `frontend/src/api/university-admin/access-codes.ts`
+- [ ] T020 [P] [US1] Implement list/create API wrappers + types using `apiClient` from `frontend/src/api/client.ts` in `frontend/src/api/university-admin/access-codes.ts`
 - [ ] T021 [US1] Replace mocked records + KPI math with server list response in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 - [ ] T022 [US1] Wire generate wizard submit to POST create endpoint in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 - [ ] T023 [US1] Remove custom-code and initial-active toggles from the wizard UI in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
@@ -78,20 +79,20 @@ description: "Executable task list for implementing Registration Management (Acc
 
 **Goal**: Admins can view details and safely update Active codes or revoke them with typed confirmation.
 
-**Independent Test**: Select an Active code → update its usage limit and/or expiry within rules → revoke it by typing “Revoke Access Code” → list/detail reflect terminal status and redemption is blocked immediately.
+**Independent Test**: Select an Active code → update its usage limit and/or expiry within rules → revoke it by typing “Revoke Access Code” → list/detail reflect terminal status and subsequent redemption/activation attempts are rejected after revoke succeeds.
 
 ### Implementation (US2)
 
 - [ ] T025 [US2] Implement detail service (includes `createdBy` fallback handling) in `backend/app/services/registration/access_codes.py`
 - [ ] T026 [US2] Implement GET detail endpoint in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
-- [ ] T027 [US2] Implement update service (Active-only; optimistic version; validations; audit log) in `backend/app/services/registration/access_codes.py`
+- [ ] T027 [US2] Implement update service (Active-only; optimistic version; validations using authoritative server time; audit log) in `backend/app/services/registration/access_codes.py`
 - [ ] T028 [US2] Implement PATCH update endpoint (partial fields; `409` on version conflict) in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
 - [ ] T029 [US2] Implement revoke service (Active-only; optimistic version; audit log) in `backend/app/services/registration/access_codes.py`
 - [ ] T030 [US2] Implement POST revoke endpoint (typed phrase validation) in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
-- [ ] T031 [P] [US2] Implement detail/update/revoke API wrappers + types in `frontend/src/api/university-admin/access-codes.ts`
+- [ ] T031 [P] [US2] Implement detail/update/revoke API wrappers + types using `apiClient` from `frontend/src/api/client.ts` in `frontend/src/api/university-admin/access-codes.ts`
 - [ ] T032 [US2] Load details from API (hide-by-default reveal/copy UI remains client-only) in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
-- [ ] T033 [US2] Wire “Edit Limits” modal to PATCH update (send `version`) in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
-- [ ] T034 [US2] Wire “Extend Expiry” modal to PATCH update (send `version`) in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
+- [ ] T033 [US2] Replace “Edit Limits” + “Extend Expiry” with a unified “Edit Code” modal that can update limit + expiry in a single save in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
+- [ ] T034 [US2] Wire the unified “Edit Code” modal to PATCH update (send `version`) in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 - [ ] T035 [US2] Replace Deactivate with Revoke typed-confirmation flow in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 - [ ] T036 [US2] Disable edit/extend/revoke controls for terminal codes in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 
@@ -108,19 +109,19 @@ description: "Executable task list for implementing Registration Management (Acc
 ### Implementation (US3)
 
 - [ ] T037 [US3] Extend list service to support `tab=terminal` and `tab=archived` (terminal excludes Active; archived excluded from KPIs) in `backend/app/services/registration/access_codes.py`
-- [ ] T038 [US3] Call opportunistic purge on list/detail flows in `backend/app/services/registration/access_codes.py`
+- [ ] T038 [US3] Call opportunistic purge on list/detail/restore flows in `backend/app/services/registration/access_codes.py`
 - [ ] T039 [US3] Implement archive service (terminal-only; optimistic version; sets restore window) in `backend/app/services/registration/access_codes.py`
 - [ ] T040 [US3] Implement POST archive endpoint (returns `204`; `409` on version conflict) in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
-- [ ] T041 [US3] Implement restore service (window enforcement; optimistic version; restored codes remain terminal) in `backend/app/services/registration/access_codes.py`
-- [ ] T042 [US3] Implement POST restore endpoint (`409` on version conflict) in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
-- [ ] T043 [US3] Implement derived-status audit events (log-once Expired/MaxUsageReached) in `backend/app/services/registration/access_codes.py`
-- [ ] T044 [US3] Implement audit-log query + formatting to `AccessCodeAuditLogEntry` in `backend/app/services/registration/access_codes.py`
+- [ ] T041 [US3] Implement restore service (window enforcement; if window elapsed then purge + treat as deleted; optimistic version; restored codes remain terminal) in `backend/app/services/registration/access_codes.py`
+- [ ] T042 [US3] Implement POST restore endpoint (`404` if window elapsed / already deleted; `409` on version conflict) in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
+- [ ] T043 [US3] Implement derived-status audit events (log-once Expired/MaxUsageReached/Deleted; system actor semantics; de-dup per code per action) in `backend/app/services/registration/access_codes.py`
+- [ ] T044 [US3] Implement audit-log query + formatting to `AccessCodeAuditLogEntry` in `backend/app/services/registration/access_codes.py` (ensure derived transition events are de-duplicated in the audit-log view before pagination and pagination meta is computed after de-dup; enforce actorUser semantics per actorType; no extra PII beyond `UserSummary`)
 - [ ] T045 [US3] Implement GET audit-log endpoint in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
-- [ ] T046 [US3] Emit `ACCESS_CODE_REDEEMED` (and log-once `ACCESS_CODE_MAX_USAGE_REACHED` when applicable) on successful activation in `backend/app/services/auth/manual_signup.py`
+- [ ] T046 [US3] Emit `ACCESS_CODE_REDEEMED` (and log-once `ACCESS_CODE_MAX_USAGE_REACHED` when applicable) only after successful activation commit point in `backend/app/services/auth/manual_signup.py` (no audit entry on failed attempts; preserve atomic max-uses guard; actorType=user with `UserSummary` only)
 - [ ] T047 [US3] Pass client IP to manual-signup audit logging by updating `backend/app/api/v1/endpoints/public_manual_signup.py`
-- [ ] T048 [P] [US3] Implement archive/restore/audit-log API wrappers + types in `frontend/src/api/university-admin/access-codes.ts`
+- [ ] T048 [P] [US3] Implement archive/restore/audit-log API wrappers + types using `apiClient` from `frontend/src/api/client.ts` in `frontend/src/api/university-admin/access-codes.ts`
 - [ ] T049 [US3] Add Operational/Terminal/Archived tabs and drive list query by `tab` in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
-- [ ] T050 [US3] Implement debounced smart search + server-driven role/status filters in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
+- [ ] T050 [US3] Implement debounced smart search (~250–300ms; local input state; send raw `q` after debounce/Enter/blur; semantics are server-side per `spec.md` FR-014) + server-driven role/status filters in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 - [ ] T051 [US3] Replace mocked audit log panel with API-backed audit log in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 - [ ] T052 [US3] Add Archive/Restore actions to details modal (respect terminal-only + restore window) in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 - [ ] T053 [US3] Standardize `409` conflict UX (toast + forced refresh) in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
@@ -133,13 +134,106 @@ description: "Executable task list for implementing Registration Management (Acc
 
 **Purpose**: Documentation alignment, consistency, and production hardening.
 
-- [ ] T054 [P] Align error codes/messages and `requestId` usage in `backend/app/api/v1/endpoints/university_admin_access_codes.py`
+- [ ] T054 [P] Align error codes/messages and `requestId` usage and verify no secrets/PII are logged in `backend/app/api/v1/endpoints/university_admin_access_codes.py` and `backend/app/services/registration/access_codes.py`
 - [ ] T055 Verify indexes cover list/query patterns; adjust if needed in `backend/alembic/versions/0028_reg_codes_admin_fields.py`
 - [ ] T056 [P] Update smoke steps if needed in `specs/008-registration-management/quickstart.md`
 - [ ] T057 [P] Reconcile any contract drift in `specs/008-registration-management/contracts/access-codes.openapi.yaml`
 - [ ] T058 [P] Validate the UI microcopy against the spec (revoke phrase, archived labels) in `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 
 ---
+
+## Phase 7: Automated Tests (Required by Constitution)
+
+**Purpose**: Lock in correctness, prevent regressions, and satisfy the quality gate (`make ci`).
+
+- [ ] T059 Add backend integration tests for university-admin access code APIs (US1–US3; tenant isolation; conflicts/`409`; archive/purge window) in `backend/tests/integration/test_university_admin_access_codes.py`
+  - Assertions checklist (non-exhaustive): smart search empty query behaves as “no search”; no audit events for view/reveal/copy; audit-log payload uses `UserSummary` only (no PII beyond `id`/`fullName`); derived transition events (Expired/Max Usage Reached/Deleted) appear at most once per code per action; restore window boundary uses authoritative server time (`now() <= archivedAt + 7 days` restores; `now() > archivedAt + 7 days` is treated as permanently deleted + non-discoverable).
+- [ ] T060 Add backend integration tests for manual-signup access code consumption + audit emission (include concurrency test for SC-003 max-uses non-overconsumption) in `backend/tests/integration/public/test_manual_signup.py`
+  - Assertions checklist (non-exhaustive): usage increments only on successful activation; failed attempts do not consume usage and do not emit `ACCESS_CODE_REDEEMED`; concurrent “last remaining use” allows at most one success; `ACCESS_CODE_MAX_USAGE_REACHED` is log-once (no duplicates); unlimited sentinel never transitions to Used due to usage.
+- [ ] T061 Add MSW handlers for university-admin access code APIs in `frontend/src/test/api/university-admin-access-codes.ts`
+- [ ] T062 Add frontend integration tests for Access Codes management flows (happy paths + empty/error states + `409` conflict UX) in `frontend/src/test/access-codes-management.test.tsx`
+  - Assertions checklist (non-exhaustive): reveal/copy is client-only and does not trigger any audit-log side effects; legacy codes render creator as `System (Legacy)`; debounced search treats empty/whitespace query as “no search”; audit log renders admin/user/system actors without showing email/phone.
+- [ ] T063 Run the full quality gate locally via `Makefile` (`make ci`) and confirm green
+
+---
+
+## Traceability Index (Spec → Tasks)
+
+This index maps `spec.md` requirement IDs to primary task IDs (not exhaustive). Supporting scaffolding/polish tasks that are not directly traceable to a single `FR-*`/`NFR-*`/`SC-*` are listed separately under “Supporting Tasks (Non-Traceability)”. Update this index when tasks are added/removed or requirement scope changes.
+
+### Functional Requirements
+
+| Spec ID | Primary Task IDs | Notes |
+|--------|-------------------|------|
+| FR-001 | T014, T059 | University-admin RBAC + tenant scoping across all endpoints; validated by integration tests |
+| FR-002 | T018, T019, T022 | Generate a new access code for a selected intended role |
+| FR-003 | T011, T018, T023 | System-generated-only codes (no manual override of code string) |
+| FR-004 | T006, T018, T014 | Code belongs to exactly one university and intended role |
+| FR-005 | T011, T018 | Code format + token derivation + uniqueness rules |
+| FR-006 | T006, T009, T018, T027, T033 | Usage limit incl. “unlimited uses” representation |
+| FR-007 | T006, T018, T027 | Expiry incl. “no expiry” |
+| FR-008 | T018, T027 | Block past expiries on create/edit |
+| FR-009 | T006, T018, T025 | Creator metadata + legacy fallback creator label |
+| FR-010 | T016, T021 | KPI summaries per university |
+| FR-011 | T016, T037 | KPIs exclude archived + permanently deleted |
+| FR-012 | T016, T037 | Operational list excludes archived + permanently deleted |
+| FR-013 | T016 | Default list ordering (Active first, then Used/Expired/Revoked) |
+| FR-014 | T015, T016, T050 | Smart search matches code value + role/status terms |
+| FR-015 | T016 | Smart search does not match creator identity |
+| FR-016 | T015, T016, T050 | Explicit role/status filters + reset-to-default behavior |
+| FR-017 | T037, T049 | Dedicated terminal view/tab |
+| FR-018 | T032 | Hide-by-default code value reveal/copy in details UI |
+| FR-019 | T012, T032 | No audit entries for view/reveal/copy actions |
+| FR-020 | T025, T026, T032 | Details include role/expiry/usage/creator metadata |
+| FR-021 | T012, T044, T045, T046, T051 | Per-code audit log view incl. lifecycle + activations |
+| FR-022 | T012, T044 | Audit log includes timestamps + admin actor identity for admin actions |
+| FR-023 | T046, T044 | Activation audit includes activated user identity + activation timestamp |
+| FR-024 | T010, T043 | Mutually exclusive derived statuses with deterministic precedence |
+| FR-025 | T010, T016, T060 | “Active” means redeemable (no “active but unusable” states) |
+| FR-026 | T010, T060 | Max-usage reached ⇒ Used (terminal) + redemption blocked |
+| FR-027 | T010, T018, T060 | Expired ⇒ Expired (terminal) + redemption blocked |
+| FR-028 | T029, T030, T060 | Revoke Active-only; permanently block redemption (post-revoke attempts are rejected) |
+| FR-029 | T030, T035 | Typed phrase confirmation for revocation |
+| FR-030 | T027, T028, T033, T034 | Single-save edit of limit + expiry with safeguards |
+| FR-031 | T027, T036 | Terminal codes are read-only and cannot be re-enabled |
+| FR-032 | T046, T060 | Usage increments only on successful activation |
+| FR-033 | T060 | Prevent usage overflow under concurrent activations |
+| FR-034 | T039, T040, T052 | Archive terminal codes |
+| FR-035 | T016, T037, T049 | Archived codes isolated from operational views; visible only in Archived tab |
+| FR-036 | T039, T041, T042, T052 | Restore archived codes within 7 days |
+| FR-037 | T041 | Restore returns to prior terminal status (never reactivates) |
+| FR-038 | T013, T038, T041, T042, T059 | Automatic enforcement of deletion after 7 days (non-discoverable + not restorable) |
+| FR-039 | T013, T037, T059 | Permanently deleted codes not restorable and not listed |
+| FR-040 | T027, T028, T039, T040, T041, T042, T053, T059 | Optimistic concurrency + `409` conflict UX |
+| FR-041 | T010, T018, T027, T060 | Authoritative server time for expiry/status across admin + registration |
+
+### Non-Functional Requirements
+
+| Spec ID | Primary Task IDs | Notes |
+|--------|-------------------|------|
+| NFR-001 | T059, T060, T061, T062, T063 | Automated tests required; must pass `make ci` |
+| NFR-002 | T010, T018, T027, T060 | Authoritative server time via `app.core.timezone` |
+| NFR-003 | T015, T016, T050 | Pagination + debounced smart search with local input state |
+| NFR-004 | T014, T054 | Tenant isolation; `requestId` user-safe errors; no secrets/PII logs |
+
+### Success Criteria
+
+| Spec ID | Primary Task IDs | Notes |
+|--------|-------------------|------|
+| SC-001 | T018, T019, T022 | Generate a code and reach “ready to copy” state quickly |
+| SC-002 | T016, T017, T021 | New code appears quickly and is usable for registration |
+| SC-003 | T060 | Concurrency correctness: zero over-consumption incidents |
+| SC-004 | T029, T030, T060 | Revocation blocks redemption after revoke succeeds (no post-revoke successful activations) |
+| SC-005 | T012, T044, T045, T046, T059, T060 | Audit coverage for lifecycle actions + activations |
+| SC-006 | T013, T038, T041, T042, T059 | Archive window + enforced deletion + non-discoverability |
+
+## Supporting Tasks (Non-Traceability)
+
+These tasks are required for implementation completeness and long-term maintainability, but they are not mapped to a single `FR-*`/`NFR-*`/`SC-*` (they support multiple requirements or are documentation/contract alignment work). Track them via phase completion checkpoints:
+
+- **Scaffolding / wiring**: T001–T005
+- **Model + schema alignment**: T007–T008
+- **Polish / docs / contract reconciliation**: T055–T058
 
 ## Dependencies & Execution Order
 
@@ -149,6 +243,7 @@ description: "Executable task list for implementing Registration Management (Acc
 - **Foundational (Phase 2)**: Depends on Setup completion — BLOCKS all user stories.
 - **User Stories (Phase 3–5)**: Depend on Foundational completion.
 - **Polish (Phase 6)**: Depends on all desired user stories.
+- **Automated Tests (Phase 7)**: Depends on all implemented phases — BLOCKS completion/merge (must pass `make ci`).
 
 ### User Story Dependency Graph
 

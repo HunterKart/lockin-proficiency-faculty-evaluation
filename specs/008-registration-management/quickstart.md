@@ -142,3 +142,25 @@ curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-code
    - Revoke requires typing “Revoke Access Code” and blocks redemption immediately.
    - Terminal codes can be archived and restored within 7 days (restored codes remain terminal).
    - Audit log shows lifecycle actions and successful activations; reveal/copy/view are not logged.
+
+## Optional: Performance spot-check (Dev)
+
+These are quick sanity checks (not a CI/merge gate). Use them to detect obvious query/index regressions after implementation:
+
+### 1) List endpoint response time (rough)
+
+```bash
+curl -sS -o /dev/null -w 'total=%{time_total}s\n' \
+  'http://localhost:8000/api/v1/university-admin/registration/access-codes?tab=operational&page=1&pageSize=25' \
+  -b cookies.txt
+```
+
+### 2) Search endpoint response time (rough)
+
+```bash
+curl -sS -o /dev/null -w 'total=%{time_total}s\n' \
+  'http://localhost:8000/api/v1/university-admin/registration/access-codes?tab=operational&q=faculty&page=1&pageSize=25' \
+  -b cookies.txt
+```
+
+If times are unexpectedly high, inspect the MySQL query plan (`EXPLAIN`) and confirm the intended tenant-scoped indexes are being used (see `specs/008-registration-management/data-model.md`).

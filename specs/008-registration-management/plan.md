@@ -9,7 +9,7 @@
 
 Implement backend behavior + persistence for the existing University Admin “Registration Management → Access Codes” module, and wire the frontend from mock data to real APIs.
 
-Scope includes: KPI summaries, list/search/filter with correct derived statuses, secure details + audit log view, guided generation (system-generated codes only), active-code edits (limits + expiry), typed-confirmation revocation, terminal-code archiving with 7-day restore window and automatic permanent deletion, and strict concurrency safeguards for both admin edits and registrant activations.
+Scope includes: KPI summaries, list/search/filter with correct derived statuses, secure details + audit log view, guided generation (system-generated codes only), active-code edits (limits + expiry), typed-confirmation revocation, terminal-code archiving with a 7-day restore window and automatic enforcement of permanent deletion after the window (opportunistic purge on list/detail/restore; optional background automation), and strict concurrency safeguards for both admin edits and registrant activations.
 
 This plan intentionally reuses the existing manual signup access code foundations (`registration_codes`) and the existing audit log table (`audit_logs`) while aligning behaviors to `docs/feature-specs-temp/plans/registration-management-module-feature-brief.md` and the current mock UI (`frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`).
 
@@ -21,7 +21,7 @@ This plan intentionally reuses the existing manual signup access code foundation
 **Testing**: Backend pytest + pytest-asyncio + httpx.ASGITransport; Frontend Vitest + Testing Library + MSW  
 **Target Platform**: Linux server runtime (Docker Compose dev stack)  
 **Project Type**: Web application (separate `backend/` + `frontend/`)  
-**Performance Goals**: Admin list/search feels “instant” for typical tenant sizes; search input remains responsive (debounced; no UI “blink” loops).  
+**Performance Goals (Engineering Targets; not a merge gate)**: For a tenant with up to ~10,000 access codes (typical < ~2,000), paginated list/search responses target p95 ≤ 500ms for `page_size=25` (measured server-side); details/audit responses target p95 ≤ 300ms. Smart search keeps a local input state and debounces server fetch/router updates by ~250–300ms to avoid UI “blink” loops. Validate via `EXPLAIN`/index review and a dev spot-check (see `specs/008-registration-management/quickstart.md`).  
 **Constraints**: Async-only I/O in FastAPI; strict tenant scoping; user-safe error responses with `requestId`; Philippine Standard Time (Asia/Manila, UTC+08:00) via `app.core.timezone`; do not log secrets/PII.  
 **Scale/Scope**: Tenant-scoped code lists (university admins only) with low-to-moderate volumes; correctness under concurrent admin edits and concurrent signup activations is mandatory.
 
@@ -62,17 +62,20 @@ specs/008-registration-management/
 ```text
 backend/app/
 ├── api/v1/endpoints/
+│   ├── public_manual_signup.py            # Update: pass client IP to access-code audit logging
 │   └── university_admin_access_codes.py   # New endpoints for Registration Management (Access Codes)
 ├── models/
 │   └── registration_code.py               # Update: admin metadata, archiving fields, optimistic version
 ├── schemas/
 │   └── access_codes.py                    # New request/response DTOs (admin access codes + audit entries)
 └── services/
+    ├── auth/
+    │   └── manual_signup.py               # Update: emit access-code audit events on successful activation
     └── registration/
         └── access_codes.py                # New domain service (list/create/update/revoke/archive/restore/audit)
 
 backend/alembic/versions/
-└── 00xx_registration_codes_admin.py       # New migration for registration_codes admin fields + indexes
+└── 0028_reg_codes_admin_fields.py         # New migration for registration_codes admin fields + indexes
 
 backend/tests/integration/
 └── test_university_admin_access_codes.py  # New integration tests for all endpoints + concurrency safeguards
@@ -94,8 +97,10 @@ frontend/src/
 ## Proposed Defaults (Config-Driven Where Reasonable)
 
 - **Archive restore window**: 7 days (after which the code is permanently deleted and cannot be restored)
-- **Code format**: `{UNIVERSITY_ACRONYM}-{ROLE_TOKEN}-{RANDOM}` (uppercase, hyphen-separated)
-- **Random token**: 8–10 chars from a no-ambiguous-character alphabet
+- **Deletion enforcement**: Enforce the 7-day rule via opportunistic purge on list/detail/restore (and optionally a background job); correctness MUST NOT depend on manual cleanup.
+- **Code format**: `{UNIVERSITY_TOKEN}-{ROLE_TOKEN}-{RANDOM_TOKEN}` (uppercase; token derivation per `spec.md` FR-005)
+- **Role token mapping**: `student`→`STUDENT`, `faculty`→`FACULTY`, `department_head`→`DEPARTMENTHEAD`
+- **Random token**: 8–10 chars from an ambiguity-safe alphabet (exclude at minimum: `O`, `0`, `I`, `1`, `L`)
 - **Unlimited uses storage**: store as a sentinel `max_uses` value (see `research.md`)
 - **Paging defaults**: `page_size=25`, `max page_size=100`
 
