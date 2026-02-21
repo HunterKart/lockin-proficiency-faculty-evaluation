@@ -45,6 +45,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Checkbox } from '@/components/ui/checkbox'
+import EvaluateFacultyForm from './EvaluateFacultyForm'
 
 const MOCK_DATA = {
   student: {
@@ -108,7 +109,12 @@ export default function StudentDashboard() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
 
-  const { student, evaluation_period, student_progress, evaluation_list } = MOCK_DATA
+  const { student, evaluation_period, evaluation_list } = MOCK_DATA
+  const [selectedEvaluation, setSelectedEvaluation] = useState<typeof evaluation_list[0] | null>(null)
+
+  const totalRequired = evaluation_list.length
+  const completedCount = evaluation_list.filter((item) => item.status === 'Completed').length
+  const progressPercentage = Math.round((completedCount / totalRequired) * 100) || 0
 
   const filteredEvaluations = evaluation_list.filter((item) => {
     const matchesSearch =
@@ -149,6 +155,18 @@ export default function StudentDashboard() {
     return 'F'
   }
 
+  if (selectedEvaluation) {
+    return (
+      <EvaluateFacultyForm
+        facultyName={selectedEvaluation.faculty_name}
+        edpCode={selectedEvaluation.edp_code}
+        courseCode={selectedEvaluation.course_code}
+        onBack={() => setSelectedEvaluation(null)}
+        onSubmit={() => setSelectedEvaluation(null)}
+      />
+    )
+  }
+
   return (
     <div className="space-y-6">
       {/* 1. Header Section */}
@@ -165,10 +183,10 @@ export default function StudentDashboard() {
             <div className="mb-2 flex items-center justify-between text-[15px] font-medium">
               <span>Evaluations Completed</span>
               <span className="text-base font-semibold text-primary">
-                {student_progress.completed_count}/{student_progress.total_required}
+                {completedCount}/{totalRequired}
               </span>
             </div>
-            <Progress value={student_progress.progress_percentage} className="h-1.5" />
+            <Progress value={progressPercentage} className="h-1.5" />
           </CardContent>
         </Card>
       </div>
@@ -223,14 +241,14 @@ export default function StudentDashboard() {
                   <div className="flex items-center justify-between text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                     <span>Your Progress</span>
                     <span className="text-primary normal-case">
-                      {student_progress.completed_count} of {student_progress.total_required}{' '}
+                      {completedCount} of {totalRequired}{' '}
                       Completed
                     </span>
                   </div>
-                  <Progress value={student_progress.progress_percentage} className="h-2.5" />
+                  <Progress value={progressPercentage} className="h-2.5" />
                   <p className="text-sm text-muted-foreground">
-                    You have completed <span className="font-medium text-foreground">{student_progress.progress_percentage}%</span> of your required faculty
-                    evaluations. Please complete the remaining {student_progress.total_required - student_progress.completed_count} evaluations before
+                    You have completed <span className="font-medium text-foreground">{progressPercentage}%</span> of your required faculty
+                    evaluations. Please complete the remaining {totalRequired - completedCount} evaluations before
                     the deadline.
                   </p>
                 </div>
@@ -387,7 +405,7 @@ export default function StudentDashboard() {
                       <TableCell className="text-center">
                         {item.status === 'Pending' ? (
                           evaluation_period.is_active ? (
-                            <Button size="sm">Evaluate</Button>
+                            <Button size="sm" onClick={() => setSelectedEvaluation(item)}>Evaluate</Button>
                           ) : (
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -490,7 +508,7 @@ export default function StudentDashboard() {
                                 Pending
                               </Badge>
                               {evaluation_period.is_active ? (
-                                <Button size="sm" className="w-full sm:w-auto">Evaluate</Button>
+                                <Button size="sm" className="w-full sm:w-auto" onClick={() => setSelectedEvaluation(item)}>Evaluate</Button>
                               ) : (
                                 <Tooltip>
                                   <TooltipTrigger asChild>
