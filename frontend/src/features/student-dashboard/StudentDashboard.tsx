@@ -46,6 +46,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Checkbox } from '@/components/ui/checkbox'
 import EvaluateFacultyForm from './EvaluateFacultyForm'
+import ViewEvaluationModal from './ViewEvaluationModal'
 
 const MOCK_DATA = {
   student: {
@@ -111,6 +112,7 @@ export default function StudentDashboard() {
 
   const { student, evaluation_period, evaluation_list } = MOCK_DATA
   const [selectedEvaluation, setSelectedEvaluation] = useState<typeof evaluation_list[0] | null>(null)
+  const [viewingEvaluation, setViewingEvaluation] = useState<typeof evaluation_list[0] | null>(null)
 
   const totalRequired = evaluation_list.length
   const completedCount = evaluation_list.filter((item) => item.status === 'Completed').length
@@ -421,7 +423,12 @@ export default function StudentDashboard() {
                             </Tooltip>
                           )
                         ) : (
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground">
+                          <Button 
+                            variant="ghost" 
+                            size="icon" 
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                            onClick={() => setViewingEvaluation(item)}
+                          >
                             <Eye className="h-5 w-5" />
                             <span className="sr-only">View Submission</span>
                           </Button>
@@ -565,7 +572,12 @@ export default function StudentDashboard() {
                                 <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
                                 Completed
                               </Badge>
-                              <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground hover:text-foreground rounded-full bg-muted/50 hover:bg-muted">
+                              <Button 
+                                variant="ghost" 
+                                size="icon" 
+                                className="h-9 w-9 text-muted-foreground hover:text-foreground rounded-full bg-muted/50 hover:bg-muted"
+                                onClick={() => setViewingEvaluation(item)}
+                              >
                                 <Eye className="h-5 w-5" />
                                 <span className="sr-only">View Submission</span>
                               </Button>
@@ -587,6 +599,16 @@ export default function StudentDashboard() {
           </TooltipProvider>
         )}
       </div>
+
+      {/* View Evaluation Details Modal */}
+      <ViewEvaluationModal
+        isOpen={!!viewingEvaluation}
+        onClose={() => setViewingEvaluation(null)}
+        facultyName={viewingEvaluation?.faculty_name}
+        edpCode={viewingEvaluation?.edp_code}
+        courseCode={viewingEvaluation?.course_code}
+        onBack={() => setViewingEvaluation(null)}
+      />
     </div>
   )
 }
