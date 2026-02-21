@@ -2,7 +2,9 @@ import type { JSX } from 'react'
 
 import AssignmentPage from '@/features/evaluations/admin/AssignmentPage'
 import TemplatesPage from '@/features/evaluations/admin/TemplatesPage'
-import { EvaluationHistory } from '@/features/student-dashboard'
+import type { RoleName } from '@/api/auth'
+import { DepartmentHeadDashboard, EvaluationHistory as DHEvaluationHistory } from '@/features/department-head-dashboard'
+import { EvaluationHistory as StudentEvaluationHistory } from '@/features/student-dashboard'
 
 type EvaluationViewId =
   | 'evaluation_form'
@@ -76,7 +78,7 @@ export function hasEvaluationView(view: string): view is EvaluationViewId {
   return view in evaluationViewRegistry
 }
 
-export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
+export function renderEvaluationView(view: EvaluationViewId, role?: RoleName): JSX.Element {
   const config = evaluationViewRegistry[view]
   if (view === 'evaluation_form') {
     return <TemplatesPage />
@@ -85,7 +87,16 @@ export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
     return <AssignmentPage />
   }
   if (view === 'evaluation_history') {
-    return <EvaluationHistory />
+    if (role === 'department_head') {
+      return <DHEvaluationHistory />
+    }
+    return <StudentEvaluationHistory />
+  }
+  if (view === 'evaluate_faculty') {
+    if (role === 'department_head') {
+      return <DepartmentHeadDashboard />
+    }
+    // student role fallback or other placeholder
   }
   return (
     <div className="space-y-3">
