@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useRouterState } from '@tanstack/react-router'
-import { MoreVertical } from 'lucide-react'
+import { ChevronDown, Eye, FileText, MoreVertical, Pencil, RotateCcw, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -13,6 +13,14 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import {
   Dialog,
   DialogContent,
@@ -41,6 +49,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { TemplateExportFormat } from '@/api/evaluations/templates'
 
 const STATUS_TABS: { label: string; value: TemplateStatusFilter }[] = [
@@ -63,13 +72,30 @@ type TemplateFiltersSearch = {
 function getStatusBadgeClass(status: TemplateSummary['status']) {
   switch (status) {
     case 'active':
-      return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200'
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-200'
     case 'assigned':
-      return 'bg-blue-100 text-blue-800 dark:bg-blue-500/10 dark:text-blue-200'
+      return 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-400/30 dark:bg-blue-500/10 dark:text-blue-200'
     case 'archived':
-      return 'bg-slate-100 text-slate-700 dark:bg-slate-500/10 dark:text-slate-200'
+      return 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-400/30 dark:bg-slate-500/10 dark:text-slate-200'
     default:
-      return 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-200'
+      return 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200'
+  }
+}
+
+function formatIntendedEvaluator(value: TemplateSummary['intended_evaluator']): string {
+  if (value === 'department_head') return 'Department Head'
+  return value.charAt(0).toUpperCase() + value.slice(1)
+}
+
+function formatUpdatedDate(value: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(value))
+  } catch {
+    return '—'
   }
 }
 
@@ -109,11 +135,21 @@ export default function TemplatesPage() {
   const [isBulkPhraseLoading, setIsBulkPhraseLoading] = useState(false)
   const [bulkPhraseError, setBulkPhraseError] = useState<string | null>(null)
   const [bulkArchiveAcknowledged, setBulkArchiveAcknowledged] = useState(false)
+  const [currentPage, setCurrentPage] = useState(1)
+  const [selectedTemplateMeta, setSelectedTemplateMeta] = useState<
+    Record<number, { name: string; code: string; status: TemplateSummary['status'] }>
+  >({})
   const phraseRequestIdRef = useRef(0)
 
+  const uiPageSize = 5
   const queryParams = useMemo(
-    () => ({ status: statusFilter, search: searchTerm.trim() || undefined }),
-    [statusFilter, searchTerm],
+    () => ({
+      status: statusFilter,
+      search: searchTerm.trim() || undefined,
+      page: currentPage,
+      page_size: uiPageSize,
+    }),
+    [currentPage, searchTerm, statusFilter],
   )
 
   const {
@@ -140,20 +176,73 @@ export default function TemplatesPage() {
 
   const templateData = templatesQuery.data?.data
   const templates = useMemo(() => templateData ?? [], [templateData])
+  const paginationMeta = templatesQuery.data?.pagination
   const [searchInput, setSearchInput] = useState(searchTerm)
-  const visibleTemplateIds = useMemo(() => templates.map((template) => template.id), [templates])
+  const totalItems = paginationMeta?.total_items ?? templates.length
+  const pageCount = Math.max(1, paginationMeta?.total_pages ?? 1)
+  const safePage = Math.min(Math.max(1, currentPage), pageCount)
+  const pagedTemplates = templates
+  const pageTemplateIds = useMemo(() => templates.map((template) => template.id), [templates])
+
   useEffect(() => {
-    setSelectedTemplateIds((prev) => prev.filter((id) => visibleTemplateIds.includes(id)))
-  }, [visibleTemplateIds])
+    if (currentPage !== safePage) {
+      setCurrentPage(safePage)
+    }
+  }, [currentPage, safePage])
+
+  const paginationTokens = useMemo(() => {
+    if (pageCount <= 7) {
+      return Array.from({ length: pageCount }, (_, idx) => idx + 1)
+    }
+
+    const windowPages = new Set<number>([1, 2, pageCount - 1, pageCount])
+    for (let page = safePage - 1; page <= safePage + 1; page += 1) {
+      if (page > 1 && page < pageCount) {
+        windowPages.add(page)
+      }
+    }
+
+    const pages = Array.from(windowPages).sort((a, b) => a - b)
+    const tokens: Array<number | 'ellipsis'> = []
+    for (const page of pages) {
+      const prev = tokens[tokens.length - 1]
+      if (typeof prev === 'number' && page - prev > 1) {
+        tokens.push('ellipsis')
+      }
+      tokens.push(page)
+    }
+    return tokens
+  }, [pageCount, safePage])
+
+  useEffect(() => {
+    setCurrentPage(1)
+    setSelectedTemplateIds([])
+    setSelectedTemplateMeta({})
+  }, [statusFilter, searchTerm])
+
+  useEffect(() => {
+    setSelectedTemplateMeta((prev) => {
+      if (templates.length === 0) return prev
+      const next = { ...prev }
+      for (const template of templates) {
+        if (selectedTemplateIds.includes(template.id)) {
+          next[template.id] = { name: template.name, code: template.code, status: template.status }
+        }
+      }
+      return next
+    })
+  }, [selectedTemplateIds, templates])
   const hasSelection = selectedTemplateIds.length > 0
   const requiresBulkAcknowledgement = selectedTemplateIds.length > 1
-  const selectedTemplatesDetails = useMemo(
-    () =>
-      templates
-        .filter((template) => selectedTemplateIds.includes(template.id))
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [templates, selectedTemplateIds],
-  )
+  const selectedTemplatesDetails = useMemo(() => {
+    const list = selectedTemplateIds.map((id) => ({
+      id,
+      name: selectedTemplateMeta[id]?.name ?? `Template #${id}`,
+      code: selectedTemplateMeta[id]?.code ?? String(id),
+      status: selectedTemplateMeta[id]?.status,
+    }))
+    return list.sort((a, b) => a.name.localeCompare(b.name))
+  }, [selectedTemplateIds, selectedTemplateMeta])
   const hasArchivedSelection = selectedTemplatesDetails.some(
     (template) => template.status === 'archived',
   )
@@ -251,11 +340,13 @@ export default function TemplatesPage() {
   )
 
   function handleStatusChange(nextStatus: TemplateStatusFilter) {
+    setCurrentPage(1)
     updateFilters({ templateStatus: nextStatus })
   }
 
   const handleSearchChange = useCallback(
     (nextValue: string) => {
+      setCurrentPage(1)
       updateFilters({ templateSearch: nextValue.length > 0 ? nextValue : undefined })
     },
     [updateFilters],
@@ -272,24 +363,49 @@ export default function TemplatesPage() {
   }, [searchInput, searchTerm, handleSearchChange])
 
   const allVisibleSelected =
-    visibleTemplateIds.length > 0 &&
-    visibleTemplateIds.every((id) => selectedTemplateIds.includes(id))
+    pageTemplateIds.length > 0 && pageTemplateIds.every((id) => selectedTemplateIds.includes(id))
   const someVisibleSelected =
-    visibleTemplateIds.some((id) => selectedTemplateIds.includes(id)) && !allVisibleSelected
+    pageTemplateIds.some((id) => selectedTemplateIds.includes(id)) && !allVisibleSelected
 
   const toggleSelectAllVisible = (checked: boolean) => {
     if (checked) {
-      setSelectedTemplateIds((prev) => Array.from(new Set([...prev, ...visibleTemplateIds])))
+      setSelectedTemplateIds((prev) => Array.from(new Set([...prev, ...pageTemplateIds])))
+      setSelectedTemplateMeta((prev) => {
+        const next = { ...prev }
+        for (const template of pagedTemplates) {
+          next[template.id] = { name: template.name, code: template.code, status: template.status }
+        }
+        return next
+      })
     } else {
-      setSelectedTemplateIds((prev) => prev.filter((id) => !visibleTemplateIds.includes(id)))
+      setSelectedTemplateIds((prev) => prev.filter((id) => !pageTemplateIds.includes(id)))
+      setSelectedTemplateMeta((prev) => {
+        const next = { ...prev }
+        for (const id of pageTemplateIds) {
+          delete next[id]
+        }
+        return next
+      })
     }
   }
 
   const toggleSelectOne = (templateId: number, checked: boolean) => {
     if (checked) {
       setSelectedTemplateIds((prev) => (prev.includes(templateId) ? prev : [...prev, templateId]))
+      const template = templates.find((item) => item.id === templateId)
+      if (template) {
+        setSelectedTemplateMeta((prev) => ({
+          ...prev,
+          [templateId]: { name: template.name, code: template.code, status: template.status },
+        }))
+      }
     } else {
       setSelectedTemplateIds((prev) => prev.filter((id) => id !== templateId))
+      setSelectedTemplateMeta((prev) => {
+        const next = { ...prev }
+        delete next[templateId]
+        return next
+      })
     }
   }
 
@@ -463,18 +579,12 @@ export default function TemplatesPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-sm uppercase tracking-wide text-muted-foreground">Evaluations</p>
-          <h2 className="text-2xl font-semibold">Evaluation templates</h2>
+          <h2 className="text-2xl font-semibold">Evaluation Templates</h2>
           <p className="text-sm text-muted-foreground">
             Create reusable forms, keep assignments in sync, and archive templates safely.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Input
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="Search by name or code"
-            className="w-64"
-          />
           <Button variant="outline" onClick={openImportWizard}>
             Import form
           </Button>
@@ -482,23 +592,47 @@ export default function TemplatesPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b pb-3 pt-2">
-        {STATUS_TABS.map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            className={cn(
-              'rounded-full px-4 py-1.5 text-sm font-medium transition-colors',
-              statusFilter === tab.value
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-muted text-muted-foreground hover:bg-muted/70',
-            )}
-            aria-pressed={statusFilter === tab.value}
-            onClick={() => handleStatusChange(tab.value)}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div className="rounded-xl border border-border bg-muted/20 p-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative w-full sm:max-w-xl">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder="Search by name or code"
+              className="pl-10"
+            />
+          </div>
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  className="h-11 w-full justify-between gap-2 rounded-lg bg-muted/30 px-4 shadow-sm hover:bg-muted/40 sm:w-56"
+                >
+                  <span>
+                    {statusFilter === 'all'
+                      ? 'Filter by Status'
+                      : (STATUS_TABS.find((tab) => tab.value === statusFilter)?.label ??
+                        'Filter by Status')}
+                  </span>
+                  <ChevronDown className="size-4 text-muted-foreground" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => handleStatusChange('all')}>
+                  All statuses
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {STATUS_TABS.filter((tab) => tab.value !== 'all').map((tab) => (
+                  <DropdownMenuItem key={tab.value} onClick={() => handleStatusChange(tab.value)}>
+                    {tab.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
       </div>
 
       {hasSelection ? (
@@ -554,35 +688,42 @@ export default function TemplatesPage() {
         </div>
       ) : null}
 
-      <div className="rounded-2xl border">
+      <div className="overflow-hidden rounded-xl border border-border">
         {templatesQuery.isLoading ? (
           <div className="p-6 text-sm text-muted-foreground">Loading evaluation templates…</div>
         ) : templates.length === 0 ? (
-          <div className="p-6 text-sm text-muted-foreground">
-            No templates match this filter. Try a different tab or create a template.
+          <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+            <div className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <FileText className="size-5" aria-hidden="true" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-foreground">No evaluation templates found</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Try adjusting your search or create a new template.
+              </p>
+            </div>
+            <Button onClick={openCreateWizard}>Create template</Button>
           </div>
         ) : (
           <>
             <div className="divide-y sm:hidden">
-              {templates.map((template) => (
+              {pagedTemplates.map((template) => (
                 <div key={template.id} className="space-y-3 px-4 py-4 text-sm">
                   <div>
                     <p className="font-medium">{template.name}</p>
-                    <p className="text-xs text-muted-foreground">Code {template.code}</p>
+                    <p className="text-xs text-muted-foreground">Code: {template.code}</p>
                   </div>
                   <dl className="space-y-1 text-xs">
                     <div className="flex justify-between">
                       <dt className="text-muted-foreground">Intended</dt>
-                      <dd className="capitalize">
-                        {template.intended_evaluator.replace('_', ' ')}
-                      </dd>
+                      <dd>{formatIntendedEvaluator(template.intended_evaluator)}</dd>
                     </div>
                     <div className="flex justify-between">
                       <dt className="text-muted-foreground">Status</dt>
                       <dd>
                         <span
                           className={cn(
-                            'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
+                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
                             getStatusBadgeClass(template.status),
                           )}
                         >
@@ -592,7 +733,7 @@ export default function TemplatesPage() {
                     </div>
                     <div className="flex justify-between">
                       <dt className="text-muted-foreground">Updated</dt>
-                      <dd>{new Date(template.updated_at).toLocaleDateString()}</dd>
+                      <dd>{formatUpdatedDate(template.updated_at)}</dd>
                     </div>
                   </dl>
                   <div className="flex flex-wrap gap-2">
@@ -639,10 +780,10 @@ export default function TemplatesPage() {
               ))}
             </div>
 
-            <table className="hidden w-full table-fixed sm:table">
-              <thead>
-                <tr className="border-b text-left text-sm font-semibold">
-                  <th className="w-12 px-4 py-3 font-semibold">
+            <Table className="hidden table-fixed sm:table" aria-label="Evaluation templates">
+              <TableHeader className="bg-muted/40">
+                <TableRow>
+                  <TableHead className="w-[5%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
                     <Checkbox
                       aria-label="Select all templates"
                       checked={allVisibleSelected}
@@ -652,75 +793,123 @@ export default function TemplatesPage() {
                         }
                       }}
                       onChange={(event) => toggleSelectAllVisible(event.target.checked)}
-                      disabled={templates.length === 0}
+                      disabled={pagedTemplates.length === 0}
+                      className="align-middle"
                     />
-                  </th>
-                  <th className="px-6 py-3 font-semibold">Name</th>
-                  <th className="px-6 py-3 font-semibold">Intended</th>
-                  <th className="px-6 py-3 font-semibold">Status</th>
-                  <th className="px-6 py-3 font-semibold">Updated</th>
-                  <th className="w-64 px-6 py-3 text-left font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {templates.map((template) => (
-                  <tr key={`desktop-${template.id}`} className="border-b text-sm">
-                    <td className="px-4 py-4 align-middle">
+                  </TableHead>
+                  <TableHead className="w-[35%] px-4 py-3 text-xs font-semibold uppercase text-primary">
+                    Name
+                  </TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
+                    Intended
+                  </TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
+                    Status
+                  </TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-right text-xs font-semibold uppercase text-primary">
+                    Updated
+                  </TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
+                    Action
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pagedTemplates.map((template) => (
+                  <TableRow
+                    key={`desktop-${template.id}`}
+                    data-state={selectedTemplateIds.includes(template.id) ? 'selected' : undefined}
+                    className="hover:bg-muted/40"
+                  >
+                    <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
                       <Checkbox
                         aria-label={`Select ${template.name}`}
                         checked={selectedTemplateIds.includes(template.id)}
                         onChange={(event) => toggleSelectOne(template.id, event.target.checked)}
                       />
-                    </td>
-                    <td className="px-6 py-4 align-top">
-                      <p className="font-medium">{template.name}</p>
-                      <p className="text-xs text-muted-foreground">Code {template.code}</p>
-                    </td>
-                    <td className="px-6 py-4 align-middle capitalize">
-                      {template.intended_evaluator.replace('_', ' ')}
-                    </td>
-                    <td className="px-6 py-4 align-middle">
-                      <span
-                        className={cn(
-                          'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
-                          getStatusBadgeClass(template.status),
-                        )}
-                      >
-                        {template.status}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 align-middle text-xs text-muted-foreground">
-                      {new Date(template.updated_at).toLocaleDateString()}
-                    </td>
-                    <td className="w-64 px-6 py-4 align-middle">
-                      <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setPreviewTemplateId(template.id)}
-                          disabled={multipleSelectionActive}
+                    </TableCell>
+                    <TableCell className="w-[35%] px-4 py-3 align-middle">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-foreground">{template.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          Code: {template.code}
+                        </p>
+                      </div>
+                    </TableCell>
+                    <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                      {formatIntendedEvaluator(template.intended_evaluator)}
+                    </TableCell>
+                    <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                      <div className="flex justify-center">
+                        <span
+                          className={cn(
+                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
+                            getStatusBadgeClass(template.status),
+                          )}
                         >
-                          Preview
-                        </Button>
-                        {template.status === 'archived' ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setUnarchiveTemplateId(template.id)}
-                            disabled={multipleSelectionActive}
-                          >
-                            Unarchive
-                          </Button>
-                        ) : (
-                          <>
+                          {template.status}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="w-[15%] px-4 py-3 text-right text-sm text-muted-foreground whitespace-nowrap">
+                      {formatUpdatedDate(template.updated_at)}
+                    </TableCell>
+                    <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                      <div className="flex items-center justify-center gap-1.5">
+                        <Tooltip>
+                          <TooltipTrigger asChild>
                             <Button
                               variant="ghost"
-                              size="sm"
-                              onClick={() => openEditWizard(template.id)}
+                              size="icon"
+                              className="size-8 text-muted-foreground hover:text-primary"
+                              aria-label={`Preview ${template.name}`}
+                              onClick={() => setPreviewTemplateId(template.id)}
                               disabled={multipleSelectionActive}
                             >
-                              Edit
+                              <Eye className="size-4" aria-hidden="true" />
                             </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top" sideOffset={6}>
+                            Preview
+                          </TooltipContent>
+                        </Tooltip>
+                        {template.status === 'archived' ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="size-8 text-muted-foreground hover:text-primary"
+                                aria-label={`Unarchive ${template.name}`}
+                                onClick={() => setUnarchiveTemplateId(template.id)}
+                                disabled={multipleSelectionActive}
+                              >
+                                <RotateCcw className="size-4" aria-hidden="true" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" sideOffset={6}>
+                              Unarchive
+                            </TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          <>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-8 text-muted-foreground hover:text-primary"
+                                  aria-label={`Edit ${template.name}`}
+                                  onClick={() => openEditWizard(template.id)}
+                                  disabled={multipleSelectionActive}
+                                >
+                                  <Pencil className="size-4" aria-hidden="true" />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent side="top" sideOffset={6}>
+                                Edit
+                              </TooltipContent>
+                            </Tooltip>
                             <RowActionsMenu
                               template={template}
                               onExport={handleExport}
@@ -732,11 +921,58 @@ export default function TemplatesPage() {
                           </>
                         )}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
+
+            <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-sm text-muted-foreground">
+              <div>
+                {totalItems === 0
+                  ? 'Showing 0 to 0 of 0 results'
+                  : (() => {
+                      const from = (safePage - 1) * uiPageSize + 1
+                      const to = Math.min(safePage * uiPageSize, totalItems)
+                      return `Showing ${from} to ${to} of ${totalItems} results`
+                    })()}
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                  disabled={safePage <= 1}
+                >
+                  Prev
+                </Button>
+                {paginationTokens.map((token, index) =>
+                  token === 'ellipsis' ? (
+                    <span key={`ellipsis-${index}`} className="px-2">
+                      …
+                    </span>
+                  ) : (
+                    <Button
+                      key={token}
+                      variant={token === safePage ? 'default' : 'outline'}
+                      size="sm"
+                      onClick={() => setCurrentPage(token)}
+                      aria-current={token === safePage ? 'page' : undefined}
+                    >
+                      {token}
+                    </Button>
+                  ),
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((prev) => Math.min(pageCount, prev + 1))}
+                  disabled={safePage >= pageCount}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
           </>
         )}
       </div>
@@ -878,6 +1114,7 @@ function RowActionsMenu({
           aria-label={`More actions for ${template.name}`}
           aria-busy={isMutatingExport}
           disabled={disableExport}
+          title="More"
         >
           <MoreVertical className="size-4" aria-hidden="true" />
           {isExportingThisTemplate ? (

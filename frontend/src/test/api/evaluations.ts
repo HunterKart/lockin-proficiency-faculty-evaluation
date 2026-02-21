@@ -202,13 +202,14 @@ type TemplateUpsertPayload = {
     is_required: boolean
     order_index: number
   }>
+  intent?: 'activate' | 'save_draft'
 }
 
 type PeriodAssignmentStub = {
   role: 'student' | 'department_head'
   template_id: number
   template_name: string
-  intended_evaluator: 'student' | 'department_head'
+  intended_evaluator: 'student' | 'department_head' | 'shared'
   state: 'scheduled' | 'active' | 'released'
   warnings?: string[]
 }
@@ -776,6 +777,8 @@ export function getEvaluationHandlers(): HttpHandler[] {
       const url = new URL(request.url)
       const statusFilter = url.searchParams.get('status')
       const searchFilter = url.searchParams.get('q')?.toLowerCase() ?? ''
+      const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
+      const pageSize = Math.max(1, Number(url.searchParams.get('page_size') ?? '25') || 25)
       let data = evaluationState.templates
       if (statusFilter && statusFilter !== 'all') {
         data = data.filter((template) => template.status === statusFilter)
@@ -787,13 +790,19 @@ export function getEvaluationHandlers(): HttpHandler[] {
             template.code.toLowerCase().includes(searchFilter),
         )
       }
+
+      const totalItems = data.length
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
+      const safePage = Math.min(page, totalPages)
+      const start = (safePage - 1) * pageSize
+      const paged = data.slice(start, start + pageSize)
       return HttpResponse.json({
-        data: data.map(toSummary),
+        data: paged.map(toSummary),
         pagination: {
-          page: 1,
-          page_size: data.length || 1,
-          total_items: data.length,
-          total_pages: 1,
+          page: safePage,
+          page_size: pageSize,
+          total_items: totalItems,
+          total_pages: totalPages,
         },
         requestId: 'mock-evaluations-templates',
       })

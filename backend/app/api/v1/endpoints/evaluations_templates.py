@@ -143,7 +143,7 @@ async def list_templates(
     ] = None,
     q: Annotated[str | None, Query(max_length=120)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=10, le=100)] = 25,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
     service: TemplatesService = Depends(get_templates_service),  # noqa: B008
 ) -> TemplatePage | Response:
     access_denied = await _ensure_admin_access(request=request, user=user, service=service)

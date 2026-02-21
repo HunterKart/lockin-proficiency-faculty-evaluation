@@ -61,10 +61,12 @@ describe('TemplatesPage actions layout', () => {
     const actionsCell = cells[cells.length - 1] as HTMLElement
     expect(actionsCell.className).not.toContain('text-right')
 
-    const inlineButtons = within(actionsCell).getAllByRole('button', { hidden: true })
-    const inlineLabels = inlineButtons.map((btn) => btn.textContent?.trim()).filter(Boolean)
-    expect(inlineLabels).toContain('Preview')
-    expect(inlineLabels).toContain('Edit')
+    expect(
+      within(actionsCell).getByRole('button', { name: /preview student faculty evaluation/i }),
+    ).toBeVisible()
+    expect(
+      within(actionsCell).getByRole('button', { name: /edit student faculty evaluation/i }),
+    ).toBeVisible()
 
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     await user.click(
@@ -155,7 +157,7 @@ describe('TemplatesPage actions layout', () => {
     const studentRow = rows.find((row) => within(row).queryByText('Student Faculty Evaluation'))
     expect(studentRow).toBeTruthy()
     const previewButton = within(studentRow as HTMLTableRowElement).getByRole('button', {
-      name: /^preview$/i,
+      name: /preview student faculty evaluation/i,
     })
     expect(previewButton).toBeDisabled()
   })
