@@ -17,6 +17,9 @@ paths:
     get:
       tags: [university-admin-access-codes]
       summary: List access codes (operational, terminal focus, or archived)
+      description: >
+        Default ordering is deterministic: `status_rank ASC`, then API/UI `createdAt DESC`
+        (query-layer `created_at DESC`), then `id DESC`.
       parameters:
         - in: query
           name: tab
@@ -35,6 +38,10 @@ paths:
             type: string
             enum: [all, active, used, expired, revoked]
             default: all
+          description: >
+            Explicit status filter uses canonical values only. Legacy terms
+            `inactive`/`deactivated` are supported in smart-search (`q`) semantics
+            and are normalized to `revoked`.
         - in: query
           name: q
           schema:
@@ -344,7 +351,8 @@ components:
       enum: [active, used, expired, revoked]
       description: >
         Derived terminal precedence is deterministic: revoked overrides expired,
-        and expired overrides used.
+        and expired overrides used. API/product terminology uses `revoked`
+        (legacy/internal `inactive` maps to `revoked`).
 
     UserSummary:
       type: object
@@ -406,6 +414,7 @@ components:
         createdAt:
           type: string
           format: date-time
+          description: API/UI field mapped from query-layer/DB `created_at`.
         updatedAt:
           type: string
           format: date-time
@@ -459,7 +468,10 @@ components:
           type: integer
           minimum: 1
           nullable: true
-          description: Null means unlimited uses.
+          description: >
+            Null means unlimited uses. Frontend guidance is non-blocking: no warning at
+            `<=100`, warning at `101–500`, stronger warning at `>500`, and optional
+            “Switch to Unlimited” CTA for values `>100`.
         expiresAt:
           type: string
           format: date-time
@@ -518,14 +530,39 @@ components:
       type: string
       enum: [system, admin, user]
 
+    AccessCodeAuditAction:
+      type: string
+      enum:
+        - ACCESS_CODE_CREATED
+        - ACCESS_CODE_UPDATED
+        - ACCESS_CODE_REVOKED
+        - ACCESS_CODE_ARCHIVED
+        - ACCESS_CODE_RESTORED
+        - ACCESS_CODE_DELETED
+        - ACCESS_CODE_REDEEMED
+        - ACCESS_CODE_MAX_USAGE_REACHED
+        - ACCESS_CODE_EXPIRED
+      description: >
+        Canonical audit action value. This enum is normative for feature 008 and
+        aligns with `specs/008-registration-management/spec.md` “Audit Action Taxonomy”.
+
     AccessCodeAuditLogEntry:
       type: object
       required: [id, action, title, description, timestamp, actorType]
       properties:
         id: { type: integer }
-        action: { type: string }
-        title: { type: string }
-        description: { type: string }
+        action:
+          $ref: '#/components/schemas/AccessCodeAuditAction'
+        title:
+          type: string
+          description: >
+            Human-readable event title. Must not include the literal access-code
+            value (or a substring sufficient to reconstruct it).
+        description:
+          type: string
+          description: >
+            Human-readable event detail. Must not include the literal access-code
+            value (or a substring sufficient to reconstruct it).
         timestamp:
           type: string
           format: date-time

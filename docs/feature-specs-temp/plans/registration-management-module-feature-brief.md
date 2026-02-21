@@ -70,7 +70,7 @@ Given two admins open the same code and one saves an edit or revokes first, when
 
 The manual registration flow can validate a code against university scope, intended role, expiry, usage availability, and revoked status, and can accurately determine when an account activation is truly completed so usage counting is correct. Admin identity and university association are secure and reliably available for authorization and audit logging.
 
-The frontend module remains the definitive source of user interaction expectations, and backend behavior will conform to those established flows.
+The frontend module is the primary reference for interaction patterns, but the accepted specification and API contract define the authoritative behavior for this feature.
 
 ## 10. Open Questions
 

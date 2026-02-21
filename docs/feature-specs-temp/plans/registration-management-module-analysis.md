@@ -14,13 +14,24 @@ It is NOT:
 
 Treat anything labeled "draft", "proposal", or "recommended default" as tentative until the proper spec/planning phases.
 
+## Authority Note (Current)
+
+For feature 008 (“Registration Management - Access Codes”), the authoritative documents are:
+
+- `specs/008-registration-management/spec.md`
+- `specs/008-registration-management/contracts/access-codes.openapi.yaml`
+
+This analysis doc remains useful for codebase facts and historical context, but any conflicts MUST be resolved in favor of the 008 spec/contract.
+
 ## Verified As Of
 - Date: 2026-02-17
 - Branch: `registration-management-admin`
 - Commit: `7b4a23166e24dc8d828a342e8a5b954960998713`
 
-## Key References (Authoritative / Source-of-Truth)
-- UI/backend sync reference (living): `specs/007-manual-university-signup/reg-management-admin.md`
+## Key References (Contextual / Code Pointers)
+- Feature 008 spec (authoritative): `specs/008-registration-management/spec.md`
+- Feature 008 contract (authoritative): `specs/008-registration-management/contracts/access-codes.openapi.yaml`
+- Historical UI/backend sync reference (may be outdated): `specs/007-manual-university-signup/reg-management-admin.md`
 - Access code mechanics + seeding: `specs/007-manual-university-signup/access-code-seeding.md`
 - Frontend mock UI: `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 - Backend models:
@@ -126,12 +137,12 @@ Key mechanics (source: `backend/app/services/auth/manual_signup.py`):
 Implication: the core data model and "use counting" are already implemented for public signup; the missing piece is University Admin management endpoints + supporting schemas and audit logging.
 
 ## 3) Derived Status Mapping (UI vs DB)
-The UI displays four statuses: `Active`, `Used`, `Expired`, `Inactive`.
+The UI currently displays four statuses: `Active`, `Used`, `Expired`, `Inactive` (legacy naming). Feature 008 uses `revoked` as the canonical product/API terminology (legacy/internal `inactive` maps to `revoked`).
 
 The DB only stores two states: `active|inactive` (`RegistrationCode.status`).
 
 Draft mapping (recommended default; non-binding):
-1. If `status == inactive` -> `Inactive`
+1. If `status == inactive` -> `Revoked` (UI may label this as Inactive until aligned)
 2. Else if `expires_at != null` and `expires_at <= now()` -> `Expired`
 3. Else if `current_uses >= max_uses` -> `Used`
 4. Else -> `Active`
@@ -159,8 +170,8 @@ Draft endpoints (non-binding):
 - `GET /university-admin/registration/access-codes/{id}`
   - details for the modal
 - `PATCH /university-admin/registration/access-codes/{id}`
-  - edit usage limit / extend expiry / toggle active status (design choice)
-- `POST /university-admin/registration/access-codes/{id}/deactivate`
+  - edit usage limit / extend expiry
+- `POST /university-admin/registration/access-codes/{id}/revoke`
 - `GET /university-admin/registration/access-codes/{id}/audit-log`
 
 Suggested endpoint module name (non-binding):
@@ -175,13 +186,14 @@ Draft schema module (non-binding):
 - `backend/app/schemas/access_codes.py`
 
 Draft schema set (non-binding):
-- create request (role, code mode/custom code, max uses, expires_at, initial active flag)
-- update request (max uses/unlimited, expires_at/no-expiry, deactivate)
+- create request (role, max uses/unlimited, expires_at/no-expiry; system-generated-only code string)
+- update request (max uses/unlimited, expires_at/no-expiry)
 - list/detail response (fields UI needs)
 - audit log entry response (title/description/timestamp/actor plus raw fields as needed)
 
 ### 4.3 Audit logging integration
-UI/backend-sync scope (authoritative): `specs/007-manual-university-signup/reg-management-admin.md`
+Scope reference (historical): `specs/007-manual-university-signup/reg-management-admin.md`  
+Source of truth for feature 008: `specs/008-registration-management/spec.md` and `specs/008-registration-management/contracts/access-codes.openapi.yaml`
 
 Important constraints:
 - Audit logs MUST NOT include: code reveal, code copy, viewing audit log, emails sent, exports.
@@ -195,14 +207,14 @@ Reality today:
 Draft action strings (non-binding):
 - `ACCESS_CODE_CREATED`
 - `ACCESS_CODE_UPDATED`
-- `ACCESS_CODE_DEACTIVATED`
+- `ACCESS_CODE_REVOKED`
 - `ACCESS_CODE_REDEEMED`
 
 Implementation note to remember later:
 - `audit_logs.ip_address` is NOT NULL, so endpoints/jobs that emit audit logs must always supply an IP (or choose and document a safe fallback like `'0.0.0.0'`).
 
 ## 5) Open Decisions (Should Be Resolved in the Proper Spec/Plan)
-These are gaps that must be decided before implementation, because they affect schema/API/data integrity:
+These were open questions as of the “Verified As Of” snapshot above. For feature 008, they are now resolved in the 008 spec/plan/research/data-model; this section remains for historical context only.
 
 1. `createdBy` field
 - UI mock expects a display string.

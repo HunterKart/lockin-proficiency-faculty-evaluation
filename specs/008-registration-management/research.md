@@ -19,7 +19,7 @@ This document captures the technical design decisions needed before implementati
 - Feature context + current state:
   - `docs/feature-specs-temp/plans/registration-management-module-feature-brief.md` (accepted functional brief)
   - `docs/feature-specs-temp/plans/registration-management-module-analysis.md` (codebase inspection and gap list)
-  - `specs/007-manual-university-signup/reg-management-admin.md` (current mocked UI sync reference)
+  - `specs/007-manual-university-signup/reg-management-admin.md` (historical mocked UI sync reference; may be outdated for feature 008)
   - `specs/007-manual-university-signup/access-code-seeding.md` (existing access code mechanics)
 - Schema reference (non-locking, update if needed):
   - `docs/database-schema.md`

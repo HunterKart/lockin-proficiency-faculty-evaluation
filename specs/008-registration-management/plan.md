@@ -13,6 +13,8 @@ Scope includes: KPI summaries, list/search/filter with correct derived statuses,
 
 This plan intentionally reuses the existing manual signup access code foundations (`registration_codes`) and the existing audit log table (`audit_logs`) while aligning behaviors to `docs/feature-specs-temp/plans/registration-management-module-feature-brief.md` and the current mock UI (`frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`).
 
+**Authority note**: For feature 008, the behavioral source of truth is `specs/008-registration-management/spec.md` and the API contract `specs/008-registration-management/contracts/access-codes.openapi.yaml`. Other documents are contextual references only and must not override 008 requirements/terminology when conflicts exist.
+
 ## Technical Context
 
 **Language/Version**: Backend Python 3.12 (FastAPI); Frontend TypeScript 5.9 (React 19)  
@@ -22,7 +24,7 @@ This plan intentionally reuses the existing manual signup access code foundation
 **Target Platform**: Linux server runtime (Docker Compose dev stack)  
 **Project Type**: Web application (separate `backend/` + `frontend/`)  
 **Performance Goals (Engineering Targets; not a merge gate)**: For a tenant with up to ~10,000 access codes (typical < ~2,000), paginated list/search responses target p95 ≤ 500ms for `page_size=25` (measured server-side); details/audit responses target p95 ≤ 300ms. Smart search keeps a local input state and debounces server fetch/router updates by ~250–300ms to avoid UI “blink” loops. Validate via `EXPLAIN`/index review and a dev spot-check (see `specs/008-registration-management/quickstart.md`).  
-**Constraints**: Async-only I/O in FastAPI; strict tenant scoping; user-safe error responses with `requestId`; Philippine Standard Time (Asia/Manila, UTC+08:00) via `app.core.timezone`; do not log secrets/PII.  
+**Constraints**: Async-only I/O in FastAPI; strict tenant scoping; user-safe error responses with `requestId`; Philippine Standard Time (Asia/Manila, UTC+08:00) via `app.core.timezone`; do not log secrets/PII; preserve `audit_logs.ip_address` non-null writes (`0.0.0.0` sentinel for system/job events).  
 **Scale/Scope**: Tenant-scoped code lists (university admins only) with low-to-moderate volumes; correctness under concurrent admin edits and concurrent signup activations is mandatory.
 
 ## Constitution Check
@@ -32,9 +34,9 @@ This plan intentionally reuses the existing manual signup access code foundation
 Passes the constitution gates with the following commitments:
 
 - **Simplicity/Maintainability**: Reuse existing patterns (async SQLAlchemy sessions, standardized `error_response`, role guards via `require_session_user` + `fetch_role_names`, and the existing `AuditLog` model) and keep new logic in a focused service module.
-- **Consistent UX**: Keep the shadcn/ui-based UI consistent; add only the minimal UI changes required to match the accepted feature behaviors (revocation confirmation phrase, archived tab, system-generated-only codes).
+- **Consistent UX**: Keep the shadcn/ui-based UI consistent; add only the minimal UI changes required to match the accepted feature behaviors (revocation confirmation phrase, archived tab, system-generated-only codes, and non-blocking generate-wizard smart guidance thresholds with quick expiry presets).
 - **Rigorous Testing**: Add backend integration tests for all new endpoints (including conflicts/concurrency) and frontend tests for primary flows using MSW.
-- **Secure & Config-Driven**: Tenant isolation is enforced server-side; error responses include `requestId`; no audit logs for code reveal/copy/view actions; archive restore window is explicit and enforced consistently.
+- **Secure & Config-Driven**: Tenant isolation is enforced server-side; error responses include `requestId`; no audit logs for read-only access actions (list/detail/audit-log load, reveal/copy); archive restore window is explicit and enforced consistently; audit API responses never expose `ip_address`.
 - **Async & Performant**: All DB access remains async; list endpoints are paginated; avoid N+1 lookups in list/details.
 - **Modular & Reusable**: Access code status derivation and validation rules are encapsulated so manual signup and admin management stay consistent.
 
@@ -96,13 +98,16 @@ frontend/src/
 
 ## Proposed Defaults (Config-Driven Where Reasonable)
 
-- **Archive restore window**: 7 days (after which the code is permanently deleted and cannot be restored)
-- **Deletion enforcement**: Enforce the 7-day rule via opportunistic purge on list/detail/restore (and optionally a background job); correctness MUST NOT depend on manual cleanup.
-- **Code format**: `{UNIVERSITY_TOKEN}-{ROLE_TOKEN}-{RANDOM_TOKEN}` (uppercase; token derivation per `spec.md` FR-005)
-- **Role token mapping**: `student`→`STUDENT`, `faculty`→`FACULTY`, `department_head`→`DEPARTMENTHEAD`
-- **Random token**: 8–10 chars from an ambiguity-safe alphabet (exclude at minimum: `O`, `0`, `I`, `1`, `L`)
+- **Archive restore window**: 7 days (per `spec.md` FR-036/FR-038)
+- **Deletion enforcement**: enforce the 7-day rule via opportunistic purge on list/detail/restore (and optionally a background job); correctness MUST NOT depend on manual cleanup (per `spec.md` FR-038)
+- **Code value policy**: follow `spec.md` FR-005 for `{UNIVERSITY_TOKEN}-{ROLE_TOKEN}-{RANDOM_TOKEN}` format, token derivation, uniqueness, and legacy/pre-seeded code tolerance
+- **Random token length**: 8–10 chars from an ambiguity-safe alphabet (must satisfy `spec.md` FR-005 minimums)
 - **Unlimited uses storage**: store as a sentinel `max_uses` value (see `research.md`)
 - **Paging defaults**: `page_size=25`, `max page_size=100`
+- **Stable default ordering**: per `spec.md` FR-013 (`status_rank ASC`, then `created_at DESC`, then `id DESC`; API/UI `createdAt` maps to DB/query `created_at`)
+- **Audit IP persistence**: per `spec.md` FR-022 (request-triggered events use request IP; system/job events store `0.0.0.0`; API payload omits IP)
+- **Derived audit events**: per `spec.md` FR-019/FR-021 and the “Audit Action Taxonomy” appendix (log-once emission rules; never emit derived events from public verify)
+- **Generate wizard smart guidance**: per `spec.md` FR-042 + “FR-042 Copy Contract” appendix (expiry presets `+7 days`, `+30 days`, `+90 days`; microcopy is test-locked)
 
 ## Phase Plan
 
