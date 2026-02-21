@@ -6,6 +6,7 @@ import { hasEvaluationView, renderEvaluationView } from '@/features/evaluations'
 import ManageProfile from '@/features/profile/ManageProfile'
 import ContactView from '@/features/shell/ContactView'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
+import { StudentDashboard } from '@/features/student-dashboard'
 
 type DashboardViewSwitchProps = {
   role: RoleName
@@ -31,6 +32,9 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   ).toString()
 
   if (view === 'home') {
+    if (role === 'student') {
+      return <StudentDashboard />
+    }
     return (
       <div className="space-y-2">
         <h2 className="text-xl font-semibold text-foreground">Overview</h2>
