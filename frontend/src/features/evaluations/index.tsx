@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 
 import AssignmentPage from '@/features/evaluations/admin/AssignmentPage'
 import TemplatesPage from '@/features/evaluations/admin/TemplatesPage'
+import { EvaluationHistory } from '@/features/student-dashboard'
 
 type EvaluationViewId =
   | 'evaluation_form'
@@ -82,6 +83,9 @@ export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
   }
   if (view === 'evaluation_assignment') {
     return <AssignmentPage />
+  }
+  if (view === 'evaluation_history') {
+    return <EvaluationHistory />
   }
   return (
     <div className="space-y-3">
