@@ -1,0 +1,383 @@
+import { http, HttpResponse } from 'msw'
+import { describe, expect, it, vi } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+const toastError = vi.fn()
+const toastSuccess = vi.fn()
+
+vi.mock('sonner', () => ({
+  toast: {
+    error: (...args: unknown[]) => toastError(...args),
+    success: (...args: unknown[]) => toastSuccess(...args),
+  },
+}))
+
+import AccessCodesPage from '@/features/university-admin/registration/access-codes/AccessCodesPage'
+import { getTestApiBase } from '@/test/api'
+import { server } from '@/test/msw/server'
+import { renderWithQueryClient } from '@/test/utils'
+
+const ACCESS_CODES_URL = `${getTestApiBase()}/api/v1/university-admin/registration/access-codes`
+
+function formatYmd(value: Date): string {
+  const yyyy = value.getFullYear()
+  const mm = String(value.getMonth() + 1).padStart(2, '0')
+  const dd = String(value.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
+describe('AccessCodesPage', () => {
+  it('keeps dropdown filters consistent by closing after selection', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'All Roles' }))
+    expect(await screen.findByRole('menuitem', { name: 'Faculty' })).toBeInTheDocument()
+    await user.click(screen.getByRole('menuitem', { name: 'Faculty' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('menuitem', { name: 'Faculty' })).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole('button', { name: 'Faculty' })).toBeInTheDocument()
+  })
+
+  it('shows inline guidance and blocks progression when usage limit is 0', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+
+    const usageInput = await screen.findByLabelText('Generate usage limit')
+    await user.clear(usageInput)
+    await user.type(usageInput, '0')
+
+    expect(screen.getByLabelText('Generate usage limit')).toHaveValue('0')
+    expect(
+      await screen.findByText(
+        'Usage limit must be at least 1. To make a code unusable, revoke it after creation.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+  })
+
+  it('blocks past and present expiry dates during generation', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+
+    const expiryInput = await screen.findByLabelText('Generate expiry date')
+    await user.clear(expiryInput)
+    await user.type(expiryInput, formatYmd(new Date()))
+
+    expect(await screen.findByText('Expiry date must be in the future.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+  })
+
+  it('uses clickable step navigation without allowing invalid skip-ahead', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+
+    const usageInput = await screen.findByLabelText('Generate usage limit')
+    await user.clear(usageInput)
+    await user.type(usageInput, '0')
+    await user.click(screen.getByRole('button', { name: 'Go to Review step' }))
+    expect(screen.getByText('Configuration Details')).toBeInTheDocument()
+    expect(screen.queryByText('Review Configuration')).not.toBeInTheDocument()
+
+    await user.clear(usageInput)
+    await user.type(usageInput, '3')
+    await user.click(screen.getByRole('button', { name: 'Go to Review step' }))
+    expect(await screen.findByText('Review Configuration')).toBeInTheDocument()
+  })
+
+  it('hides review code by default and supports reveal/hide toggle', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByText('Review Configuration')).toBeInTheDocument()
+    expect(screen.getByText('••••-•••-••••••••')).toBeInTheDocument()
+    expect(screen.queryByText('UCLM-STU-XXXXXXXX')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Reveal preview code' }))
+    expect(screen.getByText(/^UCLM-STU-[A-Z0-9]{8}$/)).toBeInTheDocument()
+    expect(screen.queryByText('UCLM-STU-XXXXXXXX')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Hide preview code' }))
+    expect(screen.queryByText(/^UCLM-STU-[A-Z0-9]{8}$/)).not.toBeInTheDocument()
+  })
+
+  it('stores the same reserved code shown in review after confirmation', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByText('Review Configuration')
+
+    await user.click(screen.getByRole('button', { name: 'Reveal preview code' }))
+    const previewCodeNode = screen.getByText(/^UCLM-STU-[A-Z0-9]{8}$/)
+    const previewCode = previewCodeNode.textContent
+    expect(previewCode).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Generate Code' }))
+    expect(await screen.findByText('Code Successfully Generated')).toBeInTheDocument()
+    expect(screen.getByText(previewCode as string)).toBeInTheDocument()
+  })
+
+  it('shows Archived as the status for archived codes', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'Archived' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
+    })
+
+    const table = screen.getByRole('table')
+    expect(within(table).getByText('Archived')).toBeInTheDocument()
+  })
+
+  it('paginates access-code table with shared controls', async () => {
+    server.use(
+      http.get(ACCESS_CODES_URL, ({ request }) => {
+        const url = new URL(request.url)
+        const page = Math.max(1, Number(url.searchParams.get('page') ?? '1'))
+        const pageSize = Math.max(1, Number(url.searchParams.get('pageSize') ?? '25'))
+
+        const records = Array.from({ length: 26 }, (_, index) => {
+          const id = index + 1
+          return {
+            id,
+            code: `UCLM-STU-${String(id).padStart(8, '0')}`,
+            role: 'student',
+            status: 'active',
+            usesCurrent: 0,
+            usesLimit: 5,
+            expiresAt: '2030-01-01T00:00:00Z',
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-02T00:00:00Z',
+            archivedAt: null,
+            restoreUntil: null,
+            version: 1,
+          }
+        })
+        const offset = (page - 1) * pageSize
+        const pageRecords = records.slice(offset, offset + pageSize)
+        const totalPages = Math.ceil(records.length / pageSize)
+
+        return HttpResponse.json(
+          {
+            summary: {
+              totalGenerated: records.length,
+              active: records.length,
+              used: 0,
+              expired: 0,
+              revoked: 0,
+            },
+            data: pageRecords,
+            pagination: {
+              page,
+              pageSize,
+              totalItems: records.length,
+              totalPages,
+            },
+          },
+          { status: 200 },
+        )
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    expect(await screen.findByText('Page 1 of 6 (26 total)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Go to first page' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Go to last page' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Go to next page' }))
+    expect(await screen.findByText('Page 2 of 6 (26 total)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Go to first page' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Go to last page' }))
+    expect(await screen.findByText('Page 6 of 6 (26 total)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Go to last page' })).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Rows per page'), '10')
+    expect(await screen.findByText('Page 1 of 3 (26 total)')).toBeInTheDocument()
+  })
+
+  it('uses fixed table layout classes to avoid resize jitter on filtering', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    const table = await screen.findByRole('table')
+    expect(table).toHaveClass('table-fixed')
+
+    await user.click(screen.getByRole('button', { name: 'All Roles' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Student' }))
+
+    const headers = screen.getAllByRole('columnheader')
+    expect(headers[0]).toHaveClass('w-[34%]')
+    expect(headers[1]).toHaveClass('w-[16%]')
+    expect(headers[2]).toHaveClass('w-[16%]')
+    expect(headers[3]).toHaveClass('w-[14%]')
+    expect(headers[4]).toHaveClass('w-[18%]')
+  })
+
+  it('shows FR-042 smart guidance warning copy and unlimited CTA', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+
+    const usageInput = await screen.findByLabelText('Generate usage limit')
+    await user.clear(usageInput)
+    await user.type(usageInput, '150')
+
+    expect(
+      await screen.findByText(
+        'High usage limit. Consider switching to Unlimited if you expect many signups.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Switch to Unlimited' })).toBeInTheDocument()
+
+    await user.clear(usageInput)
+    await user.type(usageInput, '650')
+    expect(
+      await screen.findByText(
+        'Very high usage limit. Consider switching to Unlimited to avoid frequent edits later.',
+      ),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Switch to Unlimited' }))
+    await waitFor(() => {
+      expect(
+        screen.queryByText(
+          'Very high usage limit. Consider switching to Unlimited to avoid frequent edits later.',
+        ),
+      ).not.toBeInTheDocument()
+    })
+  })
+
+  it('renders empty state when API returns no records', async () => {
+    server.use(
+      http.get(ACCESS_CODES_URL, () =>
+        HttpResponse.json(
+          {
+            summary: {
+              totalGenerated: 0,
+              active: 0,
+              used: 0,
+              expired: 0,
+              revoked: 0,
+            },
+            data: [],
+            pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderWithQueryClient(<AccessCodesPage />)
+    expect(await screen.findByText('No access codes found.')).toBeInTheDocument()
+  })
+
+  it('renders error state when list request fails', async () => {
+    server.use(
+      http.get(ACCESS_CODES_URL, () =>
+        HttpResponse.json(
+          {
+            error: { code: 'TEST_ERROR', message: 'Boom' },
+            requestId: 'req-test',
+          },
+          { status: 500 },
+        ),
+      ),
+    )
+
+    renderWithQueryClient(<AccessCodesPage />)
+    expect(await screen.findByText('Unable to load access codes.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('shows conflict toast when edit request returns 409', async () => {
+    const user = userEvent.setup()
+    toastError.mockReset()
+
+    server.use(
+      http.patch(`${ACCESS_CODES_URL}/:accessCodeId`, () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'ACCESS_CODE_VERSION_CONFLICT',
+              message:
+                'This access code was updated by another admin. Please refresh and try again.',
+            },
+            requestId: 'req-test',
+          },
+          { status: 409 },
+        ),
+      ),
+    )
+
+    renderWithQueryClient(<AccessCodesPage />)
+
+    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
+    const targetRow = revealButtons[0]?.closest('[role="button"]')
+    expect(targetRow).toBeTruthy()
+    await user.click(targetRow as HTMLElement)
+    await screen.findByText('Access Code Details')
+    await user.click(await screen.findByRole('button', { name: 'Edit Limits' }))
+
+    const editUsageInput = await screen.findByLabelText('Edit usage limit')
+    await user.clear(editUsageInput)
+    await user.type(editUsageInput, '120')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    await waitFor(() => {
+      expect(toastError).toHaveBeenCalledWith(
+        'This access code changed in another session. Refreshing data now.',
+      )
+    })
+  })
+
+  it('blocks edit submission when usage limit is set to 0', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
+    const targetRow = revealButtons[0]?.closest('[role="button"]')
+    expect(targetRow).toBeTruthy()
+    await user.click(targetRow as HTMLElement)
+    await screen.findByText('Access Code Details')
+    await user.click(await screen.findByRole('button', { name: 'Edit Limits' }))
+
+    const editUsageInput = await screen.findByLabelText('Edit usage limit')
+    await user.clear(editUsageInput)
+    await user.type(editUsageInput, '0')
+
+    expect(
+      await screen.findByText(
+        'Usage limit must be at least 1. To make a code unusable, revoke it after creation.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled()
+  })
+})

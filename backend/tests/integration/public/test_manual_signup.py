@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from app.core.timezone import now
+from app.models.audit_log import AuditLog
 from app.models.registration_code import RegistrationCode
 from app.models.role import RoleName
 from app.models.signup_email_otp import SignupEmailOtp
@@ -14,6 +15,7 @@ from app.models.verification_token import VerificationIntent, VerificationToken
 from app.services.auth import manual_signup as manual_signup_module
 from app.services.auth.otp import hash_otp_code
 from app.services.auth.user_manager import UserManager
+from app.services.registration.access_codes import MAX_USES_UNLIMITED
 from fastapi import status
 from fastapi_users.jwt import generate_jwt
 from fastapi_users.password import PasswordHelper
@@ -149,6 +151,20 @@ async def test_verify_access_code_success_does_not_consume(
 
     await db_session.refresh(code_record)
     assert code_record.current_uses == 0
+
+
+@pytest.mark.asyncio
+async def test_verify_access_code_accepts_trimmed_case_insensitive_input(
+    api_client: AsyncClient,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    code_record: RegistrationCode = manual_signup_seed['codes'][RoleName.STUDENT]
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/access-code/verify',
+        json={'accessCode': f'  {code_record.code_value.lower()}  '},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()['ticket']
 
 
 @pytest.mark.asyncio
@@ -297,6 +313,108 @@ async def test_create_account_and_verify_otp_happy_path(
     assert user.status == UserStatus.ACTIVE
     assert user.is_active is True
     assert user.is_verified is True
+
+    audit_result = await db_session.execute(
+        select(AuditLog.action)
+        .where(
+            AuditLog.target_entity == 'registration_code',
+            AuditLog.target_id == code_record.id,
+        )
+        .order_by(AuditLog.id.asc())
+    )
+    actions = [row[0] for row in audit_result.all()]
+    assert 'ACCESS_CODE_REDEEMED' in actions
+    assert 'ACCESS_CODE_MAX_USAGE_REACHED' in actions
+
+
+@pytest.mark.asyncio
+async def test_create_account_unlimited_code_emits_redeemed_without_max_usage_audit(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    codes = manual_signup_seed['codes']
+    department = manual_signup_seed['department']
+    program = manual_signup_seed['program']
+    code_record: RegistrationCode = codes[RoleName.STUDENT]
+    code_record.max_uses = MAX_USES_UNLIMITED
+    db_session.add(code_record)
+    await db_session.commit()
+
+    verify_response = await api_client.post(
+        '/api/v1/public/manual-signup/access-code/verify',
+        json={'accessCode': code_record.code_value},
+    )
+    assert verify_response.status_code == status.HTTP_200_OK
+    ticket = verify_response.json()['ticket']
+
+    create_response = await api_client.post(
+        '/api/v1/public/manual-signup/create-account',
+        json={
+            'ticket': ticket,
+            'details': {
+                'schoolId': '25220001',
+                'username': 'tu-25220001',
+                'email': 'unlimited@gmail.com',
+                'firstName': 'Uma',
+                'lastName': 'Limitless',
+                'departmentId': department.id,
+                'programId': program.id,
+            },
+            'password': 'Passw0rd!@',
+            'confirmPassword': 'Passw0rd!@',
+        },
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+
+    audit_result = await db_session.execute(
+        select(AuditLog.action)
+        .where(
+            AuditLog.target_entity == 'registration_code',
+            AuditLog.target_id == code_record.id,
+        )
+        .order_by(AuditLog.id.asc())
+    )
+    actions = [row[0] for row in audit_result.all()]
+    assert 'ACCESS_CODE_REDEEMED' in actions
+    assert 'ACCESS_CODE_MAX_USAGE_REACHED' not in actions
+
+
+@pytest.mark.asyncio
+async def test_failed_create_account_does_not_emit_redeemed_audit(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    code_record: RegistrationCode = manual_signup_seed['codes'][RoleName.STUDENT]
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/create-account',
+        json={
+            'ticket': 'invalid-ticket',
+            'details': {
+                'schoolId': '25220002',
+                'username': 'tu-25220002',
+                'email': 'bad-ticket@gmail.com',
+                'firstName': 'Bad',
+                'lastName': 'Ticket',
+                'departmentId': manual_signup_seed['department'].id,
+                'programId': manual_signup_seed['program'].id,
+            },
+            'password': 'Passw0rd!@',
+            'confirmPassword': 'Passw0rd!@',
+        },
+    )
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    audit_result = await db_session.execute(
+        select(AuditLog.action).where(
+            AuditLog.target_entity == 'registration_code',
+            AuditLog.target_id == code_record.id,
+            AuditLog.action == 'ACCESS_CODE_REDEEMED',
+        )
+    )
+    assert audit_result.scalar_one_or_none() is None
 
 
 @pytest.mark.asyncio
