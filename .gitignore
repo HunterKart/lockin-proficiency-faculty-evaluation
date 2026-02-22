@@ -222,7 +222,6 @@ cython_debug/
 
 # Editors and OS
 .idea/
-.vscode/
 .DS_Store
 Thumbs.db
 *.tmp
