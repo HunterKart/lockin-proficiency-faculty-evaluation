@@ -45,11 +45,11 @@ export default function TeacherDetailsModal({
           </DialogDescription>
         </DialogHeader>
         <div className="py-2 space-y-4">
-          <div>
+          <div className="text-center">
             <div className="text-xs uppercase font-semibold text-muted-foreground tracking-wider mb-1">
               Teacher Name
             </div>
-            <div className="font-medium text-lg leading-tight">{teacher.faculty_name}</div>
+            <div className="font-medium text-xl leading-tight">{teacher.faculty_name}</div>
           </div>
           <div className="grid grid-cols-2 gap-y-4 gap-x-6 bg-muted/20 p-4 rounded-lg border border-border/50">
             <div>
