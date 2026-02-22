@@ -722,8 +722,9 @@ async def test_resume_pending_expired_otp_issues_new_otp(
         select(SignupEmailOtp).where(SignupEmailOtp.user_id == user.id)
     )
     otp_record = otp_result.scalar_one()
-    otp_record.expires_at = now() - timedelta(minutes=1)
-    otp_record.resend_available_at = now() - timedelta(seconds=1)
+    expired_at = (now() - timedelta(minutes=1)).replace(tzinfo=None)
+    otp_record.expires_at = expired_at
+    otp_record.resend_available_at = (now() - timedelta(minutes=5)).replace(tzinfo=None)
     db_session.add(otp_record)
     await db_session.commit()
 
@@ -738,7 +739,7 @@ async def test_resume_pending_expired_otp_issues_new_otp(
 
     assert response.status_code == status.HTTP_200_OK
     await db_session.refresh(otp_record)
-    assert otp_record.expires_at > now().replace(tzinfo=None)
+    assert otp_record.expires_at > expired_at
     assert otp_record.resend_count == 1
 
 

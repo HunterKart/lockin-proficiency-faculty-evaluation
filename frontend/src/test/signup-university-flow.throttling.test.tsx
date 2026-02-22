@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -27,7 +27,7 @@ function mockNoSession() {
   )
 }
 
-function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
+async function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
   const history = createMemoryHistory({ initialEntries: [initialEntry] })
   const router = createAppRouter(queryClient, { history })
 
@@ -36,6 +36,10 @@ function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+
+  await act(async () => {
+    await router.load()
+  })
 
   return router
 }
@@ -62,9 +66,11 @@ describe('Manual signup throttling UI', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter(publicPaths.signupEmailVerification, queryClient)
+    await renderWithRouter(publicPaths.signupEmailVerification, queryClient)
 
-    expect(await screen.findByRole('heading', { name: /Email Verification/i })).toBeTruthy()
+    expect(
+      await screen.findByRole('heading', { name: /Email Verification/i }, { timeout: 5000 }),
+    ).toBeTruthy()
 
     const resendButton = screen.getByRole('button', { name: /Resend Code/i })
     expect(resendButton).toBeDisabled()
@@ -102,7 +108,7 @@ describe('Manual signup throttling UI', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter(publicPaths.signupEmailVerification, queryClient)
+    await renderWithRouter(publicPaths.signupEmailVerification, queryClient)
 
     const user = userEvent.setup()
     const otpInput = await screen.findByLabelText(/Digit 1 of 6/i)

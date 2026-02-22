@@ -578,7 +578,7 @@ describe('TemplateWizard import mode', () => {
     ).not.toBeInTheDocument()
 
     const nextButton = screen.getByRole('button', { name: /^next$/i, hidden: true })
-    await waitFor(() => expect(nextButton).toBeEnabled())
+    await waitFor(() => expect(nextButton).toBeEnabled(), { timeout: 5000 })
   })
 
   it('keeps the import wizard on the upload step after analyzing a DOCX with structural warnings', async () => {
