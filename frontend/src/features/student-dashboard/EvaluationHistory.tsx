@@ -83,11 +83,13 @@ const MOCK_DATA = {
 
 type AcademicYearFilter = 'All' | '2025-2026' | '2024-2025'
 type SemesterFilter = 'All' | '1st Semester' | '2nd Semester'
+type TermFilter = 'All' | 'Midterm' | 'Final'
 
 export default function EvaluationHistory() {
   const [searchQuery, setSearchQuery] = useState('')
   const [yearFilter, setYearFilter] = useState<AcademicYearFilter>('All')
   const [semesterFilter, setSemesterFilter] = useState<SemesterFilter>('All')
+  const [termFilter, setTermFilter] = useState<TermFilter>('All')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   
   const evaluations = MOCK_DATA.evaluations
@@ -103,10 +105,11 @@ export default function EvaluationHistory() {
       
       const matchYear = yearFilter === 'All' || item.academic_year === yearFilter
       const matchSemester = semesterFilter === 'All' || item.semester === semesterFilter
+      const matchTerm = termFilter === 'All' || item.term === termFilter
 
-      return matchSearch && matchYear && matchSemester
+      return matchSearch && matchYear && matchSemester && matchTerm
     })
-  }, [searchQuery, yearFilter, semesterFilter, evaluations])
+  }, [searchQuery, yearFilter, semesterFilter, termFilter, evaluations])
 
   // Select Row logic
   const handleSelectAll = (checked: boolean | 'indeterminate') => {
@@ -173,13 +176,26 @@ export default function EvaluationHistory() {
             value={semesterFilter}
             onValueChange={(val) => setSemesterFilter(val as SemesterFilter)}
           >
-            <SelectTrigger className="h-10 w-auto min-w-[160px] bg-background">
-              <SelectValue placeholder="Semester" />
+            <SelectTrigger className="h-10 w-auto min-w-[140px] bg-background">
+              <SelectValue placeholder="All Semesters" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="All">All Semesters</SelectItem>
               <SelectItem value="1st Semester">1st Semester</SelectItem>
               <SelectItem value="2nd Semester">2nd Semester</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select
+            value={termFilter}
+            onValueChange={(val) => setTermFilter(val as TermFilter)}
+          >
+            <SelectTrigger className="h-10 w-auto min-w-[120px] bg-background">
+              <SelectValue placeholder="All Terms" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="All">All Terms</SelectItem>
+              <SelectItem value="Midterm">Midterm</SelectItem>
+              <SelectItem value="Final">Final</SelectItem>
             </SelectContent>
           </Select>
         </div>

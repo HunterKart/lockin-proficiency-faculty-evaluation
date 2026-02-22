@@ -88,11 +88,13 @@ const MOCK_DATA = {
 
 type AcademicYearFilter = 'All' | '2025-2026' | '2024-2025' | '2020-2021'
 type SemesterFilter = 'All' | '1st Semester' | '2nd Semester'
+type TermFilter = 'All' | 'Midterm' | 'Final'
 
 export default function EvaluationHistory() {
   const [searchQuery, setSearchQuery] = useState('')
   const [yearFilter, setYearFilter] = useState<AcademicYearFilter>('All')
   const [semesterFilter, setSemesterFilter] = useState<SemesterFilter>('All')
+  const [termFilter, setTermFilter] = useState<TermFilter>('All')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   
   const evaluations = MOCK_DATA.evaluations
@@ -105,10 +107,11 @@ export default function EvaluationHistory() {
       
       const matchYear = yearFilter === 'All' || item.academic_year === yearFilter
       const matchSemester = semesterFilter === 'All' || item.semester === semesterFilter
+      const matchTerm = termFilter === 'All' || item.term === termFilter
 
-      return matchSearch && matchYear && matchSemester
+      return matchSearch && matchYear && matchSemester && matchTerm
     })
-  }, [searchQuery, yearFilter, semesterFilter, evaluations])
+  }, [searchQuery, yearFilter, semesterFilter, termFilter, evaluations])
 
   const handleSelectAll = (checked: boolean | 'indeterminate') => {
     if (checked === true) {
@@ -169,11 +172,11 @@ export default function EvaluationHistory() {
             value={yearFilter}
             onValueChange={(val) => setYearFilter(val as AcademicYearFilter)}
           >
-            <SelectTrigger className="h-10 w-auto min-w-[190px] bg-background border-border transition-colors outline-none focus:ring-1">
-              <SelectValue placeholder="Filter by Academic Year" />
+            <SelectTrigger className="h-10 w-auto min-w-[140px] bg-background border-border transition-colors outline-none focus:ring-1">
+              <SelectValue placeholder="All Years" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="All">Filter by Academic Year: All</SelectItem>
+              <SelectItem value="All">All Years</SelectItem>
               <SelectItem value="2025-2026">2025-2026</SelectItem>
               <SelectItem value="2024-2025">2024-2025</SelectItem>
               <SelectItem value="2020-2021">2020-2021</SelectItem>
@@ -183,13 +186,26 @@ export default function EvaluationHistory() {
             value={semesterFilter}
             onValueChange={(val) => setSemesterFilter(val as SemesterFilter)}
           >
-            <SelectTrigger className="h-10 w-auto min-w-[170px] bg-background border-border transition-colors outline-none focus:ring-1">
-              <SelectValue placeholder="Filter by Semester" />
+            <SelectTrigger className="h-10 w-auto min-w-[140px] bg-background border-border transition-colors outline-none focus:ring-1">
+              <SelectValue placeholder="All Semesters" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="All">Filter by Semester: All</SelectItem>
+              <SelectItem value="All">All Semesters</SelectItem>
               <SelectItem value="1st Semester">1st Semester</SelectItem>
               <SelectItem value="2nd Semester">2nd Semester</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select
+            value={termFilter}
+            onValueChange={(val) => setTermFilter(val as TermFilter)}
+          >
+            <SelectTrigger className="h-10 w-auto min-w-[120px] bg-background border-border transition-colors outline-none focus:ring-1">
+              <SelectValue placeholder="All Terms" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="All">All Terms</SelectItem>
+              <SelectItem value="Midterm">Midterm</SelectItem>
+              <SelectItem value="Final">Final</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -200,7 +216,7 @@ export default function EvaluationHistory() {
         <TooltipProvider>
           <div className="rounded-md border shadow-sm bg-background">
             <div className="overflow-x-auto">
-              <Table className="min-w-[900px]">
+              <Table className="min-w-[1050px]">
                 <TableHeader>
                   <TableRow className="bg-muted/30 hover:bg-muted/30">
                     <TableHead className="w-[48px] text-center px-0">
@@ -214,12 +230,12 @@ export default function EvaluationHistory() {
                         className="ml-4"
                       />
                     </TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px]">FACULTY MEMBER</TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[150px]">ACADEMIC YEAR</TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[140px]">SEMESTER</TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[120px]">TERM</TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[180px]">DATE SUBMITTED</TableHead>
-                    <TableHead className="text-center font-bold text-primary tracking-wide text-[13px] w-[110px]">ACTION</TableHead>
+                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[30%]">FACULTY MEMBER</TableHead>
+                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[15%]">ACADEMIC YEAR</TableHead>
+                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[15%]">SEMESTER</TableHead>
+                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[15%]">TERM</TableHead>
+                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[15%]">DATE SUBMITTED</TableHead>
+                    <TableHead className="text-center font-bold text-primary tracking-wide text-[13px] w-[10%]">ACTION</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
