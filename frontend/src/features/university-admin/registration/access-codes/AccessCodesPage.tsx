@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -41,6 +41,11 @@ import {
   type AccessCodeTab,
   updateAccessCode,
 } from '@/api/university-admin/access-codes'
+import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
+import {
+  KpiHiddenInlineNotice,
+  KpiVisibilityToggleButton,
+} from '@/components/common/KpiVisibilityControls'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
@@ -84,6 +89,8 @@ const GENERATE_WARNING_MEDIUM =
   'High usage limit. Consider switching to Unlimited if you expect many signups.'
 const GENERATE_WARNING_HIGH =
   'Very high usage limit. Consider switching to Unlimited to avoid frequent edits later.'
+const REGISTRATION_KPI_PREF_SECTION_KEY = 'registration_management'
+const REGISTRATION_KPI_PREF_HIDDEN_KEY = 'kpis_hidden'
 
 const ROLE_OPTIONS: { value: AccessCodeRole; label: string }[] = [
   { value: 'student', label: 'Student' },
@@ -108,6 +115,37 @@ const TAB_OPTIONS: Array<{ value: AccessCodeTab; label: string }> = [
 ]
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 type AccessCodeDisplayStatus = AccessCodeStatus | 'archived'
+export type AccessCodesPageMode = 'list' | 'generate'
+
+type AccessCodesPageProps = {
+  mode?: AccessCodesPageMode
+  onModeChange?: (mode: AccessCodesPageMode) => void
+  onGenerateInProgressChange?: (isInProgress: boolean) => void
+}
+
+function readRegistrationKpisHidden(preferences: UserPreferences | undefined): boolean {
+  const adminGroupState = preferences?.admin_group_state
+  if (!adminGroupState || typeof adminGroupState !== 'object') return false
+  const section = adminGroupState[REGISTRATION_KPI_PREF_SECTION_KEY]
+  if (!section || typeof section !== 'object') return false
+  return (section as Record<string, unknown>)[REGISTRATION_KPI_PREF_HIDDEN_KEY] === true
+}
+
+function buildAdminGroupStateWithRegistrationKpiVisibility(
+  adminGroupState: Record<string, unknown> | null | undefined,
+  hidden: boolean,
+): Record<string, unknown> {
+  const nextState =
+    adminGroupState && typeof adminGroupState === 'object' ? { ...adminGroupState } : {}
+  const existingSection = nextState[REGISTRATION_KPI_PREF_SECTION_KEY]
+  const nextSection =
+    existingSection && typeof existingSection === 'object'
+      ? { ...(existingSection as Record<string, unknown>) }
+      : {}
+  nextSection[REGISTRATION_KPI_PREF_HIDDEN_KEY] = hidden
+  nextState[REGISTRATION_KPI_PREF_SECTION_KEY] = nextSection
+  return nextState
+}
 
 function roleLabel(role: AccessCodeRole): string {
   return ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role
@@ -348,11 +386,41 @@ function RolePill({ role }: { role: AccessCodeRole }): JSX.Element {
   )
 }
 
-function SummaryCard({ label, value }: { label: string; value: string }): JSX.Element {
+function isAccessCodeDetail(
+  item: AccessCodeListItem | AccessCodeDetail | null,
+): item is AccessCodeDetail {
+  return Boolean(item && 'createdBy' in item)
+}
+
+function SummaryCard({
+  label,
+  value,
+  icon,
+  accentClass,
+  iconClass,
+}: {
+  label: string
+  value: string
+  icon: JSX.Element
+  accentClass: string
+  iconClass: string
+}): JSX.Element {
   return (
-    <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-2 text-2xl font-semibold text-foreground">{value}</p>
+    <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+      <div className={cn('h-1 w-full', accentClass)} />
+      <div className="p-4">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {label}
+          </p>
+          <span
+            className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md', iconClass)}
+          >
+            {icon}
+          </span>
+        </div>
+        <p className="mt-2 text-2xl font-semibold text-foreground">{value}</p>
+      </div>
     </div>
   )
 }
@@ -418,10 +486,15 @@ function AuditActorLabel(entry: AccessCodeAuditLogEntry): string {
   return entry.actorType === 'admin' ? 'Admin' : 'User'
 }
 
-export default function AccessCodesPage(): JSX.Element {
+export default function AccessCodesPage({
+  mode: controlledMode,
+  onModeChange,
+  onGenerateInProgressChange,
+}: AccessCodesPageProps = {}): JSX.Element {
   const queryClient = useQueryClient()
+  const [localMode, setLocalMode] = useState<AccessCodesPageMode>(controlledMode ?? 'list')
+  const mode = controlledMode ?? localMode
 
-  const [mode, setMode] = useState<'list' | 'generate'>('list')
   const [generateStep, setGenerateStep] = useState<1 | 2 | 3>(1)
   const [generatedDetail, setGeneratedDetail] = useState<AccessCodeDetail | null>(null)
   const [generateCodePreviewVisible, setGenerateCodePreviewVisible] = useState(false)
@@ -468,6 +541,54 @@ export default function AccessCodesPage(): JSX.Element {
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [archivePhrase, setArchivePhrase] = useState('')
   const generatePreviewReservationRef = useRef<string | null>(null)
+  const previousModeRef = useRef<AccessCodesPageMode>(mode)
+  const [optimisticKpisHidden, setOptimisticKpisHidden] = useState<boolean | null>(null)
+
+  const { data: preferences } = useQuery<UserPreferences>({
+    queryKey: ['users', 'preferences'],
+    queryFn: getMyPreferences,
+  })
+
+  const saveKpiVisibilityPreference = useMutation({
+    mutationFn: async (hidden: boolean) => {
+      const latestPreferences =
+        queryClient.getQueryData<UserPreferences>(['users', 'preferences']) ?? preferences
+      const adminGroupState = buildAdminGroupStateWithRegistrationKpiVisibility(
+        latestPreferences?.admin_group_state ?? null,
+        hidden,
+      )
+      return updateMyPreferences({ admin_group_state: adminGroupState })
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['users', 'preferences'], updated)
+      setOptimisticKpisHidden(null)
+    },
+    onError: () => {
+      setOptimisticKpisHidden(null)
+      toast.error('Unable to save KPI visibility preference. Please try again.')
+    },
+  })
+
+  const registrationKpisHidden = useMemo(
+    () => optimisticKpisHidden ?? readRegistrationKpisHidden(preferences),
+    [optimisticKpisHidden, preferences],
+  )
+
+  const setMode = useCallback(
+    (nextMode: AccessCodesPageMode) => {
+      if (controlledMode != null) {
+        onModeChange?.(nextMode)
+        return
+      }
+      setLocalMode(nextMode)
+    },
+    [controlledMode, onModeChange],
+  )
+
+  useEffect(() => {
+    if (controlledMode == null) return
+    setLocalMode(controlledMode)
+  }, [controlledMode])
 
   useEffect(() => {
     setSearchQuery(debouncedSearchInput.trim())
@@ -515,7 +636,10 @@ export default function AccessCodesPage(): JSX.Element {
         page: listPage,
         pageSize: listPageSize,
       }),
+    placeholderData: (previousData) => previousData,
   })
+  const showInitialListLoading = listQuery.isLoading && !listQuery.data
+  const showListError = listQuery.isError && !listQuery.data
 
   const selectedListItem = useMemo(() => {
     if (selectedId == null) return null
@@ -549,10 +673,9 @@ export default function AccessCodesPage(): JSX.Element {
   const selectedDetail = detailQuery.data ?? selectedListItem
   const selectedIsTerminal = selectedDetail ? selectedDetail.status !== 'active' : false
   const selectedIsArchived = selectedDetail ? selectedDetail.archivedAt != null : false
-  const selectedCreatedByLabel =
-    selectedDetail && 'createdBy' in selectedDetail
-      ? (selectedDetail.createdBy?.fullName ?? 'System (Legacy)')
-      : 'System (Legacy)'
+  const selectedCreatedByLabel = isAccessCodeDetail(selectedDetail)
+    ? (selectedDetail.createdBy?.fullName ?? 'System (Legacy)')
+    : 'System (Legacy)'
 
   const generateUsesLimit = useMemo(() => {
     const parsed = parseUsageLimitInput(generateUsesInput)
@@ -644,13 +767,13 @@ export default function AccessCodesPage(): JSX.Element {
     toast.error(resolveApiErrorMessage(error, fallback))
   }
 
-  const clearGeneratePreviewState = () => {
+  const clearGeneratePreviewState = useCallback(() => {
     setGeneratePreviewReservationId(null)
     setGeneratePreviewCodeValue(null)
     setGenerateCodePreviewVisible(false)
-  }
+  }, [])
 
-  const discardGeneratePreview = async () => {
+  const discardGeneratePreview = useCallback(async () => {
     const reservationId = generatePreviewReservationRef.current
     clearGeneratePreviewState()
     if (!reservationId) return
@@ -659,7 +782,22 @@ export default function AccessCodesPage(): JSX.Element {
     } catch (error) {
       void error
     }
-  }
+  }, [clearGeneratePreviewState])
+
+  useEffect(() => {
+    const previousMode = previousModeRef.current
+    if (previousMode === 'generate' && mode === 'list') {
+      void discardGeneratePreview()
+      setGeneratedDetail(null)
+      setGenerateStep(1)
+      setGenerateExpiryPickerOpen(false)
+    }
+    previousModeRef.current = mode
+  }, [discardGeneratePreview, mode])
+
+  useEffect(() => {
+    onGenerateInProgressChange?.(mode === 'generate' && generateStep !== 3)
+  }, [generateStep, mode, onGenerateInProgressChange])
 
   const previewMutation = useMutation({
     mutationFn: previewAccessCode,
@@ -791,12 +929,8 @@ export default function AccessCodesPage(): JSX.Element {
     setMode('generate')
   }
 
-  const cancelGenerate = async () => {
-    await discardGeneratePreview()
-    setGeneratedDetail(null)
-    setGenerateExpiryPickerOpen(false)
+  const returnToBaseList = () => {
     setMode('list')
-    setGenerateStep(1)
   }
 
   const resetFilters = () => {
@@ -808,6 +942,14 @@ export default function AccessCodesPage(): JSX.Element {
     setSearchInput('')
     setSearchQuery('')
   }
+
+  const handleKpiVisibilityChange = useCallback(
+    (hidden: boolean) => {
+      setOptimisticKpisHidden(hidden)
+      saveKpiVisibilityPreference.mutate(hidden)
+    },
+    [saveKpiVisibilityPreference],
+  )
 
   const openEditLimits = () => {
     if (!selectedDetail) return
@@ -1059,7 +1201,7 @@ export default function AccessCodesPage(): JSX.Element {
                 <button
                   type="button"
                   className="mx-auto inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
-                  onClick={() => void cancelGenerate()}
+                  onClick={returnToBaseList}
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden />
                   Back to Registration Management
@@ -1310,8 +1452,8 @@ export default function AccessCodesPage(): JSX.Element {
                     {!generateUnlimited ? (
                       <Button
                         type="button"
-                        variant="link"
-                        className="mt-1 h-auto p-0 text-sm text-amber-900"
+                        variant="ghost"
+                        className="mt-1 h-auto p-0 text-sm text-amber-900 hover:bg-transparent"
                         onClick={() => setGenerateUnlimited(true)}
                       >
                         Switch to Unlimited
@@ -1322,7 +1464,7 @@ export default function AccessCodesPage(): JSX.Element {
               </div>
 
               <div className="flex items-center justify-between border-t border-border pt-4">
-                <Button type="button" variant="ghost" onClick={() => void cancelGenerate()}>
+                <Button type="button" variant="ghost" onClick={returnToBaseList}>
                   Cancel
                 </Button>
                 <Button
@@ -1466,43 +1608,76 @@ export default function AccessCodesPage(): JSX.Element {
         </Button>
       </header>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {TAB_OPTIONS.map((option) => (
-          <Button
-            key={option.value}
-            type="button"
-            size="sm"
-            variant={tab === option.value ? 'default' : 'outline'}
-            onClick={() => setTab(option.value)}
-          >
-            {option.label}
-          </Button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {TAB_OPTIONS.map((option) => (
+            <Button
+              key={option.value}
+              type="button"
+              size="sm"
+              variant={tab === option.value ? 'default' : 'outline'}
+              onClick={() => setTab(option.value)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        {!registrationKpisHidden ? (
+          <KpiVisibilityToggleButton
+            hidden={registrationKpisHidden}
+            isPending={saveKpiVisibilityPreference.isPending}
+            onToggle={handleKpiVisibilityChange}
+            className="h-8 px-3 text-xs"
+            variant="ghost"
+          />
+        ) : null}
       </div>
 
-      <div className="space-y-6">
-        <div className="grid gap-4 md:grid-cols-5">
-          <SummaryCard
-            label="Active Codes"
-            value={(listQuery.data?.summary.active ?? 0).toLocaleString()}
+      <div className="space-y-4">
+        {registrationKpisHidden ? (
+          <KpiHiddenInlineNotice
+            onShow={() => handleKpiVisibilityChange(false)}
+            isPending={saveKpiVisibilityPreference.isPending}
           />
-          <SummaryCard
-            label="Used Codes"
-            value={(listQuery.data?.summary.used ?? 0).toLocaleString()}
-          />
-          <SummaryCard
-            label="Expired Codes"
-            value={(listQuery.data?.summary.expired ?? 0).toLocaleString()}
-          />
-          <SummaryCard
-            label="Revoked Codes"
-            value={(listQuery.data?.summary.revoked ?? 0).toLocaleString()}
-          />
-          <SummaryCard
-            label="Total Generated"
-            value={(listQuery.data?.summary.totalGenerated ?? 0).toLocaleString()}
-          />
-        </div>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-5">
+            <SummaryCard
+              label="Active Codes"
+              value={(listQuery.data?.summary.active ?? 0).toLocaleString()}
+              icon={<Check className="h-4 w-4" aria-hidden />}
+              accentClass="bg-emerald-500/50"
+              iconClass="bg-emerald-500/15 text-emerald-700"
+            />
+            <SummaryCard
+              label="Used Codes"
+              value={(listQuery.data?.summary.used ?? 0).toLocaleString()}
+              icon={<RotateCcw className="h-4 w-4" aria-hidden />}
+              accentClass="bg-blue-500/45"
+              iconClass="bg-blue-500/15 text-blue-700"
+            />
+            <SummaryCard
+              label="Expired Codes"
+              value={(listQuery.data?.summary.expired ?? 0).toLocaleString()}
+              icon={<CalendarDays className="h-4 w-4" aria-hidden />}
+              accentClass="bg-amber-500/50"
+              iconClass="bg-amber-500/15 text-amber-700"
+            />
+            <SummaryCard
+              label="Revoked Codes"
+              value={(listQuery.data?.summary.revoked ?? 0).toLocaleString()}
+              icon={<X className="h-4 w-4" aria-hidden />}
+              accentClass="bg-red-500/50"
+              iconClass="bg-red-500/15 text-red-700"
+            />
+            <SummaryCard
+              label="Total Generated"
+              value={(listQuery.data?.summary.totalGenerated ?? 0).toLocaleString()}
+              icon={<Plus className="h-4 w-4" aria-hidden />}
+              accentClass="bg-violet-500/45"
+              iconClass="bg-violet-500/15 text-violet-700"
+            />
+          </div>
+        )}
 
         <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
           <div className="grid gap-4 md:grid-cols-12 md:items-end">
@@ -1587,11 +1762,11 @@ export default function AccessCodesPage(): JSX.Element {
           </div>
         </div>
 
-        {listQuery.isLoading ? (
+        {showInitialListLoading ? (
           <div className="rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center text-sm text-muted-foreground">
             Loading access codes...
           </div>
-        ) : listQuery.isError ? (
+        ) : showListError ? (
           <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-8 text-center">
             <p className="text-sm font-medium text-destructive">Unable to load access codes.</p>
             <Button

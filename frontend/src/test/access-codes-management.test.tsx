@@ -18,7 +18,8 @@ import { getTestApiBase } from '@/test/api'
 import { server } from '@/test/msw/server'
 import { renderWithQueryClient } from '@/test/utils'
 
-const ACCESS_CODES_URL = `${getTestApiBase()}/api/v1/university-admin/registration/access-codes`
+const API_BASE_URL = getTestApiBase()
+const ACCESS_CODES_URL = `${API_BASE_URL}/api/v1/university-admin/registration/access-codes`
 
 function dateMatcher(value: Date): RegExp {
   const month = value.toLocaleDateString('en-US', { month: 'long' })
@@ -151,6 +152,67 @@ describe('AccessCodesPage', () => {
     expect(within(table).getByText('Archived')).toBeInTheDocument()
   })
 
+  it('persists hide/unhide KPI preference through admin_group_state', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    let adminGroupState: Record<string, unknown> | null = null
+    const preferencePayloads: Record<string, unknown>[] = []
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          {
+            theme_mode: 'system',
+            panel_collapsed: false,
+            admin_group_state: adminGroupState,
+          },
+          { status: 200 },
+        ),
+      ),
+      http.put(`${API_BASE_URL}/api/v1/users/me/preferences`, async ({ request }) => {
+        const payload = (await request.json()) as Record<string, unknown>
+        preferencePayloads.push(payload)
+        adminGroupState =
+          (payload.admin_group_state as Record<string, unknown> | undefined | null) ?? null
+        return HttpResponse.json(
+          {
+            theme_mode: 'system',
+            panel_collapsed: false,
+            admin_group_state: adminGroupState,
+          },
+          { status: 200 },
+        )
+      }),
+    )
+
+    const firstRender = renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('heading', { name: /access codes/i }, { timeout: 5000 })
+    await user.click(screen.getByRole('button', { name: /hide kpis/i }))
+
+    await waitFor(() => expect(preferencePayloads).toHaveLength(1))
+    const firstAdminGroupState = preferencePayloads[0].admin_group_state as Record<string, unknown>
+    const firstKpiSection = firstAdminGroupState.registration_management as Record<string, unknown>
+    expect(firstKpiSection.kpis_hidden).toBe(true)
+    expect(screen.getByText(/kpis hidden/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /hide kpis/i })).not.toBeInTheDocument()
+
+    firstRender.unmount()
+
+    renderWithQueryClient(<AccessCodesPage />)
+    await screen.findByText(/kpis hidden/i, undefined, { timeout: 5000 })
+    await user.click(screen.getByRole('button', { name: /show kpis/i }))
+
+    await waitFor(() => expect(preferencePayloads).toHaveLength(2))
+    const secondAdminGroupState = preferencePayloads[1].admin_group_state as Record<string, unknown>
+    const secondKpiSection = secondAdminGroupState.registration_management as Record<
+      string,
+      unknown
+    >
+    expect(secondKpiSection.kpis_hidden).toBe(false)
+    expect(screen.getByText('Active Codes')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /hide kpis/i })).toBeInTheDocument()
+  })
+
   it('paginates access-code table with shared controls', async () => {
     server.use(
       http.get(ACCESS_CODES_URL, ({ request }) => {
@@ -236,6 +298,72 @@ describe('AccessCodesPage', () => {
     expect(headers[2]).toHaveClass('w-[16%]')
     expect(headers[3]).toHaveClass('w-[14%]')
     expect(headers[4]).toHaveClass('w-[18%]')
+  })
+
+  it('keeps previous table data visible while filters are refreshing', async () => {
+    let requestCount = 0
+    server.use(
+      http.get(ACCESS_CODES_URL, async ({ request }) => {
+        requestCount += 1
+        const url = new URL(request.url)
+        const role = url.searchParams.get('role') ?? 'all'
+        if (requestCount > 1) {
+          await new Promise((resolve) => globalThis.setTimeout(resolve, 140))
+        }
+
+        const isFaculty = role === 'faculty'
+        const record = {
+          id: isFaculty ? 22 : 11,
+          code: isFaculty ? 'UCLM-FAC-00000022' : 'UCLM-STU-00000011',
+          role: isFaculty ? 'faculty' : 'student',
+          status: 'active',
+          usesCurrent: 0,
+          usesLimit: 10,
+          expiresAt: '2031-01-01T00:00:00Z',
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+          archivedAt: null,
+          restoreUntil: null,
+          version: 1,
+        }
+
+        return HttpResponse.json(
+          {
+            summary: {
+              totalGenerated: 1,
+              active: 1,
+              used: 0,
+              expired: 0,
+              revoked: 0,
+            },
+            data: [record],
+            pagination: {
+              page: 1,
+              pageSize: 5,
+              totalItems: 1,
+              totalPages: 1,
+            },
+          },
+          { status: 200 },
+        )
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await screen.findByText('Student')
+
+    await user.click(screen.getByRole('button', { name: 'All Roles' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Faculty' }))
+
+    expect(screen.queryByText('Loading access codes...')).not.toBeInTheDocument()
+    expect(screen.getByText('Student')).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(screen.getByText('Faculty')).toBeInTheDocument()
+    })
   })
 
   it('shows FR-042 smart guidance warning copy and unlimited CTA', async () => {
