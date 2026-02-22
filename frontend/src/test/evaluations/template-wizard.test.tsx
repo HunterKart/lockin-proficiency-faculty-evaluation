@@ -55,7 +55,7 @@ function renderWizard(overrides: Partial<TemplateWizardProps> = {}) {
       </div>
     </RouterContextProvider>,
   )
-  return { onSubmit, onCancel, user, wizardRef }
+  return { onSubmit, onCancel, user }
 }
 
 async function openUnsavedChangesDialog(user: ReturnType<(typeof userEvent)['setup']>) {
@@ -207,6 +207,11 @@ describe('TemplateWizard draft behaviour', () => {
     const payload = onSubmit.mock.calls[0][0]
     expect(payload.intent).toBe('save_draft')
     expect(payload.criteria[0].weight_pct).toBe(70)
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('prefills intended evaluator and likert scale using detected metadata', async () => {
@@ -341,6 +346,11 @@ describe('TemplateWizard draft behaviour', () => {
     })
     const payload = onSubmit.mock.calls[0][0]
     expect(payload.intent).toBe('save_draft')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
+    })
   })
 })
 
@@ -1626,6 +1636,11 @@ describe('TemplateWizard unsaved changes guard', () => {
       expect(onCancel).toHaveBeenCalledTimes(1)
     })
     expect(onSubmit).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('supports saving as draft from the unsaved changes prompt', async () => {
@@ -1653,6 +1668,11 @@ describe('TemplateWizard unsaved changes guard', () => {
 
     await waitFor(() => {
       expect(onCancel).toHaveBeenCalledTimes(1)
+    })
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
     })
   })
 })

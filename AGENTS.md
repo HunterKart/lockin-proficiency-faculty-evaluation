@@ -157,6 +157,7 @@ When failures/warnings appear, prioritize **thorough research, analysis, and inv
 -   Treat user-action feedback as mandatory UX: for submit/update/resend/change flows, always surface success/error (and warning/partial-success when relevant) via inline form feedback and/or toasts so users can clearly tell what happened.
 -   All interactive controls (buttons, links, checkboxes, toggles, select triggers) must show a pointer cursor; disabled states switch to not-allowed/default and keep the UI consistent.
 -   **Search bars:** keep typing responsive by debouncing filter/query updates (≈250–300 ms) and holding a local input state; only push router/query changes after the debounce or on Enter/blur so users don’t see rapid “blink” refreshes.
+-   **Data tables/matrices:** standardize pagination with the shared `frontend/src/components/common/TablePagination.tsx` component (including page-size selector and summary). Avoid one-off paginator implementations.
 
 ## Configuration & Security
 
@@ -248,12 +249,10 @@ When I detect that I am stuck in a loop or repeatedly failing at a task, I will 
 4.  **Request Explicit Guidance:** If the above steps fail to resolve the issue, I will stop and explicitly ask you for help. I will summarize what I tried, what failed, and ask for a specific instruction on how to proceed.
 
 ## Recent Changes
+- 008-registration-management: Added the feature spec and planning docs for registration access code management (no implementation changes yet).
 - 007-manual-university-signup: Added Backend Python 3.12 (FastAPI); Frontend TypeScript 5.9 (React 19) + FastAPI (async), SQLAlchemy[asyncio], Alembic, MySQL 8, Redis (throttling), RQ (jobs); React 19, Vite, TanStack Router/Query, Axios, Zod, Tailwind CSS v4, shadcn/ui, `@marsidev/react-turnstile`
 
--   006-faculty-evaluation-flow: Added Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.12.0 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod
-
--   005-super-admin-university-registration: Added Backend Python 3.12.10 (async FastAPI); Frontend TypeScript (React 19) under Node 24.12.0+. + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, fastapi-users, Pydantic v2, fastapi-mail; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router & Query, Axios, Zod, React Hook Form, date-fns.
-
+- 006-faculty-evaluation-flow: Added Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.12.0 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod
 
 ## Active Technologies
 - Backend Python 3.12 (FastAPI); Frontend TypeScript 5.9 (React 19) + FastAPI (async), SQLAlchemy[asyncio], Alembic, MySQL 8, Redis (throttling), RQ (jobs); React 19, Vite, TanStack Router/Query, Axios, Zod, Tailwind CSS v4, shadcn/ui, `@marsidev/react-turnstile` (007-manual-university-signup)

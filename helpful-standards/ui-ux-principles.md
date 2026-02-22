@@ -32,72 +32,86 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 
 ## Design tokens & theming
 
--   Use the tokens defined in `frontend/src/styles/globals.css` for colors, radii, and shadows.
--   Support light/dark modes using the provided CSS variables; avoid hardcoded colors.
--   Typography: Inter (sans), Fira Code (mono); maintain consistent scale and line-height.
+- Use the tokens defined in `frontend/src/styles/globals.css` for colors, radii, and shadows.
+- Support light/dark modes using the provided CSS variables; avoid hardcoded colors.
+- Typography: Inter (sans), Fira Code (mono); maintain consistent scale and line-height.
 
 ## Layout & navigation
 
--   Primary navigation is sidebar-based; prioritize dashboards as the first view per role.
--   Use card-based layouts with clear headings and primary actions.
--   Keep responsive behavior predictable across common breakpoints; avoid horizontal scrolling.
+- Primary navigation is sidebar-based; prioritize dashboards as the first view per role.
+- Use card-based layouts with clear headings and primary actions.
+- Keep responsive behavior predictable across common breakpoints; avoid horizontal scrolling.
 
 ## Mobile-first & responsiveness
 
--   Design mobile-first: build for small screens first, scale up using Tailwind responsive modifiers (`sm:`, `md:`, `lg:`, `xl:`, `2xl:`).
--   Navigation: collapse the sidebar into a Drawer/Sheet on small screens; keep essential actions in a top bar.
--   Layout: prefer single-column stacks on mobile; turn complex grids into vertical card lists.
--   Forms: use single-column forms with clearly labeled inputs; apply appropriate `type`/`inputmode` (email, number) to trigger mobile keyboards.
--   Tables: avoid horizontal scrolling; on small screens, render rows as stacked cards with key attributes visible and a “More details” affordance.
--   Charts: size by container; simplify on small screens (fewer series, hidden legends, concise tooltips). Ensure touch-friendly tooltips and hit areas.
--   Touch targets: minimum 44px height with ample spacing; never rely on hover-only interactions.
--   Typography: base 16px; keep line lengths legible; avoid tiny text for labels or captions.
+- Design mobile-first: build for small screens first, scale up using Tailwind responsive modifiers (`sm:`, `md:`, `lg:`, `xl:`, `2xl:`).
+- Navigation: collapse the sidebar into a Drawer/Sheet on small screens; keep essential actions in a top bar.
+- Layout: prefer single-column stacks on mobile; turn complex grids into vertical card lists.
+- Forms: use single-column forms with clearly labeled inputs; apply appropriate `type`/`inputmode` (email, number) to trigger mobile keyboards.
+- Tables: avoid horizontal scrolling; on small screens, render rows as stacked cards with key attributes visible and a “More details” affordance.
+- Charts: size by container; simplify on small screens (fewer series, hidden legends, concise tooltips). Ensure touch-friendly tooltips and hit areas.
+- Touch targets: minimum 44px height with ample spacing; never rely on hover-only interactions.
+- Typography: base 16px; keep line lengths legible; avoid tiny text for labels or captions.
 
 ## Forms & validation
 
--   Use shadcn/ui form primitives; align labels, help text, and errors consistently.
--   Validate inputs with Zod on the client; mirror validation rules on the server.
--   Provide inline, specific messages; do not display raw server errors.
--   Render placeholder text with the muted palette (`placeholder:text-muted-foreground`) so hints remain secondary to labels.
+- Use shadcn/ui form primitives; align labels, help text, and errors consistently.
+- Validate inputs with Zod on the client; mirror validation rules on the server.
+- Provide inline, specific messages; do not display raw server errors.
+- Render placeholder text with the muted palette (`placeholder:text-muted-foreground`) so hints remain secondary to labels.
 
 ## Data visualization (ECharts)
 
--   Standardize on ECharts and `echarts-wordcloud` for all charts.
--   Use a consistent color palette derived from theme tokens.
--   Prefer readability: labeled axes, sensible tick density, legible tooltips.
+- Standardize on ECharts and `echarts-wordcloud` for all charts.
+- Use a consistent color palette derived from theme tokens.
+- Prefer readability: labeled axes, sensible tick density, legible tooltips.
 
 ## States & feedback
 
--   Every async view must expose loading, empty, error, and success states.
--   Use skeletons or spinners for loading; use toasts for transient success/errors and inline messages for forms.
--   Treat action feedback as a core UX contract: every user-triggered mutation (create, update, resend, change, delete, retry, etc.) must visibly acknowledge result states:
-    -   **Success:** confirm that the action completed and what changed.
-    -   **Error:** explain that the action did not complete, using user-safe language.
-    -   **Warning/partial success (when applicable):** clarify what succeeded, what did not, and any required next step.
--   Prefer inline messages for field-level/form-level issues and toasts for cross-screen/transient confirmation; for modal actions that close on success, emit a toast and keep a short on-page confirmation whenever practical.
+- Every async view must expose loading, empty, error, and success states.
+- Use skeletons or spinners for loading; use toasts for transient success/errors and inline messages for forms.
+- Treat action feedback as a core UX contract: every user-triggered mutation (create, update, resend, change, delete, retry, etc.) must visibly acknowledge result states:
+  - **Success:** confirm that the action completed and what changed.
+  - **Error:** explain that the action did not complete, using user-safe language.
+  - **Warning/partial success (when applicable):** clarify what succeeded, what did not, and any required next step.
+- Prefer inline messages for field-level/form-level issues and toasts for cross-screen/transient confirmation; for modal actions that close on success, emit a toast and keep a short on-page confirmation whenever practical.
 
 ## Interaction & cursor states
 
--   All interactive elements (buttons, icon controls, links, checkboxes, toggles, select triggers, etc.) must signal clickability with the pointer cursor; reserve the default cursor for static content.
--   Disabled controls must switch to a `not-allowed` cursor (or allow the browser default) and visually communicate inactivity; never leave an interactive cursor on disabled elements.
--   When introducing new primitives, extend or compose existing shadcn/ui components so these cursor and focus behaviors stay consistent without per-screen overrides.
--   Design interactive flows to reduce friction, not amplify it: provide light-touch affordances (e.g., “Do not show this again” for repeated warnings) and avoid over-engineering controls that slow users down.
+- All interactive elements (buttons, icon controls, links, checkboxes, toggles, select triggers, etc.) must signal clickability with the pointer cursor; reserve the default cursor for static content.
+- Disabled controls must switch to a `not-allowed` cursor (or allow the browser default) and visually communicate inactivity; never leave an interactive cursor on disabled elements.
+- When introducing new primitives, extend or compose existing shadcn/ui components so these cursor and focus behaviors stay consistent without per-screen overrides.
+- Design interactive flows to reduce friction, not amplify it: provide light-touch affordances (e.g., “Do not show this again” for repeated warnings) and avoid over-engineering controls that slow users down.
 
 ## Search & filtering interactions
 
--   Apply optimistic filtering only after short inactivity windows to avoid “blink” refreshes. Search bars must maintain a local input value and debounce network/filter updates by ~250–300 ms so each keystroke doesn’t hammer rerenders or requests.
--   Keep input state synced with router/query params so deep links and back/forward navigation honor the last filter value; when the canonical value changes externally, mirror it back into the input without skipping the debounce.
--   Pair search inputs with clear placeholders (“Search by name or code”) and always show the current filter criteria in accompanying chips/tabs so users know what’s applied.
--   Avoid instantaneous navigation during typing—only commit filters on debounce, blur, or explicit action (e.g., pressing Enter). For very expensive searches, consider showing a subtle “Searching…” indicator after the debounce fires.
+- Apply optimistic filtering only after short inactivity windows to avoid “blink” refreshes. Search bars must maintain a local input value and debounce network/filter updates by ~250–300 ms so each keystroke doesn’t hammer rerenders or requests.
+- Keep input state synced with router/query params so deep links and back/forward navigation honor the last filter value; when the canonical value changes externally, mirror it back into the input without skipping the debounce.
+- Pair search inputs with clear placeholders (“Search by name or code”) and always show the current filter criteria in accompanying chips/tabs so users know what’s applied.
+- Avoid instantaneous navigation during typing—only commit filters on debounce, blur, or explicit action (e.g., pressing Enter). For very expensive searches, consider showing a subtle “Searching…” indicator after the debounce fires.
+
+#### **Pagination & Data Tables**
+
+- Data tables and matrix-style views must use server-backed pagination by default once records can exceed a single screen.
+- All paginated tables/matrices must use the shared `frontend/src/components/common/TablePagination.tsx` control instead of bespoke pagination UIs.
+- Use shared pagination controls and keep behavior consistent: previous/next actions always visible, and first/last actions shown only when they are actionable.
+- Use a default page size of **5 rows** unless a screen has a justified override.
+- Include a shared page-size selector and page summary on every paginated table or matrix.
+- Reset pagination to page 1 when query-affecting inputs change (search, filter, tab, sort, or page size).
+- Avoid relying on long-scroll lists for operational workflows with growing datasets.
+
+#### **Dropdown Selection Behavior**
+
+- Single-select dropdowns should close automatically once a choice is selected.
+- Avoid `preventDefault()` in select handlers unless there is an intentional multi-select or custom interaction requirement.
 
 ## Accessibility
 
--   Ensure semantic roles, labels, and keyboard navigation for all interactive elements.
--   Favor Testing Library queries by role/name to enforce accessible markup in tests.
+- Ensure semantic roles, labels, and keyboard navigation for all interactive elements.
+- Favor Testing Library queries by role/name to enforce accessible markup in tests.
 
 ## Performance
 
--   Use TanStack Query for caching and background refresh; avoid duplicate requests.
--   Code-split heavy routes/components; lazy-load charts and large dependencies when possible.
--   Craft visual transitions intentionally: scope animations to the elements and properties that need them, keep durations modest (≤ 400 ms), and ensure they do not introduce frame drops or block interactions. Avoid layout-thrashing selectors (e.g., `*`), prefer GPU-friendly transforms/opacities, and always respect `prefers-reduced-motion`.
----
+- Use TanStack Query for caching and background refresh; avoid duplicate requests.
+- Code-split heavy routes/components; lazy-load charts and large dependencies when possible.
+- Craft visual transitions intentionally: scope animations to the elements and properties that need them, keep durations modest (≤ 400 ms), and ensure they do not introduce frame drops or block interactions. Avoid layout-thrashing selectors (e.g., `*`), prefer GPU-friendly transforms/opacities, and always respect `prefers-reduced-motion`.

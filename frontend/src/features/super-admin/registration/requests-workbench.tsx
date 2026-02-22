@@ -1,7 +1,8 @@
 import type { JSX } from 'react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { useIsMobile } from '@/hooks/use-mobile'
 import {
@@ -20,6 +21,7 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: 'completed', label: 'Completed' },
   { value: 'all', label: 'All' },
 ]
+const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 
 function mapCompletedStatus(item: RegistrationListItem): RegistrationStatus {
   if (item.status === 'approved' || item.status === 'rejected') {
@@ -45,18 +47,22 @@ function getStatusLabel(status: RegistrationStatus): string {
 
 export default function RequestsWorkbench(): JSX.Element {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('submitted')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
   const [selectedRequestId, setSelectedRequestId] = useState<number | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
   const isMobile = useIsMobile()
   const queryClient = useQueryClient()
 
   const { data, isLoading } = useQuery({
-    queryKey: ['registrationRequests', statusFilter],
+    queryKey: ['registrationRequests', statusFilter, page, pageSize],
     queryFn: () => {
       const params: ListRegistrationRequestsParams = {}
       if (statusFilter !== 'all') {
         params.status = statusFilter
       }
+      params.page = page
+      params.pageSize = pageSize
       return listRegistrationRequests(params)
     },
     staleTime: 30_000,
@@ -65,6 +71,20 @@ export default function RequestsWorkbench(): JSX.Element {
   const items = useMemo(() => {
     return data?.items ?? []
   }, [data])
+  const totalItems = data?.total ?? 0
+  const resolvedPageSize = data?.pageSize ?? pageSize
+  const totalPages = totalItems === 0 ? 0 : Math.max(1, Math.ceil(totalItems / resolvedPageSize))
+  const safePage = totalPages > 0 ? Math.min(Math.max(1, page), totalPages) : 1
+
+  useEffect(() => {
+    setPage(1)
+  }, [statusFilter])
+
+  useEffect(() => {
+    if (page !== safePage) {
+      setPage(safePage)
+    }
+  }, [page, safePage])
 
   const openDetail = (id: number) => {
     setSelectedRequestId(id)
@@ -105,7 +125,7 @@ export default function RequestsWorkbench(): JSX.Element {
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           Loading registration requests...
         </div>
-      ) : items.length === 0 ? (
+      ) : totalItems === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-muted/20 p-8 text-center">
           <h3 className="text-base font-medium text-foreground">
             All caught up! No registration requests to review right now.
@@ -114,90 +134,115 @@ export default function RequestsWorkbench(): JSX.Element {
             New universities will appear here as soon as they submit their details.
           </p>
         </div>
-      ) : isMobile ? (
-        <div className="space-y-3" data-testid="registration-requests-mobile-list">
-          {items.map((item) => (
-            <article
-              key={item.id}
-              className="rounded-2xl border border-border bg-background p-4 shadow-sm"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-semibold text-foreground">{item.universityName}</h3>
-                  <p className="text-sm text-muted-foreground">{item.acronym}</p>
-                </div>
-                <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {getStatusLabel(mapCompletedStatus(item))}
-                </span>
-              </div>
-              <div className="mt-3 text-sm text-muted-foreground">
-                {item.claimedBy ? `Claimed by ${item.claimedBy.fullName}` : 'Unclaimed'}
-              </div>
-              <Button className="mt-4 w-full" size="sm" onClick={() => openDetail(item.id)}>
-                View details
-              </Button>
-            </article>
-          ))}
-        </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border">
-          <table className="min-w-full divide-y divide-border" aria-label="Registration requests">
-            <thead className="bg-muted/40">
-              <tr>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
-                >
-                  University
-                </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
-                >
-                  Acronym
-                </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
-                >
-                  Status
-                </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
-                >
-                  Claimed by
-                </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-right text-xs font-semibold uppercase text-muted-foreground"
-                >
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border bg-background">
+        <div className="space-y-4">
+          {isMobile ? (
+            <div className="space-y-3" data-testid="registration-requests-mobile-list">
               {items.map((item) => (
-                <tr key={item.id} className="hover:bg-muted/40">
-                  <td className="px-4 py-3 text-sm font-medium text-foreground">
-                    {item.universityName}
-                  </td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">{item.acronym}</td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">
-                    {getStatusLabel(mapCompletedStatus(item))}
-                  </td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">
-                    {item.claimedBy ? item.claimedBy.fullName : 'Unclaimed'}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <Button size="sm" variant="outline" onClick={() => openDetail(item.id)}>
-                      View details
-                    </Button>
-                  </td>
-                </tr>
+                <article
+                  key={item.id}
+                  className="rounded-2xl border border-border bg-background p-4 shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-base font-semibold text-foreground">
+                        {item.universityName}
+                      </h3>
+                      <p className="text-sm text-muted-foreground">{item.acronym}</p>
+                    </div>
+                    <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      {getStatusLabel(mapCompletedStatus(item))}
+                    </span>
+                  </div>
+                  <div className="mt-3 text-sm text-muted-foreground">
+                    {item.claimedBy ? `Claimed by ${item.claimedBy.fullName}` : 'Unclaimed'}
+                  </div>
+                  <Button className="mt-4 w-full" size="sm" onClick={() => openDetail(item.id)}>
+                    View details
+                  </Button>
+                </article>
               ))}
-            </tbody>
-          </table>
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-xl border border-border">
+              <table
+                className="min-w-full divide-y divide-border"
+                aria-label="Registration requests"
+              >
+                <thead className="bg-muted/40">
+                  <tr>
+                    <th
+                      scope="col"
+                      className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
+                    >
+                      University
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
+                    >
+                      Acronym
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
+                    >
+                      Status
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
+                    >
+                      Claimed by
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-4 py-3 text-right text-xs font-semibold uppercase text-muted-foreground"
+                    >
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border bg-background">
+                  {items.map((item) => (
+                    <tr key={item.id} className="hover:bg-muted/40">
+                      <td className="px-4 py-3 text-sm font-medium text-foreground">
+                        {item.universityName}
+                      </td>
+                      <td className="px-4 py-3 text-sm text-muted-foreground">{item.acronym}</td>
+                      <td className="px-4 py-3 text-sm text-muted-foreground">
+                        {getStatusLabel(mapCompletedStatus(item))}
+                      </td>
+                      <td className="px-4 py-3 text-sm text-muted-foreground">
+                        {item.claimedBy ? item.claimedBy.fullName : 'Unclaimed'}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button size="sm" variant="outline" onClick={() => openDetail(item.id)}>
+                          View details
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="rounded-xl border border-border bg-background px-4 py-3">
+            <TablePagination
+              pagination={{
+                page: safePage,
+                pageSize: resolvedPageSize,
+                totalItems,
+                totalPages,
+              }}
+              onPageChange={setPage}
+              onPageSizeChange={(nextPageSize) => {
+                setPageSize(nextPageSize)
+                setPage(1)
+              }}
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+            />
+          </div>
         </div>
       )}
 
