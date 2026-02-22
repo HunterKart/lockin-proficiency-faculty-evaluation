@@ -180,11 +180,11 @@ export default function StudentDashboard() {
           </p>
         </div>
 
-        <Card className="w-full shrink-0 md:w-64 shadow-none py-0">
-          <CardContent className="px-4 py-3">
-            <div className="mb-2 flex items-center justify-between text-[15px] font-medium">
+        <Card className="w-full shrink-0 md:w-64 shadow-sm py-0 border-border">
+          <CardContent className="px-4 py-2.5">
+            <div className="mb-1.5 flex items-center justify-between text-[12.5px] font-medium">
               <span>Evaluations Completed</span>
-              <span className="text-base font-semibold text-primary">
+              <span className="text-sm font-semibold text-primary">
                 {completedCount}/{totalRequired}
               </span>
             </div>
@@ -607,7 +607,6 @@ export default function StudentDashboard() {
         facultyName={viewingEvaluation?.faculty_name}
         edpCode={viewingEvaluation?.edp_code}
         courseCode={viewingEvaluation?.course_code}
-        onBack={() => setViewingEvaluation(null)}
       />
     </div>
   )
