@@ -20,6 +20,42 @@ Key decisions locked in the 008 artifacts:
 - **FR-042 microcopy is canonical**: warning strings and the `Switch to Unlimited` CTA label are defined in `spec.md` and intended to be test-locked.
 - **Doc quality gate is mapped**: the `T065` doc gate is explicitly tagged so strict traceability checks don’t flag it as “unmapped”.
 
+## Frontend UI Freeze (Non-Negotiable)
+
+The existing University Admin "Registration Management → Access Codes" UI/UX is the accepted baseline for feature 008.
+Implementation must be in-place wiring to APIs and requirement-driven UI edits only. No redesigns, re-theming, or broad refactors.
+
+Design baseline:
+
+- `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
+
+FR-030 edit UX alignment:
+
+- Keep the existing “Edit Limits” and “Extend Expiry” entrypoints and their layout, but open a shared “Edit Code” modal capable of updating usage limit and expiry in a single save (pre-focus per entrypoint; no redesign).
+
+Baseline reference:
+
+- Branch: `008-registration-management`
+- Commit: `5f96213691879accc798e70385050f48a660d30b`
+
+Frontend file allowlist (hard):
+
+- `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
+- `frontend/src/api/university-admin/access-codes.ts`
+- `frontend/src/test/api/university-admin-access-codes.ts`
+- `frontend/src/test/msw/server.ts`
+- `frontend/src/test/access-codes-management.test.tsx`
+
+Disallowed:
+
+- Any other file under `frontend/`, especially `frontend/src/styles/globals.css`, `frontend/src/components/ui/*`, and `frontend/src/routes/*`.
+
+Execution protocol (including `speckit.implement` runs):
+
+- Run backend work first; do not touch the frontend until backend endpoints/service/migrations/tests are in place.
+- When starting frontend work, restate the allowlist explicitly in the implementation prompt/tooling.
+- After each implementation pass, check `git diff --name-only` and discard any changes that touch non-allowlisted frontend files.
+
 ## Next session focus
 
 - Execute `specs/008-registration-management/tasks.md` in order (Phase 1 → Phase 2 foundation → US1 → US2 → US3 → polish → tests).

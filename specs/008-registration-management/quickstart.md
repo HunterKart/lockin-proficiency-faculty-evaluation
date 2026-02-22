@@ -3,7 +3,7 @@
 **Feature**: `specs/008-registration-management/spec.md`  
 **Plan**: `specs/008-registration-management/plan.md`  
 **Contracts**: `specs/008-registration-management/contracts/access-codes.openapi.yaml`  
-**Date**: 2026-02-20
+**Date**: 2026-02-22
 
 This quickstart describes how to run and smoke-test the Registration Management (University Admin → Access Codes) module once the implementation is merged.
 
@@ -37,10 +37,35 @@ curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-code
   -b cookies.txt | jq .
 ```
 
-### 2) Generate a new code
+### 2) Verify tab views and smart-search behavior
+
+Terminal tab (Active excluded):
 
 ```bash
-curl -sS -X POST 'http://localhost:8000/api/v1/university-admin/registration/access-codes' \
+curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-codes?tab=terminal&page=1&pageSize=25' \
+  -b cookies.txt | jq .
+```
+
+Archived tab:
+
+```bash
+curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-codes?tab=archived&page=1&pageSize=25' \
+  -b cookies.txt | jq .
+```
+
+Smart search token semantics (AND across tokens, role/status keywords supported):
+
+```bash
+curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-codes?tab=operational&q=faculty%20expired&page=1&pageSize=25' \
+  -b cookies.txt | jq .
+```
+
+### 3) Generate preview + confirm (Step 1 → Step 2 behavior)
+
+Create a temporary reservation (this returns the real code to display in Step 2, but does not persist yet):
+
+```bash
+curl -sS -X POST 'http://localhost:8000/api/v1/university-admin/registration/access-codes/preview' \
   -H 'content-type: application/json' \
   -b cookies.txt \
   -d '{
@@ -50,7 +75,25 @@ curl -sS -X POST 'http://localhost:8000/api/v1/university-admin/registration/acc
   }' | jq .
 ```
 
-Unlimited uses + no expiry:
+Confirm using `reservationId` from preview to persist the same code value:
+
+```bash
+curl -sS -X POST 'http://localhost:8000/api/v1/university-admin/registration/access-codes/confirm' \
+  -H 'content-type: application/json' \
+  -b cookies.txt \
+  -d '{
+    "reservationId": "preview-example-id"
+  }' | jq .
+```
+
+Discard an unconfirmed preview reservation:
+
+```bash
+curl -i -X DELETE 'http://localhost:8000/api/v1/university-admin/registration/access-codes/preview/preview-example-id' \
+  -b cookies.txt
+```
+
+Legacy direct-create endpoint remains available for compatibility:
 
 ```bash
 curl -sS -X POST 'http://localhost:8000/api/v1/university-admin/registration/access-codes' \
@@ -63,14 +106,14 @@ curl -sS -X POST 'http://localhost:8000/api/v1/university-admin/registration/acc
   }' | jq .
 ```
 
-### 3) Fetch details (for modal)
+### 4) Fetch details (for modal)
 
 ```bash
 curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-codes/123' \
   -b cookies.txt | jq .
 ```
 
-### 4) Update limits/expiry (Active-only, optimistic locking)
+### 5) Update limits/expiry (Active-only, optimistic locking)
 
 The update endpoint supports patch-style edits: send `version` plus either `usesLimit`, `expiresAt`, or both.
 
@@ -84,7 +127,19 @@ curl -sS -X PATCH 'http://localhost:8000/api/v1/university-admin/registration/ac
   }' | jq .
 ```
 
-### 5) Revoke (Active-only, typed confirmation)
+Stale-version conflict sample (`409 ACCESS_CODE_VERSION_CONFLICT`):
+
+```bash
+curl -sS -X PATCH 'http://localhost:8000/api/v1/university-admin/registration/access-codes/123' \
+  -H 'content-type: application/json' \
+  -b cookies.txt \
+  -d '{
+    "version": 1,
+    "usesLimit": 50
+  }' | jq .
+```
+
+### 6) Revoke (Active-only, typed confirmation)
 
 ```bash
 curl -sS -X POST 'http://localhost:8000/api/v1/university-admin/registration/access-codes/123/revoke' \
@@ -96,7 +151,7 @@ curl -sS -X POST 'http://localhost:8000/api/v1/university-admin/registration/acc
   }' | jq .
 ```
 
-### 6) Archive + restore (terminal-only)
+### 7) Archive + restore (terminal-only)
 
 Archive:
 
@@ -105,13 +160,6 @@ curl -i -X POST 'http://localhost:8000/api/v1/university-admin/registration/acce
   -H 'content-type: application/json' \
   -b cookies.txt \
   -d '{ "version": 3 }'
-```
-
-List archived tab:
-
-```bash
-curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-codes?tab=archived&page=1&pageSize=25' \
-  -b cookies.txt | jq .
 ```
 
 Restore (only within 7 days):
@@ -123,7 +171,7 @@ curl -sS -X POST 'http://localhost:8000/api/v1/university-admin/registration/acc
   -d '{ "version": 4 }' | jq .
 ```
 
-### 7) View audit log
+### 8) View audit log
 
 ```bash
 curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-codes/123/audit-log?page=1&pageSize=50' \
@@ -136,9 +184,15 @@ curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-code
 2. Navigate to “Registration Management” / “Access Codes” in the dashboard.
 3. Confirm:
    - Empty state appears when there are no codes.
-   - Generate flow creates a code and shows it immediately in the list and KPI counts.
+   - Generate flow Step 2 shows a real reserved code value (masked by default, reveal/unhide works).
+   - Confirming Step 2 stores that same reserved code and shows it in the success state/list/KPIs.
+   - FR-042 guidance copy is exact:
+     - `High usage limit. Consider switching to Unlimited if you expect many signups.`
+     - `Very high usage limit. Consider switching to Unlimited to avoid frequent edits later.`
+     - CTA label is `Switch to Unlimited`, with presets `+7 days`, `+30 days`, `+90 days`.
    - Statuses reflect real server truth (Active/Used/Expired/Revoked).
    - Edit limits/extend expiry works only for Active codes.
+   - Stale saves show a conflict message and refresh list/detail data (optimistic concurrency).
    - Revoke requires typing “Revoke Access Code” and blocks redemption immediately.
    - Terminal codes can be archived and restored within 7 days (restored codes remain terminal).
    - Audit log shows lifecycle actions and successful activations; reveal/copy/view are not logged.

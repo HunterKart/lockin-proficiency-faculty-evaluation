@@ -161,13 +161,22 @@ Update semantics:
 
 ## Decision 7: Frontend alignment (minimal change, no redesign)
 
-**Decision**: Keep the current page layout and flows, but align behavior to the accepted brief:
+**Decision**: Keep the current page layout and flows, but align behavior to the accepted brief. This is a hard UI freeze: the established UI/UX is the baseline and should not be redesigned or broadly refactored.
 
 - Remove/disable “Custom code” input (codes are system-generated only).
 - Replace “Deactivate” with “Revoke” and add typed confirmation phrase: `Revoke Access Code`.
 - Add an “Archived” tab and restore action (within 7 days), plus automatic disappearance after the restore window.
 - Update status labels to `active|used|expired|revoked` (UI can render Title Case).
 - Wire to real APIs using TanStack Query and keep search input debounced (~250–300ms).
+
+**Non-goals (explicit)**:
+- Do not re-theme, re-layout, or rewrap the page into a new structure.
+- Do not change global styles/tokens or shared shadcn/ui components as part of feature 008.
+- Prefer in-place integration and minimal JSX movement; only touch UI where required by 008 behaviors.
+
+**Enforcement**:
+- The frontend allowlist and "do-not-touch" guidance are defined in `specs/008-registration-management/tasks.md` under "Frontend UI Freeze (Hard Constraint)".
+- If implementation appears to require changes outside the allowlist, update the 008 artifacts first (do not slip unrelated frontend changes in under feature work).
 
 ## Decision 8: Testing strategy
 

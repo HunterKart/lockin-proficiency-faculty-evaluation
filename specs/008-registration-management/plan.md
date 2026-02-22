@@ -34,11 +34,13 @@ This plan intentionally reuses the existing manual signup access code foundation
 Passes the constitution gates with the following commitments:
 
 - **Simplicity/Maintainability**: Reuse existing patterns (async SQLAlchemy sessions, standardized `error_response`, role guards via `require_session_user` + `fetch_role_names`, and the existing `AuditLog` model) and keep new logic in a focused service module.
-- **Consistent UX**: Keep the shadcn/ui-based UI consistent; add only the minimal UI changes required to match the accepted feature behaviors (revocation confirmation phrase, archived tab, system-generated-only codes, and non-blocking generate-wizard smart guidance thresholds with quick expiry presets).
+- **Consistent UX**: Hard UI freeze for the existing Access Codes module UI/UX; do in-place API wiring and only requirement-driven UI edits (no redesign). Guardrails and a frontend file allowlist are defined in `specs/008-registration-management/tasks.md` ("Frontend UI Freeze").
 - **Rigorous Testing**: Add backend integration tests for all new endpoints (including conflicts/concurrency) and frontend tests for primary flows using MSW.
 - **Secure & Config-Driven**: Tenant isolation is enforced server-side; error responses include `requestId`; no audit logs for read-only access actions (list/detail/audit-log load, reveal/copy); archive restore window is explicit and enforced consistently; audit API responses never expose `ip_address`.
 - **Async & Performant**: All DB access remains async; list endpoints are paginated; avoid N+1 lookups in list/details.
 - **Modular & Reusable**: Access code status derivation and validation rules are encapsulated so manual signup and admin management stay consistent.
+
+**Frontend guardrails**: The accepted design baseline is the current University Admin "Registration Management → Access Codes" screen. See `specs/008-registration-management/tasks.md` for the frontend allowlist and explicit "do-not-touch" list; feature 008 implementation must not modify global styles or shared UI component primitives.
 
 **Post-Phase-1 Re-check**: Still passes (design stays within existing stack/patterns; no new dependencies required).
 
@@ -127,7 +129,15 @@ frontend/src/
 - Document a dev quickstart for running the stack, seeding data, and smoke-testing all flows.
 - Update agent context via `.specify/scripts/bash/update-agent-context.sh codex`.
 
-### Phase 2 — Implementation (output: `tasks.md`, created later)
+### Phase 2 — Implementation (driven by `specs/008-registration-management/tasks.md`)
 
 - Backend: add endpoints + service, write migration(s), add audit logging, and add integration tests.
 - Frontend: replace mock data with TanStack Query + real APIs, add archived tab and revoke confirmation, and add MSW-based tests.
+
+## Doc-Quality Gate (2026-02-22)
+
+Gate executed across `spec.md`, `plan.md`, `tasks.md`, and `contracts/access-codes.openapi.yaml`:
+
+- **createdAt ↔ created_at parity**: PASS (ordering terminology is consistent and explicitly mapped across all four docs).
+- **FR/NFR/SC support-tag completeness**: PASS (`tasks.md` contains complete traceability coverage for `FR-001..FR-042`, `NFR-001..NFR-004`, and `SC-001..SC-006`).
+- **FR-042 copy parity**: PASS (the exact warning strings, CTA label, and expiry preset labels in the contract/quickstart match `spec.md` “FR-042 Copy Contract”).

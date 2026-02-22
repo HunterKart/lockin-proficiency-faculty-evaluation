@@ -269,7 +269,7 @@ Each functional requirement is validated by at least one acceptance scenario in 
 - Bulk creation/import/upload of access codes.
 - Admin-defined custom access code strings (codes are system-generated only).
 - Cross-university access code management.
-- Major UI redesign beyond adjustments needed to match the behaviors and rules defined here.
+- Major UI redesign. The existing Registration Management UI/UX is the accepted baseline; implementation aligns behavior without redesign.
 - Technical architecture decisions and implementation details (deferred to technical planning).
 
 ## Success Criteria *(mandatory)*
