@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from datetime import date
 from typing import Annotated, Literal
 
@@ -15,6 +16,7 @@ from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.academic import (
     AcademicModalitiesResponse,
+    AcademicPaginationMeta,
     AcademicSchoolYearsResponse,
     AcademicTermsResponse,
     ModalityRead,
@@ -124,6 +126,8 @@ async def list_school_years(
     request: Request,
     user: SessionUser,
     status_filter: Literal['active', 'inactive', 'all'] = Query('active', alias='status'),
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(alias='pageSize', ge=1, le=100)] = 25,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AcademicSchoolYearsResponse | Response:
     access_denied = await _require_admin(request=request, user=user, session=session)
@@ -147,10 +151,24 @@ async def list_school_years(
         stmt = stmt.where(SchoolYear.is_active.is_(False))
 
     years = (await session.execute(stmt)).scalars().unique().all()
-    data = [
-        _serialize_school_year(year=year, user_university_id=user.university_id) for year in years
+    total_items = len(years)
+    total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
+    start = (page - 1) * page_size
+    paged_years = years[start : start + page_size]
+
+    paged_data = [
+        _serialize_school_year(year=year, user_university_id=user.university_id)
+        for year in paged_years
     ]
-    return AcademicSchoolYearsResponse(data=data)
+    return AcademicSchoolYearsResponse(
+        data=paged_data,
+        pagination=AcademicPaginationMeta(
+            page=page,
+            page_size=page_size,
+            total_items=total_items,
+            total_pages=total_pages,
+        ),
+    )
 
 
 @router.post('/school-years', response_model=SchoolYearRead, status_code=status.HTTP_201_CREATED)

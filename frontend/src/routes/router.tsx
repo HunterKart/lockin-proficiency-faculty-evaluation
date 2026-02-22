@@ -36,6 +36,7 @@ type RoleRouteSegment = (typeof ROLE_ROUTE_SEGMENTS)[keyof typeof ROLE_ROUTE_SEG
 type DashboardSearch = Record<string, unknown> & {
   view?: string
   notice?: string
+  registrationMode?: 'generate'
 }
 
 const roleSegments = Object.values(ROLE_ROUTE_SEGMENTS) as RoleRouteSegment[]
@@ -62,6 +63,10 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
   const next: DashboardSearch = { ...search }
   const view = typeof next.view === 'string' && next.view.length > 0 ? next.view : undefined
   const notice = typeof next.notice === 'string' && next.notice.length > 0 ? next.notice : undefined
+  const registrationMode =
+    typeof next.registrationMode === 'string' && next.registrationMode.length > 0
+      ? next.registrationMode
+      : undefined
 
   if (view) {
     next.view = view
@@ -73,6 +78,12 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
     next.notice = notice
   } else {
     delete next.notice
+  }
+
+  if (registrationMode === 'generate') {
+    next.registrationMode = 'generate'
+  } else {
+    delete next.registrationMode
   }
 
   return next
@@ -205,6 +216,7 @@ const pruneViewLocalSearch = (search: Record<string, unknown>) => {
   delete cleaned.templateId
   delete cleaned.templateStatus
   delete cleaned.templateSearch
+  delete cleaned.registrationMode
   return cleaned
 }
 
@@ -257,6 +269,17 @@ const dashboardRoute = new Route({
           to: dashboardRoute.to,
           params: { role: params.role },
           search: { ...currentSearch, view: 'registration_management' },
+          replace: true,
+        })
+      }
+
+      if (view !== 'registration_management' && currentSearch.registrationMode) {
+        const cleanedSearch = { ...currentSearch }
+        delete cleanedSearch.registrationMode
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: cleanedSearch,
           replace: true,
         })
       }

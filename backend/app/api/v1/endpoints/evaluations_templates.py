@@ -32,6 +32,7 @@ from app.schemas.evaluations.templates import (
     TemplateImportConfirmRequest,
     TemplateImportMetadataResponse,
     TemplateImportPreviewResponse,
+    TemplateListSummary,
     TemplateNameCheckResponse,
     TemplatePage,
     TemplateRead,
@@ -180,6 +181,13 @@ async def list_templates(
     return TemplatePage(
         data=[_to_summary(row) for row in result.items],
         pagination=pagination,
+        summary=TemplateListSummary(
+            total=result.summary.total,
+            draft=result.summary.draft,
+            active=result.summary.active,
+            assigned=result.summary.assigned,
+            archived=result.summary.archived,
+        ),
     )
 
 

@@ -93,6 +93,7 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 #### **Pagination & Data Tables**
 
 - Data tables and matrix-style views must use server-backed pagination by default once records can exceed a single screen.
+- All paginated tables/matrices must use the shared `frontend/src/components/common/TablePagination.tsx` control instead of bespoke pagination UIs.
 - Use shared pagination controls and keep behavior consistent: previous/next actions always visible, and first/last actions shown only when they are actionable.
 - Use a default page size of **5 rows** unless a screen has a justified override.
 - Include a shared page-size selector and page summary on every paginated table or matrix.

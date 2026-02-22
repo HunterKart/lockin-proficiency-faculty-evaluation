@@ -55,6 +55,13 @@ export type TemplateListResponse = {
     total_items: number
     total_pages: number
   }
+  summary: {
+    total: number
+    draft: number
+    active: number
+    assigned: number
+    archived: number
+  }
 }
 
 export type TemplateCriterionInput = {

@@ -157,6 +157,7 @@ When failures/warnings appear, prioritize **thorough research, analysis, and inv
 -   Treat user-action feedback as mandatory UX: for submit/update/resend/change flows, always surface success/error (and warning/partial-success when relevant) via inline form feedback and/or toasts so users can clearly tell what happened.
 -   All interactive controls (buttons, links, checkboxes, toggles, select triggers) must show a pointer cursor; disabled states switch to not-allowed/default and keep the UI consistent.
 -   **Search bars:** keep typing responsive by debouncing filter/query updates (≈250–300 ms) and holding a local input state; only push router/query changes after the debounce or on Enter/blur so users don’t see rapid “blink” refreshes.
+-   **Data tables/matrices:** standardize pagination with the shared `frontend/src/components/common/TablePagination.tsx` component (including page-size selector and summary). Avoid one-off paginator implementations.
 
 ## Configuration & Security
 

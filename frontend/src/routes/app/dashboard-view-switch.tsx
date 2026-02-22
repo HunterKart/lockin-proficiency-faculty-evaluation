@@ -6,7 +6,7 @@ import { hasEvaluationView, renderEvaluationView } from '@/features/evaluations'
 import ManageProfile from '@/features/profile/ManageProfile'
 import ContactView from '@/features/shell/ContactView'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
-import AccessCodesPage from '@/features/university-admin/registration/access-codes/AccessCodesPage'
+import RegistrationManagementView from '@/features/university-admin/registration/access-codes/RegistrationManagementView'
 
 type DashboardViewSwitchProps = {
   role: RoleName
@@ -67,7 +67,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
         </div>
       )
     }
-    return <AccessCodesPage />
+    return <RegistrationManagementView />
   }
 
   if (hasEvaluationView(view)) {
