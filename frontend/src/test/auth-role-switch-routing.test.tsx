@@ -54,6 +54,8 @@ const facultySession: SessionFixture = {
   redirectPath: '/faculty/dashboard',
 }
 
+const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
+
 function renderApp(initialEntry = '/login') {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -150,7 +152,7 @@ describe('Role-sensitive routing', () => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
       expect(router.state.location.search).toMatchObject({ view: 'home' })
     })
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
 
     await logoutThroughAccountMenu(user, /Student One/i)
     await waitFor(() => {
@@ -189,6 +191,6 @@ describe('Role-sensitive routing', () => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
       expect(router.state.location.search).toMatchObject({ view: 'home' })
     })
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
   }, 30000)
 })

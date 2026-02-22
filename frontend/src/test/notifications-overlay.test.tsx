@@ -11,6 +11,7 @@ import { getTestApiBase } from '@/test/api'
 import { server } from '@/test/msw/server'
 
 const API_BASE_URL = getTestApiBase()
+const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
 
 function setupRouter(initial: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -71,7 +72,7 @@ describe('Notifications overlay triggers', () => {
     const { router } = setupRouter('/student/dashboard?view=home')
 
     // Wait for dashboard home
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
 
     const user = userEvent.setup()
 

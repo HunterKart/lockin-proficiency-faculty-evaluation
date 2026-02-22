@@ -11,6 +11,7 @@ import { getTestApiBase } from '@/test/api'
 import { server } from './msw/server'
 
 const API_BASE_URL = getTestApiBase()
+const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
 
 function renderAuthenticatedShell(initial: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -58,7 +59,7 @@ describe('Authenticated shell landing', () => {
 
     const { router } = renderAuthenticatedShell('/student/dashboard?view=home')
 
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
 
     expect(screen.queryByRole('link', { name: /Log in/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Sign up/i })).not.toBeInTheDocument()
@@ -100,7 +101,7 @@ describe('Authenticated shell landing', () => {
     )
 
     renderAuthenticatedShell('/student/dashboard?view=home')
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
 
     const header = document.querySelector('[data-slot="sidebar-inset"] > header')
     expect(header).toBeInTheDocument()
