@@ -442,8 +442,8 @@ export default function AccessCodesPage(): JSX.Element {
   const [auditOpen, setAuditOpen] = useState(false)
   const [revealedCodes, setRevealedCodes] = useState<Record<number, boolean>>({})
 
-  const [editCodeOpen, setEditCodeOpen] = useState(false)
-  const [editFocusField, setEditFocusField] = useState<'uses' | 'expiry'>('uses')
+  const [editLimitsOpen, setEditLimitsOpen] = useState(false)
+  const [editExpiryOpen, setEditExpiryOpen] = useState(false)
   const [editUsesInput, setEditUsesInput] = useState('1')
   const [editUnlimited, setEditUnlimited] = useState(false)
   const [editExpiryInput, setEditExpiryInput] = useState('')
@@ -466,13 +466,14 @@ export default function AccessCodesPage(): JSX.Element {
   }, [tab, roleFilter, statusFilter, searchQuery, listPageSize])
 
   useEffect(() => {
-    if (!editCodeOpen) return
-    if (editFocusField === 'uses') {
-      editUsesRef.current?.focus()
-    } else {
-      editExpiryRef.current?.focus()
-    }
-  }, [editCodeOpen, editFocusField])
+    if (!editLimitsOpen) return
+    editUsesRef.current?.focus()
+  }, [editLimitsOpen])
+
+  useEffect(() => {
+    if (!editExpiryOpen) return
+    editExpiryRef.current?.focus()
+  }, [editExpiryOpen])
 
   useEffect(() => {
     generatePreviewReservationRef.current = generatePreviewReservationId
@@ -687,7 +688,8 @@ export default function AccessCodesPage(): JSX.Element {
       payload: Parameters<typeof updateAccessCode>[1]
     }) => updateAccessCode(id, payload),
     onSuccess: async (updated) => {
-      setEditCodeOpen(false)
+      setEditLimitsOpen(false)
+      setEditExpiryOpen(false)
       await invalidateAccessCodes()
       await invalidateSelected(updated.id)
       toast.success('Access code updated.')
@@ -754,7 +756,8 @@ export default function AccessCodesPage(): JSX.Element {
     setDetailsOpen(false)
     setSelectedId(null)
     setAuditOpen(false)
-    setEditCodeOpen(false)
+    setEditLimitsOpen(false)
+    setEditExpiryOpen(false)
     setRevokeOpen(false)
     setRevokePhrase('')
     setArchiveOpen(false)
@@ -785,14 +788,18 @@ export default function AccessCodesPage(): JSX.Element {
     setSearchQuery('')
   }
 
-  const openEditCode = (focusField: 'uses' | 'expiry') => {
+  const openEditLimits = () => {
     if (!selectedDetail) return
-    setEditFocusField(focusField)
     setEditUnlimited(selectedDetail.usesLimit == null)
     setEditUsesInput(String(selectedDetail.usesLimit ?? 100))
+    setEditLimitsOpen(true)
+  }
+
+  const openEditExpiry = () => {
+    if (!selectedDetail) return
     setEditNoExpiry(selectedDetail.expiresAt == null)
     setEditExpiryInput(toYmdFromIso(selectedDetail.expiresAt))
-    setEditCodeOpen(true)
+    setEditExpiryOpen(true)
   }
 
   const buildGeneratePayload = () => {
@@ -869,12 +876,27 @@ export default function AccessCodesPage(): JSX.Element {
     }
   }
 
-  const submitEditCode = async () => {
-    if (!selectedDetail || updateMutation.isPending || editUsageError || editExpiryError) return
+  const submitEditLimits = async () => {
+    if (!selectedDetail || updateMutation.isPending || editUsageError) return
     const usesLimit = editUnlimited ? null : editUsesLimit
     if (!editUnlimited && usesLimit == null) {
       return
     }
+    try {
+      await updateMutation.mutateAsync({
+        id: selectedDetail.id,
+        payload: {
+          version: selectedDetail.version,
+          usesLimit,
+        },
+      })
+    } catch (error) {
+      void error
+    }
+  }
+
+  const submitEditExpiry = async () => {
+    if (!selectedDetail || updateMutation.isPending || editExpiryError) return
     const expiresAt = editNoExpiry ? null : toIsoFromYmd(editExpiryInput)
     if (!editNoExpiry && !expiresAt) return
     try {
@@ -882,7 +904,6 @@ export default function AccessCodesPage(): JSX.Element {
         id: selectedDetail.id,
         payload: {
           version: selectedDetail.version,
-          usesLimit,
           expiresAt,
         },
       })
@@ -1818,7 +1839,7 @@ export default function AccessCodesPage(): JSX.Element {
                         type="button"
                         variant="outline"
                         className="w-full"
-                        onClick={() => openEditCode('uses')}
+                        onClick={() => openEditLimits()}
                         disabled={selectedIsTerminal || selectedIsArchived}
                       >
                         Edit Limits
@@ -1827,10 +1848,10 @@ export default function AccessCodesPage(): JSX.Element {
                         type="button"
                         variant="outline"
                         className="w-full"
-                        onClick={() => openEditCode('expiry')}
+                        onClick={() => openEditExpiry()}
                         disabled={selectedIsTerminal || selectedIsArchived}
                       >
-                        Extend Expiry
+                        Edit Expiry
                       </Button>
                     </div>
 
@@ -1960,130 +1981,155 @@ export default function AccessCodesPage(): JSX.Element {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={editCodeOpen} onOpenChange={setEditCodeOpen}>
+      <Dialog open={editLimitsOpen} onOpenChange={setEditLimitsOpen}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader className="text-left">
-            <DialogTitle>Edit Code</DialogTitle>
-            <DialogDescription>Update usage limit and expiry in a single save.</DialogDescription>
+            <DialogTitle>Edit Limits</DialogTitle>
+            <DialogDescription>Update usage limits for this access code.</DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-6">
-            <div className="space-y-2">
-              <Label>Usage Limit</Label>
-              <Input
-                ref={editUsesRef}
-                value={editUsesInput}
-                onChange={(event) => setEditUsesInput(event.target.value.replace(/[^0-9]/g, ''))}
-                aria-label="Edit usage limit"
-                inputMode="numeric"
-                disabled={editUnlimited}
-                className={cn(
-                  'h-12 text-base font-semibold',
-                  editUnlimited ? 'bg-muted/40 text-muted-foreground' : undefined,
-                )}
-              />
-              {editUsageError ? (
-                <p className="text-xs font-medium text-destructive">{editUsageError}</p>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  If you need to disable this code, revoke it from the details panel.
-                </p>
+          <div className="space-y-2">
+            <Label>Usage Limit</Label>
+            <Input
+              ref={editUsesRef}
+              value={editUsesInput}
+              onChange={(event) => setEditUsesInput(event.target.value.replace(/[^0-9]/g, ''))}
+              aria-label="Edit usage limit"
+              inputMode="numeric"
+              disabled={editUnlimited}
+              className={cn(
+                'h-12 text-base font-semibold',
+                editUnlimited ? 'bg-muted/40 text-muted-foreground' : undefined,
               )}
-              <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
-                <div>
-                  <p className="text-sm font-semibold text-foreground">Unlimited uses</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Code can be redeemed indefinitely.
-                  </p>
-                </div>
-                <Switch checked={editUnlimited} onCheckedChange={setEditUnlimited} />
+            />
+            {editUsageError ? (
+              <p className="text-xs font-medium text-destructive">{editUsageError}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                If you need to disable this code, revoke it from the details panel.
+              </p>
+            )}
+            <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Unlimited uses</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Code can be redeemed indefinitely.
+                </p>
               </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label>Expiration Date</Label>
-              <div className="relative">
-                <Input
-                  ref={editExpiryRef}
-                  type="date"
-                  value={editNoExpiry ? '' : editExpiryInput}
-                  min={minExpiryDateYmd()}
-                  onChange={(event) => {
-                    setEditNoExpiry(false)
-                    setEditExpiryInput(event.target.value)
-                  }}
-                  aria-label="Edit expiry date"
-                  disabled={editNoExpiry}
-                  className={cn(
-                    'pr-10',
-                    editNoExpiry ? 'bg-muted/40 text-muted-foreground' : undefined,
-                  )}
-                />
-                <CalendarDays
-                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden
-                />
-              </div>
-              {editExpiryError ? (
-                <p className="text-xs font-medium text-destructive">{editExpiryError}</p>
-              ) : null}
-              <div className="grid grid-cols-3 gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-9 text-xs"
-                  onClick={() => {
-                    setEditNoExpiry(false)
-                    setEditExpiryInput(formatDateYmd(addDays(new Date(), 7)))
-                  }}
-                >
-                  +7 days
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-9 text-xs"
-                  onClick={() => {
-                    setEditNoExpiry(false)
-                    setEditExpiryInput(formatDateYmd(addDays(new Date(), 30)))
-                  }}
-                >
-                  +30 days
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-9 text-xs"
-                  onClick={() => {
-                    setEditNoExpiry(false)
-                    setEditExpiryInput(formatDateYmd(addDays(new Date(), 90)))
-                  }}
-                >
-                  +90 days
-                </Button>
-              </div>
-              <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
-                <div>
-                  <p className="text-sm font-semibold text-foreground">No expiry</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Keep the code valid indefinitely.
-                  </p>
-                </div>
-                <Switch checked={editNoExpiry} onCheckedChange={setEditNoExpiry} />
-              </div>
+              <Switch checked={editUnlimited} onCheckedChange={setEditUnlimited} />
             </div>
           </div>
 
           <DialogFooter className="gap-2 sm:gap-3">
-            <Button type="button" variant="outline" onClick={() => setEditCodeOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setEditLimitsOpen(false)}>
               Cancel
             </Button>
             <Button
               type="button"
-              onClick={() => void submitEditCode()}
-              disabled={
-                updateMutation.isPending || editUsageError != null || editExpiryError != null
-              }
+              onClick={() => void submitEditLimits()}
+              disabled={updateMutation.isPending || editUsageError != null}
+            >
+              {updateMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                  Saving
+                </>
+              ) : (
+                'Save Changes'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editExpiryOpen} onOpenChange={setEditExpiryOpen}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader className="text-left">
+            <DialogTitle>Edit Expiry</DialogTitle>
+            <DialogDescription>Update expiry settings for this access code.</DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            <Label>Expiration Date</Label>
+            <div className="relative">
+              <Input
+                ref={editExpiryRef}
+                type="date"
+                value={editNoExpiry ? '' : editExpiryInput}
+                min={minExpiryDateYmd()}
+                onChange={(event) => {
+                  setEditNoExpiry(false)
+                  setEditExpiryInput(event.target.value)
+                }}
+                aria-label="Edit expiry date"
+                disabled={editNoExpiry}
+                className={cn(
+                  'pr-10',
+                  editNoExpiry ? 'bg-muted/40 text-muted-foreground' : undefined,
+                )}
+              />
+              <CalendarDays
+                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+            </div>
+            {editExpiryError ? (
+              <p className="text-xs font-medium text-destructive">{editExpiryError}</p>
+            ) : null}
+            <div className="grid grid-cols-3 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 text-xs"
+                onClick={() => {
+                  setEditNoExpiry(false)
+                  setEditExpiryInput(formatDateYmd(addDays(new Date(), 7)))
+                }}
+              >
+                +7 days
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 text-xs"
+                onClick={() => {
+                  setEditNoExpiry(false)
+                  setEditExpiryInput(formatDateYmd(addDays(new Date(), 30)))
+                }}
+              >
+                +30 days
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 text-xs"
+                onClick={() => {
+                  setEditNoExpiry(false)
+                  setEditExpiryInput(formatDateYmd(addDays(new Date(), 90)))
+                }}
+              >
+                +90 days
+              </Button>
+            </div>
+            <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
+              <div>
+                <p className="text-sm font-semibold text-foreground">No expiry</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Keep the code valid indefinitely.
+                </p>
+              </div>
+              <Switch checked={editNoExpiry} onCheckedChange={setEditNoExpiry} />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-3">
+            <Button type="button" variant="outline" onClick={() => setEditExpiryOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void submitEditExpiry()}
+              disabled={updateMutation.isPending || editExpiryError != null}
             >
               {updateMutation.isPending ? (
                 <>

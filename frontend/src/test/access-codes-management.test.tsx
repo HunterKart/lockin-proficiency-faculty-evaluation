@@ -380,6 +380,53 @@ describe('AccessCodesPage', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled()
   })
+
+  it('opens separate modals for limits and expiry edits', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
+    const targetRow = revealButtons[0]?.closest('[role="button"]')
+    expect(targetRow).toBeTruthy()
+    await user.click(targetRow as HTMLElement)
+    await screen.findByText('Access Code Details')
+
+    expect(screen.getByRole('button', { name: 'Edit Expiry' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Extend Expiry' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Edit Limits' }))
+    const limitsDialog = await screen.findByRole('dialog', { name: 'Edit Limits' })
+    expect(within(limitsDialog).getByLabelText('Edit usage limit')).toBeInTheDocument()
+    expect(within(limitsDialog).queryByLabelText('Edit expiry date')).not.toBeInTheDocument()
+    await user.click(within(limitsDialog).getByRole('button', { name: 'Cancel' }))
+
+    await user.click(screen.getByRole('button', { name: 'Edit Expiry' }))
+    const expiryDialog = await screen.findByRole('dialog', { name: 'Edit Expiry' })
+    expect(within(expiryDialog).getByLabelText('Edit expiry date')).toBeInTheDocument()
+    expect(within(expiryDialog).queryByLabelText('Edit usage limit')).not.toBeInTheDocument()
+  })
+
+  it('blocks expiry edits when the selected date is not in the future', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
+    const targetRow = revealButtons[0]?.closest('[role="button"]')
+    expect(targetRow).toBeTruthy()
+    await user.click(targetRow as HTMLElement)
+    await screen.findByText('Access Code Details')
+    await user.click(screen.getByRole('button', { name: 'Edit Expiry' }))
+
+    const expiryDialog = await screen.findByRole('dialog', { name: 'Edit Expiry' })
+    const editExpiryInput = within(expiryDialog).getByLabelText('Edit expiry date')
+
+    await user.clear(editExpiryInput)
+    await user.type(editExpiryInput, formatYmd(new Date()))
+
+    expect(await screen.findByText('Expiry date must be in the future.')).toBeInTheDocument()
+    expect(within(expiryDialog).getByRole('button', { name: 'Save Changes' })).toBeDisabled()
+  })
+
   it('requires archive confirmation text and warns about 7-day permanent deletion', async () => {
     const user = userEvent.setup()
     toastSuccess.mockReset()
