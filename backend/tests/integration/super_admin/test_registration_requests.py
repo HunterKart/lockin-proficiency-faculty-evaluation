@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from app.core.identifiers import derive_username_from_acronym_school_id
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.notification import Notification, NotificationStatus
@@ -83,14 +84,13 @@ async def _submit_registration(
         'website': f'https://sample{suffix}.edu',
         'street': '123 Sample Street',
         'postalCode': '1200',
-        'registrantSchoolId': f'ST-{suffix}',
+        'registrantSchoolId': f'ST{suffix}',
         'registrantFirstName': 'Jordan',
         'registrantMiddleName': 'Elise',
         'registrantLastName': 'Castillo',
         'registrantJobTitle': 'Director',
         'registrantEmail': f'jordan{suffix}@sample.edu',
         'registrantPhone': '+639123456789',
-        'registrantUsername': f'st-{suffix.lower()}-admin',
         'hasAuthority': 'true',
         'acceptedTerms': 'true',
         'countryIso2': country['iso'],
@@ -147,8 +147,8 @@ async def test_public_submission_creates_request_and_artifacts(
 
     pre_account = (record.details or {}).get('preApprovalAccount')
     assert pre_account is not None
-    assert pre_account['schoolId'] == 'ST-101'
-    assert pre_account['username'] == 'st-101-admin'
+    assert pre_account['schoolId'] == 'ST101'
+    assert pre_account['username'] == derive_username_from_acronym_school_id('ST101', 'ST101')
     assert pre_account['middleName'] == 'Elise'
 
     documents = (
@@ -402,8 +402,8 @@ async def test_super_admin_claim_and_approve_flow(
 
     first_admin = await db_session.get(User, approval_payload['firstAdminUserId'])
     assert first_admin is not None
-    assert first_admin.school_id == 'ST-201'
-    assert first_admin.username == 'st-201-admin'
+    assert first_admin.school_id == 'ST201'
+    assert first_admin.username == derive_username_from_acronym_school_id('ST201', 'ST201')
     assert first_admin.middle_name == 'Elise'
 
     verification_tokens = (

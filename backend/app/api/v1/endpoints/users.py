@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
 from app.core.config import settings
-from app.core.identifiers import normalize_email
+from app.core.identifiers import normalize_email, normalize_person_name
 from app.core.rate_limiter import limiter
 from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
@@ -31,12 +31,12 @@ from app.models.verification_token import VerificationIntent, VerificationToken
 from app.schemas.auth import EmailChangeResponse, EmailChangeStartRequest, ForgotPasswordPolicyHints
 from app.schemas.user import UserRead, UserUpdate
 from app.services.auth.dependencies import require_session_user
-from app.services.auth.email import MailSenderUnavailableError, get_auth_email_sender
 from app.services.auth.email_change_policy import (
     EmailChangePolicyService,
     get_email_change_policy_service,
 )
 from app.services.auth.user_manager import UserManager, get_user_manager
+from app.services.queue import EmailEnqueueError, enqueue_email_change_verification_email
 from app.services.security.verification_provider import (
     TurnstileVerificationService,
     get_turnstile_verification_service,
@@ -60,36 +60,74 @@ async def update_current_user(
 ) -> UserRead:
     """Update the authenticated user's basic profile fields.
 
-    Allowed fields: first_name, last_name, middle_name, username.
+    Allowed fields: first_name, last_name, middle_name.
     """
 
     request_id = getattr(request.state, 'request_id', None)
 
-    # Only allow specific fields from the payload.
-    allowed_fields = {'first_name', 'last_name', 'middle_name', 'username'}
+    if 'username' in payload.model_fields_set:
+        submitted_username = (payload.username or '').strip().lower()
+        current_username = (user.username or '').strip().lower()
+        if submitted_username != current_username:
+            return error_response(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code='USER_USERNAME_IMMUTABLE',
+                message='Username cannot be changed after account creation.',
+                request_id=request_id,
+                meta={'field': 'username'},
+            )
+
+    # Only allow specific editable fields from the payload.
+    allowed_fields = {'first_name', 'last_name', 'middle_name'}
     update_data = {
         key: value
         for key, value in payload.model_dump(exclude_none=True).items()
         if key in allowed_fields
     }
 
-    # Enforce username uniqueness within the same university tenant.
-    new_username = update_data.get('username')
-    if new_username and new_username != user.username:
-        exists_stmt = select(User).where(
-            User.university_id == user.university_id,
-            User.username == new_username,
-            User.id != user.id,
-        )
-        result = await session.execute(exists_stmt)
-        conflict = result.scalar_one_or_none()
-        if conflict is not None:
-            return error_response(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                code='USER_USERNAME_TAKEN',
-                message='This username is already taken. Choose a different one.',
-                request_id=request_id,
+    try:
+        if 'first_name' in update_data:
+            update_data['first_name'] = normalize_person_name(
+                str(update_data['first_name']),
+                field_label='First name',
             )
+        if 'last_name' in update_data:
+            update_data['last_name'] = normalize_person_name(
+                str(update_data['last_name']),
+                field_label='Last name',
+            )
+        if 'middle_name' in update_data:
+            raw_middle_name = str(update_data['middle_name'])
+            if not raw_middle_name.strip():
+                update_data['middle_name'] = None
+            else:
+                update_data['middle_name'] = normalize_person_name(
+                    raw_middle_name,
+                    field_label='Middle name',
+                    max_length=100,
+                )
+    except ValueError as exc:
+        message = str(exc)
+        lowered = message.lower()
+        if lowered.startswith('first name'):
+            code = 'USER_FIRST_NAME_INVALID'
+            field = 'first_name'
+        elif lowered.startswith('last name'):
+            code = 'USER_LAST_NAME_INVALID'
+            field = 'last_name'
+        elif lowered.startswith('middle name'):
+            code = 'USER_MIDDLE_NAME_INVALID'
+            field = 'middle_name'
+        else:
+            code = 'USER_PROFILE_INVALID'
+            field = None
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code=code,
+            message=message,
+            request_id=request_id,
+            meta={'field': field} if field else None,
+        )
 
     for field, value in update_data.items():
         setattr(user, field, value)
@@ -234,29 +272,17 @@ async def initiate_email_change(
         session.add(record)
         await session.flush()
 
-        # Send verification email with the token id to the new email address
         try:
-            sender = get_auth_email_sender()
-            # Send synchronously to match forgot-password behavior and surface failures
-            await sender.send_email_change_verification(
-                recipient=new_email, token=record.id, new_email=new_email, background_tasks=None
-            )
-        except MailSenderUnavailableError as exc:
-            await session.rollback()
-            logger.warning(
-                'email_change.mail_unavailable',
-                extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
-            )
-            return error_response(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                code='EMAIL_DELIVERY_FAILED',
-                message='We could not send the verification email. Try again later.',
+            enqueue_email_change_verification_email(
+                recipient=new_email,
+                token=record.id,
+                new_email=new_email,
                 request_id=request_id,
             )
-        except Exception as exc:  # pragma: no cover - defensive: do not fail the request
+        except EmailEnqueueError as exc:
             await session.rollback()
             logger.warning(
-                'email_change.email_send_failed',
+                'email_change.email_enqueue_failed',
                 extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
             )
             return error_response(

@@ -93,6 +93,11 @@ class EvaluationTemplate(Base):
             'code',
             name='uq_evaluation_templates_university_code',
         ),
+        UniqueConstraint(
+            'university_id',
+            'name',
+            name='uq_evaluation_templates_university_name',
+        ),
     )
 
     id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
@@ -204,7 +209,7 @@ class EvaluationTemplateVersion(Base):
 
 
 class TemplateCriterion(Base):
-    """Exactly three weighted criteria per template."""
+    """Weighted criteria per template."""
 
     __tablename__ = 'template_criteria'
     __table_args__ = (

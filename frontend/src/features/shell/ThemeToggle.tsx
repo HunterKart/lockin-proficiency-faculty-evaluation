@@ -114,7 +114,7 @@ export default function ThemeToggle(): JSX.Element {
       {icon}
       <div className="flex items-center gap-2 text-sm text-foreground">
         <Switch checked={isDark} aria-label="Theme mode" onCheckedChange={onToggle} />
-        <div className="relative h-5 w-26 overflow-hidden">
+        <div className="relative hidden h-5 w-26 overflow-hidden sm:block">
           <span
             className={`absolute inset-0 select-none transition-opacity duration-150 ${
               isDark ? 'opacity-100' : 'opacity-0'

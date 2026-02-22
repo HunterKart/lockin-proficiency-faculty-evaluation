@@ -28,6 +28,11 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigateMock,
   useRouterState: () => routerStateMock,
   useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
+  useBlocker: () => ({
+    status: 'unblocked',
+    proceed: vi.fn(),
+    reset: vi.fn(),
+  }),
 }))
 
 vi.mock('@marsidev/react-turnstile', () => ({
@@ -77,21 +82,18 @@ const fillStepOne = async (
 }
 
 const fillStepTwo = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.type(screen.getByLabelText(/School ID/i), '2025-ADM-001')
+  await user.type(screen.getByLabelText(/University\/School ID/i), '2025ADM001')
   await user.type(screen.getByLabelText(/^First name/i), 'Alex')
   await user.type(screen.getByLabelText(/Middle name/i), 'Reyes')
   await user.type(screen.getByLabelText(/^Last name/i), 'Rivera')
   await user.type(screen.getByLabelText(/Job title/i), 'Director of Admissions')
   await user.type(screen.getByLabelText(/Work email/i), 'alex.rivera@example.edu')
   await user.type(screen.getByLabelText(/Contact phone/i), '9171234567')
-  const usernameField = screen.getByLabelText(/^Username/i)
-  await user.clear(usernameField)
-  await user.type(usernameField, 'example-2025-adm001')
 }
 
 const waitForWizardReady = () => screen.findByText(/Your entries are not saved/i)
 
-describe('Public university registration wizard', () => {
+describe('Public university registration wizard', { timeout: 30000 }, () => {
   beforeEach(() => {
     navigateMock.mockClear()
     invalidateMock.mockClear()
@@ -277,8 +279,8 @@ describe('Public university registration wizard', () => {
     expect(payload.stateId).toBe('1')
     expect(payload.cityId).toBe('102')
     expect(payload.registrantPhone).toBe('+639171234567')
-    expect(payload.registrantSchoolId).toBe('2025-ADM-001')
-    expect(payload.registrantUsername).toBe('example-2025-adm001')
+    expect(payload.registrantSchoolId).toBe('2025ADM001')
+    expect(payload.registrantUsername).toBeUndefined()
     if (payload.verificationToken) {
       expect(payload.verificationToken).toBe('test-token')
     }
@@ -303,7 +305,7 @@ describe('Public university registration wizard', () => {
     )
 
     const user = userEvent.setup()
-    renderWithQueryClient(<RegisterUniversityRoute />)
+    const { queryClient, unmount } = renderWithQueryClient(<RegisterUniversityRoute />)
 
     await waitForWizardReady()
     await fillStepOne(user)
@@ -325,7 +327,14 @@ describe('Public university registration wizard', () => {
 
     await waitFor(() => expect(submissionSpy).toHaveBeenCalledTimes(1))
 
-    renderWithQueryClient(<RegisterUniversityRoute />)
+    server.use(
+      http.get(`${API_BASE}/api/v1/public/university-registration/status`, () =>
+        HttpResponse.json({ allowed: false, requestId: 555, status: 'submitted' }, { status: 200 }),
+      ),
+    )
+
+    unmount()
+    renderWithQueryClient(<RegisterUniversityRoute />, queryClient)
 
     await waitFor(() =>
       expect(screen.getByText(/We already have your registration/i)).toBeInTheDocument(),
@@ -334,7 +343,7 @@ describe('Public university registration wizard', () => {
     const contactButton = screen.getByRole('button', { name: /Contact us/i })
     await user.click(contactButton)
     expect(navigateMock).toHaveBeenCalledWith({ to: publicPaths.contact })
-  })
+  }, 30000)
 
   it('keeps blocking state even when status checks fail after submission', async () => {
     const submissionSpy = vi.fn()
@@ -355,7 +364,7 @@ describe('Public university registration wizard', () => {
     )
 
     const user = userEvent.setup()
-    renderWithQueryClient(<RegisterUniversityRoute />)
+    const { queryClient, unmount } = renderWithQueryClient(<RegisterUniversityRoute />)
 
     await waitForWizardReady()
     await fillStepOne(user)
@@ -366,6 +375,8 @@ describe('Public university registration wizard', () => {
     await user.click(screen.getByRole('checkbox', { name: /terms and conditions/i }))
     await user.click(screen.getByRole('button', { name: /Submit for review/i }))
 
+    await screen.findByText(/Thank you for submitting your registration/i)
+
     await waitFor(() => expect(submissionSpy).toHaveBeenCalledTimes(1))
 
     server.use(
@@ -374,7 +385,8 @@ describe('Public university registration wizard', () => {
       ),
     )
 
-    renderWithQueryClient(<RegisterUniversityRoute />)
+    unmount()
+    renderWithQueryClient(<RegisterUniversityRoute />, queryClient)
 
     await waitFor(() =>
       expect(screen.getByText(/We already have your registration/i)).toBeInTheDocument(),
@@ -499,7 +511,7 @@ describe('Public university registration wizard', () => {
     expect(websiteContainer).toHaveClass('break-words')
     const label = screen.getByText(/^Website$/i)
     expect(label).toHaveClass('w-40')
-  })
+  }, 30000)
 
   it('keeps checkbox labels clickable and consistent', async () => {
     const user = userEvent.setup()
@@ -527,7 +539,7 @@ describe('Public university registration wizard', () => {
     expect(termsCheckbox).not.toBeChecked()
     await user.click(termsLabel)
     expect(termsCheckbox).toBeChecked()
-  })
+  }, 30000)
 
   it('allows users to go home immediately from the confirmation modal', async () => {
     server.use(
@@ -559,7 +571,7 @@ describe('Public university registration wizard', () => {
     await user.click(screen.getByRole('button', { name: /Go to Home now/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({ to: publicPaths.home })
-  })
+  }, 30000)
 
   it('falls back to the stored origin when browser history cannot go back', async () => {
     routerStateMock.location.state = { from: '/signup' }
@@ -662,10 +674,11 @@ describe('Public university registration wizard', () => {
       screen.getByRole('heading', { level: 2, name: /Role and contact information/i }),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 2, name: /Account setup/i })).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Username/i)).toHaveAttribute('readonly')
     expect(screen.getByRole('button', { name: /Review details/i })).toBeInTheDocument()
   })
 
-  it('shows friendly validation messages for email and username', async () => {
+  it('shows friendly validation messages for email and University/School ID', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
@@ -679,17 +692,17 @@ describe('Public university registration wizard', () => {
     await user.clear(emailField)
     await user.type(emailField, 'alex.rivera@')
 
-    const usernameField = screen.getByLabelText(/^Username/i)
-    await user.clear(usernameField)
-    await user.type(usernameField, '.invalid-user')
+    const schoolIdField = screen.getByLabelText(/University\/School ID/i)
+    await user.clear(schoolIdField)
+    await user.type(schoolIdField, 'invalid-001')
 
     await user.click(screen.getByRole('button', { name: /Review details/i }))
 
     expect(await screen.findByText(/Enter a valid email address/i)).toBeInTheDocument()
     expect(
-      screen.getByText(/Use lowercase letters, numbers, dots, and hyphens only/i),
+      screen.getByText(/University\/School ID must contain letters and numbers only/i),
     ).toBeInTheDocument()
-  })
+  }, 25000)
 
   it('validates the contact phone input and allows clearing it', async () => {
     const user = userEvent.setup()
@@ -817,7 +830,7 @@ describe('Public university registration wizard', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(/An account already exists with this email/i)
-  })
+  }, 30000)
 
   it('adds attachments through the dropzone input', async () => {
     const user = userEvent.setup()

@@ -33,7 +33,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
 
   if (view === 'home') {
     return (
-      <div className="rounded-xl border border-border bg-background p-6 shadow-sm">
+      <div className="space-y-2">
         <h2 className="text-xl font-semibold text-foreground">Overview</h2>
         <p className="mt-2 text-sm text-muted-foreground">Welcome to your dashboard.</p>
       </div>
@@ -75,7 +75,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   }
 
   return (
-    <div className="rounded-xl border border-dashed border-muted-foreground/40 bg-muted/30 p-6 text-sm text-muted-foreground">
+    <div className="text-sm text-muted-foreground">
       <p>
         View <span className="font-medium">{view}</span> placeholder.
       </p>

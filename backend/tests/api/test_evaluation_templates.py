@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from typing import Any
 
@@ -138,6 +139,79 @@ async def test_create_template_returns_active_when_valid(
 
 
 @pytest.mark.asyncio
+async def test_create_template_rejects_duplicate_name_case_insensitive(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(name='Faculty Evaluation')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert created.status_code == status.HTTP_201_CREATED
+
+    duplicate_payload = build_template_payload(name='faculty evaluation')
+    conflict = await api_client.post('/api/v1/evaluations/templates', json=duplicate_payload)
+    assert conflict.status_code == status.HTTP_409_CONFLICT
+    body = conflict.json()
+    assert body['error']['code'] == 'TEMPLATE_NAME_CONFLICT'
+
+
+@pytest.mark.asyncio
+async def test_name_check_endpoint_flags_conflicts_and_honors_exclusions(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(name='Faculty Evaluation')
+    created = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert created.status_code == status.HTTP_201_CREATED
+    created_body = created.json()
+
+    conflict = await api_client.get(
+        '/api/v1/evaluations/templates/name-check',
+        params={'name': 'Faculty Evaluation'},
+    )
+    assert conflict.status_code == status.HTTP_200_OK
+    assert conflict.json()['available'] is False
+
+    allowed = await api_client.get(
+        '/api/v1/evaluations/templates/name-check',
+        params={'name': 'Faculty Evaluation', 'exclude_id': created_body['id']},
+    )
+    assert allowed.status_code == status.HTTP_200_OK
+    assert allowed.json()['available'] is True
+
+
+@pytest.mark.asyncio
+async def test_update_template_rejects_duplicate_name(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    first = await api_client.post(
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(name='Template Alpha'),
+    )
+    second = await api_client.post(
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(name='Template Beta'),
+    )
+    assert first.status_code == status.HTTP_201_CREATED
+    assert second.status_code == status.HTTP_201_CREATED
+
+    second_body = second.json()
+    update_payload = build_template_payload(name='Template Alpha')
+    update_payload['version'] = second_body['version']
+
+    conflict = await api_client.put(
+        f'/api/v1/evaluations/templates/{second_body["id"]}',
+        json=update_payload,
+    )
+    assert conflict.status_code == status.HTTP_409_CONFLICT
+    body = conflict.json()
+    assert body['error']['code'] == 'TEMPLATE_NAME_CONFLICT'
+
+
+@pytest.mark.asyncio
 async def test_create_template_supports_variable_criteria_counts(
     api_client: AsyncClient,
     admin_context: AdminContext,
@@ -166,7 +240,7 @@ async def test_create_template_returns_draft_with_blockers_when_likert_counts_lo
     await login_admin(api_client, admin_context)
     payload = build_template_payload(
         name='Needs More Questions',
-        likert_counts=[2, 3, 3],
+        likert_counts=[1, 2, 2],
     )
 
     response = await api_client.post('/api/v1/evaluations/templates', json=payload)
@@ -176,9 +250,28 @@ async def test_create_template_returns_draft_with_blockers_when_likert_counts_lo
     assert body['activation_ready'] is False
     assert len(body['activation_blockers']) == 1
     assert (
-        'Criterion "Criterion 1" requires at least 3 Likert questions'
+        'Criterion "Criterion 1" requires at least 2 Likert questions'
         in body['activation_blockers'][0]
     )
+
+
+@pytest.mark.asyncio
+async def test_create_template_requires_at_least_two_criteria(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(
+        name='Single Criterion Form',
+        criteria_weights=[100.0],
+        likert_counts=[2],
+    )
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    body = response.json()
+    assert body['error']['code'] == 'TEMPLATE_VALIDATION_ERROR'
+    assert body['error']['message'] == 'Criteria must be between 2 and 10 entries.'
 
 
 @pytest.mark.asyncio
@@ -189,7 +282,24 @@ async def test_create_template_enforces_likert_question_ceiling(
     await login_admin(api_client, admin_context)
     payload = build_template_payload(
         name='Too Many Questions',
-        likert_counts=[21, 3, 3],
+        likert_counts=[26, 3, 3],
+    )
+
+    response = await api_client.post('/api/v1/evaluations/templates', json=payload)
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_payload = response.json()
+    assert error_payload['error']['code'] == 'TEMPLATE_VALIDATION_ERROR'
+
+
+@pytest.mark.asyncio
+async def test_create_template_enforces_open_ended_question_ceiling(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+    payload = build_template_payload(
+        name='Too Many Open-Ended',
+        open_ended_questions=6,
     )
 
     response = await api_client.post('/api/v1/evaluations/templates', json=payload)
@@ -238,18 +348,44 @@ async def test_download_import_example_handles_doc_and_pdf_formats(
 
 
 @pytest.mark.asyncio
-async def test_import_example_preview_returns_structure(
+async def test_import_analyze_streams_progress_and_result(
     api_client: AsyncClient,
     admin_context: AdminContext,
 ) -> None:
     await login_admin(api_client, admin_context)
-    response = await api_client.get('/api/v1/evaluations/templates/import/example/preview')
-    assert response.status_code == status.HTTP_200_OK
-    payload = response.json()
-    data = payload['data']
-    assert data['suggested_name']
-    assert len(data['criteria']) >= 1
-    assert len(data['questions']) >= 1
+    csv_payload = (
+        'criterion_label,weight_pct,question_text,type,is_required,order_index\n'
+        'Teaching,100,How clear were the lectures?,likert,true,1\n'
+    )
+    data = {
+        'intended_evaluator': 'student',
+        'likert_scale': '5_point',
+        'template_name': 'Streaming Import',
+    }
+    files = {'file': ('template.csv', csv_payload, 'text/csv')}
+
+    async with api_client.stream(
+        'POST',
+        '/api/v1/evaluations/templates/import/analyze',
+        data=data,
+        files=files,
+    ) as response:
+        assert response.status_code == status.HTTP_200_OK
+        content_type = response.headers.get('content-type', '')
+        assert content_type.startswith('application/x-ndjson')
+
+        events: list[dict[str, Any]] = []
+        async for line in response.aiter_lines():
+            if line.strip():
+                events.append(json.loads(line))
+
+    assert any(event.get('type') == 'progress' for event in events)
+    results = [event for event in events if event.get('type') == 'result']
+    assert results
+    result_data = results[-1]['data']
+    assert result_data['suggested_name']
+    assert len(result_data['criteria']) >= 1
+    assert len(result_data['questions']) >= 1
 
 
 @pytest.mark.asyncio

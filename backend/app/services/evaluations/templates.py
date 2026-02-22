@@ -41,9 +41,11 @@ ARCHIVE_CONFIRMATION_SUFFIX = 'ARCHIVE TEMPLATE'
 SOFT_DELETE_DAYS = 30
 WEIGHT_TARGET = Decimal('100.00')
 WEIGHT_TOLERANCE = Decimal('0.01')
-MAX_OPEN_ENDED = 3
-MIN_LIKERT_PER_CRITERION = 3
-MAX_LIKERT_PER_CRITERION = 20
+MAX_OPEN_ENDED = 5
+MIN_CRITERIA = 2
+MAX_CRITERIA = 10
+MIN_LIKERT_PER_CRITERION = 2
+MAX_LIKERT_PER_CRITERION = 25
 BATCH_LIMIT = 50
 
 
@@ -53,6 +55,10 @@ class TemplateError(Exception):
 
 class TemplateValidationError(TemplateError):
     """Raised when the payload fails business validation rules."""
+
+
+class TemplateNameConflict(TemplateError):
+    """Raised when a template name already exists for the university."""
 
 
 class TemplateNotFoundError(TemplateError):
@@ -221,6 +227,43 @@ class TemplatesService(BaseEvaluationService):
         self._attach_activation_status(template)
         return template
 
+    async def _ensure_unique_name(
+        self,
+        *,
+        university_id: int,
+        name: str,
+        exclude_template_id: int | None = None,
+    ) -> None:
+        normalized = name.strip()
+        stmt = select(EvaluationTemplate.id).where(
+            EvaluationTemplate.university_id == university_id,
+            func.lower(EvaluationTemplate.name) == normalized.lower(),
+        )
+        if exclude_template_id is not None:
+            stmt = stmt.where(EvaluationTemplate.id != exclude_template_id)
+        exists = await self.session.scalar(stmt.limit(1))
+        if exists is not None:
+            raise TemplateNameConflict('Template name already exists. Choose a different name.')
+
+    async def is_name_available(
+        self,
+        *,
+        university_id: int,
+        name: str,
+        exclude_template_id: int | None = None,
+    ) -> bool:
+        normalized = name.strip()
+        if not normalized:
+            return False
+        stmt = select(EvaluationTemplate.id).where(
+            EvaluationTemplate.university_id == university_id,
+            func.lower(EvaluationTemplate.name) == normalized.lower(),
+        )
+        if exclude_template_id is not None:
+            stmt = stmt.where(EvaluationTemplate.id != exclude_template_id)
+        exists = await self.session.scalar(stmt.limit(1))
+        return exists is None
+
     async def create_template(
         self,
         *,
@@ -229,11 +272,13 @@ class TemplatesService(BaseEvaluationService):
         payload: TemplateCreateRequest,
     ) -> EvaluationTemplate:
         allow_partial = payload.intent == 'save_draft'
+        normalized_name = payload.name.strip()
+        await self._ensure_unique_name(university_id=university_id, name=normalized_name)
         structure = self._prepare_structure(payload, allow_partial=allow_partial)
         template = EvaluationTemplate(
             university_id=university_id,
             code=self._generate_code(),
-            name=payload.name.strip(),
+            name=normalized_name,
             intended_evaluator=payload.intended_evaluator,
             likert_scale=payload.likert_scale,
             status=(
@@ -274,8 +319,14 @@ class TemplatesService(BaseEvaluationService):
         await self.session.refresh(template, attribute_names=['criteria', 'questions'])
 
         allow_partial = payload.intent == 'save_draft'
+        normalized_name = payload.name.strip()
+        await self._ensure_unique_name(
+            university_id=university_id,
+            name=normalized_name,
+            exclude_template_id=template.id,
+        )
         structure = self._prepare_structure(payload, allow_partial=allow_partial)
-        template.name = payload.name.strip()
+        template.name = normalized_name
         template.intended_evaluator = payload.intended_evaluator
         template.likert_scale = payload.likert_scale
         template.status = (
@@ -568,8 +619,10 @@ class TemplatesService(BaseEvaluationService):
         allow_partial: bool = False,
     ) -> PreparedTemplateStructure:
         criteria_count = len(payload.criteria)
-        if criteria_count < 1 or criteria_count > 10:
-            raise TemplateValidationError('Criteria must be between 1 and 10 entries.')
+        if criteria_count < MIN_CRITERIA or criteria_count > MAX_CRITERIA:
+            raise TemplateValidationError(
+                f'Criteria must be between {MIN_CRITERIA} and {MAX_CRITERIA} entries.'
+            )
         total_weight = Decimal('0')
         seen_orders: set[int] = set()
         criterion_lookup: dict[int, TemplateCriterion] = {}
@@ -635,7 +688,7 @@ class TemplatesService(BaseEvaluationService):
                 count = question_counts.get(question.criterion_id, 0) + 1
                 if count > MAX_LIKERT_PER_CRITERION:
                     raise TemplateValidationError(
-                        'Likert questions per criterion cannot exceed twenty entries.'
+                        'Likert questions per criterion cannot exceed 25 entries.'
                     )
                 question_counts[question.criterion_id] = count
             else:
@@ -645,7 +698,7 @@ class TemplatesService(BaseEvaluationService):
             questions.append(model)
 
         if open_ended_count > MAX_OPEN_ENDED:
-            raise TemplateValidationError('Open-ended questions cannot exceed three entries.')
+            raise TemplateValidationError('Open-ended questions cannot exceed 5 entries.')
 
         activation_blockers = self._build_activation_blockers(question_counts, criterion_lookup)
         if activation_blockers:

@@ -19,18 +19,35 @@ pytestmark = pytest.mark.anyio('asyncio')
 
 @pytest.fixture(autouse=True)
 def _stub_manual_signup_email(monkeypatch: pytest.MonkeyPatch) -> None:
-    class DummySender:
-        async def send_manual_signup_otp(
-            self, *, recipient: str, code: str, expires_in_minutes: int
-        ) -> None:
-            return None
+    def _enqueue_manual_signup_otp_email(
+        *,
+        recipient: str,
+        code: str,
+        expires_in_minutes: int,
+        flow: str,
+        request_id: str | None = None,
+    ) -> str:
+        return f'job-otp-{recipient}-{code}'
 
-        async def send_reset_password_email(
-            self, *, recipient: str, token: str, flow: str | None = None, background_tasks=None
-        ) -> None:
-            return None
+    def _enqueue_reset_password_email(
+        *,
+        recipient: str,
+        token: str,
+        flow: str | None = None,
+        request_id: str | None = None,
+    ) -> str:
+        return f'job-reset-{token}'
 
-    monkeypatch.setattr(manual_signup_module, 'AuthEmailSender', lambda: DummySender())
+    monkeypatch.setattr(
+        manual_signup_module,
+        'enqueue_manual_signup_otp_email',
+        _enqueue_manual_signup_otp_email,
+    )
+    monkeypatch.setattr(
+        manual_signup_module,
+        'enqueue_reset_password_email',
+        _enqueue_reset_password_email,
+    )
 
 
 async def _create_pending_user(
@@ -137,7 +154,11 @@ async def test_change_email_lockout(
         new_email = f'account+{idx}@gmail.com'
         response = await api_client.post(
             '/api/v1/public/manual-signup/email/change',
-            json={'oldEmail': current_email, 'newEmail': new_email},
+            json={
+                'oldEmail': current_email,
+                'newEmail': new_email,
+                'password': 'Passw0rd!@',
+            },
         )
         assert response.status_code == status.HTTP_200_OK
         current_email = new_email
@@ -148,7 +169,11 @@ async def test_change_email_lockout(
 
     locked_response = await api_client.post(
         '/api/v1/public/manual-signup/email/change',
-        json={'oldEmail': current_email, 'newEmail': 'account+locked@gmail.com'},
+        json={
+            'oldEmail': current_email,
+            'newEmail': 'account+locked@gmail.com',
+            'password': 'Passw0rd!@',
+        },
     )
     assert locked_response.status_code == status.HTTP_400_BAD_REQUEST
     assert locked_response.json()['error']['code'] == 'EMAIL_CHANGE_LOCKED'

@@ -4,7 +4,9 @@
 }
 
 :8080 {
-  encode gzip zstd
+  encode gzip zstd {
+    except /api/v1/evaluations/templates/import/analyze
+  }
 
   # Basic security headers at the edge
   header {
@@ -21,6 +23,12 @@
   }
 
   # Forward API calls to the FastAPI backend service.
+  handle_path /api/v1/evaluations/templates/import/analyze {
+    reverse_proxy backend:8000 {
+      flush_interval -1
+    }
+  }
+
   handle_path /api/* {
     reverse_proxy backend:8000
   }

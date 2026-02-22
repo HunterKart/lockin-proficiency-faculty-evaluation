@@ -2,6 +2,7 @@ import type { DepartmentSummary, RoleName, UniversitySummary } from '@/api/manua
 
 export type ManualSignupDraftStep1 = {
   accessCode: string
+  origin?: string
   ticket?: string
   ticketExpiresAt?: string
   role?: RoleName

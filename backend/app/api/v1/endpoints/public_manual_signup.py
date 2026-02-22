@@ -16,6 +16,8 @@ from app.schemas.manual_signup import (
     OtpVerifyRequest,
     PendingPasswordResetConfirmRequest,
     PendingPasswordResetRequest,
+    PendingSignupDetailsUpdateRequest,
+    PendingSignupDiscardResponse,
     PendingSignupResumeRequest,
     SignupCreateAccountRequest,
     SignupDetailsConfirmRequest,
@@ -86,15 +88,7 @@ async def verify_access_code(
     request: Request,
     payload: Annotated[AccessCodeVerifyRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
-    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
 ) -> JSONResponse:
-    turnstile_response = await _require_turnstile(
-        request=request,
-        verifier=verifier,
-        verification_token=payload.verification_token,
-    )
-    if turnstile_response is not None:
-        return turnstile_response
     service = ManualSignupService(session)
     try:
         response = await service.verify_access_code(payload)
@@ -103,6 +97,88 @@ async def verify_access_code(
     return JSONResponse(
         status_code=status.HTTP_200_OK,
         content=jsonable_encoder(response.model_dump(by_alias=True)),
+    )
+
+
+@router.get('/pending/details', summary='Get pending signup account details (Step 4 helper)')
+@limiter.limit(settings.manual_signup_pending_status_rate_limit)
+async def get_pending_details(
+    request: Request,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
+    if not token:
+        return error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code='PENDING_TOKEN_INVALID',
+            message='Pending signup token is missing or invalid.',
+            request_id=getattr(request.state, 'request_id', None),
+        )
+    service = ManualSignupService(session)
+    try:
+        response = await service.get_pending_details(token)
+    except ManualSignupError as exc:
+        return _handle_error(request, exc)
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
+    )
+
+
+@router.post('/pending/details', summary='Update pending signup account details (Step 4 helper)')
+@limiter.limit(settings.manual_signup_details_confirm_rate_limit)
+async def update_pending_details(
+    request: Request,
+    payload: Annotated[PendingSignupDetailsUpdateRequest, Body(...)],
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
+    if not token:
+        return error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code='PENDING_TOKEN_INVALID',
+            message='Pending signup token is missing or invalid.',
+            request_id=getattr(request.state, 'request_id', None),
+        )
+    service = ManualSignupService(session)
+    try:
+        response = await service.update_pending_details(token=token, payload=payload)
+    except ManualSignupError as exc:
+        return _handle_error(request, exc)
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
+    )
+
+
+@router.get(
+    '/pending/programs',
+    summary='List programs for a pending signup department (Step 4 helper)',
+)
+@limiter.limit(settings.manual_signup_programs_rate_limit)
+async def list_pending_programs(
+    request: Request,
+    department_id: int = Query(..., alias='departmentId'),
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
+    if not token:
+        return error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code='PENDING_TOKEN_INVALID',
+            message='Pending signup token is missing or invalid.',
+            request_id=getattr(request.state, 'request_id', None),
+        )
+    service = ManualSignupService(session)
+    try:
+        programs = await service.list_pending_programs(token=token, department_id=department_id)
+    except ManualSignupError as exc:
+        return _handle_error(request, exc)
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=jsonable_encoder(
+            {'programs': [program.model_dump(by_alias=True) for program in programs]}
+        ),
     )
 
 
@@ -199,6 +275,23 @@ async def get_pending_status(
     )
 
 
+@router.post('/pending/discard', summary='Discard pending signup and clear the pending session')
+@limiter.limit(settings.manual_signup_pending_status_rate_limit)
+async def discard_pending_signup(
+    request: Request,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
+    service = ManualSignupService(session)
+    response: PendingSignupDiscardResponse = await service.discard_pending(token)
+    json_response = JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=jsonable_encoder(response.model_dump(by_alias=True)),
+    )
+    expire_manual_signup_cookie(json_response)
+    return json_response
+
+
 @router.post('/pending/resume', summary='Resume a pending signup after cookie loss (Step 4)')
 @limiter.limit(settings.manual_signup_pending_resume_rate_limit)
 async def resume_pending_signup(
@@ -238,6 +331,7 @@ async def verify_otp(
     request: Request,
     payload: Annotated[OtpVerifyRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
+    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
 ) -> JSONResponse:
     token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
     if not token:
@@ -247,6 +341,13 @@ async def verify_otp(
             message='Pending signup token is missing or invalid.',
             request_id=getattr(request.state, 'request_id', None),
         )
+    turnstile_response = await _require_turnstile(
+        request=request,
+        verifier=verifier,
+        verification_token=payload.verification_token,
+    )
+    if turnstile_response is not None:
+        return turnstile_response
     service = ManualSignupService(session)
     try:
         response = await service.verify_otp(token, payload)
@@ -317,7 +418,6 @@ async def resend_otp(
     request: Request,
     payload: Annotated[OtpResendRequest, Body(...)],
     session: AsyncSession = Depends(get_session),  # noqa: B008
-    verifier: TurnstileVerificationService = Depends(get_turnstile_verification_service),  # noqa: B008
 ) -> JSONResponse:
     token = request.cookies.get(MANUAL_SIGNUP_COOKIE_NAME)
     if not token:
@@ -327,13 +427,6 @@ async def resend_otp(
             message='Pending signup token is missing or invalid.',
             request_id=getattr(request.state, 'request_id', None),
         )
-    turnstile_response = await _require_turnstile(
-        request=request,
-        verifier=verifier,
-        verification_token=payload.verification_token,
-    )
-    if turnstile_response is not None:
-        return turnstile_response
     service = ManualSignupService(session)
     try:
         response = await service.resend_otp(token, payload)

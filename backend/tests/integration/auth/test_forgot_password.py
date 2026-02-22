@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from app.models.audit_log import AuditLog
@@ -26,13 +26,21 @@ def _reset_mail_sender_cache(monkeypatch: pytest.MonkeyPatch) -> None:
 def _patch_email_sender(monkeypatch: pytest.MonkeyPatch, calls: list[EmailCall]) -> None:
     from app.services.auth import user_manager as user_manager_module
 
-    class DummySender:
-        async def send_reset_password_email(
-            self, *, recipient: str, token: str, background_tasks=None
-        ) -> None:
-            calls.append({'recipient': recipient, 'token': token})
+    def _enqueue_reset_password_email(
+        *,
+        recipient: str,
+        token: str,
+        flow: str | None = None,
+        request_id: str | None = None,
+    ) -> str:
+        calls.append({'recipient': recipient, 'token': token})
+        return f'job-{token}'
 
-    monkeypatch.setattr(user_manager_module, 'get_auth_email_sender', lambda: DummySender())
+    monkeypatch.setattr(
+        user_manager_module,
+        'enqueue_reset_password_email',
+        _enqueue_reset_password_email,
+    )
 
 
 @pytest.mark.asyncio
@@ -104,6 +112,11 @@ async def test_forgot_password_rate_limit_blocks_additional_sends(
     calls: list[EmailCall] = []
     _patch_email_sender(monkeypatch, calls)
 
+    import app.services.auth.forgot_policy as forgot_policy_module
+
+    clock = {'now': datetime.now(tz=UTC)}
+    monkeypatch.setattr(forgot_policy_module, 'tz_now', lambda: clock['now'])
+
     forgot_policy_service._cooldown_seconds = 2
 
     first = await api_client.post(
@@ -126,7 +139,7 @@ async def test_forgot_password_rate_limit_blocks_additional_sends(
     assert policy['cooldown']['active'] is True
     assert len(calls) == 1
 
-    await asyncio.sleep(2.5)
+    clock['now'] = clock['now'] + timedelta(seconds=2.5)
 
     third = await api_client.post(
         '/api/v1/auth/forgot-password',

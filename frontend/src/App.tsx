@@ -7,6 +7,7 @@ import { sessionQueryOptions, UnauthorizedError } from '@/api/auth'
 import PublicFooter from '@/components/layout/PublicFooter'
 import PublicHeader from '@/components/layout/PublicHeader'
 import TermsModal from '@/components/legal/TermsModal'
+import { Toaster } from '@/components/ui/sonner'
 import {
   clearAuthSessionCache,
   clearLogoutPending,
@@ -20,8 +21,11 @@ import { applyTheme, getLocalTheme } from '@/lib/theme'
 
 export default function AppShell() {
   const SESSION_REFRESH_INTERVAL_MS = 5 * 60 * 1000
+  const DASHBOARD_PENDING_FALLBACK_DELAY_MS = 120
   const [termsOpen, setTermsOpen] = useState(false)
-  const { location } = useRouterState()
+  const [dashboardPendingFallbackReady, setDashboardPendingFallbackReady] = useState(false)
+  const routerState = useRouterState()
+  const { location, resolvedLocation, status } = routerState
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -44,9 +48,36 @@ export default function AppShell() {
     () => ['/login', '/signup', '/forgot-password', '/reset-password'],
     [],
   )
-  const isAuthRoute = authPrefixes.some((prefix) => location.pathname.startsWith(prefix))
+  const dashboardPrefixes = useMemo(
+    () => ['/dashboard', ...Object.values(ROLE_ROUTE_SEGMENTS).map((seg) => `/${seg}/dashboard`)],
+    [],
+  )
+  const isDashboardLocation = dashboardPrefixes.some((prefix) =>
+    location.pathname.startsWith(prefix),
+  )
+  const resolvedPathname = resolvedLocation?.pathname ?? ''
+  const resolvedIsAuthRoute = resolvedPathname
+    ? authPrefixes.some((prefix) => resolvedPathname.startsWith(prefix))
+    : false
+  const resolvedIsDashboardRoute = resolvedPathname
+    ? dashboardPrefixes.some((prefix) => resolvedPathname.startsWith(prefix))
+    : false
+  const resolvedIsPublicRoute =
+    resolvedPathname.length > 0 && !resolvedIsAuthRoute && !resolvedIsDashboardRoute
+  const isPublicToDashboardPending =
+    status === 'pending' && isDashboardLocation && resolvedIsPublicRoute
+  const shouldFreezePublicShell = isPublicToDashboardPending && !dashboardPendingFallbackReady
+  const shellPathname =
+    shouldFreezePublicShell && resolvedPathname.length > 0 ? resolvedPathname : location.pathname
+  const shellSearch =
+    shouldFreezePublicShell && resolvedLocation ? resolvedLocation.search : location.search
+  const isAuthRoute = authPrefixes.some((prefix) => shellPathname.startsWith(prefix))
+  const isDashboardRoute = dashboardPrefixes.some((prefix) => shellPathname.startsWith(prefix))
+  const shouldGateDashboard = isDashboardRoute && authStatus === 'checking'
+  const shouldShowDashboardEntryPlaceholder =
+    isPublicToDashboardPending && dashboardPendingFallbackReady
   const transitionKey = useMemo(() => {
-    const search = location.search
+    const search = shellSearch
     let view: string | undefined
 
     if (typeof search === 'string' && search.length > 0) {
@@ -57,14 +88,8 @@ export default function AppShell() {
       view = typeof raw === 'string' && raw.length > 0 ? raw : undefined
     }
 
-    return view ? `${location.pathname}?view=${view}` : location.pathname
-  }, [location.pathname, location.search])
-  const dashboardPrefixes = useMemo(
-    () => ['/dashboard', ...Object.values(ROLE_ROUTE_SEGMENTS).map((seg) => `/${seg}/dashboard`)],
-    [],
-  )
-  const isDashboardRoute = dashboardPrefixes.some((prefix) => location.pathname.startsWith(prefix))
-  const shouldGateDashboard = isDashboardRoute && authStatus === 'checking'
+    return view ? `${shellPathname}?view=${view}` : shellPathname
+  }, [shellPathname, shellSearch])
   const landingRedirectRef = useRef(false)
   const logoutRedirectRef = useRef(false)
   const prevAuthStatusRef = useRef(authStatus)
@@ -74,6 +99,22 @@ export default function AppShell() {
     const mode = getLocalTheme() ?? 'system'
     applyTheme(mode, false)
   }, [])
+
+  useEffect(() => {
+    if (!isPublicToDashboardPending) {
+      setDashboardPendingFallbackReady(false)
+      return
+    }
+
+    setDashboardPendingFallbackReady(false)
+    const fallbackTimer = setTimeout(() => {
+      setDashboardPendingFallbackReady(true)
+    }, DASHBOARD_PENDING_FALLBACK_DELAY_MS)
+
+    return () => {
+      clearTimeout(fallbackTimer)
+    }
+  }, [isPublicToDashboardPending, DASHBOARD_PENDING_FALLBACK_DELAY_MS])
 
   useEffect(() => {
     const prevStatus = prevAuthStatusRef.current
@@ -94,6 +135,19 @@ export default function AppShell() {
     }
 
     const dataUpdatedAt = sessionQuery.dataUpdatedAt ?? 0
+    const redirectPath = sessionQuery.data.redirectPath
+    const onLoginRoute = location.pathname === publicPaths.login
+    if (onLoginRoute) {
+      if (landingRedirectRef.current) {
+        lastSessionDataAtRef.current = dataUpdatedAt
+        return
+      }
+      landingRedirectRef.current = true
+      lastSessionDataAtRef.current = dataUpdatedAt
+      void navigate({ to: redirectPath, replace: true })
+      return
+    }
+
     if (dataUpdatedAt === 0 || dataUpdatedAt === lastSessionDataAtRef.current) {
       return
     }
@@ -104,25 +158,25 @@ export default function AppShell() {
       return
     }
 
-    const redirectPath = sessionQuery.data.redirectPath
-    const onLandingRoute =
-      location.pathname === publicPaths.home || location.pathname === publicPaths.login
-    if (!onLandingRoute) {
+    const onHomeRoute = location.pathname === publicPaths.home
+    if (!onHomeRoute) {
       landingRedirectRef.current = false
       lastSessionDataAtRef.current = dataUpdatedAt
       return
     }
+
     if (landingRedirectRef.current) {
       lastSessionDataAtRef.current = dataUpdatedAt
       return
     }
+
     landingRedirectRef.current = true
     lastSessionDataAtRef.current = dataUpdatedAt
     void navigate({ to: redirectPath, replace: true })
   }, [authStatus, sessionQuery.data, sessionQuery.dataUpdatedAt, location.pathname, navigate])
 
   useEffect(() => {
-    if (authStatus !== 'unauthenticated' || !isDashboardRoute) {
+    if (authStatus !== 'unauthenticated' || !isDashboardLocation) {
       logoutRedirectRef.current = false
       return
     }
@@ -140,7 +194,7 @@ export default function AppShell() {
       await clearAuthSessionCache(queryClient)
       await resetAuthEnvironment(queryClient)
     })()
-  }, [authStatus, isDashboardRoute, location.pathname, navigate, queryClient, router])
+  }, [authStatus, isDashboardLocation, location.pathname, navigate, queryClient, router])
 
   useEffect(() => {
     if (authStatus !== 'authenticated') {
@@ -175,10 +229,23 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background font-sans text-foreground">
-      {!isAuthRoute && !isDashboardRoute ? <PublicHeader /> : null}
+      {!isAuthRoute && !isDashboardRoute ? (
+        <PublicHeader
+          authenticatedRedirectPath={
+            authStatus === 'authenticated' ? (sessionQuery.data?.redirectPath ?? null) : null
+          }
+        />
+      ) : null}
       <main className={`flex-1 ${isAuthRoute ? 'bg-muted/20' : ''}`}>
-        <div key={transitionKey} className="page-transition">
-          {shouldGateDashboard ? (
+        <div
+          key={isDashboardRoute ? undefined : transitionKey}
+          className={isDashboardRoute ? '' : 'page-transition'}
+        >
+          {shouldShowDashboardEntryPlaceholder ? (
+            <div className="px-4 py-10 text-center text-sm text-muted-foreground">
+              Loading dashboard…
+            </div>
+          ) : shouldGateDashboard ? (
             <div className="px-4 py-10 text-center text-sm text-muted-foreground">
               Checking your session…
             </div>
@@ -199,6 +266,7 @@ export default function AppShell() {
       {!isAuthRoute && !isDashboardRoute ? (
         <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />
       ) : null}
+      <Toaster />
     </div>
   )
 }

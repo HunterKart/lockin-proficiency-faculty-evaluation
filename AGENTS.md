@@ -2,6 +2,8 @@
 
 This file provides concise, project-specific guidance for AI Agentic Coding Tools and human developers working in this repository. It is repo‑wide and authoritative for style and workflow, but not exclusive: agents must still explore the repository as needed to complete tasks correctly.
 
+For a short map of which documents are authoritative (and where to find what), see `docs/README.md`.
+
 ## Quick Index
 
 -   [Key References](#key-references)
@@ -10,6 +12,8 @@ This file provides concise, project-specific guidance for AI Agentic Coding Tool
 -   [Tech Stack Snapshot (align work to these)](#tech-stack-snapshot-align-work-to-these)
 -   [Do / Don't (High-Value Rules)](#do--dont-high-value-rules)
 -   [Testing Expectations (Concise)](#testing-expectations-concise)
+-   [Ready-to-Merge Validation Routine](#ready-to-merge-validation-routine)
+-   [Documentation Maintenance](#documentation-maintenance-keep-these-in-sync)
 -   [UX Expectations (Concise)](#ux-expectations-concise)
 -   [Configuration & Security](#configuration--security)
 -   [Tooling Notes](#tooling-notes)
@@ -26,9 +30,10 @@ This file provides concise, project-specific guidance for AI Agentic Coding Tool
 
 -   Governance & high-level docs:
     -   `.specify/memory/constitution.md` — project constitution (authoritative principles, stack, and workflow).
-    -   `README.md` — main architecture, domain overview, and feature behavior.
+    -   `README.md` — project overview + quickstart (links to deeper docs).
     -   `DEVELOPER-SETUP.md` — end-to-end environment setup guide (Windows, macOS, WSL2).
     -   `GEMINI.md` — context file for the Gemini CLI that summarizes this AGENTS.md, the constitution, README, and helpful-standards; treat the constitution + AGENTS.md as the primary sources of truth.
+    -   `docs/README.md` — documentation index + “which doc wins if they conflict”.
 -   Helpful standards (authoritative):
     -   `helpful-standards/general-coding-rules.md`
     -   `helpful-standards/development-guidelines.md`
@@ -47,6 +52,7 @@ This file provides concise, project-specific guidance for AI Agentic Coding Tool
 
 -   Setup: `make setup`
 -   Dev servers: `make dev-backend`, `make dev-frontend`
+-   Build Docker dev images (after Dockerfile/requirements changes): `make build`
 -   Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`
 -   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
 -   Graph check: `make alembic-check`
@@ -60,7 +66,7 @@ When adding features or integrating or dealing with libraries/frameworks/compone
 Procedure:
 
 1. Resolve the library ID: call “resolve-library-id” with the package name (e.g., `fastapi`, `sqlalchemy`, `alembic`, `redis`, `rq`, `fastapi-users`, `pydantic`, `pydantic-settings`, `react`, `@tanstack/react-query`, `@tanstack/react-router`, `tailwindcss`, `shadcn/ui`, `echarts`, `vitest`, `@testing-library/react`).
-2. Fetch docs: call “get-library-docs” with the resolved ID; optionally provide a topic (e.g., `hooks`, `routing`, `forms`, `migrations`, `asyncio`, `cli`). Keep tokens focused.
+2. Fetch docs: call the Context7 docs query tool with the resolved ID (tool names vary by environment, e.g., “query-docs” or “get-library-docs”); optionally provide a topic (e.g., `hooks`, `routing`, `forms`, `migrations`, `asyncio`, `cli`). Keep tokens focused.
 3. Apply guidance that is compatible with our pinned versions and existing patterns in this repo.
 
 Notes:
@@ -113,12 +119,42 @@ Don’t
 -   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components. Shared polyfills and theme cleanup live in `frontend/src/test/setup.ts`; avoid reimplementing them in individual tests. MSW is configured with `onUnhandledRequest: 'error'` so tests must register handlers for every network call they trigger.
 -   Keep tests deterministic and fast. Add regression tests for bugs. Run `make ci` before pushing; this is the required gate (formatting, linting, type-checking, backend pytest, frontend Vitest, Alembic head check). Browser/E2E tests (e.g., Playwright) are optional.
 
+## Ready-to-Merge Validation Routine
+
+This repo has a common, CI-test-like local validation routine. Use it intentionally (not repeatedly on every small edit), but treat it as the standard definition of “ready to merge.”
+
+-   **Ready-to-merge gate (run the full chain):** `make fmt` -> `make ci` -> (if `make ci` fails, fix and then run `make test`; if `make ci` succeeds, skip `make test`) -> `cd frontend && npm run build`
+-   **Run it when necessary (high-signal checkpoints):**
+    -   Before opening/updating a PR as “ready for review/merge” (or before handing off work to another developer/agent).
+    -   After broad refactors, dependency/tooling changes, or edits to build/test/lint config.
+    -   After touching auth/session flows, routing/navigation, API client behavior, or cross-cutting shared utilities.
+    -   After database/migration changes (schema, Alembic env/config) that could break CI.
+-   **Avoid abuse:** batch changes and run the chain at stable checkpoints; rerun only after meaningful fixes (do not “loop-run” commands as a substitute for investigation, and avoid wasting time/compute/tokens).
+-   **If you skip any step:** explicitly state what you skipped and why (local/WIP only). “Ready to merge” requires the full chain.
+
+## Documentation Maintenance (Keep These in Sync)
+
+When changing repo behavior, update the docs that describe it so humans and AI agents don’t drift:
+
+-   **Make targets / dev workflow:** update `README.md`, `AGENTS.md`, and `DEVELOPER-SETUP.md` (if setup steps changed).
+-   **CI pins or commands:** treat `.github/workflows/ci.yml` as the source of truth; update any doc mentions that repeat it.
+-   **Environment variables / settings:** update the relevant `.env.example` file(s) and any “quickstart” docs that list required keys.
+-   **Auth/session/navigation flows:** update `AGENTS.md` (auth guardrails) and `helpful-standards/testing-guidelines.md` if new test rules emerge.
+
+Rule of thumb: keep “how to run it” docs describing current behavior. Put future ideas in `specs/` or `docs/` and label them clearly as **Planned** or **Direction**.
+
+When failures/warnings appear, prioritize **thorough research, analysis, and investigation first** before writing a fix plan or changing code:
+
+-   **Triage first, then plan:** capture the exact output, reproduce deterministically, isolate the smallest failing case, and identify whether it is a regression or a pre-existing/expected local WIP condition.
+-   **Expected failures:** acceptable only on local/WIP branches. They must never land on PR branches. If an exception is unavoidable, call it out explicitly, justify it, and create a concrete follow-up task; treat it as a merge blocker unless the repo owner explicitly accepts it.
+
 ## UX Expectations (Concise)
 
 -   Mobile‑first using Tailwind responsive modifiers; collapse sidebar to Drawer/Sheet on small screens.
 -   Use tokens in `frontend/src/styles/globals.css`; support light/dark modes.
 -   ECharts for data viz; prioritize clarity and legibility.
 -   Provide loading/empty/error/success states; accessible labels/roles/keyboard nav.
+-   Treat user-action feedback as mandatory UX: for submit/update/resend/change flows, always surface success/error (and warning/partial-success when relevant) via inline form feedback and/or toasts so users can clearly tell what happened.
 -   All interactive controls (buttons, links, checkboxes, toggles, select triggers) must show a pointer cursor; disabled states switch to not-allowed/default and keep the UI consistent.
 -   **Search bars:** keep typing responsive by debouncing filter/query updates (≈250–300 ms) and holding a local input state; only push router/query changes after the debounce or on Enter/blur so users don’t see rapid “blink” refreshes.
 

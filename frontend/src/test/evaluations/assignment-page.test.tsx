@@ -8,6 +8,18 @@ import { getTestApiBase } from '@/test/api'
 import { server } from '../msw/server'
 import { renderWithQueryClient } from '@/test/utils'
 
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+  return {
+    ...actual,
+    useBlocker: () => ({
+      status: 'unblocked',
+      proceed: vi.fn(),
+      reset: vi.fn(),
+    }),
+  }
+})
+
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
 const MS_IN_DAY = 24 * 60 * 60 * 1000
 const PST_OFFSET_HOURS = 8

@@ -29,20 +29,70 @@ export function generateUniversityAcronym(name: string): string {
 }
 
 const USERNAME_ALLOWED = /[^a-z0-9.-]/g
+const USERNAME_TOKEN_ALLOWED = /[^a-z0-9]+/g
+const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{8,25}(?<![.-])$/
+const USERNAME_MIN_LENGTH = 8
+const USERNAME_MAX_LENGTH = 25
 
-export function generateUsernameSuggestion(acronym: string, schoolId: string): string {
-  const base = `${(acronym || '').toLowerCase()}-${(schoolId || '').toLowerCase()}`
-  const normalized = base
+function sanitizeUsernameToken(value: string): string {
+  return (value || '').toLowerCase().replace(USERNAME_TOKEN_ALLOWED, '')
+}
+
+function sanitizeUsernameValue(value: string): string {
+  return (value || '')
+    .toLowerCase()
     .replace(/\s+/g, '-')
     .replace(USERNAME_ALLOWED, '')
     .replace(/-{2,}/g, '-')
     .replace(/\.{2,}/g, '.')
-    .replace(/^-+/, '')
-    .replace(/-+$/, '')
-    .replace(/^\.+/, '')
-    .replace(/\.+$/, '')
+    .replace(/^[.-]+|[.-]+$/g, '')
+}
 
-  return normalized.slice(0, 50)
+export function generateUsernameSuggestion(acronym: string, schoolId: string): string {
+  const rawAcronymToken = sanitizeUsernameToken(acronym)
+  const acronymToken = rawAcronymToken || 'user'
+  let schoolToken = sanitizeUsernameToken(schoolId)
+
+  // Keep the initial preview stable before the user enters a school ID.
+  if (!schoolToken) {
+    return rawAcronymToken.slice(0, USERNAME_MAX_LENGTH)
+  }
+
+  let candidate = sanitizeUsernameValue(`${acronymToken}-${schoolToken}`)
+
+  if (candidate.length > USERNAME_MAX_LENGTH) {
+    const maxSchoolLength = Math.max(1, USERNAME_MAX_LENGTH - acronymToken.length - 1)
+    if (schoolToken.length > maxSchoolLength) {
+      if (maxSchoolLength >= 6) {
+        const prefixLength = maxSchoolLength - 3
+        schoolToken = `${schoolToken.slice(0, prefixLength)}${schoolToken.slice(-3)}`
+      } else {
+        schoolToken = schoolToken.slice(0, maxSchoolLength)
+      }
+    }
+    candidate = sanitizeUsernameValue(`${acronymToken}-${schoolToken}`)
+    candidate = candidate.slice(0, USERNAME_MAX_LENGTH).replace(/[.-]+$/g, '')
+  }
+
+  if (candidate.length < USERNAME_MIN_LENGTH) {
+    const seed = schoolToken || acronymToken || 'user'
+    let index = 0
+    while (candidate.length < USERNAME_MIN_LENGTH) {
+      candidate += seed[index % seed.length]
+      index += 1
+    }
+  }
+
+  candidate = candidate.slice(0, USERNAME_MAX_LENGTH).replace(/[.-]+$/g, '')
+  if (candidate.length < USERNAME_MIN_LENGTH) {
+    candidate = candidate.padEnd(USERNAME_MIN_LENGTH, '0')
+  }
+
+  if (!USERNAME_PATTERN.test(candidate)) {
+    return 'user0000'
+  }
+
+  return candidate
 }
 
 export function sanitizeUsernameInput(value: string): string {
@@ -52,6 +102,7 @@ export function sanitizeUsernameInput(value: string): string {
     .replace(USERNAME_ALLOWED, '')
     .replace(/-{2,}/g, '-')
     .replace(/\.{2,}/g, '.')
+    .slice(0, USERNAME_MAX_LENGTH)
 }
 
 export { STOP_WORDS as UNIVERSITY_ACRONYM_STOP_WORDS }

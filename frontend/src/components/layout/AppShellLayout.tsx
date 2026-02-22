@@ -124,7 +124,7 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
           <SidebarRail className="before:absolute before:top-1/2 before:-translate-y-1/2 before:right-1 before:h-8 before:w-2.5 before:rounded-md before:bg-sidebar-border hover:before:bg-sidebar-accent" />
         </Sidebar>
         <SidebarInset>
-          <header className="flex h-14 items-center justify-between border-b border-border px-3 sm:px-4">
+          <header className="flex h-14 items-center justify-between border-b border-border px-3 sm:px-4 lg:px-6">
             <div className="flex items-center gap-2">
               <SidebarTrigger />
             </div>
@@ -153,16 +153,22 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
             </div>
           </header>
           {logoutError ? (
-            <p className="mx-3 mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {logoutError}
-            </p>
+            <div className="px-3 pt-4 sm:px-4 lg:px-6">
+              <p className="mx-auto w-full max-w-screen-2xl rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                {logoutError}
+              </p>
+            </div>
           ) : null}
           {logoutNotice && !logoutError ? (
-            <p className="mx-3 mt-3 rounded-lg border border-muted bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-              {logoutNotice}
-            </p>
+            <div className="px-3 pt-4 sm:px-4 lg:px-6">
+              <p className="mx-auto w-full max-w-screen-2xl rounded-lg border border-muted bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+                {logoutNotice}
+              </p>
+            </div>
           ) : null}
-          <div className="p-3 sm:p-4">{children}</div>
+          <div className="px-3 py-4 sm:px-4 sm:py-5 lg:px-6">
+            <div className="mx-auto w-full max-w-screen-2xl">{children}</div>
+          </div>
         </SidebarInset>
       </SidebarProvider>
     </NotificationsOverlayProvider>

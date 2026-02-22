@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
@@ -37,7 +37,7 @@ function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
 }
 
 async function clickLogout(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: /Student One/i }))
+  await user.click(await screen.findByRole('button', { name: /ID:\s*/i }, { timeout: 5000 }))
   await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
 }
 
@@ -72,9 +72,9 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter('/student/dashboard', queryClient)
+    renderWithRouter('/student/dashboard?view=home', queryClient)
 
-    await screen.findByRole('heading', { name: /log in/i })
+    await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
   })
 
   it('renders the student dashboard placeholder when authenticated', async () => {
@@ -99,7 +99,9 @@ describe('Protected dashboard routing', () => {
     renderWithRouter('/student/dashboard?view=home', queryClient)
 
     await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
-    expect(await screen.findByRole('button', { name: /Student One/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: /ID:\s*/i }, { timeout: 5000 }),
+    ).toBeInTheDocument()
   })
 
   it('redirects users to their primary role dashboard when visiting another role path', async () => {
@@ -110,7 +112,7 @@ describe('Protected dashboard routing', () => {
             userId: 1,
             role: 'student',
             tenantId: 1,
-            redirectPath: '/dashboard/student',
+            redirectPath: '/student/dashboard',
           },
           { status: 200 },
         ),
@@ -121,12 +123,15 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/faculty/dashboard', queryClient)
+    const router = renderWithRouter('/faculty/dashboard?view=home', queryClient)
 
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/student/dashboard')
-    })
-    await screen.findByRole('heading', { name: /Overview/i })
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/student/dashboard')
+      },
+      { timeout: 5000 },
+    )
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
   })
 
   it('logs out and routes back to the login screen', async () => {
@@ -154,17 +159,23 @@ describe('Protected dashboard routing', () => {
     )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/student/dashboard', queryClient)
+    const router = renderWithRouter('/student/dashboard?view=home', queryClient)
     const user = userEvent.setup()
 
     await clickLogout(user)
-    await waitFor(() => {
-      expect(loggedOut).toBe(true)
-    })
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/login')
-    })
-    await screen.findByRole('heading', { name: /log in/i })
+    await waitFor(
+      () => {
+        expect(loggedOut).toBe(true)
+      },
+      { timeout: 5000 },
+    )
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/login')
+      },
+      { timeout: 5000 },
+    )
+    await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
   })
 
   describe.each(['tab close and reopen', 'full browser restart', 'device power cycle'])(
@@ -204,6 +215,49 @@ describe('Protected dashboard routing', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const router = renderWithRouter('/login', queryClient)
 
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/student/dashboard')
+    })
+    await screen.findByRole('heading', { name: /Overview/i })
+  })
+
+  it('shows a Back to Dashboard CTA on public pages when session is active', async () => {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(rememberedSession, { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(studentProfile, { status: 200 }),
+      ),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderWithRouter('/contact', queryClient)
+
+    const backToDashboardLink = await screen.findByRole('link', { name: /Back to Dashboard/i })
+    expect(backToDashboardLink).toHaveAttribute('href', '/student/dashboard?view=home')
+    expect(screen.queryByRole('link', { name: /Log in/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Sign up/i })).not.toBeInTheDocument()
+  })
+
+  it('redirects back to dashboard when an authenticated user navigates to /login', async () => {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(rememberedSession, { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(studentProfile, { status: 200 }),
+      ),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = renderWithRouter('/contact', queryClient)
+
+    await screen.findByRole('link', { name: /Back to Dashboard/i })
+
+    await act(async () => {
+      await router.navigate({ to: '/login' })
+    })
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
     })

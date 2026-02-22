@@ -202,13 +202,14 @@ type TemplateUpsertPayload = {
     is_required: boolean
     order_index: number
   }>
+  intent?: 'activate' | 'save_draft'
 }
 
 type PeriodAssignmentStub = {
   role: 'student' | 'department_head'
   template_id: number
   template_name: string
-  intended_evaluator: 'student' | 'department_head'
+  intended_evaluator: 'student' | 'department_head' | 'shared'
   state: 'scheduled' | 'active' | 'released'
   warnings?: string[]
 }
@@ -653,43 +654,59 @@ export function getEvaluationHandlers(): HttpHandler[] {
         },
       })
     }),
-    http.get(`${API_BASE_URL}/evaluations/templates/import/example/preview`, () =>
-      HttpResponse.json({
-        data: {
-          criteria: [
-            {
-              id: 1,
-              title: 'Example Criterion',
-              description: 'Shows how Likert sections render.',
-              weight_pct: 40,
-              order_index: 0,
+    http.post(`${API_BASE_URL}/evaluations/templates/import/analyze`, async ({ request }) => {
+      const formData = await request.formData()
+      const suggestedName = (formData.get('template_name') as string | null) ?? null
+      const encoder = new TextEncoder()
+      const body = new ReadableStream({
+        start(controller) {
+          const progress = {
+            type: 'progress',
+            step: 'parse',
+            percent: 42,
+            message: 'Parsing the file contents',
+          }
+          const result = {
+            type: 'result',
+            data: {
+              criteria: [
+                {
+                  id: -1,
+                  title: 'Imported Criterion',
+                  description: null,
+                  weight_pct: 100,
+                  order_index: 0,
+                },
+              ],
+              questions: [
+                {
+                  id: -11,
+                  criterion_id: -1,
+                  type: 'likert',
+                  prompt: 'Imported rating question',
+                  placeholder: null,
+                  is_required: true,
+                  order_index: 0,
+                },
+              ],
+              warnings: ['Weights normalized to 100%.'],
+              suggested_name: suggestedName || 'Imported Template',
+              detected_intended_evaluator: 'student',
+              detected_likert_scale: '5_point',
             },
-          ],
-          questions: [
-            {
-              id: 10,
-              criterion_id: 1,
-              type: 'likert',
-              prompt: 'How clear were the lectures?',
-              placeholder: null,
-              is_required: true,
-              order_index: 0,
-            },
-            {
-              id: 11,
-              criterion_id: null,
-              type: 'open_ended',
-              prompt: 'Share improvement ideas',
-              placeholder: 'Optional suggestions',
-              is_required: false,
-              order_index: 1,
-            },
-          ],
-          warnings: [],
-          suggested_name: 'Example evaluation template',
+          }
+          controller.enqueue(encoder.encode(`${JSON.stringify(progress)}\n`))
+          controller.enqueue(encoder.encode(`${JSON.stringify(result)}\n`))
+          controller.close()
         },
-      }),
-    ),
+      })
+      return new HttpResponse(body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/x-ndjson',
+        },
+      })
+    }),
     http.post(`${API_BASE_URL}/evaluations/templates/import/preview`, async ({ request }) => {
       const formData = await request.formData()
       const suggestedName = (formData.get('template_name') as string | null) ?? null
@@ -743,10 +760,25 @@ export function getEvaluationHandlers(): HttpHandler[] {
       evaluationState.templates.unshift(detail)
       return HttpResponse.json(detail, { status: 201 })
     }),
+    http.get(`${API_BASE_URL}/evaluations/templates/name-check`, ({ request }) => {
+      const url = new URL(request.url)
+      const name = (url.searchParams.get('name') ?? '').trim().toLowerCase()
+      const excludeIdParam = url.searchParams.get('exclude_id')
+      const excludeId = excludeIdParam ? Number(excludeIdParam) : null
+      const hasConflict = evaluationState.templates.some((template) => {
+        if (excludeId != null && template.id === excludeId) {
+          return false
+        }
+        return template.name.toLowerCase() === name
+      })
+      return HttpResponse.json({ available: !hasConflict }, { status: 200 })
+    }),
     http.get(`${API_BASE_URL}/evaluations/templates`, ({ request }) => {
       const url = new URL(request.url)
       const statusFilter = url.searchParams.get('status')
       const searchFilter = url.searchParams.get('q')?.toLowerCase() ?? ''
+      const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
+      const pageSize = Math.max(1, Number(url.searchParams.get('page_size') ?? '25') || 25)
       let data = evaluationState.templates
       if (statusFilter && statusFilter !== 'all') {
         data = data.filter((template) => template.status === statusFilter)
@@ -758,13 +790,19 @@ export function getEvaluationHandlers(): HttpHandler[] {
             template.code.toLowerCase().includes(searchFilter),
         )
       }
+
+      const totalItems = data.length
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
+      const safePage = Math.min(page, totalPages)
+      const start = (safePage - 1) * pageSize
+      const paged = data.slice(start, start + pageSize)
       return HttpResponse.json({
-        data: data.map(toSummary),
+        data: paged.map(toSummary),
         pagination: {
-          page: 1,
-          page_size: data.length || 1,
-          total_items: data.length,
-          total_pages: 1,
+          page: safePage,
+          page_size: pageSize,
+          total_items: totalItems,
+          total_pages: totalPages,
         },
         requestId: 'mock-evaluations-templates',
       })

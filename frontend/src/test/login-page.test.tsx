@@ -59,6 +59,7 @@ describe('LoginRoute UI', () => {
     await user.click(screen.getByTestId('login-signup-trigger'))
 
     expect(screen.getByRole('heading', { name: /Before you continue/i })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Do not show this again/i)).not.toBeInTheDocument()
     expect(navigateMock).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
@@ -69,12 +70,13 @@ describe('LoginRoute UI', () => {
     })
   })
 
-  it('allows opting out of future signup warnings', async () => {
+  it('shows the eligibility modal every time the sign-up trigger is used', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<LoginRoute />)
 
     await user.click(screen.getByTestId('login-signup-trigger'))
-    await user.click(screen.getByLabelText(/Do not show this again/i))
+    expect(screen.getByRole('heading', { name: /Before you continue/i })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Do not show this again/i)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Continue to Sign up/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({
@@ -85,11 +87,8 @@ describe('LoginRoute UI', () => {
     navigateMock.mockReset()
     await user.click(screen.getByTestId('login-signup-trigger'))
 
-    expect(navigateMock).toHaveBeenCalledWith({
-      to: '/signup/university/verify-invitation',
-      state: { from: '/login' },
-    })
-    expect(screen.queryByRole('heading', { name: /Before you continue/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Before you continue/i })).toBeInTheDocument()
+    expect(navigateMock).not.toHaveBeenCalled()
   })
 
   it('places the sign-up prompt outside the login form', () => {

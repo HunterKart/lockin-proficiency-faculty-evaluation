@@ -92,28 +92,17 @@ async def _create_user(
 
 
 @pytest.mark.asyncio
-async def test_patch_users_me_updates_profile_and_enforces_username_uniqueness(
+async def test_patch_users_me_rejects_username_change_and_allows_name_updates(
     api_client: AsyncClient,
     db_session: AsyncSession,
     university: University,
     roles: dict[RoleName, Role],
 ) -> None:
-    # Existing user with taken username
-    other = await _create_user(
-        db_session,
-        university=university,
-        role=roles[RoleName.STUDENT],
-        username='taken_username',
-        email='other@example.edu',
-        password='ValidPass!1',
-    )
-
-    # Subject user
     user = await _create_user(
         db_session,
         university=university,
         role=roles[RoleName.STUDENT],
-        username='original_user',
+        username='original.user',
         email='subject@example.edu',
         password='ValidPass!1',
     )
@@ -125,26 +114,157 @@ async def test_patch_users_me_updates_profile_and_enforces_username_uniqueness(
     )
     assert login.status_code == status.HTTP_200_OK
 
-    # Attempt to set a taken username — expect 400
-    conflict = await api_client.patch(
+    immutable = await api_client.patch(
         '/api/v1/users/me',
-        json={'username': other.username},
+        json={'username': 'different.username'},
     )
-    assert conflict.status_code == status.HTTP_400_BAD_REQUEST
-    payload = conflict.json()
-    assert payload['error']['code'] == 'USER_USERNAME_TAKEN'
+    assert immutable.status_code == status.HTTP_400_BAD_REQUEST
+    payload = immutable.json()
+    assert payload['error']['code'] == 'USER_USERNAME_IMMUTABLE'
+    assert payload['error']['meta']['field'] == 'username'
     assert payload['requestId']
 
-    # Update to a new unique username and names — expect 200 and reflected values
+    # Name-only update should succeed and keep username unchanged.
     ok = await api_client.patch(
         '/api/v1/users/me',
-        json={'first_name': 'New', 'last_name': 'Name', 'username': 'new_unique_user'},
+        json={'first_name': 'New', 'last_name': 'Name'},
     )
     assert ok.status_code == status.HTTP_200_OK
     body = ok.json()
     assert body['first_name'] == 'New'
     assert body['last_name'] == 'Name'
-    assert body['username'] == 'new_unique_user'
+    assert body['username'] == 'original.user'
+
+
+@pytest.mark.asyncio
+async def test_patch_users_me_accepts_and_normalizes_spaced_names(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='spaced.user',
+        email='spaced@example.edu',
+        password='ValidPass!1',
+    )
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    response = await api_client.patch(
+        '/api/v1/users/me',
+        json={
+            'first_name': '  Chad   Michael ',
+            'middle_name': ' Maria   Luisa ',
+            'last_name': '  De   Jesus ',
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    assert payload['first_name'] == 'Chad Michael'
+    assert payload['middle_name'] == 'Maria Luisa'
+    assert payload['last_name'] == 'De Jesus'
+
+
+@pytest.mark.asyncio
+async def test_patch_users_me_rejects_middle_name_with_symbols(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='middle.user',
+        email='middle@example.edu',
+        password='ValidPass!1',
+    )
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    response = await api_client.patch('/api/v1/users/me', json={'middle_name': 'Maria3'})
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    payload = response.json()
+    assert payload['error']['code'] == 'USER_MIDDLE_NAME_INVALID'
+    assert payload['error']['meta']['field'] == 'middle_name'
+
+
+@pytest.mark.asyncio
+async def test_patch_users_me_rejects_any_username_change(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='profile.user',
+        email='profile@example.edu',
+        password='ValidPass!1',
+    )
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    response = await api_client.patch('/api/v1/users/me', json={'username': 'short1'})
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    payload = response.json()
+    assert payload['error']['code'] == 'USER_USERNAME_IMMUTABLE'
+    assert payload['error']['meta']['field'] == 'username'
+
+
+@pytest.mark.asyncio
+async def test_patch_users_me_allows_grandfathered_username_when_unchanged(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='legacy7',
+        email='legacy@example.edu',
+        password='ValidPass!1',
+    )
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.email, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    response = await api_client.patch(
+        '/api/v1/users/me',
+        json={'first_name': 'Legacy', 'username': user.username},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    assert payload['first_name'] == 'Legacy'
+    assert payload['username'] == 'legacy7'
 
 
 @pytest.fixture()
@@ -175,7 +295,7 @@ async def test_password_change_neutral_errors_and_success(
         db_session,
         university=university,
         role=roles[RoleName.STUDENT],
-        username='pwd_user',
+        username='pwd-user1',
         email='pwd_user@example.edu',
         password='ValidPass!1',
     )
@@ -220,7 +340,7 @@ async def test_auth_me_handles_users_without_email(
         db_session,
         university=university,
         role=roles[RoleName.STUDENT],
-        username='no_email_user',
+        username='no-email.user',
         email=None,
         password='ValidPass!1',
     )
@@ -307,13 +427,20 @@ async def test_email_change_flow_initiate_status_confirm(
         password='ValidPass!1',
     )
 
-    class DummySender:
-        async def send_email_change_verification(
-            self, **_: object
-        ) -> None:  # pragma: no cover - stub
-            return None
+    def _enqueue_email_change(
+        *,
+        recipient: str,
+        token: str,
+        new_email: str,
+        request_id: str | None = None,
+    ) -> str:
+        return f'job-{token}'
 
-    monkeypatch.setattr(users_endpoints, 'get_auth_email_sender', lambda: DummySender())
+    monkeypatch.setattr(
+        users_endpoints,
+        'enqueue_email_change_verification_email',
+        _enqueue_email_change,
+    )
 
     # login
     login = await api_client.post(

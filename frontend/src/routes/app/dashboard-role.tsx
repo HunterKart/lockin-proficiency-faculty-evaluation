@@ -1,11 +1,12 @@
-import type { JSX } from 'react'
+import { useEffect, useRef, type JSX } from 'react'
+
 import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 
 import type { SessionResponse } from '@/api/auth'
 import { sessionQueryOptions } from '@/api/auth'
-import UnauthorizedNotice from '@/features/shell/UnauthorizedNotice'
 import DashboardViewSwitch from '@/routes/app/dashboard-view-switch'
+import UnauthorizedNotice from '@/features/shell/UnauthorizedNotice'
 
 function searchToObject(search: unknown): Record<string, unknown> {
   if (!search) return {}
@@ -29,15 +30,26 @@ export default function DashboardRoleView({ initialSession }: DashboardRoleViewP
     initialData: initialSession,
     enabled: false,
   })
+  const hasMountedRef = useRef(false)
   const location = useRouterState({ select: (s) => s.location })
   const search = searchToObject(location.search)
-  const showInvalidViewNotice =
-    typeof search.notice !== 'undefined' && String(search.notice) === 'invalid_view'
+  const viewKey = typeof search.view === 'string' && search.view.length > 0 ? search.view : 'home'
+
+  useEffect(() => {
+    hasMountedRef.current = true
+  }, [])
 
   return (
-    <section className="space-y-4 rounded-3xl border border-border bg-background p-6 shadow-sm">
-      {showInvalidViewNotice ? <UnauthorizedNotice /> : null}
-      <DashboardViewSwitch role={session.role} />
+    <section className="space-y-4">
+      {(() => {
+        if (typeof search.notice !== 'undefined' && String(search.notice) === 'invalid_view') {
+          return <UnauthorizedNotice />
+        }
+        return null
+      })()}
+      <div key={viewKey} className={hasMountedRef.current ? 'dashboard-nav-transition' : ''}>
+        <DashboardViewSwitch role={session.role} />
+      </div>
     </section>
   )
 }

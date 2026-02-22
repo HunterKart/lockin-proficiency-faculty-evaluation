@@ -90,13 +90,26 @@ describe('Role menu routing & unauthorized view redirects', () => {
       { timeout: 5000 },
     )
     // Account header (top of sidebar) opens menu; selecting Account routes to profile
-    await user.click(screen.getByText(/Student One/i))
+    await user.click(await screen.findByRole('button', { name: /Student One/i }))
     await user.click(await screen.findByRole('menuitem', { name: /Account/i }))
     await waitFor(
       () => {
         expect(getSearchObject(router.state.location.search)).toMatchObject({ view: 'profile' })
       },
       { timeout: 5000 },
+    )
+
+    await user.click(await screen.findByRole('button', { name: /Student One/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /Visit Public Pages/i }))
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/')
+      },
+      { timeout: 5000 },
+    )
+    expect(screen.getByRole('link', { name: /Back to Dashboard/i })).toHaveAttribute(
+      'href',
+      '/student/dashboard?view=home',
     )
   })
 

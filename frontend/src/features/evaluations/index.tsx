@@ -84,7 +84,7 @@ export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
     return <AssignmentPage />
   }
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-card p-6 shadow-sm">
+    <div className="space-y-3">
       <div>
         <p className="text-sm uppercase tracking-wide text-muted-foreground">Evaluations</p>
         <h2 className="text-xl font-semibold text-foreground">{config.title}</h2>

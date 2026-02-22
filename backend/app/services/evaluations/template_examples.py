@@ -3,11 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.models.evaluations import IntendedEvaluator, LikertScale, QuestionType
-from app.schemas.evaluations.templates import (
-    TemplateCriterionInput,
-    TemplateImportPreviewData,
-    TemplateQuestionInput,
-)
 
 
 @dataclass(slots=True)
@@ -40,7 +35,7 @@ class ExampleTemplate:
 
 
 class TemplateExampleFactory:
-    """Builds canonical example templates for downloads and previews."""
+    """Builds canonical example templates for downloads."""
 
     def build_student_example(self) -> ExampleTemplate:
         criteria = [
@@ -173,33 +168,4 @@ class TemplateExampleFactory:
             likert_scale=LikertScale.FIVE_POINT,
             criteria=criteria,
             questions=questions,
-        )
-
-    def build_preview_data(self) -> TemplateImportPreviewData:
-        example = self.build_student_example()
-        return TemplateImportPreviewData(
-            criteria=[
-                TemplateCriterionInput(
-                    id=criterion.id,
-                    title=criterion.title,
-                    description=criterion.description,
-                    weight_pct=criterion.weight_pct,
-                    order_index=criterion.order_index,
-                )
-                for criterion in example.criteria
-            ],
-            questions=[
-                TemplateQuestionInput(
-                    id=question.id,
-                    criterion_id=question.criterion_id,
-                    type=question.type.value,
-                    prompt=question.prompt,
-                    placeholder=question.placeholder,
-                    is_required=question.is_required,
-                    order_index=question.order_index,
-                )
-                for question in example.questions
-            ],
-            warnings=[],
-            suggested_name=example.name,
         )

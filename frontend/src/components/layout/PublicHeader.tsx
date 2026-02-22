@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import { useMemo, type JSX } from 'react'
 
 import { Link, useRouterState } from '@tanstack/react-router'
 
@@ -12,8 +12,34 @@ const ctaBaseClass =
 const signUpClass = `${ctaBaseClass} h-10 px-4 bg-primary text-primary-foreground shadow-sm hover:bg-primary/90`
 const loginClass = `${ctaBaseClass} h-10 px-4 border border-input bg-background hover:bg-muted hover:text-foreground`
 
-export default function PublicHeader(): JSX.Element {
+type PublicHeaderProps = {
+  authenticatedRedirectPath?: string | null
+}
+
+function toDashboardHomePath(path: string): string {
+  try {
+    const url = new URL(path, 'http://localhost')
+    if (!url.pathname.endsWith('/dashboard')) {
+      return path
+    }
+    url.searchParams.set('view', 'home')
+    return `${url.pathname}${url.search}${url.hash}`
+  } catch {
+    return path
+  }
+}
+
+export default function PublicHeader({
+  authenticatedRedirectPath = null,
+}: PublicHeaderProps): JSX.Element {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const dashboardHomePath = useMemo(
+    () =>
+      authenticatedRedirectPath && authenticatedRedirectPath.length > 0
+        ? toDashboardHomePath(authenticatedRedirectPath)
+        : null,
+    [authenticatedRedirectPath],
+  )
 
   const navLinkClass = (to: string) => {
     const isActive = to === publicPaths.home ? pathname === to : pathname.startsWith(to)
@@ -81,14 +107,22 @@ export default function PublicHeader(): JSX.Element {
           <div className="flex items-center">
             <PublicThemeToggle />
           </div>
-          <div className="flex items-center gap-2 text-sm font-medium sm:gap-3">
-            <Link to={publicPaths.login} preload="intent" className={loginClass}>
-              Log in
-            </Link>
-            <Link to={publicPaths.signup} preload="intent" className={signUpClass}>
-              Sign up
-            </Link>
-          </div>
+          {dashboardHomePath ? (
+            <div className="flex items-center gap-2 text-sm font-medium sm:gap-3">
+              <Link to={dashboardHomePath} preload="render" className={loginClass}>
+                Back to Dashboard
+              </Link>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-sm font-medium sm:gap-3">
+              <Link to={publicPaths.login} preload="intent" className={loginClass}>
+                Log in
+              </Link>
+              <Link to={publicPaths.signup} preload="intent" className={signUpClass}>
+                Sign up
+              </Link>
+            </div>
+          )}
         </div>
       </div>
     </header>

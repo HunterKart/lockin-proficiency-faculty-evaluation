@@ -83,23 +83,9 @@ export default function LoginRoute(): JSX.Element {
   // Existing sign-up modal state
   const [isSignupModalOpen, setIsSignupModalOpen] = useState(false)
   const [confirmingSignup, setConfirmingSignup] = useState(false)
-  const [skipFutureWarnings, setSkipFutureWarnings] = useState(false)
-  const [shouldBypassWarning, setShouldBypassWarning] = useState(false)
   const signupTriggerRef = useRef<HTMLButtonElement | null>(null)
   const shouldRestoreFocusRef = useRef(true)
   const signupConfirmTimeoutRef = useRef<number | null>(null)
-  const SIGNUP_WARNING_STORAGE_KEY = 'proficiency:skipSignupWarning'
-
-  useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(SIGNUP_WARNING_STORAGE_KEY)
-      if (stored === 'true') {
-        setShouldBypassWarning(true)
-      }
-    } catch {
-      // Access to storage can fail (e.g. privacy mode); ignore and fall back to showing the modal.
-    }
-  }, [])
 
   useEffect(() => {
     return () => {
@@ -358,7 +344,6 @@ export default function LoginRoute(): JSX.Element {
   const handleSignupModalChange = (open: boolean) => {
     if (!open) {
       setIsSignupModalOpen(false)
-      setSkipFutureWarnings(false)
       if (shouldRestoreFocusRef.current) {
         signupTriggerRef.current?.focus()
       } else {
@@ -375,14 +360,6 @@ export default function LoginRoute(): JSX.Element {
     shouldRestoreFocusRef.current = false
     setConfirmingSignup(true)
     setIsSignupModalOpen(false)
-    if (skipFutureWarnings) {
-      try {
-        window.localStorage.setItem(SIGNUP_WARNING_STORAGE_KEY, 'true')
-      } catch {
-        // Ignore write errors; we still set the local state to bypass the warning this session.
-      }
-      setShouldBypassWarning(true)
-    }
     navigate({ to: publicPaths.signupVerifyInvitation, state: { from: publicPaths.login } })
     if (signupConfirmTimeoutRef.current !== null) {
       window.clearTimeout(signupConfirmTimeoutRef.current)
@@ -394,17 +371,7 @@ export default function LoginRoute(): JSX.Element {
   }
 
   const handleSignupTrigger = () => {
-    if (shouldBypassWarning) {
-      navigate({ to: publicPaths.signupVerifyInvitation, state: { from: publicPaths.login } })
-      return
-    }
-
-    setSkipFutureWarnings(false)
     setIsSignupModalOpen(true)
-  }
-
-  const handleSignupPreferenceChange = (value: boolean) => {
-    setSkipFutureWarnings(value)
   }
 
   const handlePinModalChange = (open: boolean) => {
@@ -419,7 +386,7 @@ export default function LoginRoute(): JSX.Element {
   }
 
   return (
-    <AuthFormShell className="max-w-md">
+    <AuthFormShell className="max-w-md" showThemeToggle>
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Log in</h1>
         {resetSuccessMessage ? (
@@ -492,7 +459,7 @@ export default function LoginRoute(): JSX.Element {
             if (!alertText) return null
             return (
               <div
-                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                className="auth-error-in rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
                 role="status"
                 aria-live="polite"
               >
@@ -557,7 +524,11 @@ export default function LoginRoute(): JSX.Element {
               />
             </div>
             {pinError ? (
-              <p className="text-sm font-medium text-destructive" role="alert" aria-live="polite">
+              <p
+                className="auth-error-in text-sm font-medium text-destructive"
+                role="alert"
+                aria-live="polite"
+              >
                 {pinError}
               </p>
             ) : null}
@@ -594,19 +565,6 @@ export default function LoginRoute(): JSX.Element {
               you to the university onboarding flow next so you can confirm your institution.
             </DialogDescription>
           </DialogHeader>
-          <div className="flex items-start gap-3 rounded-xl border border-border/50 bg-muted/30 p-3 text-sm text-muted-foreground">
-            <Checkbox
-              id="skip-signup-warning"
-              checked={skipFutureWarnings}
-              onChange={(event) => handleSignupPreferenceChange(event.target.checked)}
-            />
-            <label
-              htmlFor="skip-signup-warning"
-              className="cursor-pointer select-none leading-relaxed text-foreground"
-            >
-              Do not show this again
-            </label>
-          </div>
           <DialogFooter>
             <Button type="button" onClick={handleSignupConfirm} disabled={confirmingSignup}>
               Continue to Sign up

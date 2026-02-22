@@ -56,16 +56,19 @@ import {
   CommandList,
 } from '@/components/ui/command'
 import { publicPaths } from '@/routes/paths'
-import {
-  generateUniversityAcronym,
-  generateUsernameSuggestion,
-  sanitizeUsernameInput,
-} from '@/lib/strings/acronym'
+import { generateUniversityAcronym, generateUsernameSuggestion } from '@/lib/strings/acronym'
 import { normalizeWebsiteInput } from '@/lib/urls'
 import { useDebouncedValue } from '@/hooks/use-debounce'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { cn } from '@/lib/utils'
-import { optionalTextField, requiredTextField } from '@/lib/validation'
+import {
+  isValidPersonName,
+  normalizePersonName,
+  optionalTextField,
+  requiredTextField,
+} from '@/lib/validation'
 import { toast } from 'sonner'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 
 const PhoneInputField = lazy(async () => {
   const module = await import('@/components/ui/phone-input')
@@ -99,7 +102,7 @@ const IS_TEST_ENV =
   import.meta.env.MODE === 'test' ||
   import.meta.env?.VITEST === 'true'
 
-const usernamePattern = /^(?![.-])[a-z0-9.-]{3,50}(?<![.-])$/
+const schoolIdPattern = /^[A-Za-z0-9]+$/
 
 type AddressSegment = {
   original: string
@@ -237,27 +240,41 @@ const registrationSchema = z.object({
     maxLength: 20,
     minMessage: 'Postal code must be at least 2 characters.',
   }),
-  registrantSchoolId: requiredTextField({ fieldLabel: 'School ID', minLength: 2, maxLength: 100 }),
+  registrantSchoolId: requiredTextField({
+    fieldLabel: 'University/School ID',
+    minLength: 1,
+    maxLength: 100,
+  }).refine((value) => schoolIdPattern.test(value), {
+    message: 'University/School ID must contain letters and numbers only.',
+  }),
   registrantFirstName: requiredTextField({
     fieldLabel: 'First name',
-    minLength: 2,
-    maxLength: 100,
-  }),
-  registrantMiddleName: optionalTextField({ fieldLabel: 'Middle name', maxLength: 100 }),
-  registrantLastName: requiredTextField({ fieldLabel: 'Last name', minLength: 2, maxLength: 100 }),
+    minLength: 1,
+    maxLength: 50,
+  })
+    .transform((value) => normalizePersonName(value))
+    .refine((value) => isValidPersonName(value), {
+      message: 'First name must contain letters and spaces only (1–50 characters).',
+    }),
+  registrantMiddleName: optionalTextField({ fieldLabel: 'Middle name', maxLength: 100 })
+    .transform((value) => (typeof value === 'string' ? normalizePersonName(value) : value))
+    .refine((value) => !value || isValidPersonName(value, { maxLength: 100 }), {
+      message: 'Middle name must contain letters and spaces only (1–100 characters).',
+    }),
+  registrantLastName: requiredTextField({
+    fieldLabel: 'Last name',
+    minLength: 1,
+    maxLength: 50,
+  })
+    .transform((value) => normalizePersonName(value))
+    .refine((value) => isValidPersonName(value), {
+      message: 'Last name must contain letters and spaces only (1–50 characters).',
+    }),
   registrantJobTitle: requiredTextField({ fieldLabel: 'Job title', minLength: 2, maxLength: 150 }),
   registrantEmail: requiredTextField({ fieldLabel: 'Work email', maxLength: 255 }).email(
     'Enter a valid email address.',
   ),
   registrantPhone: phoneSchema,
-  registrantUsername: requiredTextField({
-    fieldLabel: 'Username',
-    minLength: 3,
-    maxLength: 50,
-  }).refine((value) => usernamePattern.test(value), {
-    message:
-      'Use lowercase letters, numbers, dots, and hyphens only. Don’t start or end with a dot or hyphen.',
-  }),
   hasAuthority: z.boolean().refine((value) => value === true, {
     message: 'Please confirm you are authorized to submit on behalf of the university.',
   }),
@@ -266,7 +283,10 @@ const registrationSchema = z.object({
   }),
 })
 
-const defaultValues: RegistrationFormValues = {
+type RegistrationFormInputValues = z.input<typeof registrationSchema>
+type RegistrationFormValues = z.output<typeof registrationSchema>
+
+const defaultValues: RegistrationFormInputValues = {
   universityName: '',
   acronym: '',
   website: '',
@@ -283,12 +303,9 @@ const defaultValues: RegistrationFormValues = {
   registrantJobTitle: '',
   registrantEmail: '',
   registrantPhone: '',
-  registrantUsername: '',
   hasAuthority: false,
   acceptedTerms: false,
 }
-
-type RegistrationFormValues = z.infer<typeof registrationSchema>
 
 interface SubmissionResult {
   requestId: number
@@ -297,7 +314,7 @@ interface SubmissionResult {
 
 type WizardStep = 1 | 2 | 3
 
-const stepFields: Record<WizardStep, (keyof RegistrationFormValues)[]> = {
+const stepFields: Record<WizardStep, (keyof RegistrationFormInputValues)[]> = {
   1: [
     'universityName',
     'acronym',
@@ -316,12 +333,11 @@ const stepFields: Record<WizardStep, (keyof RegistrationFormValues)[]> = {
     'registrantJobTitle',
     'registrantEmail',
     'registrantPhone',
-    'registrantUsername',
   ],
   3: ['hasAuthority', 'acceptedTerms'],
 }
 
-const wizardFieldOrder: (keyof RegistrationFormValues)[] = [
+const wizardFieldOrder: (keyof RegistrationFormInputValues)[] = [
   ...stepFields[1],
   ...stepFields[2],
   ...stepFields[3],
@@ -351,11 +367,13 @@ export default function RegisterUniversityRoute(): JSX.Element {
     navigate({ to: origin })
   }, [navigate, origin])
 
-  const form = useForm<RegistrationFormValues>({
+  const form = useForm<RegistrationFormInputValues, undefined, RegistrationFormValues>({
     resolver: zodResolver(registrationSchema),
     defaultValues,
     mode: 'onBlur',
   })
+  const hasAuthorityConfirmed = form.watch('hasAuthority')
+  const acceptedTermsConfirmed = form.watch('acceptedTerms')
 
   const [step, setStep] = useState<WizardStep>(1)
   const [attachments, setAttachments] = useState<File[]>([])
@@ -366,7 +384,6 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const [turnstileReset, setTurnstileReset] = useState(0)
   const lastAcronymSuggestionRef = useRef('')
-  const lastUsernameSuggestionRef = useRef('')
   const dropzoneInputId = useId()
   const blockingHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const redirectingRef = useRef(false)
@@ -623,18 +640,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
     lastAcronymSuggestionRef.current = suggestion
   }, [watchedUniversityName, form])
 
-  useEffect(() => {
-    const suggestion = generateUsernameSuggestion(watchedAcronym || '', watchedSchoolId || '')
-    if (!suggestion) {
-      lastUsernameSuggestionRef.current = ''
-      return
-    }
-    const current = form.getValues('registrantUsername')
-    if (!current || current === lastUsernameSuggestionRef.current) {
-      form.setValue('registrantUsername', suggestion)
-    }
-    lastUsernameSuggestionRef.current = suggestion
-  }, [watchedAcronym, watchedSchoolId, form])
+  const registrantUsernameSuggestion = useMemo(
+    () => generateUsernameSuggestion(watchedAcronym || '', watchedSchoolId || ''),
+    [watchedAcronym, watchedSchoolId],
+  )
 
   const previewRowClass = 'flex items-start gap-4'
   const previewTermClass = 'w-40 shrink-0 text-muted-foreground'
@@ -706,6 +715,30 @@ export default function RegisterUniversityRoute(): JSX.Element {
           message: DUPLICATE_EMAIL_FIELD_ERROR,
         })
         setFormError(DUPLICATE_EMAIL_FIELD_ERROR)
+      } else if (
+        code === 'SCHOOL_ID_REQUIRED' ||
+        code === 'SCHOOL_ID_TOO_LONG' ||
+        code === 'SCHOOL_ID_INVALID'
+      ) {
+        const nextMessage = message ?? 'University/School ID must contain letters and numbers only.'
+        form.setError('registrantSchoolId', { type: 'server', message: nextMessage })
+        setStep(2)
+        setFormError(nextMessage)
+      } else if (code === 'FIRST_NAME_REQUIRED' || code === 'FIRST_NAME_INVALID') {
+        const nextMessage = message ?? 'First name must contain letters and spaces only.'
+        form.setError('registrantFirstName', { type: 'server', message: nextMessage })
+        setStep(2)
+        setFormError(nextMessage)
+      } else if (code === 'LAST_NAME_REQUIRED' || code === 'LAST_NAME_INVALID') {
+        const nextMessage = message ?? 'Last name must contain letters and spaces only.'
+        form.setError('registrantLastName', { type: 'server', message: nextMessage })
+        setStep(2)
+        setFormError(nextMessage)
+      } else if (code === 'MIDDLE_NAME_INVALID' || code === 'MIDDLE_NAME_TOO_LONG') {
+        const nextMessage = message ?? 'Middle name must contain letters and spaces only.'
+        form.setError('registrantMiddleName', { type: 'server', message: nextMessage })
+        setStep(2)
+        setFormError(nextMessage)
       } else {
         setFormError(message ?? DEFAULT_SUBMIT_ERROR)
       }
@@ -839,13 +872,6 @@ export default function RegisterUniversityRoute(): JSX.Element {
     form.setValue('website', normalized, { shouldDirty: true })
   }
 
-  const normalizeUsernameField = () => {
-    const value = form.getValues('registrantUsername')
-    if (!value) return
-    const normalized = sanitizeUsernameInput(value)
-    form.setValue('registrantUsername', normalized, { shouldDirty: true })
-  }
-
   const handleValidSubmit = async (values: RegistrationFormValues) => {
     setFormError(null)
     if (!values.countryIso2) {
@@ -883,7 +909,9 @@ export default function RegisterUniversityRoute(): JSX.Element {
       setAttachmentError('Combined attachment size must not exceed 15 MB.')
       return
     }
-    if (shouldShowTurnstile && !turnstileToken) {
+    const shouldRequireTurnstile =
+      shouldShowTurnstile && values.hasAuthority === true && values.acceptedTerms === true
+    if (shouldRequireTurnstile && !turnstileToken) {
       setFormError('Please complete the verification challenge before submitting.')
       return
     }
@@ -911,7 +939,6 @@ export default function RegisterUniversityRoute(): JSX.Element {
     formData.set('registrantJobTitle', values.registrantJobTitle)
     formData.set('registrantEmail', values.registrantEmail)
     formData.set('registrantPhone', values.registrantPhone ?? '')
-    formData.set('registrantUsername', values.registrantUsername)
     formData.set('hasAuthority', values.hasAuthority ? 'true' : 'false')
     formData.set('acceptedTerms', values.acceptedTerms ? 'true' : 'false')
     if (SITE_KEY && turnstileToken) {
@@ -936,6 +963,19 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
   const onSubmit = form.handleSubmit(handleValidSubmit, handleInvalidSubmit)
   const shouldShowTurnstile = Boolean(SITE_KEY) && !IS_TEST_ENV
+  const shouldRenderRegistrationTurnstile =
+    shouldShowTurnstile && step === 3 && hasAuthorityConfirmed && acceptedTermsConfirmed
+
+  useEffect(() => {
+    if (hasAuthorityConfirmed && acceptedTermsConfirmed) {
+      return
+    }
+    if (turnstileToken !== null) {
+      setTurnstileToken(null)
+    }
+    setTurnstileReset((value) => value + 1)
+  }, [acceptedTermsConfirmed, hasAuthorityConfirmed, turnstileToken])
+
   const statusQuery = useQuery({
     queryKey: STATUS_QUERY_KEY,
     queryFn: getUniversityRegistrationStatus,
@@ -955,6 +995,17 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const cachedStatus = queryClient.getQueryData<{ allowed?: boolean }>(STATUS_QUERY_KEY)
   const cachedBlockedDuringError = statusError && cachedStatus?.allowed === false
   const hasSubmissionResult = Boolean(result)
+  const hasUnsavedChanges =
+    !hasSubmissionResult &&
+    !blockingStatus &&
+    !cachedBlockedDuringError &&
+    (form.formState.isDirty || attachments.length > 0)
+
+  const navigationGuard = useNavigationGuard({
+    isDirty: hasUnsavedChanges,
+    enableBeforeUnload: true,
+    enableBlocker: true,
+  })
   const countdownSeconds = Math.ceil(countdownMs / 1000)
   const progressValue = ((POST_SUBMIT_REDIRECT_MS - countdownMs) / POST_SUBMIT_REDIRECT_MS) * 100
 
@@ -1116,7 +1167,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                 <div
                   role="alert"
                   aria-live="assertive"
-                  className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                  className="auth-error-in rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                 >
                   {formError}
                 </div>
@@ -1536,7 +1587,11 @@ export default function RegisterUniversityRoute(): JSX.Element {
                       onFiles={addFiles}
                     />
                     {attachmentError ? (
-                      <p className="text-sm text-destructive" role="alert" aria-live="assertive">
+                      <p
+                        className="auth-error-in text-sm text-destructive"
+                        role="alert"
+                        aria-live="assertive"
+                      >
                         {attachmentError}
                       </p>
                     ) : (
@@ -1633,9 +1688,9 @@ export default function RegisterUniversityRoute(): JSX.Element {
                         name="registrantSchoolId"
                         render={({ field }) => (
                           <FormItem className="md:col-span-3">
-                            <FormLabel>School ID</FormLabel>
+                            <FormLabel>University/School ID</FormLabel>
                             <FormControl>
-                              <Input placeholder="e.g., 2025-ADM-001" {...field} />
+                              <Input placeholder="e.g., 2025ADM001" {...field} />
                             </FormControl>
                             <FormMessage />
                           </FormItem>
@@ -1727,33 +1782,26 @@ export default function RegisterUniversityRoute(): JSX.Element {
                       <h2 className="text-lg font-semibold text-foreground">Account setup</h2>
                       <p className="text-sm text-muted-foreground">
                         When approved, this registrant becomes the first university admin. You can
-                        adjust the suggested username before creating the account.
+                        review the generated username before creating the account.
                       </p>
                     </div>
-                    <FormField
-                      control={form.control}
-                      name="registrantUsername"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Username</FormLabel>
-                          <FormControl>
-                            <Input
-                              placeholder="e.g., hvu-2025-adm001"
-                              {...field}
-                              onBlur={() => {
-                                field.onBlur()
-                                normalizeUsernameField()
-                              }}
-                            />
-                          </FormControl>
-                          <FormDescription>
-                            Lowercase letters, numbers, dots, and hyphens only. No leading or
-                            trailing dots/hyphens.
-                          </FormDescription>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
+                    <FormItem>
+                      <FormLabel htmlFor="registrant-username">Username</FormLabel>
+                      <FormControl>
+                        <Input
+                          id="registrant-username"
+                          placeholder="e.g., hvu-2025adm001"
+                          value={registrantUsernameSuggestion}
+                          readOnly
+                          aria-readonly="true"
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        Automatically generated from acronym and University/School ID. 8–25
+                        characters, lowercase letters, numbers, dots, and hyphens only. This field
+                        is not editable.
+                      </FormDescription>
+                    </FormItem>
                   </div>
 
                   <div className="flex items-center justify-between gap-3">
@@ -1843,7 +1891,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                             </dd>
                           </div>
                           <div className={previewRowClass}>
-                            <dt className={previewTermClass}>School ID</dt>
+                            <dt className={previewTermClass}>University/School ID</dt>
                             <dd className={previewDefinitionClass}>
                               {form.getValues('registrantSchoolId') || '—'}
                             </dd>
@@ -1851,7 +1899,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                           <div className={previewRowClass}>
                             <dt className={previewTermClass}>Username</dt>
                             <dd className={previewDefinitionClass}>
-                              {form.getValues('registrantUsername') || '—'}
+                              {registrantUsernameSuggestion || '—'}
                             </dd>
                           </div>
                         </dl>
@@ -1930,7 +1978,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                     />
                   </section>
 
-                  {shouldShowTurnstile ? (
+                  {shouldRenderRegistrationTurnstile ? (
                     <div className="rounded-lg border border-border p-4">
                       <p className="text-sm font-medium text-foreground">Human verification</p>
                       <p className="text-sm text-muted-foreground">
@@ -1955,7 +2003,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
                       type="submit"
                       className="w-full sm:w-auto"
                       disabled={
-                        registrationMutation.isPending || (shouldShowTurnstile && !turnstileToken)
+                        registrationMutation.isPending ||
+                        !hasAuthorityConfirmed ||
+                        !acceptedTermsConfirmed ||
+                        (shouldRenderRegistrationTurnstile && !turnstileToken)
                       }
                     >
                       {registrationMutation.isPending ? 'Submitting…' : 'Submit for review'}
@@ -1968,6 +2019,18 @@ export default function RegisterUniversityRoute(): JSX.Element {
         </div>
       </div>
 
+      <UnsavedChangesDialog
+        open={navigationGuard.isBlocked}
+        onOpenChange={(open) => {
+          if (!open) {
+            navigationGuard.reset?.()
+          }
+        }}
+        onContinue={() => navigationGuard.reset?.()}
+        onLeave={() => navigationGuard.proceed?.()}
+        continueLabel="Continue Editing"
+        leaveLabel="Leave and discard inputs"
+      />
       <TermsModal open={termsOpen} onOpenChange={setTermsOpen} />
       <Dialog open={Boolean(result)} modal>
         <DialogContent showCloseButton={false} className="sm:max-w-lg">

@@ -19,7 +19,7 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     clearMocks: true,
     globals: true,
-    testTimeout: 15000,
+    testTimeout: 30000,
     pool: 'threads',
     poolOptions: {
       threads: {

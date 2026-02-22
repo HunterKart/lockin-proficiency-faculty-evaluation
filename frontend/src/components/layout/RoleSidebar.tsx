@@ -48,6 +48,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { getFooterItemsForRole, getMenuForRole, type RoleMenuItem } from '@/routes/role-menu'
+import { publicPaths } from '@/routes/paths'
 import { useNotificationsOverlay } from '@/features/shell/NotificationsOverlayContext'
 
 type RoleSidebarProps = {
@@ -115,11 +116,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
   }, [viewFromSearch])
   const activeView = selectedView ?? viewFromSearch
   const { openOverlay } = useNotificationsOverlay()
-  const buildViewSearch = (view: string) => {
-    const next: Record<string, unknown> = { ...currentSearch, view }
-    delete (next as { notice?: unknown }).notice
-    return next
-  }
+  const buildViewSearch = (view: string) => ({ view })
 
   const { data: profile } = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
   const { data: prefs } = useQuery({
@@ -376,6 +373,9 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                   }}
                 >
                   Notifications
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate({ to: publicPaths.home })}>
+                  Visit Public Pages
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onLogout?.()} className="text-destructive">
                   Log out

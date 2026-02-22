@@ -53,17 +53,12 @@ export default function ManageProfile(): JSX.Element {
       first_name: String(formData.get('first_name') || ''),
       last_name: String(formData.get('last_name') || ''),
       middle_name: String(formData.get('middle_name') || ''),
-      username: String(formData.get('username') || ''),
     }
     await updateMutation.mutateAsync(payload)
   }
 
   if (!profile) {
-    return (
-      <div className="rounded-3xl border border-border bg-background p-6 shadow-sm">
-        <p className="text-sm text-muted-foreground">Loading profile…</p>
-      </div>
-    )
+    return <p className="text-sm text-muted-foreground">Loading profile…</p>
   }
 
   const initials = (() => {
@@ -89,7 +84,7 @@ export default function ManageProfile(): JSX.Element {
   })()
 
   return (
-    <section className="space-y-10 rounded-3xl border border-border bg-background p-6 shadow-sm sm:p-8">
+    <section className="space-y-10">
       <header className="flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-8">
         <Avatar className="size-24 border border-border shadow-xs">
           <AvatarImage
@@ -127,7 +122,7 @@ export default function ManageProfile(): JSX.Element {
         <section className="min-w-0 flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm">
           <SectionHeading index={1} title="Profile" />
           <p className="mt-2 text-sm text-muted-foreground">
-            Update how your name and username appear to others.
+            Update how your name appears to others.
           </p>
           <form id="manage-profile-form" onSubmit={onSubmit} className="mt-5 grid gap-4">
             <div className="grid gap-1.5">
@@ -166,13 +161,15 @@ export default function ManageProfile(): JSX.Element {
               <Label htmlFor="profile-username">Username</Label>
               <Input
                 id="profile-username"
-                name="username"
                 placeholder="Username"
-                required
-                defaultValue={profile.username}
-                sensitive
+                value={profile.username}
+                readOnly
+                aria-readonly="true"
                 className="placeholder:text-muted-foreground"
               />
+              <p className="text-xs text-muted-foreground">
+                Usernames are assigned from University/School ID and cannot be changed.
+              </p>
             </div>
             <div className="mt-4 flex">
               <Button type="submit" disabled={updateMutation.isPending}>

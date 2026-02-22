@@ -38,7 +38,7 @@ export default function SignUpRoute(): JSX.Element {
                   })
                 }
               >
-                Create University Account
+                Create Account
               </Button>
             </div>
 
@@ -56,7 +56,7 @@ export default function SignUpRoute(): JSX.Element {
                   })
                 }
               >
-                Register my University
+                Register University
               </Button>
             </div>
           </div>

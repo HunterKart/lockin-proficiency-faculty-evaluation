@@ -68,7 +68,7 @@ describe('Notifications overlay triggers', () => {
       ),
     )
 
-    const { router } = setupRouter('/student/dashboard')
+    const { router } = setupRouter('/student/dashboard?view=home')
 
     await waitFor(
       () => {

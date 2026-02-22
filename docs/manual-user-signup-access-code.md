@@ -81,7 +81,7 @@ Implemented:
 - **Header:** Account Details
 - **Fields** (per design; some may be prefilled/disabled from invite payload)
   - Role, Department, Program (likely read-only)
-  - University ID
+  - University/School ID
   - Email
   - First Name, Last Name
 - **Primary CTA:** Continue

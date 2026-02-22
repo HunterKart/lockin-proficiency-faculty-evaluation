@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     auth_forgot_password_rate_limit: str = '5/minute'
     auth_pin_verify_rate_limit: str = '10/minute'
     manual_signup_ticket_ttl_seconds: int = 15 * 60
-    manual_signup_pending_cookie_ttl_seconds: int = 2 * 60 * 60
+    manual_signup_pending_cookie_ttl_seconds: int = 60 * 60
     manual_signup_otp_ttl_seconds: int = 5 * 60
     access_code_preview_ttl_seconds: int = 10 * 60
     manual_signup_resend_cooldown_schedule_seconds: list[int] = Field(
@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     manual_signup_wrong_otp_lock_schedule_seconds: list[int] = Field(
         default_factory=lambda: [30, 60, 5 * 60, 15 * 60, 60 * 60]
     )
+    manual_signup_pending_reclaim_seconds: int = 60 * 60
     manual_signup_access_code_verify_rate_limit: str = '10/minute'
     manual_signup_programs_rate_limit: str = '30/minute'
     manual_signup_details_confirm_rate_limit: str = '10/minute'
@@ -146,6 +147,15 @@ class Settings(BaseSettings):
     mail_from: str | None = None
     mail_from_name: str | None = None
     mail_tls: bool | None = True
+    mail_timeout: int = 30
+    mail_local_hostname: str | None = None
+
+    email_queue_name: str = 'email'
+    email_queue_job_timeout_seconds: int = 120
+    email_queue_result_ttl_seconds: int = 60 * 60
+    email_queue_failure_ttl_seconds: int = 7 * 24 * 60 * 60
+    email_queue_retry_max: int = 3
+    email_queue_retry_intervals_seconds: list[int] = Field(default_factory=lambda: [10, 30, 60])
 
     evaluation_max_template_overlap: int = 3
     evaluation_template_lock_min_evaluators: int = 5
@@ -232,7 +242,11 @@ class Settings(BaseSettings):
             return [entry.strip() for entry in candidate.split(',') if entry.strip()]
         raise TypeError('auth_forgot_ip_allowlist must be string or list-like')
 
-    @field_validator('auth_pin_verify_ladder_seconds', mode='before')
+    @field_validator(
+        'auth_pin_verify_ladder_seconds',
+        'email_queue_retry_intervals_seconds',
+        mode='before',
+    )
     @classmethod
     def parse_int_list(cls, value: Any) -> list[int]:
         if value is None:
@@ -270,7 +284,7 @@ class Settings(BaseSettings):
                 except (TypeError, ValueError):
                     continue
             return result
-        raise TypeError('auth_pin_verify_ladder_seconds must be string or list-like')
+        raise TypeError('value must be string or list-like')
 
     @property
     def redis_dsn(self) -> str:

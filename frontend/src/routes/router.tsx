@@ -5,6 +5,8 @@ import { lazy } from 'react'
 
 import AppShell from '@/App'
 import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/auth'
+import { getManualSignupDraft } from '@/lib/manual-signup/draft'
+import { getManualSignupDraftGuardNotice } from '@/lib/manual-signup/flow-state'
 import { publicPaths } from '@/routes/paths'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 import { allowedViewsForRole } from '@/routes/role-menu'
@@ -120,12 +122,32 @@ const signupAccountDetailsRoute = new Route({
   getParentRoute: () => rootRoute,
   path: publicPaths.signupAccountDetails,
   component: SignupAccountDetailsRoute,
+  beforeLoad: () => {
+    const notice = getManualSignupDraftGuardNotice(getManualSignupDraft(), 'step1')
+    if (notice) {
+      throw redirect({
+        to: publicPaths.signupVerifyInvitation,
+        search: { notice },
+        replace: true,
+      })
+    }
+  },
 })
 
 const signupSetPasswordRoute = new Route({
   getParentRoute: () => rootRoute,
   path: publicPaths.signupSetPassword,
   component: SignupSetPasswordRoute,
+  beforeLoad: () => {
+    const notice = getManualSignupDraftGuardNotice(getManualSignupDraft(), 'step2')
+    if (notice) {
+      throw redirect({
+        to: publicPaths.signupVerifyInvitation,
+        search: { notice },
+        replace: true,
+      })
+    }
+  },
 })
 
 const signupEmailVerificationRoute = new Route({
@@ -177,6 +199,15 @@ const requireQueryClient = (context: RouterContext): QueryClient => {
   return context.queryClient
 }
 
+const pruneViewLocalSearch = (search: Record<string, unknown>) => {
+  const cleaned = { ...search }
+  delete cleaned.templateMode
+  delete cleaned.templateId
+  delete cleaned.templateStatus
+  delete cleaned.templateSearch
+  return cleaned
+}
+
 // New canonical structure: /$role/dashboard
 const roleRoute = new Route({
   getParentRoute: () => rootRoute,
@@ -212,10 +243,11 @@ const dashboardRoute = new Route({
 
       const view = typeof currentSearch.view === 'string' ? currentSearch.view : undefined
       if (!view) {
+        const cleanedSearch = pruneViewLocalSearch(currentSearch)
         throw redirect({
           to: dashboardRoute.to,
           params: { role: params.role },
-          search: { ...currentSearch, view: 'home' },
+          search: { ...cleanedSearch, view: 'home' },
           replace: true,
         })
       }
@@ -230,10 +262,11 @@ const dashboardRoute = new Route({
       }
 
       if (!allowedViews.has(view)) {
+        const cleanedSearch = pruneViewLocalSearch(currentSearch)
         throw redirect({
           to: dashboardRoute.to,
           params: { role: params.role },
-          search: { ...currentSearch, view: 'home', notice: 'invalid_view' },
+          search: { ...cleanedSearch, view: 'home', notice: 'invalid_view' },
           replace: true,
         })
       }

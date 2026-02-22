@@ -16,14 +16,17 @@ class StubRegistrationEmailSender:
         self.approvals: list[dict[str, object]] = []
         self.rejections: list[dict[str, object]] = []
 
-    async def send_confirmation_email(self, **payload: object) -> None:
+    def enqueue_confirmation(self, **payload: object) -> str:
         self.confirmations.append(payload)
+        return 'job-confirmation'
 
-    async def send_approval_email(self, **payload: object) -> None:
+    def enqueue_approval(self, **payload: object) -> str:
         self.approvals.append(payload)
+        return 'job-approval'
 
-    async def send_rejection_email(self, **payload: object) -> None:
+    def enqueue_rejection(self, **payload: object) -> str:
         self.rejections.append(payload)
+        return 'job-rejection'
 
 
 async def _login_super_admin(
@@ -64,14 +67,13 @@ async def _submit_registration(
         'website': f'https://etu{suffix}.example.edu',
         'street': '45 Email Lane',
         'postalCode': '1100',
-        'registrantSchoolId': f'ETU-{suffix}',
+        'registrantSchoolId': f'ETU{suffix}',
         'registrantFirstName': 'Jamie',
         'registrantMiddleName': 'Lopez',
         'registrantLastName': 'Ramos',
         'registrantJobTitle': 'Registrar',
         'registrantEmail': f'jamie{suffix}@etu.edu',
         'registrantPhone': '+639876543210',
-        'registrantUsername': f'etu-{suffix.lower()}-admin',
         'hasAuthority': 'true',
         'acceptedTerms': 'true',
         'countryIso2': country['iso'],
@@ -91,16 +93,16 @@ async def _submit_registration(
 def stub_email_sender(monkeypatch: pytest.MonkeyPatch) -> StubRegistrationEmailSender:
     stub = StubRegistrationEmailSender()
     monkeypatch.setattr(
-        'app.services.registration.email.get_registration_email_sender',
-        lambda: stub,
+        'app.services.registration.intake.enqueue_registration_confirmation_email',
+        stub.enqueue_confirmation,
     )
     monkeypatch.setattr(
-        'app.services.registration.intake.get_registration_email_sender',
-        lambda: stub,
+        'app.services.registration.triage.enqueue_registration_approval_email',
+        stub.enqueue_approval,
     )
     monkeypatch.setattr(
-        'app.services.registration.triage.get_registration_email_sender',
-        lambda: stub,
+        'app.services.registration.triage.enqueue_registration_rejection_email',
+        stub.enqueue_rejection,
     )
     return stub
 
@@ -120,7 +122,7 @@ async def test_confirmation_email_sent_with_expected_copy(
 
     assert len(stub_email_sender.confirmations) == 1, 'confirmation email should be queued once'
     payload = stub_email_sender.confirmations[0]
-    assert payload['request_id'] == request_id
+    assert payload['request_id_value'] == request_id
     assert payload['review_eta'] == 'within two to three business days'
     assert 'registrant_name' in payload
     assert 'university_name' in payload
@@ -167,7 +169,7 @@ async def test_decision_emails_cover_approval_and_rejection(
 
     assert stub_email_sender.approvals, 'approval email should be queued'
     approval_payload = stub_email_sender.approvals[-1]
-    assert approval_payload['request_id'] == approve_request_id
+    assert approval_payload['request_id_value'] == approve_request_id
     assert approval_payload['reason_code'] == 'verified_authorized_contact'
     assert approval_payload['activation_link']
 
@@ -205,7 +207,7 @@ async def test_decision_emails_cover_approval_and_rejection(
 
     assert stub_email_sender.rejections, 'rejection email should be queued'
     rejection_payload = stub_email_sender.rejections[-1]
-    assert rejection_payload['request_id'] == reject_request_id
+    assert rejection_payload['request_id_value'] == reject_request_id
     assert rejection_payload['reason_code'] == 'unsupported_institution_type'
     assert rejection_payload['reason_note'] == 'Only colleges allowed'
 
