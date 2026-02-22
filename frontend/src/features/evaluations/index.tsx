@@ -6,7 +6,7 @@ import type { RoleName } from '@/api/auth'
 import { DepartmentHeadDashboard, EvaluationHistory as DHEvaluationHistory } from '@/features/department-head-dashboard'
 import { EvaluationHistory as StudentEvaluationHistory } from '@/features/student-dashboard'
 
-type EvaluationViewId =
+export type EvaluationViewId =
   | 'evaluation_form'
   | 'evaluation_assignment'
   | 'flagged_evaluations'
