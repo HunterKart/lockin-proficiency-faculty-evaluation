@@ -380,4 +380,43 @@ describe('AccessCodesPage', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled()
   })
+  it('requires archive confirmation text and warns about 7-day permanent deletion', async () => {
+    const user = userEvent.setup()
+    toastSuccess.mockReset()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'Closed' }))
+    await waitFor(() => {
+      expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
+    })
+
+    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
+    const targetRow = revealButtons[0]?.closest('[role="button"]')
+    expect(targetRow).toBeTruthy()
+    await user.click(targetRow as HTMLElement)
+    await screen.findByText('Access Code Details')
+    await user.click(screen.getByRole('button', { name: 'Archive Code' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Archive Access Code' })).toBeInTheDocument()
+    expect(screen.getByText(/archived now, not deleted/i)).toBeInTheDocument()
+    expect(screen.getByText(/permanently deleted after 7 days/i)).toBeInTheDocument()
+    expect(screen.getByText(/restore it before then/i)).toBeInTheDocument()
+
+    const archiveInput = screen.getByLabelText('Archive confirmation phrase')
+    const archiveButton = screen.getByRole('button', { name: 'Archive' })
+
+    expect(archiveButton).toBeDisabled()
+    await user.type(archiveInput, 'Archive Access')
+    expect(archiveButton).toBeDisabled()
+
+    await user.clear(archiveInput)
+    await user.type(archiveInput, 'Archive Access Code')
+    expect(archiveButton).toBeEnabled()
+
+    await user.click(archiveButton)
+    await waitFor(() => {
+      expect(toastSuccess).toHaveBeenCalledWith('Access code archived.')
+    })
+  })
 })

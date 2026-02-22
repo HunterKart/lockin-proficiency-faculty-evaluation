@@ -122,6 +122,11 @@ export type AccessCodeRevokePayload = {
   confirmationPhrase: string
 }
 
+export type AccessCodeArchivePayload = {
+  version: number
+  confirmationPhrase: string
+}
+
 export type AccessCodeVersionPayload = {
   version: number
 }
@@ -212,7 +217,7 @@ export async function revokeAccessCode(
 
 export async function archiveAccessCode(
   accessCodeId: number,
-  payload: AccessCodeVersionPayload,
+  payload: AccessCodeArchivePayload,
 ): Promise<void> {
   await apiClient.post(
     `/api/v1/university-admin/registration/access-codes/${accessCodeId}/archive`,

@@ -14,6 +14,7 @@ import type {
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1/university-admin/registration/access-codes`
 const REVOKE_CONFIRMATION_PHRASE = 'Revoke Access Code'
+const ARCHIVE_CONFIRMATION_PHRASE = 'Archive Access Code'
 
 type MockCode = AccessCodeDetail
 type MockAudit = AccessCodeAuditLogEntry
@@ -713,7 +714,10 @@ export function getUniversityAdminAccessCodeHandlers(): HttpHandler[] {
     }),
     http.post(`${API_BASE_URL}/:accessCodeId/archive`, async ({ params, request }) => {
       const id = Number(params.accessCodeId)
-      const payload = (await request.json()) as { version?: number }
+      const payload = (await request.json()) as {
+        version?: number
+        confirmationPhrase?: string
+      }
       const code = findCode(id)
       if (!code) {
         return HttpResponse.json(
@@ -722,6 +726,18 @@ export function getUniversityAdminAccessCodeHandlers(): HttpHandler[] {
             requestId: 'req-test',
           },
           { status: 404 },
+        )
+      }
+      if (payload.confirmationPhrase !== ARCHIVE_CONFIRMATION_PHRASE) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ACCESS_CODE_ARCHIVE_CONFIRMATION_INVALID',
+              message: 'Confirmation phrase is invalid.',
+            },
+            requestId: 'req-test',
+          },
+          { status: 422 },
         )
       }
       if (code.version !== payload.version) {

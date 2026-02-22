@@ -546,9 +546,19 @@ async def test_archive_restore_and_audit_log(
         api_client, identifier=user.email or user.username, password=password, pin=pin
     )
 
+    archive_invalid = await api_client.post(
+        f'/api/v1/university-admin/registration/access-codes/{terminal_code.id}/archive',
+        json={'version': terminal_code.version, 'confirmationPhrase': 'wrong phrase'},
+    )
+    assert archive_invalid.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert archive_invalid.json()['error']['code'] == 'ACCESS_CODE_ARCHIVE_CONFIRMATION_INVALID'
+
     archive_response = await api_client.post(
         f'/api/v1/university-admin/registration/access-codes/{terminal_code.id}/archive',
-        json={'version': terminal_code.version},
+        json={
+            'version': terminal_code.version,
+            'confirmationPhrase': 'Archive Access Code',
+        },
     )
     assert archive_response.status_code == status.HTTP_204_NO_CONTENT
 

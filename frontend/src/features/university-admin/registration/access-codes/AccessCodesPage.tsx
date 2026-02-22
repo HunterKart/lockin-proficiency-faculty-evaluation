@@ -77,6 +77,7 @@ const LIST_QUERY_KEY = 'university-admin-access-codes'
 const DETAIL_QUERY_KEY = 'university-admin-access-code-detail'
 const AUDIT_QUERY_KEY = 'university-admin-access-code-audit'
 const REVOKE_CONFIRMATION_PHRASE = 'Revoke Access Code'
+const ARCHIVE_CONFIRMATION_PHRASE = 'Archive Access Code'
 const GENERATE_WARNING_MEDIUM =
   'High usage limit. Consider switching to Unlimited if you expect many signups.'
 const GENERATE_WARNING_HIGH =
@@ -452,6 +453,8 @@ export default function AccessCodesPage(): JSX.Element {
 
   const [revokeOpen, setRevokeOpen] = useState(false)
   const [revokePhrase, setRevokePhrase] = useState('')
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const [archivePhrase, setArchivePhrase] = useState('')
   const generatePreviewReservationRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -709,9 +712,18 @@ export default function AccessCodesPage(): JSX.Element {
   })
 
   const archiveMutation = useMutation({
-    mutationFn: ({ id, version }: { id: number; version: number }) =>
-      archiveAccessCode(id, { version }),
+    mutationFn: ({
+      id,
+      version,
+      confirmationPhrase,
+    }: {
+      id: number
+      version: number
+      confirmationPhrase: string
+    }) => archiveAccessCode(id, { version, confirmationPhrase }),
     onSuccess: async () => {
+      setArchiveOpen(false)
+      setArchivePhrase('')
       await invalidateAccessCodes()
       if (selectedId != null) {
         await invalidateSelected(selectedId)
@@ -745,6 +757,8 @@ export default function AccessCodesPage(): JSX.Element {
     setEditCodeOpen(false)
     setRevokeOpen(false)
     setRevokePhrase('')
+    setArchiveOpen(false)
+    setArchivePhrase('')
   }
 
   const openGenerate = () => {
@@ -893,12 +907,17 @@ export default function AccessCodesPage(): JSX.Element {
     }
   }
 
-  const handleArchive = async () => {
+  const submitArchive = async () => {
     if (!selectedDetail || archiveMutation.isPending) return
+    if (archivePhrase.trim() !== ARCHIVE_CONFIRMATION_PHRASE) {
+      toast.error('Confirmation phrase is invalid.')
+      return
+    }
     try {
       await archiveMutation.mutateAsync({
         id: selectedDetail.id,
         version: selectedDetail.version,
+        confirmationPhrase: ARCHIVE_CONFIRMATION_PHRASE,
       })
     } catch (error) {
       void error
@@ -1833,7 +1852,10 @@ export default function AccessCodesPage(): JSX.Element {
                         type="button"
                         variant="outline"
                         className="w-full gap-2"
-                        onClick={() => void handleArchive()}
+                        onClick={() => {
+                          setArchivePhrase('')
+                          setArchiveOpen(true)
+                        }}
                         disabled={archiveMutation.isPending}
                       >
                         {archiveMutation.isPending ? (
@@ -2110,6 +2132,53 @@ export default function AccessCodesPage(): JSX.Element {
                 </>
               ) : (
                 'Revoke'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={archiveOpen}
+        onOpenChange={(open) => {
+          setArchiveOpen(open)
+          if (!open) setArchivePhrase('')
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Archive Access Code</DialogTitle>
+            <DialogDescription>
+              Type <span className="font-semibold">{ARCHIVE_CONFIRMATION_PHRASE}</span> to confirm.
+              This code is archived now, not deleted. It is permanently deleted after 7 days. You
+              can restore it before then.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            value={archivePhrase}
+            onChange={(event) => setArchivePhrase(event.target.value)}
+            aria-label="Archive confirmation phrase"
+            placeholder={ARCHIVE_CONFIRMATION_PHRASE}
+          />
+          <Separator />
+          <DialogFooter className="gap-2 sm:gap-3">
+            <Button type="button" variant="outline" onClick={() => setArchiveOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void submitArchive()}
+              disabled={
+                archiveMutation.isPending || archivePhrase.trim() !== ARCHIVE_CONFIRMATION_PHRASE
+              }
+            >
+              {archiveMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                  Archiving
+                </>
+              ) : (
+                'Archive'
               )}
             </Button>
           </DialogFooter>

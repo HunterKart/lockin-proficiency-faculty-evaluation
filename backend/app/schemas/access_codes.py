@@ -126,6 +126,7 @@ class AccessCodeArchiveRequest(CamelCaseModel):
     model_config = ConfigDict(extra='forbid')
 
     version: int = Field(..., ge=1)
+    confirmation_phrase: str = Field(..., min_length=1, max_length=200)
 
 
 class AccessCodeRestoreRequest(CamelCaseModel):

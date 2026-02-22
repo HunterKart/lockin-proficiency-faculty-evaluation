@@ -26,6 +26,7 @@ from app.schemas.access_codes import (
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
 from app.services.registration.access_codes import (
+    ARCHIVE_CONFIRMATION_PHRASE,
     REVOKE_CONFIRMATION_PHRASE,
     AccessCodeListFilters,
     AccessCodeServiceError,
@@ -318,6 +319,14 @@ async def archive_access_code(
     denied = await _ensure_university_admin(request=request, session=session, user=user)
     if denied is not None:
         return denied
+
+    if payload.confirmation_phrase.strip() != ARCHIVE_CONFIRMATION_PHRASE:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code='ACCESS_CODE_ARCHIVE_CONFIRMATION_INVALID',
+            message='Confirmation phrase is invalid.',
+            request_id=getattr(request.state, 'request_id', None),
+        )
 
     service = AccessCodesService(session)
     try:
