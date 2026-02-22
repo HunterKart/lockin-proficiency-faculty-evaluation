@@ -77,7 +77,7 @@ export default function AppShell() {
   const shouldShowDashboardEntryPlaceholder =
     isPublicToDashboardPending && dashboardPendingFallbackReady
   const transitionKey = useMemo(() => {
-    const search = shellSearch
+    const search: unknown = shellSearch
     let view: string | undefined
 
     if (typeof search === 'string' && search.length > 0) {
