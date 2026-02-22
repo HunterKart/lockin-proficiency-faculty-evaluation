@@ -4,14 +4,36 @@ import { Info, X } from 'lucide-react'
 
 // Mock Data
 const MOCK_LIKERT_QUESTIONS = [
-  { id: 1, text: 'Provides students opportunities to engage in active learning (i.e peer review, interactive simulations, web research, problem/project-based learning and multimedia presentations) Entertains questions and gives appropriate responses.', answer: 2, required: true },
-  { id: 2, text: 'Utilizes appropriate online and offline applications and/or multimedia resources to enhance the teaching-learning process.', answer: 4, required: true },
+  {
+    id: 1,
+    text: 'Provides students opportunities to engage in active learning (i.e peer review, interactive simulations, web research, problem/project-based learning and multimedia presentations) Entertains questions and gives appropriate responses.',
+    answer: 2,
+    required: true,
+  },
+  {
+    id: 2,
+    text: 'Utilizes appropriate online and offline applications and/or multimedia resources to enhance the teaching-learning process.',
+    answer: 4,
+    required: true,
+  },
   { id: 3, text: 'Encourages mutual respect among students.', answer: 5, required: true },
 ]
 
 const MOCK_OPEN_QUESTIONS = [
-  { id: 1, text: 'What teaching practices worked best for you?', answer: 'The hands-on coding exercises and the weekly peer review sessions were very helpful in understanding the concepts better. The professor\'s real-world examples during lectures made the material much more engaging.', required: false },
-  { id: 2, text: 'Any suggestions for improvement?', answer: 'Maybe more time could be allocated for the final project presentation. Overall, the course was well-structured and very informative.', required: false }
+  {
+    id: 1,
+    text: 'What teaching practices worked best for you?',
+    answer:
+      "The hands-on coding exercises and the weekly peer review sessions were very helpful in understanding the concepts better. The professor's real-world examples during lectures made the material much more engaging.",
+    required: false,
+  },
+  {
+    id: 2,
+    text: 'Any suggestions for improvement?',
+    answer:
+      'Maybe more time could be allocated for the final project presentation. Overall, the course was well-structured and very informative.',
+    required: false,
+  },
 ]
 
 export default function ViewEvaluationModal({
@@ -29,7 +51,7 @@ export default function ViewEvaluationModal({
 }) {
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent 
+      <DialogContent
         className="max-w-[1100px] sm:max-w-[1100px] w-[92vw] max-h-[88vh] p-0 flex flex-col gap-0 rounded-2xl overflow-hidden shadow-2xl [&>button]:hidden bg-background"
         onInteractOutside={(e) => e.preventDefault()}
       >
@@ -43,14 +65,16 @@ export default function ViewEvaluationModal({
               Reviewing the submitted performance evaluation for the current term.
             </DialogDescription>
           </div>
-          <button onClick={onClose} className="p-2 rounded-full hover:bg-muted text-muted-foreground transition-colors">
+          <button
+            onClick={onClose}
+            className="p-2 rounded-full hover:bg-muted text-muted-foreground transition-colors"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-6 py-6 pb-8 space-y-6">
-          
           {/* Top Summary Card */}
           <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-4">
             <div className="flex items-center gap-2 mb-3">
@@ -61,16 +85,28 @@ export default function ViewEvaluationModal({
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-t border-blue-100 pt-3">
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Teacher Name</div>
-                <div className="mt-1 font-semibold text-sm text-foreground">{facultyName || 'Dr. Alexander Y. Bucol'}</div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Teacher Name
+                </div>
+                <div className="mt-1 font-semibold text-sm text-foreground">
+                  {facultyName || 'Dr. Alexander Y. Bucol'}
+                </div>
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">EDP Code</div>
-                <div className="mt-1 font-semibold text-sm text-foreground">{edpCode || '44736'}</div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  EDP Code
+                </div>
+                <div className="mt-1 font-semibold text-sm text-foreground">
+                  {edpCode || '44736'}
+                </div>
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Course Code</div>
-                <div className="mt-1 font-semibold text-sm text-foreground">{courseCode || 'IT-ELECT3'}</div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Course Code
+                </div>
+                <div className="mt-1 font-semibold text-sm text-foreground">
+                  {courseCode || 'IT-ELECT3'}
+                </div>
               </div>
             </div>
           </div>
@@ -81,7 +117,9 @@ export default function ViewEvaluationModal({
             <div className="text-sm">
               <span className="font-semibold block mb-0.5">Read-Only View</span>
               <span className="opacity-90 leading-relaxed">
-                This evaluation has already been submitted on <span className="font-medium">October 15, 2025</span> and cannot be edited. The scores below reflect your final submission.
+                This evaluation has already been submitted on{' '}
+                <span className="font-medium">October 15, 2025</span> and cannot be edited. The
+                scores below reflect your final submission.
               </span>
             </div>
           </div>
@@ -93,31 +131,44 @@ export default function ViewEvaluationModal({
                 I. Instruction Clarity (40%)
               </h3>
               <div className="hidden md:grid w-[340px] grid-cols-5 place-items-center text-center text-[10px] font-bold tracking-tight text-blue-800/70 border-b border-transparent">
-                <span className="uppercase">Strongly<br/>Disagree</span>
+                <span className="uppercase">
+                  Strongly
+                  <br />
+                  Disagree
+                </span>
                 <span className="uppercase">Disagree</span>
                 <span className="uppercase">Neutral</span>
                 <span className="uppercase">Agree</span>
-                <span className="uppercase">Strongly<br/>Agree</span>
+                <span className="uppercase">
+                  Strongly
+                  <br />
+                  Agree
+                </span>
               </div>
             </div>
             <div className="divide-y divide-border/40">
               {MOCK_LIKERT_QUESTIONS.map((q) => (
-                <div key={q.id} className="flex flex-col md:flex-row md:items-center px-5 py-4 lg:py-5 gap-4">
+                <div
+                  key={q.id}
+                  className="flex flex-col md:flex-row md:items-center px-5 py-4 lg:py-5 gap-4"
+                >
                   <div className="flex-1 pr-4">
                     <p className="text-[14px] text-foreground leading-relaxed">
-                      {q.text} {q.required && <span className="font-medium text-destructive">*</span>}
+                      {q.text}{' '}
+                      {q.required && <span className="font-medium text-destructive">*</span>}
                     </p>
                   </div>
                   <div className="grid w-full md:w-[340px] grid-cols-5 place-items-center shrink-0 mt-3 md:mt-0 gap-1 md:gap-0">
                     {[1, 2, 3, 4, 5].map((val) => {
-                      const isSelected = q.answer === val;
+                      const isSelected = q.answer === val
                       return (
                         <div
                           key={val}
                           className={`flex h-[34px] w-[34px] items-center justify-center rounded-full border text-[13px] font-semibold
-                            ${isSelected 
-                              ? 'bg-[#182a4d] border-[#182a4d] text-white shadow-sm ring-4 ring-[#182a4d]/10' 
-                              : 'border-border/80 text-muted-foreground/50 opacity-60'
+                            ${
+                              isSelected
+                                ? 'bg-[#182a4d] border-[#182a4d] text-white shadow-sm ring-4 ring-[#182a4d]/10'
+                                : 'border-border/80 text-muted-foreground/50 opacity-60'
                             }`}
                         >
                           {val}
@@ -144,19 +195,22 @@ export default function ViewEvaluationModal({
               {MOCK_OPEN_QUESTIONS.map((q) => (
                 <div key={q.id} className="px-5 py-5 space-y-3">
                   <div className="flex items-start justify-between gap-4">
-                    <label className="text-[14.5px] font-semibold text-foreground tracking-tight">{q.text}</label>
+                    <label className="text-[14.5px] font-semibold text-foreground tracking-tight">
+                      {q.text}
+                    </label>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground shrink-0 mt-1">
                       {q.required ? 'Required' : 'Optional'}
                     </span>
                   </div>
                   <div className="w-full rounded-lg border border-border/60 bg-muted/10 p-4 text-[14px] text-foreground/90 leading-relaxed shadow-sm">
-                    {q.answer || <span className="text-muted-foreground italic">No response provided</span>}
+                    {q.answer || (
+                      <span className="text-muted-foreground italic">No response provided</span>
+                    )}
                   </div>
                 </div>
               ))}
             </div>
           </div>
-          
         </div>
 
         {/* Sticky Footer */}

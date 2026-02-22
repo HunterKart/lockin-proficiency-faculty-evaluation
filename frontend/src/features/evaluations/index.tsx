@@ -3,7 +3,10 @@ import type { JSX } from 'react'
 import AssignmentPage from '@/features/evaluations/admin/AssignmentPage'
 import TemplatesPage from '@/features/evaluations/admin/TemplatesPage'
 import type { RoleName } from '@/api/auth'
-import { DepartmentHeadDashboard, EvaluationHistory as DHEvaluationHistory } from '@/features/department-head-dashboard'
+import {
+  DepartmentHeadDashboard,
+  EvaluationHistory as DHEvaluationHistory,
+} from '@/features/department-head-dashboard'
 import { EvaluationHistory as StudentEvaluationHistory } from '@/features/student-dashboard'
 
 export type EvaluationViewId =

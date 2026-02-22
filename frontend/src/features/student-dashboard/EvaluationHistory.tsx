@@ -1,11 +1,5 @@
 import { useState, useMemo } from 'react'
-import {
-  Search,
-  Eye,
-  ChevronLeft,
-  ChevronRight,
-  MoreHorizontal,
-} from 'lucide-react'
+import { Search, Eye, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -91,9 +85,9 @@ export default function EvaluationHistory() {
   const [semesterFilter, setSemesterFilter] = useState<SemesterFilter>('All')
   const [termFilter, setTermFilter] = useState<TermFilter>('All')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
-  
+
   const evaluations = MOCK_DATA.evaluations
-  const [viewingEvaluation, setViewingEvaluation] = useState<typeof evaluations[0] | null>(null)
+  const [viewingEvaluation, setViewingEvaluation] = useState<(typeof evaluations)[0] | null>(null)
 
   // Filtering Logic
   const filteredEvaluations = useMemo(() => {
@@ -102,7 +96,7 @@ export default function EvaluationHistory() {
         item.faculty_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.edp_code.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.course_code.toLowerCase().includes(searchQuery.toLowerCase())
-      
+
       const matchYear = yearFilter === 'All' || item.academic_year === yearFilter
       const matchSemester = semesterFilter === 'All' || item.semester === semesterFilter
       const matchTerm = termFilter === 'All' || item.term === termFilter
@@ -130,19 +124,17 @@ export default function EvaluationHistory() {
 
   const isAllSelected =
     filteredEvaluations.length > 0 && selectedIds.length === filteredEvaluations.length
-  const isSomeSelected =
-    selectedIds.length > 0 && selectedIds.length < filteredEvaluations.length
+  const isSomeSelected = selectedIds.length > 0 && selectedIds.length < filteredEvaluations.length
 
   return (
     <div className="space-y-6">
-      
       {/* Header Section */}
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div>
-        <h2 className="text-2xl font-bold tracking-tight text-foreground">Evaluation History</h2>
-        <p className="text-[15px] text-muted-foreground">
-          View your past faculty evaluation submissions.
-        </p>
+          <h2 className="text-2xl font-bold tracking-tight text-foreground">Evaluation History</h2>
+          <p className="text-[15px] text-muted-foreground">
+            View your past faculty evaluation submissions.
+          </p>
         </div>
       </div>
 
@@ -185,10 +177,7 @@ export default function EvaluationHistory() {
               <SelectItem value="2nd Semester">2nd Semester</SelectItem>
             </SelectContent>
           </Select>
-          <Select
-            value={termFilter}
-            onValueChange={(val) => setTermFilter(val as TermFilter)}
-          >
+          <Select value={termFilter} onValueChange={(val) => setTermFilter(val as TermFilter)}>
             <SelectTrigger className="h-10 w-auto min-w-[120px] bg-background">
               <SelectValue placeholder="All Terms" />
             </SelectTrigger>
@@ -226,54 +215,63 @@ export default function EvaluationHistory() {
                     <TableHead className="font-semibold text-primary">SEMESTER</TableHead>
                     <TableHead className="font-semibold text-primary">TERM</TableHead>
                     <TableHead className="font-semibold text-primary">DATE SUBMITTED</TableHead>
-                    <TableHead className="text-center font-semibold text-primary w-[120px]">ACTION</TableHead>
+                    <TableHead className="text-center font-semibold text-primary w-[120px]">
+                      ACTION
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
-                  <TableBody>
-                    {filteredEvaluations.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell className="text-center">
-                          <Checkbox
-                            checked={selectedIds.includes(item.id)}
-                            onChange={(e) => handleSelectRow(e.target.checked, item.id)}
-                            aria-label={`Select row ${item.id}`}
-                          />
-                        </TableCell>
-                        <TableCell className="font-medium text-foreground">{item.edp_code}</TableCell>
-                        <TableCell className="font-bold">{item.course_code}</TableCell>
-                        <TableCell>{item.faculty_name}</TableCell>
-                        <TableCell className="font-medium text-muted-foreground">{item.academic_year}</TableCell>
-                        <TableCell className="font-medium text-muted-foreground">{item.semester}</TableCell>
-                        <TableCell className="font-medium text-muted-foreground">{item.term}</TableCell>
-                        <TableCell className="text-muted-foreground">{item.date_submitted}</TableCell>
-                        <TableCell className="text-center">
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            onClick={() => setViewingEvaluation(item)}
-                          >
-                            <Eye className="h-5 w-5" />
-                            <span className="sr-only">View Submission</span>
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    {filteredEvaluations.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
-                          No past evaluations found.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+                <TableBody>
+                  {filteredEvaluations.map((item) => (
+                    <TableRow key={item.id}>
+                      <TableCell className="text-center">
+                        <Checkbox
+                          checked={selectedIds.includes(item.id)}
+                          onChange={(e) => handleSelectRow(e.target.checked, item.id)}
+                          aria-label={`Select row ${item.id}`}
+                        />
+                      </TableCell>
+                      <TableCell className="font-medium text-foreground">{item.edp_code}</TableCell>
+                      <TableCell className="font-bold">{item.course_code}</TableCell>
+                      <TableCell>{item.faculty_name}</TableCell>
+                      <TableCell className="font-medium text-muted-foreground">
+                        {item.academic_year}
+                      </TableCell>
+                      <TableCell className="font-medium text-muted-foreground">
+                        {item.semester}
+                      </TableCell>
+                      <TableCell className="font-medium text-muted-foreground">
+                        {item.term}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{item.date_submitted}</TableCell>
+                      <TableCell className="text-center">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                          onClick={() => setViewingEvaluation(item)}
+                        >
+                          <Eye className="h-5 w-5" />
+                          <span className="sr-only">View Submission</span>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {filteredEvaluations.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
+                        No past evaluations found.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
 
             {/* Pagination */}
             <div className="flex items-center justify-between border-t px-2 py-4">
               <div className="text-sm text-muted-foreground">
-                Showing <span className="font-medium">1</span> to <span className="font-medium">{filteredEvaluations.length}</span> of{' '}
+                Showing <span className="font-medium">1</span> to{' '}
+                <span className="font-medium">{filteredEvaluations.length}</span> of{' '}
                 <span className="font-medium">{evaluations.length}</span> results
               </div>
               <div className="flex items-center gap-1">
@@ -283,7 +281,11 @@ export default function EvaluationHistory() {
                 <Button variant="default" size="sm" className="h-8 w-8 p-0">
                   1
                 </Button>
-                <Button variant="outline" size="icon" className="h-8 w-8 hidden sm:flex pointer-events-none">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8 hidden sm:flex pointer-events-none"
+                >
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
                 <Button variant="outline" size="icon" className="h-8 w-8 hidden sm:flex">
@@ -291,9 +293,8 @@ export default function EvaluationHistory() {
                 </Button>
               </div>
             </div>
-            </div>
-          </TooltipProvider>
-
+          </div>
+        </TooltipProvider>
       </div>
 
       <ViewEvaluationModal

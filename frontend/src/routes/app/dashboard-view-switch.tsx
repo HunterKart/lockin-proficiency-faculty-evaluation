@@ -2,7 +2,11 @@ import type { JSX } from 'react'
 import { useRouterState } from '@tanstack/react-router'
 
 import type { RoleName } from '@/api/auth'
-import { hasEvaluationView, renderEvaluationView, type EvaluationViewId } from '@/features/evaluations'
+import {
+  hasEvaluationView,
+  renderEvaluationView,
+  type EvaluationViewId,
+} from '@/features/evaluations'
 import ManageProfile from '@/features/profile/ManageProfile'
 import ContactView from '@/features/shell/ContactView'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'

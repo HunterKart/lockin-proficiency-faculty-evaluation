@@ -111,8 +111,12 @@ export default function StudentDashboard() {
   const [selectedIds, setSelectedIds] = useState<number[]>([])
 
   const { student, evaluation_period, evaluation_list } = MOCK_DATA
-  const [selectedEvaluation, setSelectedEvaluation] = useState<typeof evaluation_list[0] | null>(null)
-  const [viewingEvaluation, setViewingEvaluation] = useState<typeof evaluation_list[0] | null>(null)
+  const [selectedEvaluation, setSelectedEvaluation] = useState<(typeof evaluation_list)[0] | null>(
+    null,
+  )
+  const [viewingEvaluation, setViewingEvaluation] = useState<(typeof evaluation_list)[0] | null>(
+    null,
+  )
 
   const totalRequired = evaluation_list.length
   const completedCount = evaluation_list.filter((item) => item.status === 'Completed').length
@@ -146,7 +150,8 @@ export default function StudentDashboard() {
     }
   }
 
-  const isAllSelected = filteredEvaluations.length > 0 && selectedIds.length === filteredEvaluations.length
+  const isAllSelected =
+    filteredEvaluations.length > 0 && selectedIds.length === filteredEvaluations.length
   const isSomeSelected = selectedIds.length > 0 && selectedIds.length < filteredEvaluations.length
 
   // Helper to get initials for avatar fallback
@@ -174,7 +179,9 @@ export default function StudentDashboard() {
       {/* 1. Header Section */}
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight">Welcome back, {student.first_name} !</h2>
+          <h2 className="text-3xl font-bold tracking-tight">
+            Welcome back, {student.first_name} !
+          </h2>
           <p className="mt-1 text-muted-foreground">
             Here is your evaluation progress for {student.semester} {student.academic_year}.
           </p>
@@ -242,15 +249,15 @@ export default function StudentDashboard() {
                   <div className="flex items-center justify-between text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                     <span>Your Progress</span>
                     <span className="text-primary normal-case">
-                      {completedCount} of {totalRequired}{' '}
-                      Completed
+                      {completedCount} of {totalRequired} Completed
                     </span>
                   </div>
                   <Progress value={progressPercentage} className="h-2.5" />
                   <p className="text-sm text-muted-foreground">
-                    You have completed <span className="font-medium text-foreground">{progressPercentage}%</span> of your required faculty
-                    evaluations. Please complete the remaining {totalRequired - completedCount} evaluations before
-                    the deadline.
+                    You have completed{' '}
+                    <span className="font-medium text-foreground">{progressPercentage}%</span> of
+                    your required faculty evaluations. Please complete the remaining{' '}
+                    {totalRequired - completedCount} evaluations before the deadline.
                   </p>
                 </div>
 
@@ -374,7 +381,9 @@ export default function StudentDashboard() {
                     <TableHead className="font-semibold text-primary">COURSE CODE</TableHead>
                     <TableHead className="font-semibold text-primary">FACULTY MEMBER</TableHead>
                     <TableHead className="font-semibold text-primary text-center">STATUS</TableHead>
-                    <TableHead className="text-center font-semibold text-primary w-[120px]">ACTION</TableHead>
+                    <TableHead className="text-center font-semibold text-primary w-[120px]">
+                      ACTION
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -387,17 +396,25 @@ export default function StudentDashboard() {
                           aria-label={`Select row ${item.id}`}
                         />
                       </TableCell>
-                      <TableCell className="font-medium text-muted-foreground">{item.edp_code}</TableCell>
+                      <TableCell className="font-medium text-muted-foreground">
+                        {item.edp_code}
+                      </TableCell>
                       <TableCell className="font-bold">{item.course_code}</TableCell>
                       <TableCell>{item.faculty_name}</TableCell>
                       <TableCell className="text-center">
                         {item.status === 'Pending' ? (
-                          <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-600 dark:border-orange-900/50 dark:bg-orange-900/20 rounded-md gap-1 font-normal">
+                          <Badge
+                            variant="outline"
+                            className="border-orange-200 bg-orange-50 text-orange-600 dark:border-orange-900/50 dark:bg-orange-900/20 rounded-md gap-1 font-normal"
+                          >
                             <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
                             Pending
                           </Badge>
                         ) : (
-                          <Badge variant="outline" className="border-green-200 bg-green-50 text-green-600 dark:border-green-900/50 dark:bg-green-900/20 rounded-md gap-1 font-normal">
+                          <Badge
+                            variant="outline"
+                            className="border-green-200 bg-green-50 text-green-600 dark:border-green-900/50 dark:bg-green-900/20 rounded-md gap-1 font-normal"
+                          >
                             <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
                             Completed
                           </Badge>
@@ -406,7 +423,9 @@ export default function StudentDashboard() {
                       <TableCell className="text-center">
                         {item.status === 'Pending' ? (
                           evaluation_period.is_active ? (
-                            <Button size="sm" onClick={() => setSelectedEvaluation(item)}>Evaluate</Button>
+                            <Button size="sm" onClick={() => setSelectedEvaluation(item)}>
+                              Evaluate
+                            </Button>
                           ) : (
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -422,9 +441,9 @@ export default function StudentDashboard() {
                             </Tooltip>
                           )
                         ) : (
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             className="h-8 w-8 text-muted-foreground hover:text-foreground"
                             onClick={() => setViewingEvaluation(item)}
                           >
@@ -445,11 +464,12 @@ export default function StudentDashboard() {
                 </TableBody>
               </Table>
             </div>
-            
+
             {/* Pagination */}
             <div className="flex items-center justify-between border-t px-2 py-4">
               <div className="text-sm text-muted-foreground">
-                Showing <span className="font-medium">1</span> to <span className="font-medium">{filteredEvaluations.length}</span> of{' '}
+                Showing <span className="font-medium">1</span> to{' '}
+                <span className="font-medium">{filteredEvaluations.length}</span> of{' '}
                 <span className="font-medium">24</span> results
               </div>
               <div className="flex items-center gap-1">
@@ -465,7 +485,11 @@ export default function StudentDashboard() {
                 <Button variant="outline" size="sm" className="h-8 w-8 p-0">
                   3
                 </Button>
-                <Button variant="outline" size="icon" className="h-8 w-8 hidden sm:flex pointer-events-none">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8 hidden sm:flex pointer-events-none"
+                >
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
                 <Button variant="outline" size="icon" className="h-8 w-8 hidden sm:flex">
@@ -481,117 +505,141 @@ export default function StudentDashboard() {
           <TooltipProvider>
             <div className="space-y-8">
               {/* Pending Evaluations */}
-              {(statusFilter === 'All' || statusFilter === 'Pending') && pendingEvaluations.length > 0 && (
-                <div className="space-y-3">
-                  <h4 className="text-lg font-semibold">Pending Evaluations</h4>
-                  <div className="grid gap-4 grid-cols-1">
-                    {pendingEvaluations.map((item) => (
-                      <Card key={item.id} className="overflow-hidden py-0">
-                        <div className="flex h-full">
-                          {/* Vertical Orange Indicator */}
-                          <div className="w-2 bg-orange-400 shrink-0" />
-                          <div className="flex flex-1 items-center justify-between p-4 pl-3">
-                            <div className="flex items-center gap-4">
-                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400">
-                                <Avatar className="h-12 w-12">
-                                  <AvatarImage src={item.faculty_avatar} />
-                                  <AvatarFallback className="bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300 font-bold text-lg">
-                                    {getInitials(item.faculty_name)}
-                                  </AvatarFallback>
-                                </Avatar>
+              {(statusFilter === 'All' || statusFilter === 'Pending') &&
+                pendingEvaluations.length > 0 && (
+                  <div className="space-y-3">
+                    <h4 className="text-lg font-semibold">Pending Evaluations</h4>
+                    <div className="grid gap-4 grid-cols-1">
+                      {pendingEvaluations.map((item) => (
+                        <Card key={item.id} className="overflow-hidden py-0">
+                          <div className="flex h-full">
+                            {/* Vertical Orange Indicator */}
+                            <div className="w-2 bg-orange-400 shrink-0" />
+                            <div className="flex flex-1 items-center justify-between p-4 pl-3">
+                              <div className="flex items-center gap-4">
+                                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400">
+                                  <Avatar className="h-12 w-12">
+                                    <AvatarImage src={item.faculty_avatar} />
+                                    <AvatarFallback className="bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300 font-bold text-lg">
+                                      {getInitials(item.faculty_name)}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                </div>
+                                <div>
+                                  <p className="text-sm font-semibold text-orange-600 dark:text-orange-400">
+                                    {item.edp_code}
+                                  </p>
+                                  <p className="font-bold text-lg leading-tight">
+                                    {item.course_code}
+                                  </p>
+                                  <p className="text-sm text-muted-foreground">
+                                    {item.faculty_name}
+                                  </p>
+                                </div>
                               </div>
-                              <div>
-                                <p className="text-sm font-semibold text-orange-600 dark:text-orange-400">
-                                  {item.edp_code}
-                                </p>
-                                <p className="font-bold text-lg leading-tight">{item.course_code}</p>
-                                <p className="text-sm text-muted-foreground">{item.faculty_name}</p>
+                              <div className="flex flex-col items-end gap-3 sm:flex-row sm:items-center pr-2">
+                                <Badge
+                                  variant="outline"
+                                  className="border-orange-200 bg-orange-50 text-orange-600 dark:border-orange-900/50 dark:bg-orange-900/20 rounded-md gap-1 font-normal w-fit"
+                                >
+                                  <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                                  Pending
+                                </Badge>
+                                {evaluation_period.is_active ? (
+                                  <Button
+                                    size="sm"
+                                    className="w-full sm:w-auto"
+                                    onClick={() => setSelectedEvaluation(item)}
+                                  >
+                                    Evaluate
+                                  </Button>
+                                ) : (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <span>
+                                        <Button size="sm" disabled className="w-full sm:w-auto">
+                                          Evaluate
+                                        </Button>
+                                      </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>Evaluation period is closed.</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+                                )}
                               </div>
-                            </div>
-                            <div className="flex flex-col items-end gap-3 sm:flex-row sm:items-center pr-2">
-                              <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-600 dark:border-orange-900/50 dark:bg-orange-900/20 rounded-md gap-1 font-normal w-fit">
-                                <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
-                                Pending
-                              </Badge>
-                              {evaluation_period.is_active ? (
-                                <Button size="sm" className="w-full sm:w-auto" onClick={() => setSelectedEvaluation(item)}>Evaluate</Button>
-                              ) : (
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <span>
-                                      <Button size="sm" disabled className="w-full sm:w-auto">
-                                        Evaluate
-                                      </Button>
-                                    </span>
-                                  </TooltipTrigger>
-                                  <TooltipContent>
-                                    <p>Evaluation period is closed.</p>
-                                  </TooltipContent>
-                                </Tooltip>
-                              )}
                             </div>
                           </div>
-                        </div>
-                      </Card>
-                    ))}
+                        </Card>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
               {/* Completed Evaluations */}
-              {(statusFilter === 'All' || statusFilter === 'Completed') && completedEvaluations.length > 0 && (
-                <div className="space-y-3">
-                  <h4 className="text-lg font-semibold">Completed Evaluations</h4>
-                  <div className="grid gap-4 grid-cols-1">
-                    {completedEvaluations.map((item) => (
-                      <Card key={item.id} className="overflow-hidden py-0">
-                        <div className="flex h-full">
-                          {/* Vertical Green Indicator */}
-                          <div className="w-2 bg-green-500 shrink-0" />
-                          <div className="flex flex-1 items-center justify-between p-4 pl-3">
-                            <div className="flex items-center gap-4">
-                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400">
-                                <Avatar className="h-12 w-12 border-2 border-green-200 dark:border-green-800">
-                                  <AvatarImage src={item.faculty_avatar} />
-                                  <AvatarFallback className="bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300 font-bold text-lg">
-                                    {getInitials(item.faculty_name)}
-                                  </AvatarFallback>
-                                </Avatar>
+              {(statusFilter === 'All' || statusFilter === 'Completed') &&
+                completedEvaluations.length > 0 && (
+                  <div className="space-y-3">
+                    <h4 className="text-lg font-semibold">Completed Evaluations</h4>
+                    <div className="grid gap-4 grid-cols-1">
+                      {completedEvaluations.map((item) => (
+                        <Card key={item.id} className="overflow-hidden py-0">
+                          <div className="flex h-full">
+                            {/* Vertical Green Indicator */}
+                            <div className="w-2 bg-green-500 shrink-0" />
+                            <div className="flex flex-1 items-center justify-between p-4 pl-3">
+                              <div className="flex items-center gap-4">
+                                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400">
+                                  <Avatar className="h-12 w-12 border-2 border-green-200 dark:border-green-800">
+                                    <AvatarImage src={item.faculty_avatar} />
+                                    <AvatarFallback className="bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300 font-bold text-lg">
+                                      {getInitials(item.faculty_name)}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                </div>
+                                <div>
+                                  <p className="text-sm font-semibold text-green-600 dark:text-green-400">
+                                    {item.edp_code}
+                                  </p>
+                                  <p className="font-bold text-lg leading-tight">
+                                    {item.course_code}
+                                  </p>
+                                  <p className="text-sm text-muted-foreground">
+                                    {item.faculty_name}
+                                  </p>
+                                </div>
                               </div>
-                              <div>
-                                <p className="text-sm font-semibold text-green-600 dark:text-green-400">
-                                  {item.edp_code}
-                                </p>
-                                <p className="font-bold text-lg leading-tight">{item.course_code}</p>
-                                <p className="text-sm text-muted-foreground">{item.faculty_name}</p>
+                              <div className="flex flex-col items-end gap-3 sm:flex-row sm:items-center pr-2">
+                                <Badge
+                                  variant="outline"
+                                  className="border-green-200 bg-green-50 text-green-600 dark:border-green-900/50 dark:bg-green-900/20 rounded-md gap-1 font-normal w-fit"
+                                >
+                                  <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+                                  Completed
+                                </Badge>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-9 w-9 text-muted-foreground hover:text-foreground rounded-full bg-muted/50 hover:bg-muted"
+                                  onClick={() => setViewingEvaluation(item)}
+                                >
+                                  <Eye className="h-5 w-5" />
+                                  <span className="sr-only">View Submission</span>
+                                </Button>
                               </div>
-                            </div>
-                            <div className="flex flex-col items-end gap-3 sm:flex-row sm:items-center pr-2">
-                              <Badge variant="outline" className="border-green-200 bg-green-50 text-green-600 dark:border-green-900/50 dark:bg-green-900/20 rounded-md gap-1 font-normal w-fit">
-                                <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-                                Completed
-                              </Badge>
-                              <Button 
-                                variant="ghost" 
-                                size="icon" 
-                                className="h-9 w-9 text-muted-foreground hover:text-foreground rounded-full bg-muted/50 hover:bg-muted"
-                                onClick={() => setViewingEvaluation(item)}
-                              >
-                                <Eye className="h-5 w-5" />
-                                <span className="sr-only">View Submission</span>
-                              </Button>
                             </div>
                           </div>
-                        </div>
-                      </Card>
-                    ))}
+                        </Card>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
-              
+                )}
+
               {filteredEvaluations.length === 0 && (
                 <div className="flex h-32 items-center justify-center rounded-md border border-dashed">
-                  <p className="text-muted-foreground">No evaluations found matching the search criteria.</p>
+                  <p className="text-muted-foreground">
+                    No evaluations found matching the search criteria.
+                  </p>
                 </div>
               )}
             </div>

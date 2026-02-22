@@ -41,12 +41,13 @@ export default function TeacherDetailsModal({
         <DialogHeader>
           <DialogTitle>Teacher Details</DialogTitle>
           <DialogDescription>
-            Review the details below before starting the evaluation. No subject assignments are shown.
+            Review the details below before starting the evaluation. No subject assignments are
+            shown.
           </DialogDescription>
         </DialogHeader>
-        
+
         <div className="h-px bg-border/80 my-2" />
-        
+
         <div className="py-2 space-y-4">
           <div className="text-center">
             <div className="text-xs uppercase font-semibold text-muted-foreground tracking-wider mb-1">
@@ -100,7 +101,9 @@ export default function TeacherDetailsModal({
                 <div className="text-xs uppercase font-semibold text-muted-foreground tracking-wider mb-1">
                   Employment Type
                 </div>
-                <div className="text-[13px] font-medium text-foreground">{teacher.employment_type}</div>
+                <div className="text-[13px] font-medium text-foreground">
+                  {teacher.employment_type}
+                </div>
               </div>
             )}
             {teacher.email && (
