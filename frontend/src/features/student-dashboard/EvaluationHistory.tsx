@@ -34,6 +34,7 @@ const MOCK_DATA = {
       id: 1,
       academic_year: '2025-2026',
       semester: '1st Semester',
+      term: 'Midterm',
       edp_code: '44760',
       course_code: 'IT-CPSTONE40',
       faculty_name: 'Dr. Alexander Y. Bucol',
@@ -45,6 +46,7 @@ const MOCK_DATA = {
       id: 2,
       academic_year: '2025-2026',
       semester: '1st Semester',
+      term: 'Midterm',
       edp_code: '44744',
       course_code: 'IT-FREE EL 4',
       faculty_name: 'Ms. Analou S. Cag-Ong',
@@ -56,6 +58,7 @@ const MOCK_DATA = {
       id: 3,
       academic_year: '2024-2025',
       semester: '2nd Semester',
+      term: 'Final',
       edp_code: '44736',
       course_code: 'IT-ELECT3',
       faculty_name: 'Ms. Jeseica C. Reyes',
@@ -67,6 +70,7 @@ const MOCK_DATA = {
       id: 4,
       academic_year: '2024-2025',
       semester: '1st Semester',
+      term: 'Final',
       edp_code: '44752',
       course_code: 'LIT 11',
       faculty_name: 'Ms. Virginia Verdun',
@@ -199,11 +203,12 @@ export default function EvaluationHistory() {
                         aria-label="Select all"
                       />
                     </TableHead>
-                    <TableHead className="font-semibold text-primary">ACADEMIC YEAR</TableHead>
-                    <TableHead className="font-semibold text-primary">SEMESTER</TableHead>
                     <TableHead className="font-semibold text-primary">EDP CODE</TableHead>
                     <TableHead className="font-semibold text-primary">COURSE CODE</TableHead>
                     <TableHead className="font-semibold text-primary">FACULTY MEMBER</TableHead>
+                    <TableHead className="font-semibold text-primary">ACADEMIC YEAR</TableHead>
+                    <TableHead className="font-semibold text-primary">SEMESTER</TableHead>
+                    <TableHead className="font-semibold text-primary">TERM</TableHead>
                     <TableHead className="font-semibold text-primary">DATE SUBMITTED</TableHead>
                     <TableHead className="text-center font-semibold text-primary w-[120px]">ACTION</TableHead>
                   </TableRow>
@@ -218,11 +223,12 @@ export default function EvaluationHistory() {
                             aria-label={`Select row ${item.id}`}
                           />
                         </TableCell>
-                        <TableCell className="font-medium text-muted-foreground">{item.academic_year}</TableCell>
-                        <TableCell className="font-medium text-muted-foreground">{item.semester}</TableCell>
-                        <TableCell className="font-medium text-muted-foreground">{item.edp_code}</TableCell>
+                        <TableCell className="font-medium text-foreground">{item.edp_code}</TableCell>
                         <TableCell className="font-bold">{item.course_code}</TableCell>
                         <TableCell>{item.faculty_name}</TableCell>
+                        <TableCell className="font-medium text-muted-foreground">{item.academic_year}</TableCell>
+                        <TableCell className="font-medium text-muted-foreground">{item.semester}</TableCell>
+                        <TableCell className="font-medium text-muted-foreground">{item.term}</TableCell>
                         <TableCell className="text-muted-foreground">{item.date_submitted}</TableCell>
                         <TableCell className="text-center">
                           <Button 
@@ -239,7 +245,7 @@ export default function EvaluationHistory() {
                     ))}
                     {filteredEvaluations.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={8} className="h-32 text-center text-muted-foreground">
+                        <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
                           No past evaluations found.
                         </TableCell>
                       </TableRow>

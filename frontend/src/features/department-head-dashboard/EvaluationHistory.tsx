@@ -33,6 +33,7 @@ import type { DH_Teacher } from './TeacherDetailsModal'
 type DHEvaluationHistoryItem = DH_Teacher & {
   academic_year: string
   semester: string
+  term: string
   date_submitted: string
 }
 
@@ -42,6 +43,7 @@ const MOCK_DATA = {
       id: 1,
       academic_year: '2025-2026',
       semester: '1st Semester',
+      term: 'Midterm',
       faculty_name: 'Dr. Alexander Y. Bucol',
       date_submitted: 'Jan 10, 2026',
       faculty_avatar: '',
@@ -52,6 +54,7 @@ const MOCK_DATA = {
       id: 2,
       academic_year: '2024-2025',
       semester: '2nd Semester',
+      term: 'Final',
       faculty_name: 'Ms. Analou S. Cag-Ong',
       date_submitted: 'Feb 1, 2026',
       faculty_avatar: '',
@@ -62,6 +65,7 @@ const MOCK_DATA = {
       id: 3,
       academic_year: '2025-2026',
       semester: '2nd Semester',
+      term: 'Midterm',
       faculty_name: 'Ms. Jeseica C. Reyes',
       date_submitted: 'Mar 4, 2026',
       faculty_avatar: '',
@@ -72,6 +76,7 @@ const MOCK_DATA = {
       id: 4,
       academic_year: '2020-2021',
       semester: '1st Semester',
+      term: 'Final',
       faculty_name: 'Ms. Virginia Verdun',
       date_submitted: 'Apr 30, 2026',
       faculty_avatar: '',
@@ -209,9 +214,10 @@ export default function EvaluationHistory() {
                         className="ml-4"
                       />
                     </TableHead>
+                    <TableHead className="font-bold text-primary tracking-wide text-[13px]">FACULTY MEMBER</TableHead>
                     <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[150px]">ACADEMIC YEAR</TableHead>
                     <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[140px]">SEMESTER</TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px]">TEACHER</TableHead>
+                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[120px]">TERM</TableHead>
                     <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[180px]">DATE SUBMITTED</TableHead>
                     <TableHead className="text-center font-bold text-primary tracking-wide text-[13px] w-[110px]">ACTION</TableHead>
                   </TableRow>
@@ -231,8 +237,6 @@ export default function EvaluationHistory() {
                           className="ml-4"
                         />
                       </TableCell>
-                      <TableCell className="font-medium text-muted-foreground">{item.academic_year}</TableCell>
-                      <TableCell className="font-medium text-muted-foreground">{item.semester}</TableCell>
                       <TableCell className="font-semibold text-foreground py-4">
                         <div className="flex items-center gap-3">
                           <Avatar className="h-8 w-8 rounded-full border border-border/50">
@@ -244,6 +248,9 @@ export default function EvaluationHistory() {
                           {item.faculty_name}
                         </div>
                       </TableCell>
+                      <TableCell className="font-medium text-muted-foreground">{item.academic_year}</TableCell>
+                      <TableCell className="font-medium text-muted-foreground">{item.semester}</TableCell>
+                      <TableCell className="font-medium text-muted-foreground">{item.term}</TableCell>
                       <TableCell className="font-medium text-foreground">{item.date_submitted}</TableCell>
                       <TableCell className="text-center py-4" onClick={(e) => e.stopPropagation()}>
                         <Tooltip>
@@ -267,7 +274,7 @@ export default function EvaluationHistory() {
                   ))}
                   {filteredEvaluations.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                      <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
                         No past evaluation submissions found.
                       </TableCell>
                     </TableRow>
