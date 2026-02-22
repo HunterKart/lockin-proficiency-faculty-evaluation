@@ -43,6 +43,7 @@ import {
 } from '@/api/university-admin/access-codes'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
+import { Calendar } from '@/components/ui/calendar'
 import {
   Dialog,
   DialogContent,
@@ -59,6 +60,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
@@ -205,8 +207,15 @@ function isFutureDateYmd(value: string): boolean {
   return parsed > today
 }
 
-function minExpiryDateYmd(): string {
-  return formatDateYmd(addDays(new Date(), 1))
+function minExpiryDateLocal(): Date {
+  const current = new Date()
+  return addDays(new Date(current.getFullYear(), current.getMonth(), current.getDate()), 1)
+}
+
+function formatYmdForDatePicker(value: string, emptyLabel: string): string {
+  const parsed = parseDateYmd(value)
+  if (!parsed) return emptyLabel
+  return parsed.toLocaleDateString('en-US')
 }
 
 function buildAutoAccessCodePreview(role: AccessCodeRole): string {
@@ -427,6 +436,8 @@ export default function AccessCodesPage(): JSX.Element {
   const [generateExpiryDate, setGenerateExpiryDate] = useState(
     formatDateYmd(addDays(new Date(), 30)),
   )
+  const [generateExpiryPickerOpen, setGenerateExpiryPickerOpen] = useState(false)
+  const generateExpiryRef = useRef<HTMLButtonElement | null>(null)
 
   const [tab, setTab] = useState<AccessCodeTab>('active')
   const [roleFilter, setRoleFilter] = useState<'all' | AccessCodeRole>('all')
@@ -449,7 +460,8 @@ export default function AccessCodesPage(): JSX.Element {
   const [editExpiryInput, setEditExpiryInput] = useState('')
   const [editNoExpiry, setEditNoExpiry] = useState(false)
   const editUsesRef = useRef<HTMLInputElement | null>(null)
-  const editExpiryRef = useRef<HTMLInputElement | null>(null)
+  const editExpiryRef = useRef<HTMLButtonElement | null>(null)
+  const [editExpiryPickerOpen, setEditExpiryPickerOpen] = useState(false)
 
   const [revokeOpen, setRevokeOpen] = useState(false)
   const [revokePhrase, setRevokePhrase] = useState('')
@@ -474,6 +486,11 @@ export default function AccessCodesPage(): JSX.Element {
     if (!editExpiryOpen) return
     editExpiryRef.current?.focus()
   }, [editExpiryOpen])
+
+  useEffect(() => {
+    if (generateExpiryEnabled) return
+    setGenerateExpiryPickerOpen(false)
+  }, [generateExpiryEnabled])
 
   useEffect(() => {
     generatePreviewReservationRef.current = generatePreviewReservationId
@@ -690,6 +707,7 @@ export default function AccessCodesPage(): JSX.Element {
     onSuccess: async (updated) => {
       setEditLimitsOpen(false)
       setEditExpiryOpen(false)
+      setEditExpiryPickerOpen(false)
       await invalidateAccessCodes()
       await invalidateSelected(updated.id)
       toast.success('Access code updated.')
@@ -758,6 +776,7 @@ export default function AccessCodesPage(): JSX.Element {
     setAuditOpen(false)
     setEditLimitsOpen(false)
     setEditExpiryOpen(false)
+    setEditExpiryPickerOpen(false)
     setRevokeOpen(false)
     setRevokePhrase('')
     setArchiveOpen(false)
@@ -768,12 +787,14 @@ export default function AccessCodesPage(): JSX.Element {
     setGeneratedDetail(null)
     clearGeneratePreviewState()
     setGenerateStep(1)
+    setGenerateExpiryPickerOpen(false)
     setMode('generate')
   }
 
   const cancelGenerate = async () => {
     await discardGeneratePreview()
     setGeneratedDetail(null)
+    setGenerateExpiryPickerOpen(false)
     setMode('list')
     setGenerateStep(1)
   }
@@ -799,6 +820,7 @@ export default function AccessCodesPage(): JSX.Element {
     if (!selectedDetail) return
     setEditNoExpiry(selectedDetail.expiresAt == null)
     setEditExpiryInput(toYmdFromIso(selectedDetail.expiresAt))
+    setEditExpiryPickerOpen(false)
     setEditExpiryOpen(true)
   }
 
@@ -965,6 +987,13 @@ export default function AccessCodesPage(): JSX.Element {
     }
     toast.error('Unable to copy code. Please copy manually.')
   }
+
+  const editExpirySelectedDate = parseDateYmd(editExpiryInput) ?? undefined
+  const generateExpirySelectedDate = parseDateYmd(generateExpiryDate) ?? undefined
+  const minSelectableExpiryDate = minExpiryDateLocal()
+  const currentYear = new Date().getFullYear()
+  const expiryPickerStartMonth = new Date(currentYear - 1, 0, 1)
+  const expiryPickerEndMonth = new Date(currentYear + 15, 11, 1)
 
   if (mode === 'generate') {
     if (generateStep === 3 && generatedDetail) {
@@ -1187,21 +1216,51 @@ export default function AccessCodesPage(): JSX.Element {
                         />
                       </div>
                     </div>
-                    <div className="relative mt-2">
-                      <Input
-                        type="date"
-                        value={generateExpiryDate}
-                        min={minExpiryDateYmd()}
-                        onChange={(event) => setGenerateExpiryDate(event.target.value)}
-                        aria-label="Generate expiry date"
-                        className="pr-10"
-                        disabled={!generateExpiryEnabled}
-                      />
-                      <CalendarDays
-                        className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                        aria-hidden
-                      />
-                    </div>
+                    <Popover
+                      open={generateExpiryPickerOpen}
+                      onOpenChange={setGenerateExpiryPickerOpen}
+                    >
+                      <PopoverTrigger asChild>
+                        <Button
+                          ref={generateExpiryRef}
+                          type="button"
+                          variant="outline"
+                          aria-label="Generate expiry date"
+                          disabled={!generateExpiryEnabled}
+                          className={cn(
+                            'mt-2 h-10 w-full justify-between text-left font-normal',
+                            !generateExpiryEnabled
+                              ? 'cursor-not-allowed bg-muted/40 text-muted-foreground'
+                              : !generateExpirySelectedDate
+                                ? 'text-muted-foreground'
+                                : undefined,
+                          )}
+                        >
+                          <span>{formatYmdForDatePicker(generateExpiryDate, 'Pick a date')}</span>
+                          <CalendarDays
+                            className="h-4 w-4 shrink-0 text-muted-foreground"
+                            aria-hidden
+                          />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="start" className="w-auto p-0">
+                        <Calendar
+                          mode="single"
+                          selected={generateExpirySelectedDate}
+                          onSelect={(selected) => {
+                            if (!selected) return
+                            setGenerateExpiryEnabled(true)
+                            setGenerateExpiryDate(formatDateYmd(selected))
+                            setGenerateExpiryPickerOpen(false)
+                          }}
+                          disabled={(date) => date < minSelectableExpiryDate}
+                          captionLayout="dropdown"
+                          startMonth={expiryPickerStartMonth}
+                          endMonth={expiryPickerEndMonth}
+                          initialFocus
+                        />
+                      </PopoverContent>
+                    </Popover>
                     {generateExpiryError ? (
                       <p className="mt-2 text-xs font-medium text-destructive">
                         {generateExpiryError}
@@ -2042,7 +2101,13 @@ export default function AccessCodesPage(): JSX.Element {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={editExpiryOpen} onOpenChange={setEditExpiryOpen}>
+      <Dialog
+        open={editExpiryOpen}
+        onOpenChange={(open) => {
+          setEditExpiryOpen(open)
+          if (!open) setEditExpiryPickerOpen(false)
+        }}
+      >
         <DialogContent className="sm:max-w-xl">
           <DialogHeader className="text-left">
             <DialogTitle>Edit Expiry</DialogTitle>
@@ -2051,28 +2116,44 @@ export default function AccessCodesPage(): JSX.Element {
 
           <div className="space-y-2">
             <Label>Expiration Date</Label>
-            <div className="relative">
-              <Input
-                ref={editExpiryRef}
-                type="date"
-                value={editNoExpiry ? '' : editExpiryInput}
-                min={minExpiryDateYmd()}
-                onChange={(event) => {
-                  setEditNoExpiry(false)
-                  setEditExpiryInput(event.target.value)
-                }}
-                aria-label="Edit expiry date"
-                disabled={editNoExpiry}
-                className={cn(
-                  'pr-10',
-                  editNoExpiry ? 'bg-muted/40 text-muted-foreground' : undefined,
-                )}
-              />
-              <CalendarDays
-                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-            </div>
+            <Popover open={editExpiryPickerOpen} onOpenChange={setEditExpiryPickerOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  ref={editExpiryRef}
+                  type="button"
+                  variant="outline"
+                  aria-label="Edit expiry date"
+                  disabled={editNoExpiry}
+                  className={cn(
+                    'h-10 w-full justify-between text-left font-normal',
+                    !editNoExpiry && !editExpirySelectedDate ? 'text-muted-foreground' : undefined,
+                    editNoExpiry
+                      ? 'cursor-not-allowed bg-muted/40 text-muted-foreground'
+                      : undefined,
+                  )}
+                >
+                  <span>{formatYmdForDatePicker(editExpiryInput, 'Pick a date')}</span>
+                  <CalendarDays className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-auto p-0">
+                <Calendar
+                  mode="single"
+                  selected={editExpirySelectedDate}
+                  onSelect={(selected) => {
+                    if (!selected) return
+                    setEditNoExpiry(false)
+                    setEditExpiryInput(formatDateYmd(selected))
+                    setEditExpiryPickerOpen(false)
+                  }}
+                  disabled={(date) => date < minSelectableExpiryDate}
+                  captionLayout="dropdown"
+                  startMonth={expiryPickerStartMonth}
+                  endMonth={expiryPickerEndMonth}
+                  initialFocus
+                />
+              </PopoverContent>
+            </Popover>
             {editExpiryError ? (
               <p className="text-xs font-medium text-destructive">{editExpiryError}</p>
             ) : null}
@@ -2118,7 +2199,13 @@ export default function AccessCodesPage(): JSX.Element {
                   Keep the code valid indefinitely.
                 </p>
               </div>
-              <Switch checked={editNoExpiry} onCheckedChange={setEditNoExpiry} />
+              <Switch
+                checked={editNoExpiry}
+                onCheckedChange={(checked) => {
+                  setEditNoExpiry(checked)
+                  if (checked) setEditExpiryPickerOpen(false)
+                }}
+              />
             </div>
           </div>
 

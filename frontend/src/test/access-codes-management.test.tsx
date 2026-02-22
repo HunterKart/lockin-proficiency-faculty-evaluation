@@ -20,11 +20,11 @@ import { renderWithQueryClient } from '@/test/utils'
 
 const ACCESS_CODES_URL = `${getTestApiBase()}/api/v1/university-admin/registration/access-codes`
 
-function formatYmd(value: Date): string {
-  const yyyy = value.getFullYear()
-  const mm = String(value.getMonth() + 1).padStart(2, '0')
-  const dd = String(value.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
+function dateMatcher(value: Date): RegExp {
+  const month = value.toLocaleDateString('en-US', { month: 'long' })
+  const day = String(value.getDate())
+  const year = String(value.getFullYear())
+  return new RegExp(`${month}.*${day}.*${year}`, 'i')
 }
 
 describe('AccessCodesPage', () => {
@@ -63,19 +63,18 @@ describe('AccessCodesPage', () => {
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
   })
 
-  it('blocks past and present expiry dates during generation', async () => {
+  it('disables selecting today in the generation expiry date picker', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
     await screen.findByRole('button', { name: 'Generate Access Code' })
     await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
 
-    const expiryInput = await screen.findByLabelText('Generate expiry date')
-    await user.clear(expiryInput)
-    await user.type(expiryInput, formatYmd(new Date()))
+    const expiryTrigger = await screen.findByLabelText('Generate expiry date')
+    await user.click(expiryTrigger)
 
-    expect(await screen.findByText('Expiry date must be in the future.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    const todayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
+    expect(todayOption).toBeDisabled()
   })
 
   it('uses clickable step navigation without allowing invalid skip-ahead', async () => {
@@ -406,7 +405,7 @@ describe('AccessCodesPage', () => {
     expect(within(expiryDialog).queryByLabelText('Edit usage limit')).not.toBeInTheDocument()
   })
 
-  it('blocks expiry edits when the selected date is not in the future', async () => {
+  it('disables selecting today in the expiry date picker', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
@@ -418,13 +417,43 @@ describe('AccessCodesPage', () => {
     await user.click(screen.getByRole('button', { name: 'Edit Expiry' }))
 
     const expiryDialog = await screen.findByRole('dialog', { name: 'Edit Expiry' })
-    const editExpiryInput = within(expiryDialog).getByLabelText('Edit expiry date')
+    const editExpiryTrigger = within(expiryDialog).getByLabelText('Edit expiry date')
+    await user.click(editExpiryTrigger)
 
-    await user.clear(editExpiryInput)
-    await user.type(editExpiryInput, formatYmd(new Date()))
+    const todayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
+    expect(todayOption).toBeDisabled()
+  })
 
-    expect(await screen.findByText('Expiry date must be in the future.')).toBeInTheDocument()
-    expect(within(expiryDialog).getByRole('button', { name: 'Save Changes' })).toBeDisabled()
+  it('uses month and year dropdowns in both generate and edit expiry pickers', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+
+    await user.click(await screen.findByLabelText('Generate expiry date'))
+    await waitFor(() => {
+      const popoverContent = document.querySelector('[data-slot="popover-content"]')
+      expect(popoverContent).toBeTruthy()
+      expect(within(popoverContent as HTMLElement).getAllByRole('combobox')).toHaveLength(2)
+    })
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
+    const targetRow = revealButtons[0]?.closest('[role="button"]')
+    expect(targetRow).toBeTruthy()
+    await user.click(targetRow as HTMLElement)
+    await screen.findByText('Access Code Details')
+    await user.click(screen.getByRole('button', { name: 'Edit Expiry' }))
+
+    const expiryDialog = await screen.findByRole('dialog', { name: 'Edit Expiry' })
+    await user.click(within(expiryDialog).getByLabelText('Edit expiry date'))
+    await waitFor(() => {
+      const popoverContent = document.querySelector('[data-slot="popover-content"]')
+      expect(popoverContent).toBeTruthy()
+      expect(within(popoverContent as HTMLElement).getAllByRole('combobox')).toHaveLength(2)
+    })
   })
 
   it('requires archive confirmation text and warns about 7-day permanent deletion', async () => {

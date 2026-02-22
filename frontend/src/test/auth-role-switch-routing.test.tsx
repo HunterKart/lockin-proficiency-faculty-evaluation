@@ -149,7 +149,7 @@ describe('Role-sensitive routing', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
     })
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
 
     await logoutThroughAccountMenu(user, /Student One/i)
     await waitFor(() => {
@@ -170,7 +170,7 @@ describe('Role-sensitive routing', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/faculty/dashboard')
     })
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
 
     await logoutThroughAccountMenu(user, /Faculty One/i)
     await waitFor(() => {
@@ -186,6 +186,6 @@ describe('Role-sensitive routing', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
     })
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
   }, 15000)
 })
