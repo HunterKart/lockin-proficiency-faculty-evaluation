@@ -324,7 +324,7 @@ export default function DepartmentHeadDashboard() {
         </div>
 
         {/* Controls Row - outlined box for filter */}
-        <div className="flex flex-col gap-4 rounded-lg bg-transparent sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-4 rounded-lg border p-2 bg-background/40 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative w-full sm:max-w-[400px]">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -340,7 +340,7 @@ export default function DepartmentHeadDashboard() {
               value={statusFilter}
               onValueChange={(val) => setStatusFilter(val as StatusFilter)}
             >
-              <SelectTrigger className="h-10 border-border bg-background transition-colors shadow-sm outline-none focus:ring-1">
+            <SelectTrigger className="h-10 bg-background border-border transition-colors outline-none focus:ring-1">
                 <SelectValue placeholder="Filter by Status" />
               </SelectTrigger>
               <SelectContent>

@@ -148,7 +148,7 @@ export default function EvaluationHistory() {
       </div>
 
       {/* Filter Bar */}
-      <div className="flex flex-col gap-4 rounded-lg bg-transparent sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-lg border p-2 bg-background/40 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-[480px]">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -164,7 +164,7 @@ export default function EvaluationHistory() {
             value={yearFilter}
             onValueChange={(val) => setYearFilter(val as AcademicYearFilter)}
           >
-            <SelectTrigger className="h-10 w-auto min-w-[190px] border-border bg-background transition-colors shadow-sm outline-none focus:ring-1">
+            <SelectTrigger className="h-10 w-auto min-w-[190px] bg-background border-border transition-colors outline-none focus:ring-1">
               <SelectValue placeholder="Filter by Academic Year" />
             </SelectTrigger>
             <SelectContent>
@@ -178,7 +178,7 @@ export default function EvaluationHistory() {
             value={semesterFilter}
             onValueChange={(val) => setSemesterFilter(val as SemesterFilter)}
           >
-            <SelectTrigger className="h-10 w-auto min-w-[170px] border-border bg-background transition-colors shadow-sm outline-none focus:ring-1">
+            <SelectTrigger className="h-10 w-auto min-w-[170px] bg-background border-border transition-colors outline-none focus:ring-1">
               <SelectValue placeholder="Filter by Semester" />
             </SelectTrigger>
             <SelectContent>
