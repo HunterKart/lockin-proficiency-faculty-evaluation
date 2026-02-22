@@ -495,36 +495,40 @@ export default function DepartmentHeadDashboard() {
               {(statusFilter === 'All' || statusFilter === 'Pending') && pendingEvaluations.length > 0 && (
                 <div className="space-y-3">
                   <h4 className="text-[17px] font-semibold tracking-tight text-foreground">Pending Evaluations</h4>
-                  <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-4 grid-cols-1">
                     {pendingEvaluations.map((item) => (
                       <Card key={item.id} className="overflow-hidden py-0 border-border/60 hover:border-border transition-colors cursor-pointer group shadow-sm bg-background" onClick={() => setSelectedTeacherForDetails(item)}>
-                        <div className="h-1.5 w-full bg-orange-400" />
-                        <CardContent className="p-5 flex flex-col gap-4">
-                          <div className="flex items-center gap-3">
-                             <Avatar className="h-12 w-12 border border-border/50">
-                               <AvatarImage src={item.faculty_avatar} />
-                               <AvatarFallback className="bg-orange-50 text-orange-700 font-bold text-lg dark:bg-orange-950/30">
-                                 {getInitials(item.faculty_name)}
-                               </AvatarFallback>
-                             </Avatar>
-                             <div>
-                               <p className="font-bold text-[15px] leading-tight text-foreground group-hover:text-primary transition-colors">{item.faculty_name}</p>
-                               <p className="text-[13px] text-muted-foreground mt-0.5">{item.department}</p>
-                             </div>
+                        <div className="flex h-full">
+                          <div className="w-2 bg-orange-400 shrink-0" />
+                          <div className="flex flex-1 items-center justify-between p-4 pl-3">
+                            <div className="flex items-center gap-4">
+                               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400">
+                                 <Avatar className="h-12 w-12 border border-border/50">
+                                   <AvatarImage src={item.faculty_avatar} />
+                                   <AvatarFallback className="bg-orange-50 text-orange-700 font-bold text-lg dark:bg-orange-950/30">
+                                     {getInitials(item.faculty_name)}
+                                   </AvatarFallback>
+                                 </Avatar>
+                               </div>
+                               <div>
+                                 <p className="font-bold text-[15px] leading-tight text-foreground group-hover:text-primary transition-colors">{item.faculty_name}</p>
+                                 <p className="text-[13px] text-muted-foreground mt-0.5">{item.department}</p>
+                               </div>
+                            </div>
+                            <div className="flex flex-col items-end gap-3 sm:flex-row sm:items-center pr-2">
+                              <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-600 rounded-md gap-1 font-normal dark:border-orange-900/50 dark:bg-orange-900/20 w-fit">
+                                <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                                Pending
+                              </Badge>
+                              <Button size="sm" className="font-medium h-8 w-full sm:w-auto" onClick={(e) => {
+                                e.stopPropagation()
+                                setSelectedTeacherForDetails(item)
+                              }}>
+                                Evaluate
+                              </Button>
+                            </div>
                           </div>
-                          <div className="flex items-center justify-between mt-1">
-                            <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-600 rounded-md gap-1 font-normal dark:border-orange-900/50 dark:bg-orange-900/20">
-                              <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
-                              Pending
-                            </Badge>
-                            <Button size="sm" className="font-medium h-8" onClick={(e) => {
-                              e.stopPropagation()
-                              setSelectedTeacherForDetails(item)
-                            }}>
-                              Evaluate
-                            </Button>
-                          </div>
-                        </CardContent>
+                        </div>
                       </Card>
                     ))}
                   </div>
@@ -534,39 +538,43 @@ export default function DepartmentHeadDashboard() {
               {(statusFilter === 'All' || statusFilter === 'Completed') && completedEvaluations.length > 0 && (
                 <div className="space-y-3">
                   <h4 className="text-[17px] font-semibold tracking-tight text-foreground">Completed Evaluations</h4>
-                  <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-4 grid-cols-1">
                     {completedEvaluations.map((item) => (
                       <Card key={item.id} className="overflow-hidden py-0 border-border/60 shadow-sm bg-background">
-                        <div className="h-1.5 w-full bg-green-500" />
-                        <CardContent className="p-5 flex flex-col gap-4">
-                          <div className="flex items-center gap-3">
-                             <Avatar className="h-12 w-12 border border-border/50 opacity-90">
-                               <AvatarImage src={item.faculty_avatar} />
-                               <AvatarFallback className="bg-green-50 text-green-700 font-bold text-lg dark:bg-green-950/30">
-                                 {getInitials(item.faculty_name)}
-                               </AvatarFallback>
-                             </Avatar>
-                             <div className="opacity-90">
-                               <p className="font-bold text-[15px] leading-tight text-foreground">{item.faculty_name}</p>
-                               <p className="text-[13px] text-muted-foreground mt-0.5">{item.department}</p>
-                             </div>
+                        <div className="flex h-full">
+                          <div className="w-2 bg-green-500 shrink-0" />
+                          <div className="flex flex-1 items-center justify-between p-4 pl-3">
+                            <div className="flex items-center gap-4">
+                               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400">
+                                 <Avatar className="h-12 w-12 border border-border/50 opacity-90">
+                                   <AvatarImage src={item.faculty_avatar} />
+                                   <AvatarFallback className="bg-green-50 text-green-700 font-bold text-lg dark:bg-green-950/30">
+                                     {getInitials(item.faculty_name)}
+                                   </AvatarFallback>
+                                 </Avatar>
+                               </div>
+                               <div className="opacity-90">
+                                 <p className="font-bold text-[15px] leading-tight text-foreground">{item.faculty_name}</p>
+                                 <p className="text-[13px] text-muted-foreground mt-0.5">{item.department}</p>
+                               </div>
+                            </div>
+                            <div className="flex flex-col items-end gap-3 sm:flex-row sm:items-center pr-2">
+                              <Badge variant="outline" className="border-green-200 bg-green-50 text-green-600 rounded-md gap-1 font-normal dark:border-green-900/50 dark:bg-green-900/20 w-fit">
+                                <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+                                Completed
+                              </Badge>
+                              <Button 
+                                variant="secondary" 
+                                size="sm" 
+                                className="h-8 flex items-center gap-1.5 text-[13px] font-medium w-full sm:w-auto"
+                                onClick={() => setViewingEvaluation(item)}
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                                <span>View</span>
+                              </Button>
+                            </div>
                           </div>
-                          <div className="flex items-center justify-between mt-1">
-                            <Badge variant="outline" className="border-green-200 bg-green-50 text-green-600 rounded-md gap-1 font-normal dark:border-green-900/50 dark:bg-green-900/20">
-                              <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-                              Completed
-                            </Badge>
-                            <Button 
-                              variant="secondary" 
-                              size="sm" 
-                              className="h-8 flex items-center gap-1.5 text-[13px] font-medium"
-                              onClick={() => setViewingEvaluation(item)}
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              <span>View</span>
-                            </Button>
-                          </div>
-                        </CardContent>
+                        </div>
                       </Card>
                     ))}
                   </div>
