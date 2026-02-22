@@ -70,6 +70,14 @@ describe('Notifications overlay triggers', () => {
 
     const { router } = setupRouter('/student/dashboard?view=home')
 
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toMatch(/\/student\/dashboard$/)
+        expect(getSearchParam(router.state.location.search, 'view')).toBe('home')
+      },
+      { timeout: 5000 },
+    )
+
     // Wait for dashboard home
     await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
 

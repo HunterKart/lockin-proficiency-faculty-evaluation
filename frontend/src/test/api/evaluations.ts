@@ -596,6 +596,16 @@ function toSummary(detail: TemplateDetailStub) {
   }
 }
 
+function buildTemplateLifecycleSummary(templates: TemplateDetailStub[]) {
+  return {
+    total: templates.length,
+    draft: templates.filter((template) => template.status === 'draft').length,
+    active: templates.filter((template) => template.status === 'active').length,
+    assigned: templates.filter((template) => template.status === 'assigned').length,
+    archived: templates.filter((template) => template.status === 'archived').length,
+  }
+}
+
 function createDetailFromPayload(
   payload: TemplateUpsertPayload,
   templateId: number,
@@ -779,6 +789,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
       const searchFilter = url.searchParams.get('q')?.toLowerCase() ?? ''
       const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
       const pageSize = Math.max(1, Number(url.searchParams.get('page_size') ?? '25') || 25)
+      const lifecycleSummary = buildTemplateLifecycleSummary(evaluationState.templates)
       let data = evaluationState.templates
       if (statusFilter && statusFilter !== 'all') {
         data = data.filter((template) => template.status === statusFilter)
@@ -804,6 +815,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
           total_items: totalItems,
           total_pages: totalPages,
         },
+        summary: lifecycleSummary,
         requestId: 'mock-evaluations-templates',
       })
     }),
@@ -948,12 +960,18 @@ export function getEvaluationHandlers(): HttpHandler[] {
       detail.updated_at = new Date().toISOString()
       return HttpResponse.text('', { status: 204 })
     }),
-    http.get(`${API_BASE_URL}/evaluations/periods`, () =>
-      HttpResponse.json({
-        ...buildPagination(evaluationState.periods.map(serializePeriod)),
+    http.get(`${API_BASE_URL}/evaluations/periods`, ({ request }) => {
+      const url = new URL(request.url)
+      const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
+      const pageSize = Math.max(1, Number(url.searchParams.get('page_size') ?? '20') || 20)
+      return HttpResponse.json({
+        ...buildPagination(evaluationState.periods.map(serializePeriod), {
+          page,
+          pageSize,
+        }),
         requestId: 'mock-evaluations-periods',
-      }),
-    ),
+      })
+    }),
     http.post(`${API_BASE_URL}/evaluations/periods`, async ({ request }) => {
       const payload = (await request.json()) as {
         term_id: number
@@ -1084,13 +1102,30 @@ export function getAcademicReferenceHandlers(): HttpHandler[] {
     http.get(`${API_BASE_URL}/academic/school-years`, ({ request }) => {
       const url = new URL(request.url)
       const statusFilter = url.searchParams.get('status') ?? 'active'
+      const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
+      const pageSize = Math.max(1, Number(url.searchParams.get('pageSize') ?? '25') || 25)
       let data = [...schoolYearState]
       if (statusFilter === 'active') {
         data = data.filter((year) => year.is_active)
       } else if (statusFilter === 'inactive') {
         data = data.filter((year) => !year.is_active)
       }
-      return HttpResponse.json({ data }, { status: 200 })
+      const totalItems = data.length
+      const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize)
+      const start = (page - 1) * pageSize
+      const paged = data.slice(start, start + pageSize)
+      return HttpResponse.json(
+        {
+          data: paged,
+          pagination: {
+            page,
+            pageSize,
+            totalItems,
+            totalPages,
+          },
+        },
+        { status: 200 },
+      )
     }),
     http.post(`${API_BASE_URL}/academic/school-years`, async ({ request }) => {
       const payload = (await request.json()) as { year_start: number; is_active?: boolean }
@@ -1194,17 +1229,27 @@ function serializePeriod(period: PeriodStub) {
   }
 }
 
-function buildPagination<T>(collection: T[]): {
+function buildPagination<T>(
+  collection: T[],
+  options?: { page?: number; pageSize?: number },
+): {
   data: T[]
   pagination: { page: number; page_size: number; total_items: number; total_pages: number }
 } {
+  const page = Math.max(1, options?.page ?? 1)
+  const pageSize = Math.max(1, options?.pageSize ?? Math.max(collection.length, 1))
+  const totalItems = collection.length
+  const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize)
+  const start = (page - 1) * pageSize
+  const data = collection.slice(start, start + pageSize)
+
   return {
-    data: collection,
+    data,
     pagination: {
-      page: 1,
-      page_size: collection.length || 1,
-      total_items: collection.length,
-      total_pages: 1,
+      page,
+      page_size: pageSize,
+      total_items: totalItems,
+      total_pages: totalPages,
     },
   }
 }

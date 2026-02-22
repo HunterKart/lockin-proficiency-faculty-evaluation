@@ -1,15 +1,32 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter, useRouterState } from '@tanstack/react-router'
-import { ChevronDown, Eye, FileText, MoreVertical, Pencil, RotateCcw, Search } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Archive,
+  ChevronDown,
+  Eye,
+  FileText,
+  MoreVertical,
+  Pencil,
+  RotateCcw,
+  Search,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
   fetchBatchArchivePhrase,
+  type TemplateListResponse,
   type TemplateStatusFilter,
   type TemplateSummary,
   type TemplateUpsertPayload,
   type TemplateDetail,
 } from '@/api/evaluations/templates'
+import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
+import {
+  KpiHiddenInlineNotice,
+  KpiVisibilityToggleButton,
+} from '@/components/common/KpiVisibilityControls'
+import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -60,6 +77,7 @@ const STATUS_TABS: { label: string; value: TemplateStatusFilter }[] = [
   { label: 'Archived', value: 'archived' },
 ]
 const EXPORT_FORMATS: readonly TemplateExportFormat[] = ['xlsx', 'csv', 'docx', 'pdf']
+const TEMPLATE_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 
 type TemplateFiltersSearch = {
   view?: string
@@ -67,6 +85,78 @@ type TemplateFiltersSearch = {
   templateSearch?: string
   templateMode?: 'create' | 'edit' | 'import'
   templateId?: string
+}
+
+type TemplateKpiSummary = TemplateListResponse['summary']
+
+const KPI_PREF_SECTION_KEY = 'evaluation_form'
+const KPI_PREF_HIDDEN_KEY = 'kpis_hidden'
+
+function defaultTemplateKpiSummary(): TemplateKpiSummary {
+  return {
+    total: 0,
+    draft: 0,
+    active: 0,
+    assigned: 0,
+    archived: 0,
+  }
+}
+
+function readTemplatesKpisHidden(preferences: UserPreferences | undefined): boolean {
+  const adminGroupState = preferences?.admin_group_state
+  if (!adminGroupState || typeof adminGroupState !== 'object') return false
+  const section = adminGroupState[KPI_PREF_SECTION_KEY]
+  if (!section || typeof section !== 'object') return false
+  return (section as Record<string, unknown>)[KPI_PREF_HIDDEN_KEY] === true
+}
+
+function buildAdminGroupStateWithKpiVisibility(
+  adminGroupState: Record<string, unknown> | null | undefined,
+  hidden: boolean,
+): Record<string, unknown> {
+  const nextState =
+    adminGroupState && typeof adminGroupState === 'object' ? { ...adminGroupState } : {}
+  const existingSection = nextState[KPI_PREF_SECTION_KEY]
+  const nextSection =
+    existingSection && typeof existingSection === 'object'
+      ? { ...(existingSection as Record<string, unknown>) }
+      : {}
+  nextSection[KPI_PREF_HIDDEN_KEY] = hidden
+  nextState[KPI_PREF_SECTION_KEY] = nextSection
+  return nextState
+}
+
+function KpiCard({
+  label,
+  value,
+  icon,
+  accentClass,
+  iconClass,
+}: {
+  label: string
+  value: number
+  icon: ReactNode
+  accentClass: string
+  iconClass: string
+}) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+      <div className={cn('h-1 w-full', accentClass)} />
+      <div className="p-4">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {label}
+          </p>
+          <span
+            className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md', iconClass)}
+          >
+            {icon}
+          </span>
+        </div>
+        <p className="mt-2 text-2xl font-semibold text-foreground">{value.toLocaleString()}</p>
+      </div>
+    </div>
+  )
 }
 
 function getStatusBadgeClass(status: TemplateSummary['status']) {
@@ -101,6 +191,7 @@ function formatUpdatedDate(value: string): string {
 
 export default function TemplatesPage() {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const location = useRouterState({ select: (state) => state.location })
   const searchState = location.search as TemplateFiltersSearch
   const statusFilter = STATUS_TABS.some((tab) => tab.value === searchState.templateStatus)
@@ -136,12 +227,43 @@ export default function TemplatesPage() {
   const [bulkPhraseError, setBulkPhraseError] = useState<string | null>(null)
   const [bulkArchiveAcknowledged, setBulkArchiveAcknowledged] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
+  const [uiPageSize, setUiPageSize] = useState(5)
   const [selectedTemplateMeta, setSelectedTemplateMeta] = useState<
     Record<number, { name: string; code: string; status: TemplateSummary['status'] }>
   >({})
   const phraseRequestIdRef = useRef(0)
+  const [optimisticKpisHidden, setOptimisticKpisHidden] = useState<boolean | null>(null)
 
-  const uiPageSize = 5
+  const { data: preferences } = useQuery<UserPreferences>({
+    queryKey: ['users', 'preferences'],
+    queryFn: getMyPreferences,
+  })
+
+  const saveKpiVisibilityPreference = useMutation({
+    mutationFn: async (hidden: boolean) => {
+      const latestPreferences =
+        queryClient.getQueryData<UserPreferences>(['users', 'preferences']) ?? preferences
+      const adminGroupState = buildAdminGroupStateWithKpiVisibility(
+        latestPreferences?.admin_group_state ?? null,
+        hidden,
+      )
+      return updateMyPreferences({ admin_group_state: adminGroupState })
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['users', 'preferences'], updated)
+      setOptimisticKpisHidden(null)
+    },
+    onError: () => {
+      setOptimisticKpisHidden(null)
+      toast.error('Unable to save KPI visibility preference. Please try again.')
+    },
+  })
+
+  const templatesKpisHidden = useMemo(
+    () => optimisticKpisHidden ?? readTemplatesKpisHidden(preferences),
+    [optimisticKpisHidden, preferences],
+  )
+
   const queryParams = useMemo(
     () => ({
       status: statusFilter,
@@ -149,7 +271,7 @@ export default function TemplatesPage() {
       page: currentPage,
       page_size: uiPageSize,
     }),
-    [currentPage, searchTerm, statusFilter],
+    [currentPage, searchTerm, statusFilter, uiPageSize],
   )
 
   const {
@@ -176,11 +298,26 @@ export default function TemplatesPage() {
 
   const templateData = templatesQuery.data?.data
   const templates = useMemo(() => templateData ?? [], [templateData])
+  const templateSummary = useMemo<TemplateKpiSummary>(() => {
+    if (templatesQuery.data?.summary) {
+      return templatesQuery.data.summary
+    }
+
+    const fallback = defaultTemplateKpiSummary()
+    for (const template of templates) {
+      fallback.total += 1
+      if (template.status === 'draft') fallback.draft += 1
+      if (template.status === 'active') fallback.active += 1
+      if (template.status === 'assigned') fallback.assigned += 1
+      if (template.status === 'archived') fallback.archived += 1
+    }
+    return fallback
+  }, [templates, templatesQuery.data?.summary])
   const paginationMeta = templatesQuery.data?.pagination
   const [searchInput, setSearchInput] = useState(searchTerm)
   const totalItems = paginationMeta?.total_items ?? templates.length
-  const pageCount = Math.max(1, paginationMeta?.total_pages ?? 1)
-  const safePage = Math.min(Math.max(1, currentPage), pageCount)
+  const totalPages = Math.max(paginationMeta?.total_pages ?? 0, 0)
+  const safePage = totalPages > 0 ? Math.min(Math.max(1, currentPage), totalPages) : 1
   const pagedTemplates = templates
   const pageTemplateIds = useMemo(() => templates.map((template) => template.id), [templates])
 
@@ -189,30 +326,6 @@ export default function TemplatesPage() {
       setCurrentPage(safePage)
     }
   }, [currentPage, safePage])
-
-  const paginationTokens = useMemo(() => {
-    if (pageCount <= 7) {
-      return Array.from({ length: pageCount }, (_, idx) => idx + 1)
-    }
-
-    const windowPages = new Set<number>([1, 2, pageCount - 1, pageCount])
-    for (let page = safePage - 1; page <= safePage + 1; page += 1) {
-      if (page > 1 && page < pageCount) {
-        windowPages.add(page)
-      }
-    }
-
-    const pages = Array.from(windowPages).sort((a, b) => a - b)
-    const tokens: Array<number | 'ellipsis'> = []
-    for (const page of pages) {
-      const prev = tokens[tokens.length - 1]
-      if (typeof prev === 'number' && page - prev > 1) {
-        tokens.push('ellipsis')
-      }
-      tokens.push(page)
-    }
-    return tokens
-  }, [pageCount, safePage])
 
   useEffect(() => {
     setCurrentPage(1)
@@ -350,6 +463,14 @@ export default function TemplatesPage() {
       updateFilters({ templateSearch: nextValue.length > 0 ? nextValue : undefined })
     },
     [updateFilters],
+  )
+
+  const handleKpiVisibilityChange = useCallback(
+    (hidden: boolean) => {
+      setOptimisticKpisHidden(hidden)
+      saveKpiVisibilityPreference.mutate(hidden)
+    },
+    [saveKpiVisibilityPreference],
   )
 
   useEffect(() => {
@@ -589,8 +710,62 @@ export default function TemplatesPage() {
             Import form
           </Button>
           <Button onClick={openCreateWizard}>Create template</Button>
+          {!templatesKpisHidden ? (
+            <KpiVisibilityToggleButton
+              hidden={templatesKpisHidden}
+              isPending={saveKpiVisibilityPreference.isPending}
+              onToggle={handleKpiVisibilityChange}
+              className="h-8 px-3 text-xs"
+              variant="ghost"
+            />
+          ) : null}
         </div>
       </div>
+
+      {templatesKpisHidden ? (
+        <KpiHiddenInlineNotice
+          onShow={() => handleKpiVisibilityChange(false)}
+          isPending={saveKpiVisibilityPreference.isPending}
+        />
+      ) : (
+        <div className="grid gap-4 md:grid-cols-5">
+          <KpiCard
+            label="Total Templates"
+            value={templateSummary.total}
+            icon={<FileText className="h-4 w-4" aria-hidden />}
+            accentClass="bg-violet-500/45"
+            iconClass="bg-violet-500/15 text-violet-700"
+          />
+          <KpiCard
+            label="Draft"
+            value={templateSummary.draft}
+            icon={<Pencil className="h-4 w-4" aria-hidden />}
+            accentClass="bg-amber-500/50"
+            iconClass="bg-amber-500/15 text-amber-700"
+          />
+          <KpiCard
+            label="Active"
+            value={templateSummary.active}
+            icon={<Eye className="h-4 w-4" aria-hidden />}
+            accentClass="bg-emerald-500/50"
+            iconClass="bg-emerald-500/15 text-emerald-700"
+          />
+          <KpiCard
+            label="Assigned"
+            value={templateSummary.assigned}
+            icon={<RotateCcw className="h-4 w-4" aria-hidden />}
+            accentClass="bg-blue-500/45"
+            iconClass="bg-blue-500/15 text-blue-700"
+          />
+          <KpiCard
+            label="Archived"
+            value={templateSummary.archived}
+            icon={<Archive className="h-4 w-4" aria-hidden />}
+            accentClass="bg-slate-500/50"
+            iconClass="bg-slate-500/15 text-slate-700"
+          />
+        </div>
+      )}
 
       <div className="rounded-xl border border-border bg-muted/20 p-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -927,51 +1102,21 @@ export default function TemplatesPage() {
               </TableBody>
             </Table>
 
-            <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-sm text-muted-foreground">
-              <div>
-                {totalItems === 0
-                  ? 'Showing 0 to 0 of 0 results'
-                  : (() => {
-                      const from = (safePage - 1) * uiPageSize + 1
-                      const to = Math.min(safePage * uiPageSize, totalItems)
-                      return `Showing ${from} to ${to} of ${totalItems} results`
-                    })()}
-              </div>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-                  disabled={safePage <= 1}
-                >
-                  Prev
-                </Button>
-                {paginationTokens.map((token, index) =>
-                  token === 'ellipsis' ? (
-                    <span key={`ellipsis-${index}`} className="px-2">
-                      …
-                    </span>
-                  ) : (
-                    <Button
-                      key={token}
-                      variant={token === safePage ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => setCurrentPage(token)}
-                      aria-current={token === safePage ? 'page' : undefined}
-                    >
-                      {token}
-                    </Button>
-                  ),
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage((prev) => Math.min(pageCount, prev + 1))}
-                  disabled={safePage >= pageCount}
-                >
-                  Next
-                </Button>
-              </div>
+            <div className="border-t border-border px-4 py-3">
+              <TablePagination
+                pagination={{
+                  page: safePage,
+                  pageSize: paginationMeta?.page_size ?? uiPageSize,
+                  totalItems,
+                  totalPages,
+                }}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setUiPageSize(nextPageSize)
+                  setCurrentPage(1)
+                }}
+                pageSizeOptions={TEMPLATE_PAGE_SIZE_OPTIONS}
+              />
             </div>
           </>
         )}

@@ -224,6 +224,7 @@ cython_debug/
 .idea/
 .DS_Store
 Thumbs.db
+*.tmp
 *.swp
 .cursorindexingignore
 *:Zone.Identifier*

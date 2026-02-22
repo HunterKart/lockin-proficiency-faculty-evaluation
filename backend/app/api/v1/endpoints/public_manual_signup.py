@@ -230,7 +230,10 @@ async def create_account(
 ) -> JSONResponse:
     service = ManualSignupService(session)
     try:
-        outcome: CreateAccountOutcome = await service.create_account(payload)
+        outcome: CreateAccountOutcome = await service.create_account(
+            payload,
+            client_ip=_client_ip(request),
+        )
     except ManualSignupError as exc:
         return _handle_error(request, exc)
 

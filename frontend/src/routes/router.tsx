@@ -33,11 +33,61 @@ export type RouterContext = {
 }
 
 type RoleRouteSegment = (typeof ROLE_ROUTE_SEGMENTS)[keyof typeof ROLE_ROUTE_SEGMENTS]
+type DashboardSearch = Record<string, unknown> & {
+  view?: string
+  notice?: string
+  registrationMode?: 'generate'
+}
 
 const roleSegments = Object.values(ROLE_ROUTE_SEGMENTS) as RoleRouteSegment[]
 
 const isRoleRouteSegment = (value: string): value is RoleRouteSegment =>
   roleSegments.includes(value as RoleRouteSegment)
+
+const searchToObject = (search: unknown): Record<string, unknown> => {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
+  if (typeof search === 'object') {
+    return search as Record<string, unknown>
+  }
+  return {}
+}
+
+const validateDashboardSearch = (search: Record<string, unknown>): DashboardSearch => {
+  const next: DashboardSearch = { ...search }
+  const view = typeof next.view === 'string' && next.view.length > 0 ? next.view : undefined
+  const notice = typeof next.notice === 'string' && next.notice.length > 0 ? next.notice : undefined
+  const registrationMode =
+    typeof next.registrationMode === 'string' && next.registrationMode.length > 0
+      ? next.registrationMode
+      : undefined
+
+  if (view) {
+    next.view = view
+  } else {
+    delete next.view
+  }
+
+  if (notice) {
+    next.notice = notice
+  } else {
+    delete next.notice
+  }
+
+  if (registrationMode === 'generate') {
+    next.registrationMode = 'generate'
+  } else {
+    delete next.registrationMode
+  }
+
+  return next
+}
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: AppShell,
@@ -166,6 +216,7 @@ const pruneViewLocalSearch = (search: Record<string, unknown>) => {
   delete cleaned.templateId
   delete cleaned.templateStatus
   delete cleaned.templateSearch
+  delete cleaned.registrationMode
   return cleaned
 }
 
@@ -193,24 +244,14 @@ const dashboardRoute = new Route({
   path: 'dashboard',
   component: DashboardLayout,
   gcTime: 0,
+  validateSearch: (search): DashboardSearch =>
+    validateDashboardSearch(search as Record<string, unknown>),
   beforeLoad: async ({ context, location, params }) => {
     try {
       const queryClient = requireQueryClient(context)
       const session = await ensureSession(queryClient)
       const allowedViews = new Set(allowedViewsForRole(session.role))
-
-      const currentSearch: Record<string, unknown> = (() => {
-        const raw = location.search
-        if (!raw) return {}
-        if (typeof raw === 'string') {
-          const params = new URLSearchParams(raw.startsWith('?') ? raw : `?${raw}`)
-          return Object.fromEntries(params.entries())
-        }
-        if (raw instanceof URLSearchParams) {
-          return Object.fromEntries(raw.entries())
-        }
-        return raw as Record<string, unknown>
-      })()
+      const currentSearch = validateDashboardSearch(searchToObject(location.search))
 
       const view = typeof currentSearch.view === 'string' ? currentSearch.view : undefined
       if (!view) {
@@ -219,6 +260,26 @@ const dashboardRoute = new Route({
           to: dashboardRoute.to,
           params: { role: params.role },
           search: { ...cleanedSearch, view: 'home' },
+          replace: true,
+        })
+      }
+
+      if (view === 'access_codes') {
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: { ...currentSearch, view: 'registration_management' },
+          replace: true,
+        })
+      }
+
+      if (view !== 'registration_management' && currentSearch.registrationMode) {
+        const cleanedSearch = { ...currentSearch }
+        delete cleanedSearch.registrationMode
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: cleanedSearch,
           replace: true,
         })
       }

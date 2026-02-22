@@ -36,7 +36,7 @@ export default function ResetPasswordRoute(): JSX.Element {
   const navigate = useNavigate()
   const { location } = useRouterState()
   const token = useMemo(() => {
-    const search = location.search
+    const search: unknown = location.search
     if (typeof search === 'string') {
       const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
       return params.get('token') ?? ''
@@ -45,7 +45,7 @@ export default function ResetPasswordRoute(): JSX.Element {
     return typeof value === 'string' ? value : ''
   }, [location.search])
   const flow = useMemo(() => {
-    const search = location.search
+    const search: unknown = location.search
     if (typeof search === 'string') {
       const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
       return params.get('flow') ?? ''
