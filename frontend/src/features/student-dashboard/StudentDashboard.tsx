@@ -180,17 +180,16 @@ export default function StudentDashboard() {
           </p>
         </div>
 
-        <Card className="w-full shrink-0 md:w-64 shadow-sm py-0 border-border">
-          <CardContent className="px-4 py-2">
-            <div className="mb-1 flex items-center justify-between text-[12px] font-medium">
-              <span className="text-muted-foreground">Evaluations Completed</span>
-              <span className="text-[13px] font-semibold text-primary">
-                {completedCount}/{totalRequired}
-              </span>
-            </div>
-            <Progress value={progressPercentage} className="h-1.5" />
-          </CardContent>
-        </Card>
+        {/* Progress Card thinner padding/height */}
+        <div className="w-full shrink-0 md:w-64 rounded-xl border border-border bg-background shadow-sm px-4 py-1.5 md:mt-1 mt-0">
+          <div className="mb-1.5 flex items-center justify-between text-[11.5px] font-medium uppercase tracking-wider">
+            <span className="text-muted-foreground">Evaluations Completed</span>
+            <span className="text-[12px] font-bold text-primary">
+              {completedCount}/{totalRequired}
+            </span>
+          </div>
+          <Progress value={progressPercentage} className="h-1.5 bg-muted mb-0.5" />
+        </div>
       </div>
 
       {/* 2. Active Evaluation Period Card */}
