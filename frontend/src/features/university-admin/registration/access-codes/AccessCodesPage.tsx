@@ -1,26 +1,47 @@
 import type { JSX } from 'react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
+import axios from 'axios'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Calendar,
-  BarChart3,
+  Archive,
+  CalendarDays,
   Check,
-  Clock,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
   Copy,
   Eye,
   EyeOff,
   Info,
-  Landmark,
-  Lock,
+  Loader2,
   Minus,
   Plus,
+  RefreshCcw,
+  RotateCcw,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import {
+  archiveAccessCode,
+  confirmAccessCode,
+  discardAccessCodePreview,
+  getAccessCodeAuditLog,
+  getAccessCodeDetail,
+  listAccessCodes,
+  previewAccessCode,
+  restoreAccessCode,
+  revokeAccessCode,
+  type AccessCodeAuditLogEntry,
+  type AccessCodeDetail,
+  type AccessCodeListItem,
+  type AccessCodeRole,
+  type AccessCodeStatus,
+  type AccessCodeTab,
+  updateAccessCode,
+} from '@/api/university-admin/access-codes'
+import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -38,7 +59,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
@@ -50,50 +70,78 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useDebouncedValue } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
 
-type AccessCodeRole = 'Student' | 'Faculty' | 'Department Head'
+const LIST_QUERY_KEY = 'university-admin-access-codes'
+const DETAIL_QUERY_KEY = 'university-admin-access-code-detail'
+const AUDIT_QUERY_KEY = 'university-admin-access-code-audit'
+const REVOKE_CONFIRMATION_PHRASE = 'Revoke Access Code'
+const GENERATE_WARNING_MEDIUM =
+  'High usage limit. Consider switching to Unlimited if you expect many signups.'
+const GENERATE_WARNING_HIGH =
+  'Very high usage limit. Consider switching to Unlimited to avoid frequent edits later.'
 
-type AccessCodeStatus = 'Active' | 'Used' | 'Expired' | 'Inactive'
+const ROLE_OPTIONS: { value: AccessCodeRole; label: string }[] = [
+  { value: 'student', label: 'Student' },
+  { value: 'faculty', label: 'Faculty' },
+  { value: 'department_head', label: 'Department Head' },
+]
+const ROLE_FILTER_OPTIONS: Array<{ value: 'all' | AccessCodeRole; label: string }> = [
+  { value: 'all', label: 'All Roles' },
+  ...ROLE_OPTIONS,
+]
+const STATUS_FILTER_OPTIONS: Array<{ value: 'all' | AccessCodeStatus; label: string }> = [
+  { value: 'all', label: 'All Statuses' },
+  { value: 'active', label: 'Active' },
+  { value: 'used', label: 'Used' },
+  { value: 'expired', label: 'Expired' },
+  { value: 'revoked', label: 'Revoked' },
+]
+const TAB_OPTIONS: Array<{ value: AccessCodeTab; label: string }> = [
+  { value: 'active', label: 'Active' },
+  { value: 'closed', label: 'Closed' },
+  { value: 'archived', label: 'Archived' },
+]
+const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
+type AccessCodeDisplayStatus = AccessCodeStatus | 'archived'
 
-type AccessCodeRecord = {
-  id: string
-  code: string
-  role: AccessCodeRole
-  status: AccessCodeStatus
-  createdBy: string
-  usesCurrent: number
-  usesLimit: number
-  expiresAt: string | null
-  createdAt: string
+function roleLabel(role: AccessCodeRole): string {
+  return ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role
 }
 
-type AuditLogActor = 'System' | 'Admin' | 'User'
-
-type AuditLogEntry = {
-  id: string
-  title: string
-  description: string
-  timestamp: string
-  actor: AuditLogActor
+function statusLabel(status: AccessCodeDisplayStatus): string {
+  switch (status) {
+    case 'active':
+      return 'Active'
+    case 'archived':
+      return 'Archived'
+    case 'used':
+      return 'Used'
+    case 'expired':
+      return 'Expired'
+    case 'revoked':
+      return 'Revoked'
+    default:
+      return status
+  }
 }
 
-function formatDateMdy(value: Date): string {
+function formatDateYmd(value: Date): string {
+  const yyyy = String(value.getFullYear())
   const mm = String(value.getMonth() + 1).padStart(2, '0')
   const dd = String(value.getDate()).padStart(2, '0')
-  const yyyy = String(value.getFullYear())
-  return `${mm}/${dd}/${yyyy}`
+  return `${yyyy}-${mm}-${dd}`
 }
 
-function parseDateMdy(value: string): Date | null {
+function parseDateYmd(value: string): Date | null {
   const trimmed = value.trim()
-  const match = /^([01]?\d)\/([0-3]?\d)\/(\d{4})$/.exec(trimmed)
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed)
   if (!match) return null
-  const month = Number(match[1])
-  const day = Number(match[2])
-  const year = Number(match[3])
-  if (!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(year)) return null
-  if (month < 1 || month > 12) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
   const candidate = new Date(year, month - 1, day)
   if (
     candidate.getFullYear() !== year ||
@@ -105,149 +153,14 @@ function parseDateMdy(value: string): Date | null {
   return candidate
 }
 
-function addMonths(date: Date, delta: number): Date {
-  return new Date(date.getFullYear(), date.getMonth() + delta, 1)
+function addDays(value: Date, days: number): Date {
+  return new Date(value.getFullYear(), value.getMonth(), value.getDate() + days)
 }
 
-function addDays(date: Date, delta: number): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta)
-}
-
-function parseLongDate(value: string | null): Date | null {
-  if (!value) return null
+function formatIsoForDisplay(value: string | null): string {
+  if (!value) return 'No expiry'
   const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return null
-  return parsed
-}
-
-function monthKey(date: Date): string {
-  return `${date.getFullYear()}-${date.getMonth()}`
-}
-
-function isSameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  )
-}
-
-function MiniCalendar({
-  month,
-  selected,
-  onMonthChange,
-  onSelect,
-}: {
-  month: Date
-  selected: Date | null
-  onMonthChange: (next: Date) => void
-  onSelect: (date: Date) => void
-}): JSX.Element {
-  const firstOfMonth = useMemo(() => new Date(month.getFullYear(), month.getMonth(), 1), [month])
-  const startDay = firstOfMonth.getDay()
-  const daysInMonth = useMemo(
-    () => new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(),
-    [month],
-  )
-  const today = useMemo(() => new Date(), [])
-  const weeks = useMemo(() => {
-    const cells: Array<Date | null> = []
-    for (let i = 0; i < startDay; i += 1) cells.push(null)
-    for (let day = 1; day <= daysInMonth; day += 1) {
-      cells.push(new Date(month.getFullYear(), month.getMonth(), day))
-    }
-    while (cells.length % 7 !== 0) cells.push(null)
-    const chunks: Array<Array<Date | null>> = []
-    for (let i = 0; i < cells.length; i += 7) chunks.push(cells.slice(i, i + 7))
-    return chunks
-  }, [daysInMonth, month, startDay])
-
-  const monthLabel = useMemo(
-    () => month.toLocaleString(undefined, { month: 'long', year: 'numeric' }),
-    [month],
-  )
-
-  return (
-    <div className="w-72 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-md">
-      <div className="flex items-center justify-between">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          onClick={() => onMonthChange(addMonths(month, -1))}
-          aria-label="Previous month"
-        >
-          <ChevronLeft className="h-4 w-4" aria-hidden />
-        </Button>
-        <p className="text-sm font-semibold text-foreground">{monthLabel}</p>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          onClick={() => onMonthChange(addMonths(month, 1))}
-          aria-label="Next month"
-        >
-          <ChevronRight className="h-4 w-4" aria-hidden />
-        </Button>
-      </div>
-
-      <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-muted-foreground">
-        <div>Su</div>
-        <div>Mo</div>
-        <div>Tu</div>
-        <div>We</div>
-        <div>Th</div>
-        <div>Fr</div>
-        <div>Sa</div>
-      </div>
-
-      <div className="mt-2 grid gap-1">
-        {weeks.map((week, idx) => (
-          <div key={`${monthKey(month)}-${idx}`} className="grid grid-cols-7 gap-1">
-            {week.map((cell, cellIdx) => {
-              if (!cell) {
-                return <div key={`empty-${idx}-${cellIdx}`} className="h-9" />
-              }
-
-              const isSelected = selected ? isSameDay(cell, selected) : false
-              const isToday = isSameDay(cell, today)
-
-              return (
-                <button
-                  key={cell.toISOString()}
-                  type="button"
-                  className={cn(
-                    'h-9 rounded-md text-sm font-medium transition-colors',
-                    isSelected
-                      ? 'bg-primary text-primary-foreground'
-                      : 'hover:bg-muted text-foreground',
-                    !isSelected && isToday
-                      ? 'border border-primary/40'
-                      : 'border border-transparent',
-                  )}
-                  onClick={() => onSelect(cell)}
-                >
-                  {cell.getDate()}
-                </button>
-              )
-            })}
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function buildAutoAccessCodePreview(role: AccessCodeRole): string {
-  const suffix = role === 'Faculty' ? 'FAC' : role === 'Department Head' ? 'DH' : 'STU'
-  return `UCLM-${suffix}-0001`
-}
-
-function formatDateLongMdy(value: string): string {
-  const parsed = parseDateMdy(value)
-  if (!parsed) return 'No expiry'
+  if (Number.isNaN(parsed.getTime())) return 'No expiry'
   return parsed.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -255,71 +168,100 @@ function formatDateLongMdy(value: string): string {
   })
 }
 
-function GenerateStepper({ step }: { step: 1 | 2 | 3 }): JSX.Element {
-  return (
-    <div className="flex items-center gap-3">
-      <div className="flex items-center gap-2">
-        <span
-          className={cn(
-            'flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold',
-            step === 1 ? 'bg-primary text-primary-foreground' : 'bg-primary/15 text-primary',
-          )}
-        >
-          {step > 1 ? <Check className="h-4 w-4" aria-hidden /> : 1}
-        </span>
-        <span
-          className={cn(
-            'text-xs font-semibold',
-            step === 1 ? 'text-foreground' : 'text-muted-foreground',
-          )}
-        >
-          Configuration
-        </span>
-      </div>
-      <div className="h-px w-20 bg-border" aria-hidden />
-      <div className="flex items-center gap-2">
-        <span
-          className={cn(
-            'flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold',
-            step === 2
-              ? 'bg-primary text-primary-foreground'
-              : step > 2
-                ? 'bg-primary/15 text-primary'
-                : 'bg-muted text-muted-foreground',
-          )}
-        >
-          {step > 2 ? <Check className="h-4 w-4" aria-hidden /> : 2}
-        </span>
-        <span
-          className={cn(
-            'text-xs font-semibold',
-            step === 2 ? 'text-foreground' : 'text-muted-foreground',
-          )}
-        >
-          Review
-        </span>
-      </div>
-    </div>
-  )
+function formatIsoDateTime(value: string | null): string {
+  if (!value) return '—'
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return '—'
+  return parsed.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
-function maskAccessCode(code: string): string {
-  if (code.length < 6) return '••••••'
-  return `${code.slice(0, 2)}••••${code.slice(-2)}`
+function toIsoFromYmd(value: string): string | null {
+  const parsed = parseDateYmd(value)
+  if (!parsed) return null
+  return new Date(
+    Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate(), 0, 0, 0),
+  ).toISOString()
+}
+
+function toYmdFromIso(value: string | null): string {
+  if (!value) return ''
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+  return formatDateYmd(parsed)
+}
+
+function isFutureDateYmd(value: string): boolean {
+  const parsed = parseDateYmd(value)
+  if (!parsed) return false
+  const nowDate = new Date()
+  const today = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate())
+  return parsed > today
+}
+
+function minExpiryDateYmd(): string {
+  return formatDateYmd(addDays(new Date(), 1))
+}
+
+function buildAutoAccessCodePreview(role: AccessCodeRole): string {
+  const roleToken = role === 'faculty' ? 'FAC' : role === 'department_head' ? 'DH' : 'STU'
+  return `UCLM-${roleToken}-XXXXXXXX`
+}
+
+function maskAccessCode(value: string): string {
+  if (value.length <= 4) return '••••'
+  return `${value.slice(0, 2)}••••${value.slice(-2)}`
 }
 
 function maskSecureCodeDisplay(): string {
-  return '•••• •••• •••• ••••'
+  return '•••• •••• ••••'
 }
 
-async function copyToClipboard(value: string) {
+function maskPreviewCode(value: string): string {
+  return value.replace(/[A-Z0-9]/g, '•')
+}
+
+function calculateUsagePercent(item: AccessCodeListItem | AccessCodeDetail): number {
+  if (item.usesLimit == null) return 0
+  return Math.min(100, (item.usesCurrent / Math.max(item.usesLimit, 1)) * 100)
+}
+
+function parseUsageLimitInput(value: string): number | null {
+  if (value.trim().length === 0) return null
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed) || !Number.isFinite(parsed)) return null
+  return parsed
+}
+
+function resolveApiErrorMessage(error: unknown, fallback: string): string {
+  if (!axios.isAxiosError(error)) return fallback
+  const payload = error.response?.data as { error?: { message?: string | null } | null } | undefined
+  const message = payload?.error?.message
+  if (typeof message === 'string' && message.trim().length > 0) return message.trim()
+  return fallback
+}
+
+function resolveApiErrorCode(error: unknown): string | null {
+  if (!axios.isAxiosError(error)) return null
+  const payload = error.response?.data as { error?: { code?: string | null } | null } | undefined
+  const code = payload?.error?.code
+  if (typeof code !== 'string' || code.trim().length === 0) return null
+  return code.trim()
+}
+
+async function copyToClipboard(value: string): Promise<boolean> {
   try {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(value)
       return true
     }
   } catch {
-    // Fall back below
+    // Fallback path below.
   }
 
   try {
@@ -328,37 +270,46 @@ async function copyToClipboard(value: string) {
     textarea.value = value
     textarea.setAttribute('readonly', 'true')
     textarea.style.position = 'fixed'
-    textarea.style.top = '-1000px'
-    textarea.style.left = '-1000px'
+    textarea.style.top = '-9999px'
     document.body.appendChild(textarea)
     textarea.select()
-    textarea.setSelectionRange(0, textarea.value.length)
-    const ok = document.execCommand('copy')
+    const copied = document.execCommand('copy')
     document.body.removeChild(textarea)
-    return ok
+    return copied
   } catch {
     return false
   }
 }
 
-function StatusPill({ status }: { status: AccessCodeStatus }): JSX.Element {
+function StatusPill({
+  status,
+  archived = false,
+}: {
+  status: AccessCodeStatus
+  archived?: boolean
+}): JSX.Element {
+  const displayStatus: AccessCodeDisplayStatus = archived ? 'archived' : status
   const styles =
-    status === 'Active'
+    displayStatus === 'active'
       ? 'bg-emerald-500/15 text-emerald-700'
-      : status === 'Used'
+      : displayStatus === 'used'
         ? 'bg-slate-500/15 text-slate-700'
-        : status === 'Expired'
+        : displayStatus === 'expired'
           ? 'bg-red-500/15 text-red-700'
-          : 'bg-muted text-muted-foreground'
+          : displayStatus === 'archived'
+            ? 'bg-amber-500/15 text-amber-700'
+            : 'bg-muted text-muted-foreground'
 
   const dot =
-    status === 'Active'
+    displayStatus === 'active'
       ? 'bg-emerald-600'
-      : status === 'Used'
+      : displayStatus === 'used'
         ? 'bg-slate-600'
-        : status === 'Expired'
+        : displayStatus === 'expired'
           ? 'bg-red-600'
-          : 'bg-muted-foreground'
+          : displayStatus === 'archived'
+            ? 'bg-amber-600'
+            : 'bg-muted-foreground'
 
   return (
     <span
@@ -368,19 +319,23 @@ function StatusPill({ status }: { status: AccessCodeStatus }): JSX.Element {
       )}
     >
       <span className={cn('h-1.5 w-1.5 rounded-full', dot)} />
-      {status}
+      {statusLabel(displayStatus)}
     </span>
   )
 }
 
 function RolePill({ role }: { role: AccessCodeRole }): JSX.Element {
   const styles =
-    role === 'Student'
+    role === 'student'
       ? 'bg-indigo-500/15 text-indigo-700'
-      : role === 'Faculty'
+      : role === 'faculty'
         ? 'bg-violet-500/15 text-violet-700'
         : 'bg-amber-500/15 text-amber-700'
-  return <span className={cn('rounded-full px-3 py-1 text-xs font-semibold', styles)}>{role}</span>
+  return (
+    <span className={cn('rounded-full px-3 py-1 text-xs font-semibold', styles)}>
+      {roleLabel(role)}
+    </span>
+  )
 }
 
 function SummaryCard({ label, value }: { label: string; value: string }): JSX.Element {
@@ -392,217 +347,392 @@ function SummaryCard({ label, value }: { label: string; value: string }): JSX.El
   )
 }
 
-const SEED_CODES: AccessCodeRecord[] = [
-  {
-    id: 'ac-1',
-    code: 'AC-STU-0882',
-    role: 'Student',
-    status: 'Active',
-    createdBy: 'University Admin',
-    usesCurrent: 0,
-    usesLimit: 1,
-    expiresAt: 'Oct 12, 2024',
-    createdAt: 'Sep 01, 2024',
-  },
-  {
-    id: 'ac-2',
-    code: 'AC-FAC-3411',
-    role: 'Faculty',
-    status: 'Active',
-    createdBy: 'University Admin',
-    usesCurrent: 12,
-    usesLimit: 50,
-    expiresAt: 'Dec 31, 2024',
-    createdAt: 'Sep 03, 2024',
-  },
-  {
-    id: 'ac-3',
-    code: 'AC-DH-9021',
-    role: 'Department Head',
-    status: 'Used',
-    createdBy: 'System',
-    usesCurrent: 1,
-    usesLimit: 1,
-    expiresAt: 'Sep 05, 2024',
-    createdAt: 'Aug 01, 2024',
-  },
-  {
-    id: 'ac-4',
-    code: 'AC-STU-1443',
-    role: 'Student',
-    status: 'Expired',
-    createdBy: 'System',
-    usesCurrent: 0,
-    usesLimit: 1,
-    expiresAt: 'Aug 01, 2024',
-    createdAt: 'Jul 01, 2024',
-  },
-  {
-    id: 'ac-5',
-    code: 'AC-FAC-7760',
-    role: 'Faculty',
-    status: 'Active',
-    createdBy: 'University Admin',
-    usesCurrent: 0,
-    usesLimit: 1,
-    expiresAt: 'Nov 15, 2024',
-    createdAt: 'Sep 10, 2024',
-  },
-]
+function GenerateStepper({
+  step,
+  onStepChange,
+  isStepEnabled,
+}: {
+  step: 1 | 2 | 3
+  onStepChange: (step: 1 | 2 | 3) => void
+  isStepEnabled: (step: 1 | 2 | 3) => boolean
+}): JSX.Element {
+  const steps: Array<{ value: 1 | 2 | 3; label: string }> = [
+    { value: 1, label: 'Configure' },
+    { value: 2, label: 'Review' },
+    { value: 3, label: 'Generated' },
+  ]
 
-const AUDIT_LOGS: Record<string, AuditLogEntry[]> = {
-  'ac-1': [
-    {
-      id: 'ac-1-created',
-      title: 'Code Created',
-      description: 'Access code generated with configured limits and expiry.',
-      timestamp: 'Sep 01, 2024 • 09:12 AM',
-      actor: 'Admin',
-    },
-  ],
-  'ac-2': [
-    {
-      id: 'ac-2-created',
-      title: 'Code Created',
-      description: 'Access code generated with configured limits and expiry.',
-      timestamp: 'Sep 03, 2024 • 10:48 AM',
-      actor: 'Admin',
-    },
-    {
-      id: 'ac-2-updated',
-      title: 'Code Updated',
-      description: 'Usage limits updated.',
-      timestamp: 'Sep 04, 2024 • 01:15 PM',
-      actor: 'Admin',
-    },
-  ],
-  'ac-3': [
-    {
-      id: 'ac-3-created',
-      title: 'Code Created',
-      description: 'Access code generated with configured limits and expiry.',
-      timestamp: 'Aug 01, 2024 • 08:00 AM',
-      actor: 'System',
-    },
-    {
-      id: 'ac-3-registered',
-      title: 'User Registered',
-      description: 'User registered using this access code.',
-      timestamp: 'Aug 01, 2024 • 08:26 AM',
-      actor: 'User',
-    },
-    {
-      id: 'ac-3-max',
-      title: 'Code Reached Max Usage',
-      description: 'Access code reached its maximum redemption count.',
-      timestamp: 'Aug 01, 2024 • 08:26 AM',
-      actor: 'System',
-    },
-  ],
-  'ac-4': [
-    {
-      id: 'ac-4-created',
-      title: 'Code Created',
-      description: 'Access code generated with configured limits and expiry.',
-      timestamp: 'Jul 01, 2024 • 09:00 AM',
-      actor: 'System',
-    },
-    {
-      id: 'ac-4-expired',
-      title: 'Code Expired',
-      description: 'Access code expired and is no longer redeemable.',
-      timestamp: 'Aug 01, 2024 • 12:00 AM',
-      actor: 'System',
-    },
-  ],
-  'ac-5': [
-    {
-      id: 'ac-5-created',
-      title: 'Code Created',
-      description: 'Access code generated with configured limits and expiry.',
-      timestamp: 'Sep 10, 2024 • 02:40 PM',
-      actor: 'Admin',
-    },
-  ],
+  return (
+    <div className="flex items-start gap-3">
+      {steps.map(({ value, label }) => (
+        <div key={value} className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onStepChange(value)}
+            disabled={!isStepEnabled(value)}
+            className={cn(
+              'group flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold transition-colors',
+              step === value
+                ? 'bg-primary text-primary-foreground'
+                : step > value
+                  ? 'bg-primary/15 text-primary'
+                  : 'bg-muted text-muted-foreground',
+              isStepEnabled(value)
+                ? 'cursor-pointer hover:bg-primary/20'
+                : 'cursor-not-allowed opacity-70',
+            )}
+            aria-label={`Go to ${label} step`}
+          >
+            {step > value ? <Check className="h-4 w-4" aria-hidden /> : value}
+          </button>
+          <div className="flex flex-col items-start gap-1">
+            <span
+              className={cn(
+                'text-[11px] font-medium text-muted-foreground',
+                step === value ? 'text-primary' : undefined,
+              )}
+            >
+              {label}
+            </span>
+            {value < 3 ? <div className="h-px w-12 bg-border" aria-hidden /> : null}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
 }
 
-const UNIVERSITY_NAME = 'University of Cebu Lapu-Lapu and Mandaue'
+function AuditActorLabel(entry: AccessCodeAuditLogEntry): string {
+  if (entry.actorType === 'system') return 'System'
+  if (entry.actorUser?.fullName) return entry.actorUser.fullName
+  return entry.actorType === 'admin' ? 'Admin' : 'User'
+}
 
 export default function AccessCodesPage(): JSX.Element {
+  const queryClient = useQueryClient()
+
   const [mode, setMode] = useState<'list' | 'generate'>('list')
-
   const [generateStep, setGenerateStep] = useState<1 | 2 | 3>(1)
-  const [generateRole, setGenerateRole] = useState<AccessCodeRole>('Student')
-  const [codeMode, setCodeMode] = useState<'auto' | 'custom'>('auto')
-  const [customAccessCode, setCustomAccessCode] = useState('UCLM-STU-0001')
-  const [generatedCode, setGeneratedCode] = useState<string>('')
-  const [maxUses, setMaxUses] = useState(50)
-  const [expiryEnabled, setExpiryEnabled] = useState(true)
-  const [expirationDate, setExpirationDate] = useState('12/31/2026')
-  const [expiryCalendarOpen, setExpiryCalendarOpen] = useState(false)
-  const [expiryCalendarMonth, setExpiryCalendarMonth] = useState(() => {
-    const now = new Date()
-    return new Date(now.getFullYear(), now.getMonth(), 1)
-  })
-  const [activeStatus, setActiveStatus] = useState(true)
+  const [generatedDetail, setGeneratedDetail] = useState<AccessCodeDetail | null>(null)
+  const [generateCodePreviewVisible, setGenerateCodePreviewVisible] = useState(false)
+  const [generatePreviewReservationId, setGeneratePreviewReservationId] = useState<string | null>(
+    null,
+  )
+  const [generatePreviewCodeValue, setGeneratePreviewCodeValue] = useState<string | null>(null)
+  const [generateRole, setGenerateRole] = useState<AccessCodeRole>('student')
+  const [generateUsesInput, setGenerateUsesInput] = useState('50')
+  const [generateUnlimited, setGenerateUnlimited] = useState(false)
+  const [generateExpiryEnabled, setGenerateExpiryEnabled] = useState(true)
+  const [generateExpiryDate, setGenerateExpiryDate] = useState(
+    formatDateYmd(addDays(new Date(), 30)),
+  )
 
-  const [records, setRecords] = useState<AccessCodeRecord[]>(SEED_CODES)
-  const [search, setSearch] = useState('')
+  const [tab, setTab] = useState<AccessCodeTab>('active')
   const [roleFilter, setRoleFilter] = useState<'all' | AccessCodeRole>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | AccessCodeStatus>('all')
+  const [listPage, setListPage] = useState(1)
+  const [listPageSize, setListPageSize] = useState(5)
+  const [searchInput, setSearchInput] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
+  const debouncedSearchInput = useDebouncedValue(searchInput, 280)
 
-  const [revealedCodes, setRevealedCodes] = useState<Record<string, boolean>>({})
-
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<number | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [auditOpen, setAuditOpen] = useState(false)
+  const [revealedCodes, setRevealedCodes] = useState<Record<number, boolean>>({})
 
-  const [editUsageOpen, setEditUsageOpen] = useState(false)
-  const [editUsageLimit, setEditUsageLimit] = useState('50')
-  const [editUnlimitedUses, setEditUnlimitedUses] = useState(false)
+  const [editCodeOpen, setEditCodeOpen] = useState(false)
+  const [editFocusField, setEditFocusField] = useState<'uses' | 'expiry'>('uses')
+  const [editUsesInput, setEditUsesInput] = useState('1')
+  const [editUnlimited, setEditUnlimited] = useState(false)
+  const [editExpiryInput, setEditExpiryInput] = useState('')
+  const [editNoExpiry, setEditNoExpiry] = useState(false)
+  const editUsesRef = useRef<HTMLInputElement | null>(null)
+  const editExpiryRef = useRef<HTMLInputElement | null>(null)
 
-  const [extendExpiryOpen, setExtendExpiryOpen] = useState(false)
-  const [extendNewExpiry, setExtendNewExpiry] = useState('')
-  const [extendNoExpiry, setExtendNoExpiry] = useState(false)
-  const [extendQuickSelect, setExtendQuickSelect] = useState<'30' | '90' | 'none' | 'no-expiry'>(
-    'none',
-  )
-  const [extendCalendarOpen, setExtendCalendarOpen] = useState(false)
-  const [extendCalendarMonth, setExtendCalendarMonth] = useState(() => {
-    const now = new Date()
-    return new Date(now.getFullYear(), now.getMonth(), 1)
+  const [revokeOpen, setRevokeOpen] = useState(false)
+  const [revokePhrase, setRevokePhrase] = useState('')
+  const generatePreviewReservationRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    setSearchQuery(debouncedSearchInput.trim())
+  }, [debouncedSearchInput])
+
+  useEffect(() => {
+    setListPage(1)
+  }, [tab, roleFilter, statusFilter, searchQuery, listPageSize])
+
+  useEffect(() => {
+    if (!editCodeOpen) return
+    if (editFocusField === 'uses') {
+      editUsesRef.current?.focus()
+    } else {
+      editExpiryRef.current?.focus()
+    }
+  }, [editCodeOpen, editFocusField])
+
+  useEffect(() => {
+    generatePreviewReservationRef.current = generatePreviewReservationId
+  }, [generatePreviewReservationId])
+
+  useEffect(() => {
+    return () => {
+      const reservationId = generatePreviewReservationRef.current
+      if (!reservationId) return
+      void discardAccessCodePreview(reservationId).catch(() => undefined)
+    }
+  }, [])
+
+  const listQuery = useQuery({
+    queryKey: [LIST_QUERY_KEY, tab, roleFilter, statusFilter, searchQuery, listPage, listPageSize],
+    queryFn: () =>
+      listAccessCodes({
+        tab,
+        role: roleFilter,
+        status: statusFilter,
+        q: searchQuery || undefined,
+        page: listPage,
+        pageSize: listPageSize,
+      }),
   })
 
-  const [confirmDeactivateId, setConfirmDeactivateId] = useState<string | null>(null)
+  const selectedListItem = useMemo(() => {
+    if (selectedId == null) return null
+    return listQuery.data?.data.find((item) => item.id === selectedId) ?? null
+  }, [listQuery.data?.data, selectedId])
 
-  const selected = useMemo(
-    () => records.find((item) => item.id === selectedId) ?? null,
-    [records, selectedId],
-  )
-
-  const stats = useMemo(() => {
-    return {
-      active: records.filter((r) => r.status === 'Active').length,
-      used: records.filter((r) => r.status === 'Used').length,
-      expired: records.filter((r) => r.status === 'Expired').length,
-      total: records.length,
+  useEffect(() => {
+    const pagination = listQuery.data?.pagination
+    if (!pagination) return
+    if (pagination.totalPages <= 0 && listPage !== 1) {
+      setListPage(1)
+      return
     }
-  }, [records])
+    if (pagination.totalPages > 0 && listPage > pagination.totalPages) {
+      setListPage(pagination.totalPages)
+    }
+  }, [listPage, listQuery.data?.pagination])
 
-  const filtered = useMemo(() => {
-    const normalized = search.trim().toLowerCase()
-    return records.filter((record) => {
-      const matchSearch =
-        normalized.length === 0 ||
-        record.code.toLowerCase().includes(normalized) ||
-        maskAccessCode(record.code).toLowerCase().includes(normalized)
-      const matchRole = roleFilter === 'all' || record.role === roleFilter
-      const matchStatus = statusFilter === 'all' || record.status === statusFilter
-      return matchSearch && matchRole && matchStatus
-    })
-  }, [records, roleFilter, search, statusFilter])
+  const detailQuery = useQuery({
+    queryKey: [DETAIL_QUERY_KEY, selectedId],
+    queryFn: () => getAccessCodeDetail(selectedId as number),
+    enabled: selectedId != null && detailsOpen,
+  })
 
-  const openDetails = (id: string) => {
+  const auditQuery = useQuery({
+    queryKey: [AUDIT_QUERY_KEY, selectedId],
+    queryFn: () => getAccessCodeAuditLog(selectedId as number, { page: 1, pageSize: 50 }),
+    enabled: selectedId != null && detailsOpen && auditOpen,
+  })
+
+  const selectedDetail = detailQuery.data ?? selectedListItem
+  const selectedIsTerminal = selectedDetail ? selectedDetail.status !== 'active' : false
+  const selectedIsArchived = selectedDetail ? selectedDetail.archivedAt != null : false
+  const selectedCreatedByLabel =
+    selectedDetail && 'createdBy' in selectedDetail
+      ? (selectedDetail.createdBy?.fullName ?? 'System (Legacy)')
+      : 'System (Legacy)'
+
+  const generateUsesLimit = useMemo(() => {
+    const parsed = parseUsageLimitInput(generateUsesInput)
+    if (parsed == null) return null
+    return parsed
+  }, [generateUsesInput])
+
+  const generateUsageError = useMemo(() => {
+    if (generateUnlimited) return null
+    if (generateUsesInput.trim().length === 0) {
+      return 'Usage limit is required unless Unlimited uses is enabled.'
+    }
+    if (generateUsesLimit == null || generateUsesLimit < 1) {
+      return 'Usage limit must be at least 1. To make a code unusable, revoke it after creation.'
+    }
+    if (generateUsesLimit > 9999) {
+      return 'Usage limit must be 9,999 or lower.'
+    }
+    return null
+  }, [generateUnlimited, generateUsesInput, generateUsesLimit])
+
+  const generateExpiryError = useMemo(() => {
+    if (!generateExpiryEnabled) return null
+    if (generateExpiryDate.trim().length === 0)
+      return 'Expiry date is required when expiry is enabled.'
+    if (!isFutureDateYmd(generateExpiryDate)) return 'Expiry date must be in the future.'
+    return null
+  }, [generateExpiryDate, generateExpiryEnabled])
+
+  const generateWarning = useMemo(() => {
+    if (generateUnlimited) return null
+    if (generateUsageError) return null
+    if (generateUsesLimit == null) return null
+    if (generateUsesLimit > 500) return GENERATE_WARNING_HIGH
+    if (generateUsesLimit > 100) return GENERATE_WARNING_MEDIUM
+    return null
+  }, [generateUnlimited, generateUsageError, generateUsesLimit])
+
+  const canProceedGenerateStep1 = generateUsageError == null && generateExpiryError == null
+
+  const editUsesLimit = useMemo(() => {
+    const parsed = parseUsageLimitInput(editUsesInput)
+    if (parsed == null) return null
+    return parsed
+  }, [editUsesInput])
+
+  const editUsageError = useMemo(() => {
+    if (editUnlimited) return null
+    if (editUsesInput.trim().length === 0) {
+      return 'Usage limit is required unless Unlimited uses is enabled.'
+    }
+    if (editUsesLimit == null || editUsesLimit < 1) {
+      return 'Usage limit must be at least 1. To make a code unusable, revoke it after creation.'
+    }
+    if (editUsesLimit > 9999) {
+      return 'Usage limit must be 9,999 or lower.'
+    }
+    if (selectedDetail && editUsesLimit < selectedDetail.usesCurrent) {
+      return 'Usage limit cannot be lower than current usage.'
+    }
+    return null
+  }, [editUnlimited, editUsesInput, editUsesLimit, selectedDetail])
+
+  const editExpiryError = useMemo(() => {
+    if (editNoExpiry) return null
+    if (editExpiryInput.trim().length === 0)
+      return 'Expiry date is required unless No expiry is enabled.'
+    if (!isFutureDateYmd(editExpiryInput)) return 'Expiry date must be in the future.'
+    return null
+  }, [editExpiryInput, editNoExpiry])
+
+  const invalidateAccessCodes = () =>
+    queryClient.invalidateQueries({ queryKey: [LIST_QUERY_KEY], exact: false })
+
+  const invalidateSelected = async (accessCodeId: number) => {
+    await queryClient.invalidateQueries({ queryKey: [DETAIL_QUERY_KEY, accessCodeId] })
+    await queryClient.invalidateQueries({ queryKey: [AUDIT_QUERY_KEY, accessCodeId] })
+  }
+
+  const handleMutationError = (error: unknown, fallback: string) => {
+    if (axios.isAxiosError(error) && error.response?.status === 409) {
+      toast.error('This access code changed in another session. Refreshing data now.')
+      void invalidateAccessCodes()
+      if (selectedId != null) {
+        void invalidateSelected(selectedId)
+      }
+      return
+    }
+    toast.error(resolveApiErrorMessage(error, fallback))
+  }
+
+  const clearGeneratePreviewState = () => {
+    setGeneratePreviewReservationId(null)
+    setGeneratePreviewCodeValue(null)
+    setGenerateCodePreviewVisible(false)
+  }
+
+  const discardGeneratePreview = async () => {
+    const reservationId = generatePreviewReservationRef.current
+    clearGeneratePreviewState()
+    if (!reservationId) return
+    try {
+      await discardAccessCodePreview(reservationId)
+    } catch (error) {
+      void error
+    }
+  }
+
+  const previewMutation = useMutation({
+    mutationFn: previewAccessCode,
+    onSuccess: (preview) => {
+      setGeneratePreviewReservationId(preview.reservationId)
+      setGeneratePreviewCodeValue(preview.code)
+      setGenerateCodePreviewVisible(false)
+      setGenerateStep(2)
+    },
+    onError: (error) => {
+      toast.error(resolveApiErrorMessage(error, 'Unable to prepare access-code preview.'))
+    },
+  })
+
+  const confirmMutation = useMutation({
+    mutationFn: confirmAccessCode,
+    onSuccess: (created) => {
+      setGeneratedDetail(created)
+      clearGeneratePreviewState()
+      setGenerateCodePreviewVisible(false)
+      setGenerateStep(3)
+      void invalidateAccessCodes()
+      toast.success('Access code generated.')
+    },
+    onError: (error) => {
+      const code = resolveApiErrorCode(error)
+      if (code === 'ACCESS_CODE_PREVIEW_EXPIRED') {
+        clearGeneratePreviewState()
+        setGenerateStep(1)
+        toast.error('Preview expired. Generate a fresh access code preview.')
+        return
+      }
+      toast.error(resolveApiErrorMessage(error, 'Unable to generate access code.'))
+    },
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: number
+      payload: Parameters<typeof updateAccessCode>[1]
+    }) => updateAccessCode(id, payload),
+    onSuccess: async (updated) => {
+      setEditCodeOpen(false)
+      await invalidateAccessCodes()
+      await invalidateSelected(updated.id)
+      toast.success('Access code updated.')
+    },
+    onError: (error) => handleMutationError(error, 'Unable to update access code.'),
+  })
+
+  const revokeMutation = useMutation({
+    mutationFn: ({ id, version }: { id: number; version: number }) =>
+      revokeAccessCode(id, {
+        version,
+        confirmationPhrase: REVOKE_CONFIRMATION_PHRASE,
+      }),
+    onSuccess: async (updated) => {
+      setRevokeOpen(false)
+      setRevokePhrase('')
+      await invalidateAccessCodes()
+      await invalidateSelected(updated.id)
+      toast.success('Access code revoked.')
+    },
+    onError: (error) => handleMutationError(error, 'Unable to revoke access code.'),
+  })
+
+  const archiveMutation = useMutation({
+    mutationFn: ({ id, version }: { id: number; version: number }) =>
+      archiveAccessCode(id, { version }),
+    onSuccess: async () => {
+      await invalidateAccessCodes()
+      if (selectedId != null) {
+        await invalidateSelected(selectedId)
+      }
+      toast.success('Access code archived.')
+    },
+    onError: (error) => handleMutationError(error, 'Unable to archive access code.'),
+  })
+
+  const restoreMutation = useMutation({
+    mutationFn: ({ id, version }: { id: number; version: number }) =>
+      restoreAccessCode(id, { version }),
+    onSuccess: async (updated) => {
+      await invalidateAccessCodes()
+      await invalidateSelected(updated.id)
+      toast.success('Access code restored.')
+    },
+    onError: (error) => handleMutationError(error, 'Unable to restore access code.'),
+  })
+
+  const openDetails = (id: number) => {
     setSelectedId(id)
     setAuditOpen(false)
     setDetailsOpen(true)
@@ -612,60 +742,192 @@ export default function AccessCodesPage(): JSX.Element {
     setDetailsOpen(false)
     setSelectedId(null)
     setAuditOpen(false)
-    setEditUsageOpen(false)
-    setExtendExpiryOpen(false)
-  }
-
-  const openEditUsage = () => {
-    if (!selected) return
-    setEditUnlimitedUses(false)
-    setEditUsageLimit(String(selected.usesLimit || 50))
-    setEditUsageOpen(true)
-  }
-
-  const openExtendExpiry = () => {
-    if (!selected) return
-    const current = parseLongDate(selected.expiresAt)
-    const initial = current ? formatDateMdy(addDays(current, 30)) : ''
-    setExtendNoExpiry(false)
-    setExtendQuickSelect('30')
-    setExtendNewExpiry(initial)
-    setExtendExpiryOpen(true)
-  }
-
-  const handleCopy = async (value: string) => {
-    const ok = await copyToClipboard(value)
-    if (ok) toast.success('Code copied to clipboard.')
-    else toast.error('Unable to copy code. Please copy manually.')
-  }
-
-  const confirmDeactivate = () => {
-    if (!confirmDeactivateId) return
-    setRecords((prev) =>
-      prev.map((item) =>
-        item.id === confirmDeactivateId ? { ...item, status: 'Inactive' } : item,
-      ),
-    )
-    toast.success('Access code deactivated.')
-    setConfirmDeactivateId(null)
+    setEditCodeOpen(false)
+    setRevokeOpen(false)
+    setRevokePhrase('')
   }
 
   const openGenerate = () => {
+    setGeneratedDetail(null)
+    clearGeneratePreviewState()
     setGenerateStep(1)
     setMode('generate')
   }
 
-  const cancelGenerate = () => {
+  const cancelGenerate = async () => {
+    await discardGeneratePreview()
+    setGeneratedDetail(null)
     setMode('list')
+    setGenerateStep(1)
   }
 
-  const accessCodePreview =
-    codeMode === 'custom' ? customAccessCode : buildAutoAccessCodePreview(generateRole)
+  const resetFilters = () => {
+    setRoleFilter('all')
+    setStatusFilter('all')
+    setTab('active')
+    setListPage(1)
+    setListPageSize(5)
+    setSearchInput('')
+    setSearchQuery('')
+  }
+
+  const openEditCode = (focusField: 'uses' | 'expiry') => {
+    if (!selectedDetail) return
+    setEditFocusField(focusField)
+    setEditUnlimited(selectedDetail.usesLimit == null)
+    setEditUsesInput(String(selectedDetail.usesLimit ?? 100))
+    setEditNoExpiry(selectedDetail.expiresAt == null)
+    setEditExpiryInput(toYmdFromIso(selectedDetail.expiresAt))
+    setEditCodeOpen(true)
+  }
+
+  const buildGeneratePayload = () => {
+    if (!canProceedGenerateStep1) return null
+    const usesLimit = generateUnlimited ? null : generateUsesLimit
+    if (!generateUnlimited && usesLimit == null) {
+      return null
+    }
+    const expiresAt = generateExpiryEnabled ? toIsoFromYmd(generateExpiryDate) : null
+    if (generateExpiryEnabled && !expiresAt) {
+      return null
+    }
+    return {
+      role: generateRole,
+      usesLimit,
+      expiresAt,
+    }
+  }
+
+  const proceedToGenerateReview = async () => {
+    if (previewMutation.isPending) return
+    const payload = buildGeneratePayload()
+    if (!payload) return
+    await discardGeneratePreview()
+    try {
+      await previewMutation.mutateAsync(payload)
+    } catch (error) {
+      void error
+    }
+  }
+
+  const changeGenerateStep = (nextStep: 1 | 2 | 3) => {
+    if (nextStep === 1) {
+      setGenerateCodePreviewVisible(false)
+      setGenerateStep(1)
+      return
+    }
+    if (nextStep === 2) {
+      if (generatePreviewReservationId != null && generateStep > 1) {
+        setGenerateStep(2)
+        return
+      }
+      if (canProceedGenerateStep1) {
+        void proceedToGenerateReview()
+      }
+      return
+    }
+    if (generatedDetail != null) {
+      setGenerateStep(3)
+    }
+  }
+
+  const isGenerateStepEnabled = (candidateStep: 1 | 2 | 3) => {
+    if (candidateStep === 1) return true
+    if (candidateStep === 2)
+      return generateStep > 1 || (canProceedGenerateStep1 && !previewMutation.isPending)
+    return generatedDetail != null
+  }
+
+  const submitGenerate = async () => {
+    if (confirmMutation.isPending) return
+    if (!generatePreviewReservationId) {
+      toast.error('Preview expired. Generate a fresh access-code preview.')
+      setGenerateStep(1)
+      return
+    }
+
+    try {
+      await confirmMutation.mutateAsync({
+        reservationId: generatePreviewReservationId,
+      })
+    } catch (error) {
+      void error
+    }
+  }
+
+  const submitEditCode = async () => {
+    if (!selectedDetail || updateMutation.isPending || editUsageError || editExpiryError) return
+    const usesLimit = editUnlimited ? null : editUsesLimit
+    if (!editUnlimited && usesLimit == null) {
+      return
+    }
+    const expiresAt = editNoExpiry ? null : toIsoFromYmd(editExpiryInput)
+    if (!editNoExpiry && !expiresAt) return
+    try {
+      await updateMutation.mutateAsync({
+        id: selectedDetail.id,
+        payload: {
+          version: selectedDetail.version,
+          usesLimit,
+          expiresAt,
+        },
+      })
+    } catch (error) {
+      void error
+    }
+  }
+
+  const submitRevoke = async () => {
+    if (!selectedDetail || revokeMutation.isPending) return
+    if (revokePhrase.trim() !== REVOKE_CONFIRMATION_PHRASE) {
+      toast.error('Confirmation phrase is invalid.')
+      return
+    }
+    try {
+      await revokeMutation.mutateAsync({
+        id: selectedDetail.id,
+        version: selectedDetail.version,
+      })
+    } catch (error) {
+      void error
+    }
+  }
+
+  const handleArchive = async () => {
+    if (!selectedDetail || archiveMutation.isPending) return
+    try {
+      await archiveMutation.mutateAsync({
+        id: selectedDetail.id,
+        version: selectedDetail.version,
+      })
+    } catch (error) {
+      void error
+    }
+  }
+
+  const handleRestore = async () => {
+    if (!selectedDetail || restoreMutation.isPending) return
+    try {
+      await restoreMutation.mutateAsync({
+        id: selectedDetail.id,
+        version: selectedDetail.version,
+      })
+    } catch (error) {
+      void error
+    }
+  }
+
+  const handleCopy = async (value: string) => {
+    const copied = await copyToClipboard(value)
+    if (copied) {
+      toast.success('Code copied to clipboard.')
+      return
+    }
+    toast.error('Unable to copy code. Please copy manually.')
+  }
 
   if (mode === 'generate') {
-    if (generateStep === 3) {
-      const secureCode = generatedCode || accessCodePreview
-
+    if (generateStep === 3 && generatedDetail) {
       return (
         <section aria-label="Code successfully generated" className="py-12">
           <div className="mx-auto w-full max-w-3xl rounded-2xl border border-border bg-background px-6 py-10 shadow-sm">
@@ -677,7 +939,7 @@ export default function AccessCodesPage(): JSX.Element {
                 Code Successfully Generated
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                The access code for {generateRole} has been created and is ready to share.
+                The access code for {roleLabel(generatedDetail.role)} is ready to distribute.
               </p>
 
               <div className="mt-7 w-full overflow-hidden rounded-xl border border-border bg-background">
@@ -685,11 +947,11 @@ export default function AccessCodesPage(): JSX.Element {
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Secure Code
                   </p>
-                  <StatusPill status={activeStatus ? 'Active' : 'Inactive'} />
+                  <StatusPill status={generatedDetail.status} />
                 </div>
                 <div className="flex items-center justify-between gap-4 px-5 py-5">
                   <p className="font-mono text-3xl font-semibold tracking-widest text-foreground">
-                    {secureCode}
+                    {generatedDetail.code}
                   </p>
                   <Button
                     type="button"
@@ -697,25 +959,18 @@ export default function AccessCodesPage(): JSX.Element {
                     size="icon"
                     className="h-10 w-10"
                     aria-label="Copy secure code"
-                    onClick={() => void handleCopy(secureCode)}
+                    onClick={() => void handleCopy(generatedDetail.code)}
                   >
                     <Copy className="h-5 w-5" aria-hidden />
                   </Button>
                 </div>
               </div>
 
-              {expiryEnabled ? (
-                <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-700">
-                  <Clock className="h-4 w-4" aria-hidden />
-                  Expires in 24 hours
-                </div>
-              ) : null}
-
               <div className="mt-8 w-full space-y-3">
                 <Button
                   type="button"
                   className="w-full justify-center gap-2"
-                  onClick={() => void handleCopy(secureCode)}
+                  onClick={() => void handleCopy(generatedDetail.code)}
                 >
                   <Copy className="h-4 w-4" aria-hidden />
                   Copy Code
@@ -725,7 +980,8 @@ export default function AccessCodesPage(): JSX.Element {
                   variant="outline"
                   className="w-full"
                   onClick={() => {
-                    setGeneratedCode('')
+                    setGeneratedDetail(null)
+                    clearGeneratePreviewState()
                     setGenerateStep(1)
                   }}
                 >
@@ -734,7 +990,7 @@ export default function AccessCodesPage(): JSX.Element {
                 <button
                   type="button"
                   className="mx-auto inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
-                  onClick={cancelGenerate}
+                  onClick={() => void cancelGenerate()}
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden />
                   Back to Registration Management
@@ -746,6 +1002,9 @@ export default function AccessCodesPage(): JSX.Element {
       )
     }
 
+    const generatePatternCode = buildAutoAccessCodePreview(generateRole)
+    const reviewCodeValue = generatePreviewCodeValue ?? generatePatternCode
+
     return (
       <section aria-label="Generate access code" className="space-y-6">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -754,10 +1013,14 @@ export default function AccessCodesPage(): JSX.Element {
               Generate Access Code
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Create secure entry credentials for students and faculty members.
+              Create secure entry credentials for students, faculty, and department heads.
             </p>
             <div className="mt-4">
-              <GenerateStepper step={generateStep} />
+              <GenerateStepper
+                step={generateStep}
+                onStepChange={changeGenerateStep}
+                isStepEnabled={isGenerateStepEnabled}
+              />
             </div>
           </div>
         </header>
@@ -768,338 +1031,320 @@ export default function AccessCodesPage(): JSX.Element {
               <div>
                 <p className="text-sm font-semibold text-foreground">Configuration Details</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Review the configuration settings for this access code before proceeding.
+                  Configure usage limits, expiry, and smart guidance options.
                 </p>
               </div>
               <span className="shrink-0 rounded-md border border-border bg-muted/30 px-3 py-1 text-xs font-semibold text-muted-foreground">
-                ID: NEW-SESSION
+                System-generated only
               </span>
             </div>
 
-            <div className="space-y-6 px-6 py-6">
-              <div className="grid gap-6 md:grid-cols-2">
-                <div>
-                  <Label>University Context</Label>
-                  <div className="relative mt-2">
-                    <Input value={UNIVERSITY_NAME} disabled className="pr-10" />
-                    <Lock className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <div className="space-y-8 px-6 py-6">
+              <div className="mx-auto w-full max-w-3xl space-y-6">
+                <div className="space-y-2 text-center">
+                  <p className="text-sm font-semibold text-foreground">Access Code Pattern</p>
+                  <div className="rounded-lg border border-border bg-muted/20 px-4 py-4">
+                    <p className="font-mono text-lg font-semibold tracking-widest text-foreground">
+                      {generatePatternCode}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      The final value is generated securely by the server.
+                    </p>
                   </div>
                 </div>
 
                 <div>
                   <Label>User Role</Label>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="outline" className="mt-2 w-full justify-between">
-                        <span className="text-sm font-medium">{generateRole}</span>
-                        <ChevronDown className="h-4 w-4 opacity-60" aria-hidden />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="start"
-                      className="w-[var(--radix-dropdown-menu-trigger-width)]"
-                    >
-                      {(['Student', 'Faculty', 'Department Head'] as AccessCodeRole[]).map(
-                        (role) => (
-                          <DropdownMenuItem
-                            key={role}
-                            onSelect={(event) => {
-                              event.preventDefault()
-                              setGenerateRole(role)
-                            }}
-                          >
-                            {role}
-                          </DropdownMenuItem>
-                        ),
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </div>
-
-              <div className="grid gap-6 md:grid-cols-2">
-                <div>
-                  <Label>Code Generation Mode</Label>
-                  <div className="mt-2 inline-flex overflow-hidden rounded-md border border-border bg-background">
-                    <button
-                      type="button"
-                      onClick={() => setCodeMode('auto')}
-                      className={cn(
-                        'px-4 py-2 text-xs font-semibold transition-colors',
-                        codeMode === 'auto'
-                          ? 'bg-primary text-primary-foreground'
-                          : 'bg-background text-muted-foreground hover:bg-muted',
-                      )}
-                    >
-                      Auto-generate
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCodeMode('custom')}
-                      className={cn(
-                        'px-4 py-2 text-xs font-semibold transition-colors',
-                        codeMode === 'custom'
-                          ? 'bg-primary text-primary-foreground'
-                          : 'bg-background text-muted-foreground hover:bg-muted',
-                      )}
-                    >
-                      Custom
-                    </button>
-                  </div>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Access codes follow a secure pattern to ensure uniqueness.
-                  </p>
-                </div>
-
-                <div
-                  className={cn(codeMode === 'custom' ? 'opacity-100' : 'opacity-0 md:opacity-0')}
-                >
-                  {codeMode === 'custom' ? (
-                    <div className="transition-opacity">
-                      <Label>Custom Access Code</Label>
-                      <Input
-                        value={customAccessCode}
-                        onChange={(event) => setCustomAccessCode(event.target.value)}
-                        className="mt-2 font-mono"
-                      />
-                    </div>
-                  ) : (
-                    <div className="hidden md:block" aria-hidden />
-                  )}
-                </div>
-              </div>
-
-              <div className="grid gap-6 md:grid-cols-2">
-                <div>
-                  <Label>Max Uses (Redemptions)</Label>
-                  <div className="mt-2 flex items-center overflow-hidden rounded-md border border-border bg-background">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-10 w-10 rounded-none"
-                      onClick={() => setMaxUses((prev) => Math.max(1, prev - 1))}
-                      aria-label="Decrease max uses"
-                    >
-                      <Minus className="h-4 w-4" aria-hidden />
-                    </Button>
-                    <div className="flex-1 border-x border-border px-3">
-                      <Input
-                        value={maxUses}
-                        onChange={(event) => {
-                          const next = Number(event.target.value)
-                          setMaxUses(Number.isFinite(next) ? Math.max(1, next) : 1)
-                        }}
-                        className="h-10 border-0 px-0 text-center focus-visible:ring-0"
-                        type="number"
-                        min={1}
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-10 w-10 rounded-none"
-                      onClick={() => setMaxUses((prev) => Math.min(9999, prev + 1))}
-                      aria-label="Increase max uses"
-                    >
-                      <Plus className="h-4 w-4" aria-hidden />
-                    </Button>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between gap-4">
-                    <Label>Expiration Date</Label>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        Enable expiry
-                      </span>
-                      <Switch checked={expiryEnabled} onCheckedChange={setExpiryEnabled} />
-                    </div>
-                  </div>
-                  <div className="relative mt-2">
-                    <Input
-                      placeholder="mm/dd/yyyy"
-                      value={expirationDate}
-                      onChange={(event) => setExpirationDate(event.target.value)}
-                      disabled={!expiryEnabled}
-                      className="pr-10"
-                    />
-                    <Popover open={expiryCalendarOpen} onOpenChange={setExpiryCalendarOpen}>
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label="Open calendar"
-                          disabled={!expiryEnabled}
-                          className={cn(
-                            'absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 transition-colors',
-                            expiryEnabled
-                              ? 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                              : 'cursor-not-allowed text-muted-foreground/50',
-                          )}
-                          onClick={() => {
-                            if (!expiryEnabled) return
-                            const parsed = parseDateMdy(expirationDate)
-                            const base = parsed ?? new Date()
-                            setExpiryCalendarMonth(new Date(base.getFullYear(), base.getMonth(), 1))
-                          }}
-                        >
-                          <Calendar className="h-4 w-4" aria-hidden />
-                        </button>
-                      </PopoverTrigger>
-                      <PopoverContent
-                        align="end"
-                        className="w-auto border-0 bg-transparent p-0 shadow-none"
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {ROLE_OPTIONS.map((option) => (
+                      <Button
+                        key={option.value}
+                        type="button"
+                        variant={generateRole === option.value ? 'default' : 'outline'}
+                        className="h-10"
+                        onClick={() => setGenerateRole(option.value)}
                       >
-                        <MiniCalendar
-                          month={expiryCalendarMonth}
-                          selected={parseDateMdy(expirationDate)}
-                          onMonthChange={(next) => setExpiryCalendarMonth(next)}
-                          onSelect={(date) => {
-                            setExpirationDate(formatDateMdy(date))
-                            setExpiryCalendarOpen(false)
-                          }}
-                        />
-                      </PopoverContent>
-                    </Popover>
+                        {option.label}
+                      </Button>
+                    ))}
                   </div>
                 </div>
-              </div>
 
-              <div className="rounded-xl border border-border bg-muted/10 px-4 py-4">
-                <div className="flex items-center justify-between gap-6">
+                <div className="grid gap-6 md:grid-cols-2">
                   <div>
-                    <p className="text-sm font-semibold text-foreground">Active Status</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Make this code usable immediately upon creation.
-                    </p>
+                    <Label>Usage Limit</Label>
+                    <div className="mt-2 flex items-center overflow-hidden rounded-md border border-border bg-background">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-10 w-10 rounded-none"
+                        onClick={() =>
+                          setGenerateUsesInput(String(Math.max(0, (generateUsesLimit ?? 1) - 1)))
+                        }
+                        disabled={generateUnlimited}
+                        aria-label="Decrease usage limit"
+                      >
+                        <Minus className="h-4 w-4" aria-hidden />
+                      </Button>
+                      <div className="flex-1 border-x border-border px-3">
+                        <Input
+                          value={generateUsesInput}
+                          onChange={(event) =>
+                            setGenerateUsesInput(event.target.value.replace(/[^0-9]/g, ''))
+                          }
+                          aria-label="Generate usage limit"
+                          className={cn(
+                            'h-10 border-0 px-0 text-center focus-visible:ring-0',
+                            generateUnlimited ? 'bg-muted/30 text-muted-foreground' : undefined,
+                          )}
+                          disabled={generateUnlimited}
+                          inputMode="numeric"
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-10 w-10 rounded-none"
+                        onClick={() =>
+                          setGenerateUsesInput(String(Math.min(9999, (generateUsesLimit ?? 0) + 1)))
+                        }
+                        disabled={generateUnlimited}
+                        aria-label="Increase usage limit"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden />
+                      </Button>
+                    </div>
+                    {generateUsageError ? (
+                      <p className="mt-2 text-xs font-medium text-destructive">
+                        {generateUsageError}
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        If you need to disable a code later, revoke it from the details panel.
+                      </p>
+                    )}
+                    <div className="mt-3 flex items-start justify-between gap-3 rounded-md border border-border bg-muted/10 px-3 py-3">
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">Unlimited uses</p>
+                        <p className="text-xs text-muted-foreground">No redemption limit.</p>
+                      </div>
+                      <Switch checked={generateUnlimited} onCheckedChange={setGenerateUnlimited} />
+                    </div>
                   </div>
-                  <Switch checked={activeStatus} onCheckedChange={setActiveStatus} />
+
+                  <div>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label>Expiration Date</Label>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          Enable expiry
+                        </span>
+                        <Switch
+                          checked={generateExpiryEnabled}
+                          onCheckedChange={setGenerateExpiryEnabled}
+                        />
+                      </div>
+                    </div>
+                    <div className="relative mt-2">
+                      <Input
+                        type="date"
+                        value={generateExpiryDate}
+                        min={minExpiryDateYmd()}
+                        onChange={(event) => setGenerateExpiryDate(event.target.value)}
+                        aria-label="Generate expiry date"
+                        className="pr-10"
+                        disabled={!generateExpiryEnabled}
+                      />
+                      <CalendarDays
+                        className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                        aria-hidden
+                      />
+                    </div>
+                    {generateExpiryError ? (
+                      <p className="mt-2 text-xs font-medium text-destructive">
+                        {generateExpiryError}
+                      </p>
+                    ) : null}
+                    <div className="mt-3 grid grid-cols-3 gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-9 text-xs"
+                        onClick={() => {
+                          setGenerateExpiryEnabled(true)
+                          setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 7)))
+                        }}
+                      >
+                        +7 days
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-9 text-xs"
+                        onClick={() => {
+                          setGenerateExpiryEnabled(true)
+                          setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 30)))
+                        }}
+                      >
+                        +30 days
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-9 text-xs"
+                        onClick={() => {
+                          setGenerateExpiryEnabled(true)
+                          setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 90)))
+                        }}
+                      >
+                        +90 days
+                      </Button>
+                    </div>
+                  </div>
                 </div>
+
+                {generateWarning ? (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-4">
+                    <p className="text-sm font-medium text-amber-800">{generateWarning}</p>
+                    {!generateUnlimited ? (
+                      <Button
+                        type="button"
+                        variant="link"
+                        className="mt-1 h-auto p-0 text-sm text-amber-900"
+                        onClick={() => setGenerateUnlimited(true)}
+                      >
+                        Switch to Unlimited
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
-              <div className="flex items-center justify-between">
-                <Button type="button" variant="ghost" onClick={cancelGenerate}>
+              <div className="flex items-center justify-between border-t border-border pt-4">
+                <Button type="button" variant="ghost" onClick={() => void cancelGenerate()}>
                   Cancel
                 </Button>
-                <Button type="button" onClick={() => setGenerateStep(2)}>
-                  Continue
+                <Button
+                  type="button"
+                  onClick={() => void proceedToGenerateReview()}
+                  disabled={!canProceedGenerateStep1 || previewMutation.isPending}
+                >
+                  {previewMutation.isPending ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                      Preparing
+                    </>
+                  ) : (
+                    'Continue'
+                  )}
                 </Button>
               </div>
             </div>
           </div>
-        ) : generateStep === 2 ? (
+        ) : (
           <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
             <div className="border-b border-border px-6 py-4">
               <p className="text-sm font-semibold text-foreground">Review Configuration</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Please verify the details below before generating the access code.
+                Verify details before confirming the reserved access code.
               </p>
             </div>
 
             <div className="space-y-6 px-6 py-6">
-              <div className="flex items-start gap-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <Landmark className="h-5 w-5" aria-hidden />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Target Institution
+              <div className="rounded-xl border border-border bg-muted/20 px-6 py-5 text-center">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                  Proposed Access Code
+                </p>
+                <div className="mt-3 flex items-center justify-center gap-3">
+                  <p className="font-mono text-3xl font-semibold tracking-widest text-foreground">
+                    {generateCodePreviewVisible
+                      ? reviewCodeValue
+                      : maskPreviewCode(reviewCodeValue)}
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-foreground">{UNIVERSITY_NAME}</p>
-                </div>
-              </div>
-
-              <div className="mx-auto w-full max-w-md rounded-full border border-border bg-background">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-stretch">
-                    <div className="flex items-center rounded-l-full border-r border-border bg-muted/30 px-4 py-2">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        Access Code
-                      </p>
-                    </div>
-                    <div className="flex items-center px-6 py-2">
-                      <p className="font-mono text-base font-semibold tracking-widest text-foreground">
-                        {accessCodePreview}
-                      </p>
-                    </div>
-                  </div>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="mr-2 h-9 w-9"
-                    aria-label="Copy access code"
-                    onClick={() => void handleCopy(accessCodePreview)}
+                    className="h-9 w-9"
+                    onClick={() => setGenerateCodePreviewVisible((previous) => !previous)}
+                    aria-label={
+                      generateCodePreviewVisible ? 'Hide preview code' : 'Reveal preview code'
+                    }
                   >
-                    <Copy className="h-4 w-4" aria-hidden />
+                    {generateCodePreviewVisible ? (
+                      <EyeOff className="h-4 w-4" aria-hidden />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden />
+                    )}
                   </Button>
                 </div>
               </div>
 
-              <div className="grid gap-6 md:grid-cols-2">
-                <div>
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Assigned Role
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-foreground">{generateRole}</p>
+                  <p className="mt-1 text-lg font-semibold text-foreground">
+                    {roleLabel(generateRole)}
+                  </p>
                 </div>
-                <div>
+                <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Valid Until
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-foreground">
-                    {expiryEnabled ? formatDateLongMdy(expirationDate) : 'No expiry'}
+                  <p className="mt-1 text-lg font-semibold text-foreground">
+                    {generateExpiryEnabled
+                      ? formatIsoForDisplay(toIsoFromYmd(generateExpiryDate))
+                      : 'No expiry'}
                   </p>
                 </div>
-              </div>
-
-              <Separator />
-
-              <div className="grid gap-6 md:grid-cols-2">
-                <div>
+                <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Usage Limit
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-foreground">{maxUses} Uses</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Initial Status
+                  <p className="mt-1 text-lg font-semibold text-foreground">
+                    {generateUnlimited
+                      ? 'Unlimited'
+                      : `${Math.max(generateUsesLimit ?? 0, 0)} Uses`}
                   </p>
-                  <div className="mt-2">
-                    <StatusPill status={activeStatus ? 'Active' : 'Inactive'} />
-                  </div>
                 </div>
               </div>
 
               <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 px-4 py-3">
                 <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
                 <p className="text-xs text-muted-foreground">
-                  This code will be immediately available for redemption upon generation. An audit
-                  log entry will be created.
+                  This reserved code is shown now and is saved only when you click Generate Code.
+                  Smart guidance is advisory and does not block valid submission.
                 </p>
               </div>
             </div>
 
             <div className="flex items-center justify-between border-t border-border px-6 py-4">
-              <Button type="button" variant="ghost" onClick={() => setGenerateStep(1)}>
+              <Button type="button" variant="ghost" onClick={() => changeGenerateStep(1)}>
+                <ChevronLeft className="mr-2 h-4 w-4" aria-hidden />
                 Back
               </Button>
               <Button
                 type="button"
                 className="min-w-44"
-                onClick={() => {
-                  setGeneratedCode(accessCodePreview)
-                  setGenerateStep(3)
-                }}
+                onClick={() => void submitGenerate()}
+                disabled={confirmMutation.isPending || generatePreviewReservationId == null}
               >
-                Generate Code
+                {confirmMutation.isPending ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                    Generating
+                  </>
+                ) : (
+                  'Generate Code'
+                )}
               </Button>
             </div>
           </div>
-        ) : null}
+        )}
       </section>
     )
   }
@@ -1122,12 +1367,42 @@ export default function AccessCodesPage(): JSX.Element {
         </Button>
       </header>
 
+      <div className="flex flex-wrap items-center gap-2">
+        {TAB_OPTIONS.map((option) => (
+          <Button
+            key={option.value}
+            type="button"
+            size="sm"
+            variant={tab === option.value ? 'default' : 'outline'}
+            onClick={() => setTab(option.value)}
+          >
+            {option.label}
+          </Button>
+        ))}
+      </div>
+
       <div className="space-y-6">
-        <div className="grid gap-4 md:grid-cols-4">
-          <SummaryCard label="Active Codes" value={stats.active.toLocaleString()} />
-          <SummaryCard label="Used Codes" value={stats.used.toLocaleString()} />
-          <SummaryCard label="Expired Codes" value={stats.expired.toLocaleString()} />
-          <SummaryCard label="Total Generated" value={stats.total.toLocaleString()} />
+        <div className="grid gap-4 md:grid-cols-5">
+          <SummaryCard
+            label="Active Codes"
+            value={(listQuery.data?.summary.active ?? 0).toLocaleString()}
+          />
+          <SummaryCard
+            label="Used Codes"
+            value={(listQuery.data?.summary.used ?? 0).toLocaleString()}
+          />
+          <SummaryCard
+            label="Expired Codes"
+            value={(listQuery.data?.summary.expired ?? 0).toLocaleString()}
+          />
+          <SummaryCard
+            label="Revoked Codes"
+            value={(listQuery.data?.summary.revoked ?? 0).toLocaleString()}
+          />
+          <SummaryCard
+            label="Total Generated"
+            value={(listQuery.data?.summary.totalGenerated ?? 0).toLocaleString()}
+          />
         </div>
 
         <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
@@ -1136,8 +1411,14 @@ export default function AccessCodesPage(): JSX.Element {
               <Label htmlFor="access-code-search">Search</Label>
               <Input
                 id="access-code-search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                onBlur={() => setSearchQuery(searchInput.trim())}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    setSearchQuery(searchInput.trim())
+                  }
+                }}
                 placeholder="Search access code"
                 className="mt-2"
               />
@@ -1148,7 +1429,7 @@ export default function AccessCodesPage(): JSX.Element {
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" className="mt-2 w-full justify-between">
                     <span className="text-sm font-medium">
-                      {roleFilter === 'all' ? 'All Roles' : roleFilter}
+                      {ROLE_FILTER_OPTIONS.find((option) => option.value === roleFilter)?.label}
                     </span>
                     <ChevronDown className="h-4 w-4 opacity-60" aria-hidden />
                   </Button>
@@ -1157,15 +1438,12 @@ export default function AccessCodesPage(): JSX.Element {
                   align="start"
                   className="w-[var(--radix-dropdown-menu-trigger-width)]"
                 >
-                  {(['all', 'Student', 'Faculty', 'Department Head'] as const).map((role) => (
+                  {ROLE_FILTER_OPTIONS.map((option) => (
                     <DropdownMenuItem
-                      key={role}
-                      onSelect={(event) => {
-                        event.preventDefault()
-                        setRoleFilter(role)
-                      }}
+                      key={option.value}
+                      onSelect={() => setRoleFilter(option.value)}
                     >
-                      {role === 'all' ? 'All Roles' : role}
+                      {option.label}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>
@@ -1177,7 +1455,7 @@ export default function AccessCodesPage(): JSX.Element {
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" className="mt-2 w-full justify-between">
                     <span className="text-sm font-medium">
-                      {statusFilter === 'all' ? 'All Statuses' : statusFilter}
+                      {STATUS_FILTER_OPTIONS.find((option) => option.value === statusFilter)?.label}
                     </span>
                     <ChevronDown className="h-4 w-4 opacity-60" aria-hidden />
                   </Button>
@@ -1186,15 +1464,12 @@ export default function AccessCodesPage(): JSX.Element {
                   align="start"
                   className="w-[var(--radix-dropdown-menu-trigger-width)]"
                 >
-                  {(['all', 'Active', 'Used', 'Expired', 'Inactive'] as const).map((status) => (
+                  {STATUS_FILTER_OPTIONS.map((option) => (
                     <DropdownMenuItem
-                      key={status}
-                      onSelect={(event) => {
-                        event.preventDefault()
-                        setStatusFilter(status)
-                      }}
+                      key={option.value}
+                      onSelect={() => setStatusFilter(option.value)}
                     >
-                      {status === 'all' ? 'All Statuses' : status}
+                      {option.label}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>
@@ -1205,11 +1480,7 @@ export default function AccessCodesPage(): JSX.Element {
                 type="button"
                 variant="outline"
                 className="mt-6 w-full"
-                onClick={() => {
-                  setSearch('')
-                  setRoleFilter('all')
-                  setStatusFilter('all')
-                }}
+                onClick={resetFilters}
               >
                 Reset
               </Button>
@@ -1217,94 +1488,126 @@ export default function AccessCodesPage(): JSX.Element {
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Access Code</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Usage</TableHead>
-                <TableHead>Expiration</TableHead>
-                <TableHead className="w-10" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((record) => {
-                const isRevealed = revealedCodes[record.id] ?? false
-                return (
-                  <TableRow
-                    key={record.id}
-                    role="button"
-                    tabIndex={0}
-                    className="cursor-pointer transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => openDetails(record.id)}
-                    onKeyDown={(event) => {
-                      if (event.currentTarget !== event.target) return
-                      if (event.key !== 'Enter' && event.key !== ' ') return
-                      event.preventDefault()
-                      openDetails(record.id)
-                    }}
-                  >
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <span className="font-mono text-sm font-semibold tracking-wide text-foreground">
-                          {isRevealed ? record.code : maskAccessCode(record.code)}
+        {listQuery.isLoading ? (
+          <div className="rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center text-sm text-muted-foreground">
+            Loading access codes...
+          </div>
+        ) : listQuery.isError ? (
+          <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-8 text-center">
+            <p className="text-sm font-medium text-destructive">Unable to load access codes.</p>
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-4"
+              onClick={() => void listQuery.refetch()}
+            >
+              <RefreshCcw className="mr-2 h-4 w-4" aria-hidden />
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+            <Table className="table-fixed">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[34%]">Access Code</TableHead>
+                  <TableHead className="w-[16%]">Role</TableHead>
+                  <TableHead className="w-[16%]">Status</TableHead>
+                  <TableHead className="w-[14%]">Usage</TableHead>
+                  <TableHead className="w-[18%]">Expiration</TableHead>
+                  <TableHead className="w-[2%]" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(listQuery.data?.data ?? []).map((record) => {
+                  const isRevealed = revealedCodes[record.id] ?? false
+                  return (
+                    <TableRow
+                      key={record.id}
+                      role="button"
+                      tabIndex={0}
+                      className="cursor-pointer transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={() => openDetails(record.id)}
+                      onKeyDown={(event) => {
+                        if (event.currentTarget !== event.target) return
+                        if (event.key !== 'Enter' && event.key !== ' ') return
+                        event.preventDefault()
+                        openDetails(record.id)
+                      }}
+                    >
+                      <TableCell>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate font-mono text-sm font-semibold tracking-wide text-foreground">
+                            {isRevealed ? record.code : maskAccessCode(record.code)}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 shrink-0 px-2"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setRevealedCodes((prev) => ({ ...prev, [record.id]: !isRevealed }))
+                            }}
+                            aria-label={isRevealed ? 'Hide access code' : 'Reveal access code'}
+                          >
+                            {isRevealed ? (
+                              <EyeOff className="h-4 w-4" aria-hidden />
+                            ) : (
+                              <Eye className="h-4 w-4" aria-hidden />
+                            )}
+                          </Button>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <RolePill role={record.role} />
+                      </TableCell>
+                      <TableCell>
+                        <StatusPill status={record.status} archived={record.archivedAt != null} />
+                      </TableCell>
+                      <TableCell>
+                        <span className="text-sm font-medium text-foreground">
+                          {record.usesCurrent}/{record.usesLimit ?? '∞'}
                         </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 px-2"
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            setRevealedCodes((prev) => ({ ...prev, [record.id]: !isRevealed }))
-                          }}
-                          aria-label={isRevealed ? 'Hide access code' : 'Reveal access code'}
-                        >
-                          {isRevealed ? (
-                            <EyeOff className="h-4 w-4" aria-hidden />
-                          ) : (
-                            <Eye className="h-4 w-4" aria-hidden />
-                          )}
-                        </Button>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <RolePill role={record.role} />
-                    </TableCell>
-                    <TableCell>
-                      <StatusPill status={record.status} />
-                    </TableCell>
-                    <TableCell>
-                      <span className="text-sm font-medium text-foreground">
-                        {record.usesCurrent}/{record.usesLimit}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <span className="text-sm text-muted-foreground">
-                        {record.expiresAt ?? 'No expiry'}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-          {filtered.length === 0 ? (
-            <div className="border-t border-border p-6 text-center text-sm text-muted-foreground">
-              No access codes found.
-            </div>
-          ) : null}
-        </div>
+                      </TableCell>
+                      <TableCell>
+                        <span className="text-sm text-muted-foreground">
+                          {formatIsoForDisplay(record.expiresAt)}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+            {(listQuery.data?.data ?? []).length === 0 ? (
+              <div className="border-t border-border p-6 text-center text-sm text-muted-foreground">
+                No access codes found.
+              </div>
+            ) : null}
+            {listQuery.data ? (
+              <div className="border-t border-border px-4 py-3">
+                <TablePagination
+                  pagination={listQuery.data.pagination}
+                  onPageChange={setListPage}
+                  onPageSizeChange={(nextPageSize) => {
+                    setListPageSize(nextPageSize)
+                    setListPage(1)
+                  }}
+                  pageSizeOptions={PAGE_SIZE_OPTIONS}
+                />
+              </div>
+            ) : null}
+          </div>
+        )}
       </div>
 
       <Dialog
         open={detailsOpen}
-        onOpenChange={(open) => (open ? setDetailsOpen(true) : closeDetails())}
+        onOpenChange={(open) => (!open ? closeDetails() : setDetailsOpen(true))}
       >
         <DialogContent
           showCloseButton={false}
@@ -1339,13 +1642,31 @@ export default function AccessCodesPage(): JSX.Element {
               </div>
 
               <div className="max-h-[calc(100vh-12rem)] flex-1 overflow-y-auto px-6 py-6">
-                {selected ? (
+                {detailQuery.isLoading && selectedDetail == null ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                    Loading access code details...
+                  </div>
+                ) : detailQuery.isError && selectedDetail == null ? (
+                  <div className="space-y-3">
+                    <p className="text-sm text-destructive">Unable to load access code details.</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void detailQuery.refetch()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : selectedDetail ? (
                   <div className="space-y-6">
                     <div>
                       <p className="text-xs font-semibold text-foreground">Secure Access Code</p>
                       <div className="mt-3 flex items-center justify-between gap-3 rounded-md border border-border bg-muted/10 px-4 py-3">
                         <p className="font-mono text-sm font-semibold tracking-widest text-foreground">
-                          {revealedCodes[selected.id] ? selected.code : maskSecureCodeDisplay()}
+                          {revealedCodes[selectedDetail.id]
+                            ? selectedDetail.code
+                            : maskSecureCodeDisplay()}
                         </p>
                         <div className="flex items-center gap-2">
                           <Button
@@ -1354,16 +1675,18 @@ export default function AccessCodesPage(): JSX.Element {
                             size="icon"
                             className="h-8 w-8"
                             aria-label={
-                              revealedCodes[selected.id] ? 'Hide access code' : 'Reveal access code'
+                              revealedCodes[selectedDetail.id]
+                                ? 'Hide access code'
+                                : 'Reveal access code'
                             }
                             onClick={() =>
                               setRevealedCodes((prev) => ({
                                 ...prev,
-                                [selected.id]: !(prev[selected.id] ?? false),
+                                [selectedDetail.id]: !(prev[selectedDetail.id] ?? false),
                               }))
                             }
                           >
-                            {revealedCodes[selected.id] ? (
+                            {revealedCodes[selectedDetail.id] ? (
                               <EyeOff className="h-4 w-4" aria-hidden />
                             ) : (
                               <Eye className="h-4 w-4" aria-hidden />
@@ -1373,7 +1696,7 @@ export default function AccessCodesPage(): JSX.Element {
                             type="button"
                             size="sm"
                             className="h-8 gap-2"
-                            onClick={() => void handleCopy(selected.code)}
+                            onClick={() => void handleCopy(selectedDetail.code)}
                           >
                             <Copy className="h-4 w-4" aria-hidden />
                             Copy
@@ -1390,7 +1713,7 @@ export default function AccessCodesPage(): JSX.Element {
                             Assigned Role
                           </p>
                           <p className="mt-1 text-sm font-semibold text-foreground">
-                            {selected.role}
+                            {roleLabel(selectedDetail.role)}
                           </p>
                         </div>
                         <div>
@@ -1398,7 +1721,7 @@ export default function AccessCodesPage(): JSX.Element {
                             Created By
                           </p>
                           <p className="mt-1 text-sm font-semibold text-foreground">
-                            {selected.createdBy}
+                            {selectedCreatedByLabel}
                           </p>
                         </div>
                         <div>
@@ -1406,7 +1729,7 @@ export default function AccessCodesPage(): JSX.Element {
                             Date Created
                           </p>
                           <p className="mt-1 text-sm font-semibold text-foreground">
-                            {selected.createdAt}
+                            {formatIsoDateTime(selectedDetail.createdAt)}
                           </p>
                         </div>
                         <div>
@@ -1414,7 +1737,7 @@ export default function AccessCodesPage(): JSX.Element {
                             Expiry Date
                           </p>
                           <p className="mt-1 text-sm font-semibold text-foreground">
-                            {selected.expiresAt ?? 'No expiry'}
+                            {formatIsoForDisplay(selectedDetail.expiresAt)}
                           </p>
                         </div>
                       </div>
@@ -1429,24 +1752,30 @@ export default function AccessCodesPage(): JSX.Element {
                           </p>
                         </div>
                         <p className="text-sm font-semibold text-foreground">
-                          {selected.usesCurrent} / {selected.usesLimit}
+                          {selectedDetail.usesCurrent} / {selectedDetail.usesLimit ?? '∞'}
                         </p>
                       </div>
                       <div className="mt-4">
-                        <Progress
-                          value={Math.min(
-                            100,
-                            (selected.usesCurrent / Math.max(1, selected.usesLimit)) * 100,
-                          )}
-                        />
+                        <Progress value={calculateUsagePercent(selectedDetail)} />
                         <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                          <span>{selected.usesCurrent} utilized</span>
+                          <span>{selectedDetail.usesCurrent} utilized</span>
                           <span>
-                            {Math.max(0, selected.usesLimit - selected.usesCurrent)} remaining
+                            {selectedDetail.usesLimit == null
+                              ? 'Unlimited remaining'
+                              : `${Math.max(0, selectedDetail.usesLimit - selectedDetail.usesCurrent)} remaining`}
                           </span>
                         </div>
                       </div>
                     </div>
+
+                    {selectedDetail.archivedAt ? (
+                      <div className="rounded-md border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+                        Archived at {formatIsoDateTime(selectedDetail.archivedAt)}.
+                        {selectedDetail.restoreUntil
+                          ? ` Restore window until ${formatIsoDateTime(selectedDetail.restoreUntil)}.`
+                          : ''}
+                      </div>
+                    ) : null}
 
                     <button
                       type="button"
@@ -1463,14 +1792,15 @@ export default function AccessCodesPage(): JSX.Element {
               </div>
 
               <div className="border-t border-border px-6 py-5">
-                {selected ? (
+                {selectedDetail ? (
                   <div className="space-y-3">
                     <div className="grid grid-cols-2 gap-3">
                       <Button
                         type="button"
                         variant="outline"
                         className="w-full"
-                        onClick={openEditUsage}
+                        onClick={() => openEditCode('uses')}
+                        disabled={selectedIsTerminal || selectedIsArchived}
                       >
                         Edit Limits
                       </Button>
@@ -1478,32 +1808,71 @@ export default function AccessCodesPage(): JSX.Element {
                         type="button"
                         variant="outline"
                         className="w-full"
-                        onClick={openExtendExpiry}
+                        onClick={() => openEditCode('expiry')}
+                        disabled={selectedIsTerminal || selectedIsArchived}
                       >
                         Extend Expiry
                       </Button>
                     </div>
+
                     <Button
                       type="button"
                       variant="destructive"
                       className="w-full"
-                      onClick={() => setConfirmDeactivateId(selected.id)}
-                      disabled={selected.status !== 'Active'}
+                      onClick={() => {
+                        setRevokePhrase('')
+                        setRevokeOpen(true)
+                      }}
+                      disabled={selectedDetail.status !== 'active' || selectedIsArchived}
                     >
-                      Deactivate Code
+                      Revoke Code
                     </Button>
+
+                    {selectedIsTerminal && !selectedIsArchived ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full gap-2"
+                        onClick={() => void handleArchive()}
+                        disabled={archiveMutation.isPending}
+                      >
+                        {archiveMutation.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <Archive className="h-4 w-4" aria-hidden />
+                        )}
+                        Archive Code
+                      </Button>
+                    ) : null}
+
+                    {selectedIsArchived ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full gap-2"
+                        onClick={() => void handleRestore()}
+                        disabled={restoreMutation.isPending}
+                      >
+                        {restoreMutation.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <RotateCcw className="h-4 w-4" aria-hidden />
+                        )}
+                        Restore Code
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
             </div>
 
-            {auditOpen && selected ? (
+            {auditOpen && selectedDetail ? (
               <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-sm sm:w-[360px]">
                 <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-5">
                   <div>
                     <p className="text-sm font-semibold text-foreground">Audit Log</p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      History for code: {selected.code}
+                      History for code: {selectedDetail.code}
                     </p>
                   </div>
                   <Button
@@ -1518,32 +1887,50 @@ export default function AccessCodesPage(): JSX.Element {
                 </div>
 
                 <div className="max-h-[calc(100vh-12rem)] flex-1 overflow-y-auto px-5 py-5">
-                  <div className="space-y-4">
-                    {(AUDIT_LOGS[selected.id] ?? []).map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="rounded-lg border border-border bg-background p-4"
+                  {auditQuery.isLoading ? (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                      Loading audit entries...
+                    </div>
+                  ) : auditQuery.isError ? (
+                    <div className="space-y-3">
+                      <p className="text-sm text-destructive">Unable to load audit entries.</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void auditQuery.refetch()}
                       >
-                        <div className="flex items-start justify-between gap-4">
-                          <div>
-                            <p className="text-sm font-semibold text-foreground">{entry.title}</p>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              {entry.description}
-                            </p>
+                        Retry
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {(auditQuery.data?.data ?? []).map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="rounded-lg border border-border bg-background p-4"
+                        >
+                          <div className="flex items-start justify-between gap-4">
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">{entry.title}</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {entry.description}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                            <span>{formatIsoDateTime(entry.timestamp)}</span>
+                            <span>{AuditActorLabel(entry)}</span>
                           </div>
                         </div>
-                        <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                          <span>{entry.timestamp}</span>
-                          <span>{entry.actor}</span>
+                      ))}
+                      {(auditQuery.data?.data ?? []).length === 0 ? (
+                        <div className="rounded-lg border border-border bg-muted/10 p-4 text-xs text-muted-foreground">
+                          No audit entries available.
                         </div>
-                      </div>
-                    ))}
-                    {(AUDIT_LOGS[selected.id] ?? []).length === 0 ? (
-                      <div className="rounded-lg border border-border bg-muted/10 p-4 text-xs text-muted-foreground">
-                        No audit entries available.
-                      </div>
-                    ) : null}
-                  </div>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
               </div>
             ) : null}
@@ -1551,285 +1938,179 @@ export default function AccessCodesPage(): JSX.Element {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={editUsageOpen} onOpenChange={setEditUsageOpen}>
+      <Dialog open={editCodeOpen} onOpenChange={setEditCodeOpen}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader className="text-left">
-            <DialogTitle>Edit Code Usage</DialogTitle>
-            <DialogDescription>
-              Set the maximum number of times this code can be used.
-            </DialogDescription>
+            <DialogTitle>Edit Code</DialogTitle>
+            <DialogDescription>Update usage limit and expiry in a single save.</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-6">
-            <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/20">
-                    <BarChart3 className="h-5 w-5 text-muted-foreground" aria-hidden />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">Current code usage</p>
-                  </div>
-                </div>
-                <p className="text-sm font-semibold text-foreground">
-                  {selected ? `${selected.usesCurrent} uses` : '—'}
+            <div className="space-y-2">
+              <Label>Usage Limit</Label>
+              <Input
+                ref={editUsesRef}
+                value={editUsesInput}
+                onChange={(event) => setEditUsesInput(event.target.value.replace(/[^0-9]/g, ''))}
+                aria-label="Edit usage limit"
+                inputMode="numeric"
+                disabled={editUnlimited}
+                className={cn(
+                  'h-12 text-base font-semibold',
+                  editUnlimited ? 'bg-muted/40 text-muted-foreground' : undefined,
+                )}
+              />
+              {editUsageError ? (
+                <p className="text-xs font-medium text-destructive">{editUsageError}</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  If you need to disable this code, revoke it from the details panel.
                 </p>
+              )}
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
+                <div>
+                  <p className="text-sm font-semibold text-foreground">Unlimited uses</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Code can be redeemed indefinitely.
+                  </p>
+                </div>
+                <Switch checked={editUnlimited} onCheckedChange={setEditUnlimited} />
               </div>
             </div>
 
             <div className="space-y-2">
-              <Label>New Usage Limit</Label>
-              <Input
-                value={editUsageLimit}
-                onChange={(event) => {
-                  const next = event.target.value.replace(/[^0-9]/g, '')
-                  setEditUsageLimit(next)
-                }}
-                inputMode="numeric"
-                disabled={editUnlimitedUses}
-                className={cn(
-                  'h-12 text-base font-semibold',
-                  editUnlimitedUses ? 'bg-muted/40 text-muted-foreground' : undefined,
-                )}
-              />
-            </div>
-
-            <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
-              <div>
-                <p className="text-sm font-semibold text-foreground">Unlimited uses</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Code can be redeemed an infinite number of times
-                </p>
+              <Label>Expiration Date</Label>
+              <div className="relative">
+                <Input
+                  ref={editExpiryRef}
+                  type="date"
+                  value={editNoExpiry ? '' : editExpiryInput}
+                  min={minExpiryDateYmd()}
+                  onChange={(event) => {
+                    setEditNoExpiry(false)
+                    setEditExpiryInput(event.target.value)
+                  }}
+                  aria-label="Edit expiry date"
+                  disabled={editNoExpiry}
+                  className={cn(
+                    'pr-10',
+                    editNoExpiry ? 'bg-muted/40 text-muted-foreground' : undefined,
+                  )}
+                />
+                <CalendarDays
+                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
               </div>
-              <Switch checked={editUnlimitedUses} onCheckedChange={setEditUnlimitedUses} />
+              {editExpiryError ? (
+                <p className="text-xs font-medium text-destructive">{editExpiryError}</p>
+              ) : null}
+              <div className="grid grid-cols-3 gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 text-xs"
+                  onClick={() => {
+                    setEditNoExpiry(false)
+                    setEditExpiryInput(formatDateYmd(addDays(new Date(), 7)))
+                  }}
+                >
+                  +7 days
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 text-xs"
+                  onClick={() => {
+                    setEditNoExpiry(false)
+                    setEditExpiryInput(formatDateYmd(addDays(new Date(), 30)))
+                  }}
+                >
+                  +30 days
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 text-xs"
+                  onClick={() => {
+                    setEditNoExpiry(false)
+                    setEditExpiryInput(formatDateYmd(addDays(new Date(), 90)))
+                  }}
+                >
+                  +90 days
+                </Button>
+              </div>
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
+                <div>
+                  <p className="text-sm font-semibold text-foreground">No expiry</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Keep the code valid indefinitely.
+                  </p>
+                </div>
+                <Switch checked={editNoExpiry} onCheckedChange={setEditNoExpiry} />
+              </div>
             </div>
           </div>
 
           <DialogFooter className="gap-2 sm:gap-3">
-            <Button type="button" variant="outline" onClick={() => setEditUsageOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setEditCodeOpen(false)}>
               Cancel
             </Button>
             <Button
               type="button"
-              onClick={() => {
-                toast.success('Changes saved.')
-                setEditUsageOpen(false)
-              }}
+              onClick={() => void submitEditCode()}
+              disabled={
+                updateMutation.isPending || editUsageError != null || editExpiryError != null
+              }
             >
-              Save Changes
+              {updateMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                  Saving
+                </>
+              ) : (
+                'Save Changes'
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={extendExpiryOpen} onOpenChange={setExtendExpiryOpen}>
-        <DialogContent className="sm:max-w-xl">
-          <DialogHeader className="text-left">
-            <DialogTitle>Extend Expiration Date</DialogTitle>
-          </DialogHeader>
-
-          {(() => {
-            const currentExpiryDate = selected ? parseLongDate(selected.expiresAt) : null
-            const badgeMonth = currentExpiryDate
-              ? currentExpiryDate.toLocaleString('en-US', { month: 'short' }).toUpperCase()
-              : '—'
-            const badgeDay = currentExpiryDate
-              ? String(currentExpiryDate.getDate()).padStart(2, '0')
-              : '—'
-            const currentExpiryLabel = currentExpiryDate
-              ? currentExpiryDate.toLocaleDateString('en-US', {
-                  month: 'long',
-                  day: 'numeric',
-                  year: 'numeric',
-                })
-              : 'No expiry'
-
-            return (
-              <div className="space-y-6">
-                <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
-                  <div className="flex items-center gap-4">
-                    <div className="flex h-12 w-12 flex-col items-center justify-center rounded-lg border border-border bg-blue-50 text-blue-700">
-                      <span className="text-[10px] font-semibold tracking-wide">{badgeMonth}</span>
-                      <span className="text-base font-semibold leading-none">{badgeDay}</span>
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        Current Expiry
-                      </p>
-                      <p className="mt-1 text-sm font-semibold text-foreground">
-                        {currentExpiryLabel}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label>New Expiration Date</Label>
-                  <div className="relative">
-                    <Popover open={extendCalendarOpen} onOpenChange={setExtendCalendarOpen}>
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label="Open calendar"
-                          disabled={extendNoExpiry}
-                          className={cn(
-                            'absolute left-2.5 top-1/2 -translate-y-1/2 rounded-md p-2 transition-colors',
-                            extendNoExpiry
-                              ? 'cursor-not-allowed text-muted-foreground/50'
-                              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                          )}
-                          onClick={() => {
-                            if (extendNoExpiry) return
-                            setExtendQuickSelect('none')
-                            const parsed = parseDateMdy(extendNewExpiry)
-                            const base = parsed ?? currentExpiryDate ?? new Date()
-                            setExtendCalendarMonth(new Date(base.getFullYear(), base.getMonth(), 1))
-                          }}
-                        >
-                          <Calendar className="h-4 w-4" aria-hidden />
-                        </button>
-                      </PopoverTrigger>
-                      <PopoverContent
-                        align="start"
-                        className="w-auto border-0 bg-transparent p-0 shadow-none"
-                      >
-                        <MiniCalendar
-                          month={extendCalendarMonth}
-                          selected={parseDateMdy(extendNewExpiry)}
-                          onMonthChange={(next) => setExtendCalendarMonth(next)}
-                          onSelect={(date) => {
-                            setExtendNoExpiry(false)
-                            setExtendQuickSelect('none')
-                            setExtendNewExpiry(formatDateMdy(date))
-                            setExtendCalendarOpen(false)
-                          }}
-                        />
-                      </PopoverContent>
-                    </Popover>
-                    <Input
-                      value={extendNoExpiry ? 'No Expiry' : extendNewExpiry}
-                      onChange={(event) => {
-                        setExtendNoExpiry(false)
-                        setExtendQuickSelect('none')
-                        setExtendNewExpiry(event.target.value)
-                      }}
-                      placeholder="01/30/2025"
-                      disabled={extendNoExpiry}
-                      className={cn(
-                        'h-12 pl-11 text-sm font-semibold',
-                        extendNoExpiry ? 'bg-muted/40 text-muted-foreground' : undefined,
-                      )}
-                      inputMode="numeric"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Quick Select
-                  </p>
-                  <div className="grid grid-cols-3 gap-3">
-                    <button
-                      type="button"
-                      className={cn(
-                        'h-11 rounded-lg border border-border bg-background text-sm font-semibold text-foreground transition-colors hover:bg-muted',
-                        extendQuickSelect === '30'
-                          ? 'border-primary bg-primary/10 text-primary'
-                          : '',
-                      )}
-                      onClick={() => {
-                        const base = currentExpiryDate ?? new Date()
-                        setExtendNoExpiry(false)
-                        setExtendQuickSelect('30')
-                        setExtendNewExpiry(formatDateMdy(addDays(base, 30)))
-                      }}
-                    >
-                      + 30 Days
-                    </button>
-                    <button
-                      type="button"
-                      className={cn(
-                        'h-11 rounded-lg border border-border bg-background text-sm font-semibold text-foreground transition-colors hover:bg-muted',
-                        extendQuickSelect === '90'
-                          ? 'border-primary bg-primary/10 text-primary'
-                          : '',
-                      )}
-                      onClick={() => {
-                        const base = currentExpiryDate ?? new Date()
-                        setExtendNoExpiry(false)
-                        setExtendQuickSelect('90')
-                        setExtendNewExpiry(formatDateMdy(addDays(base, 90)))
-                      }}
-                    >
-                      + 90 Days
-                    </button>
-                    <button
-                      type="button"
-                      className={cn(
-                        'h-11 rounded-lg border border-border bg-background text-sm font-semibold text-foreground transition-colors hover:bg-muted',
-                        extendQuickSelect === 'no-expiry'
-                          ? 'border-primary bg-primary/10 text-primary'
-                          : '',
-                      )}
-                      onClick={() => {
-                        setExtendNoExpiry(true)
-                        setExtendQuickSelect('no-expiry')
-                        setExtendNewExpiry('')
-                      }}
-                    >
-                      No Expiry
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-4 text-blue-700">
-                  <Info className="mt-0.5 h-5 w-5" aria-hidden />
-                  <p className="text-sm">
-                    Extending the expiry date will grant users additional time to redeem this access
-                    code. All usage limits will remain the same.
-                  </p>
-                </div>
-              </div>
-            )
-          })()}
-
-          <DialogFooter className="gap-2 sm:gap-3">
-            <Button type="button" variant="outline" onClick={() => setExtendExpiryOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              className="gap-2"
-              onClick={() => {
-                toast.success('Expiry updated.')
-                setExtendExpiryOpen(false)
-              }}
-            >
-              Confirm Extension
-              <Check className="h-4 w-4" aria-hidden />
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={confirmDeactivateId != null}
-        onOpenChange={(open) => (!open ? setConfirmDeactivateId(null) : undefined)}
-      >
+      <Dialog open={revokeOpen} onOpenChange={setRevokeOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Deactivate Access Code</DialogTitle>
+            <DialogTitle>Revoke Access Code</DialogTitle>
             <DialogDescription>
-              This access code will no longer be redeemable. This action cannot be undone.
+              Type <span className="font-semibold">{REVOKE_CONFIRMATION_PHRASE}</span> to confirm.
             </DialogDescription>
           </DialogHeader>
+          <Input
+            value={revokePhrase}
+            onChange={(event) => setRevokePhrase(event.target.value)}
+            aria-label="Revoke confirmation phrase"
+            placeholder={REVOKE_CONFIRMATION_PHRASE}
+          />
           <Separator />
           <DialogFooter className="gap-2 sm:gap-3">
-            <Button type="button" variant="outline" onClick={() => setConfirmDeactivateId(null)}>
+            <Button type="button" variant="outline" onClick={() => setRevokeOpen(false)}>
               Cancel
             </Button>
-            <Button type="button" variant="destructive" onClick={confirmDeactivate}>
-              Deactivate
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => void submitRevoke()}
+              disabled={
+                revokeMutation.isPending || revokePhrase.trim() !== REVOKE_CONFIRMATION_PHRASE
+              }
+            >
+              {revokeMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                  Revoking
+                </>
+              ) : (
+                'Revoke'
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
