@@ -44,6 +44,10 @@ from app.services.auth.otp import (
     verify_otp_code,
 )
 from app.services.auth.user_manager import UserManager
+from app.services.registration.access_codes import (
+    MAX_USES_UNLIMITED,
+    emit_access_code_audit_event,
+)
 
 USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{1,48})[a-z0-9]$')
 ELIGIBLE_ROLE_NAMES = {
@@ -666,7 +670,10 @@ class ManualSignupService:
         return signup_schemas.SignupDetailsConfirmResponse(ok=True)
 
     async def create_account(
-        self, payload: signup_schemas.SignupCreateAccountRequest
+        self,
+        payload: signup_schemas.SignupCreateAccountRequest,
+        *,
+        client_ip: str | None = None,
     ) -> CreateAccountOutcome:
         _validate_password(payload.password, payload.confirm_password)
 
@@ -731,6 +738,10 @@ class ManualSignupService:
                             code='ACCESS_CODE_EXHAUSTED',
                             message='Access code is no longer available.',
                         )
+                    await self._session.refresh(
+                        code_record,
+                        attribute_names=['current_uses', 'max_uses'],
+                    )
 
                     user = User(
                         university_id=details.university_id,
@@ -771,6 +782,27 @@ class ManualSignupService:
                         email_change_locked_until=None,
                     )
                     self._session.add(otp_record)
+
+                    await emit_access_code_audit_event(
+                        self._session,
+                        code=code_record,
+                        action='ACCESS_CODE_REDEEMED',
+                        actor_type='user',
+                        actor_user=user,
+                        ip_address=client_ip,
+                    )
+                    if (
+                        code_record.max_uses < MAX_USES_UNLIMITED
+                        and code_record.current_uses >= code_record.max_uses
+                    ):
+                        await emit_access_code_audit_event(
+                            self._session,
+                            code=code_record,
+                            action='ACCESS_CODE_MAX_USAGE_REACHED',
+                            actor_type='system',
+                            ip_address=client_ip,
+                            idempotent=True,
+                        )
 
             if lock_key is not None:
                 lock = _get_manual_signup_lock(lock_key)

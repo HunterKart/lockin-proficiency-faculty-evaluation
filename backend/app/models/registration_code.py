@@ -61,10 +61,46 @@ class RegistrationCode(Base):
         nullable=False,
         server_default=func.now(),
     )
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey('users.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+    updated_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey('users.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default='1',
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey('users.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+    soft_delete_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     university: Mapped[University] = relationship(back_populates='registration_codes')
     role: Mapped[Role] = relationship()
-    users: Mapped[list[User]] = relationship(back_populates='registration_code')
+    created_by_user: Mapped[User | None] = relationship(foreign_keys=[created_by_user_id])
+    updated_by_user: Mapped[User | None] = relationship(foreign_keys=[updated_by_user_id])
+    archived_by_user: Mapped[User | None] = relationship(foreign_keys=[archived_by_user_id])
+    users: Mapped[list[User]] = relationship(
+        back_populates='registration_code',
+        foreign_keys='User.registration_code_id',
+    )
 
 
 __all__ = ['RegistrationCode', 'RegistrationCodeStatus']
