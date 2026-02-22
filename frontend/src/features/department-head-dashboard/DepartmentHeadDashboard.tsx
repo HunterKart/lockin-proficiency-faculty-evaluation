@@ -185,14 +185,14 @@ export default function DepartmentHeadDashboard() {
         </div>
 
         {/* Progress Card thinner padding/height */}
-        <div className="w-full shrink-0 md:w-64 rounded-xl border border-border bg-background shadow-sm px-4 py-1.5">
-          <div className="mb-1.5 flex items-center justify-between text-[11.5px] font-medium uppercase tracking-wider">
+        <div className="w-full shrink-0 md:w-64 rounded-xl border border-border bg-background shadow-sm px-4 py-2.5">
+          <div className="mb-2 flex items-center justify-between text-[12px] font-semibold uppercase tracking-wider">
             <span className="text-muted-foreground">Evaluations Completed</span>
-            <span className="text-[12px] font-bold text-primary">
+            <span className="text-[13px] font-bold text-primary">
               {completedCount}/{totalRequired}
             </span>
           </div>
-          <Progress value={progressPercentage} className="h-1.5 bg-muted mb-0.5" />
+          <Progress value={progressPercentage} className="h-2 bg-muted mb-0.5" />
         </div>
       </div>
 
