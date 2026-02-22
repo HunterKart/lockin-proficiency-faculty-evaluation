@@ -616,7 +616,7 @@ async def get_batch_archive_phrase(
         phrase = service.build_batch_archive_phrase(payload.template_ids)
     except TemplateValidationError as exc:
         return error_response(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             code='TEMPLATE_VALIDATION_ERROR',
             message=str(exc),
             request_id=request_id,

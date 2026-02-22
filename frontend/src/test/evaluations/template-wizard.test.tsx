@@ -1,4 +1,3 @@
-import { createRef } from 'react'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -7,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest'
 import type { TemplateDetail } from '@/api/evaluations/templates'
 import {
   TemplateWizard,
-  type TemplateWizardHandle,
   type TemplateWizardProps,
 } from '@/features/evaluations/admin/TemplateWizard'
 
@@ -16,10 +14,8 @@ function renderWizard(overrides: Partial<TemplateWizardProps> = {}) {
   const onSubmit = overrideOnSubmit ?? vi.fn().mockResolvedValue(undefined)
   const onCancel = overrideOnCancel ?? vi.fn()
   const user = userEvent.setup()
-  const wizardRef = createRef<TemplateWizardHandle>()
   render(
     <TemplateWizard
-      ref={wizardRef}
       mode="create"
       initialTemplate={undefined}
       isSubmitting={false}
@@ -28,7 +24,7 @@ function renderWizard(overrides: Partial<TemplateWizardProps> = {}) {
       {...restOverrides}
     />,
   )
-  return { onSubmit, onCancel, user, wizardRef }
+  return { onSubmit, onCancel, user }
 }
 
 async function advanceImportWizardToReview(user: ReturnType<(typeof userEvent)['setup']>) {
@@ -110,7 +106,7 @@ const blockingTemplateDetail: TemplateDetail = {
 
 describe('TemplateWizard draft behaviour', () => {
   it('allows saving a draft on the criteria step even when weights are incomplete', async () => {
-    const { onSubmit, user, wizardRef } = renderWizard()
+    const { onSubmit, user } = renderWizard()
 
     await user.type(screen.getByLabelText(/template name/i), 'Draft criteria flow')
     await user.click(screen.getByRole('button', { name: /^next$/i }))
@@ -121,7 +117,8 @@ describe('TemplateWizard draft behaviour', () => {
 
     expect(screen.getByRole('button', { name: /^next$/i })).toBeDisabled()
 
-    wizardRef.current?.requestExit()
+    await user.click(screen.getByRole('button', { name: /^back$/i }))
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }))
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
     await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
 
@@ -131,6 +128,11 @@ describe('TemplateWizard draft behaviour', () => {
     const payload = onSubmit.mock.calls[0][0]
     expect(payload.intent).toBe('save_draft')
     expect(payload.criteria[0].weight_pct).toBe(70)
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('prefills intended evaluator and likert scale using detected metadata', async () => {
@@ -209,7 +211,7 @@ describe('TemplateWizard draft behaviour', () => {
   })
 
   it('allows saving a draft on the questions step even when likert counts are below minimums', async () => {
-    const { onSubmit, user, wizardRef } = renderWizard()
+    const { onSubmit, user } = renderWizard()
 
     await user.type(screen.getByLabelText(/template name/i), 'Draft questions flow')
     await user.click(screen.getByRole('button', { name: /^next$/i }))
@@ -220,7 +222,9 @@ describe('TemplateWizard draft behaviour', () => {
       await user.click(removeButtons[0])
     }
 
-    wizardRef.current?.requestExit()
+    await user.click(screen.getByRole('button', { name: /^back$/i }))
+    await user.click(screen.getByRole('button', { name: /^back$/i }))
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }))
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
     await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
 
@@ -229,6 +233,11 @@ describe('TemplateWizard draft behaviour', () => {
     })
     const payload = onSubmit.mock.calls[0][0]
     expect(payload.intent).toBe('save_draft')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
+    })
   })
 })
 
@@ -1265,11 +1274,11 @@ describe('TemplateWizard removal confirmations', () => {
 
 describe('TemplateWizard unsaved changes guard', () => {
   it('prompts before exiting and allows leaving without saving', async () => {
-    const { user, onCancel, onSubmit, wizardRef } = renderWizard()
+    const { user, onCancel, onSubmit } = renderWizard()
 
     await user.type(screen.getByLabelText(/template name/i), 'Unsaved template')
 
-    wizardRef.current?.requestExit()
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
     expect(dialog).toBeVisible()
@@ -1280,14 +1289,19 @@ describe('TemplateWizard unsaved changes guard', () => {
       expect(onCancel).toHaveBeenCalledTimes(1)
     })
     expect(onSubmit).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('supports saving as draft from the unsaved changes prompt', async () => {
-    const { user, onCancel, onSubmit, wizardRef } = renderWizard()
+    const { user, onCancel, onSubmit } = renderWizard()
 
     await user.type(screen.getByLabelText(/template name/i), 'Draft via dialog')
 
-    wizardRef.current?.requestExit()
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }))
     const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
 
     await user.click(within(dialog).getByRole('button', { name: /save as draft and leave/i }))
@@ -1299,6 +1313,11 @@ describe('TemplateWizard unsaved changes guard', () => {
 
     await waitFor(() => {
       expect(onCancel).toHaveBeenCalledTimes(1)
+    })
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
     })
   })
 })
