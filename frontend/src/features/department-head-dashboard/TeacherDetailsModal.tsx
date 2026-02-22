@@ -110,7 +110,7 @@ export default function TeacherDetailsModal({
             )}
           </div>
         </div>
-        <DialogFooter className="flex-col sm:flex-row gap-2 sm:gap-0 mt-2">
+        <DialogFooter className="flex-col sm:flex-row gap-3 mt-4">
           <Button variant="outline" onClick={onClose} className="w-full sm:w-auto">
             Back
           </Button>
