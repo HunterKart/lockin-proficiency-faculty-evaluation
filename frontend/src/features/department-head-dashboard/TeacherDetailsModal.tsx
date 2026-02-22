@@ -44,6 +44,9 @@ export default function TeacherDetailsModal({
             Review the details below before starting the evaluation. No subject assignments are shown.
           </DialogDescription>
         </DialogHeader>
+        
+        <div className="h-px bg-border/80 my-2" />
+        
         <div className="py-2 space-y-4">
           <div className="text-center">
             <div className="text-xs uppercase font-semibold text-muted-foreground tracking-wider mb-1">
@@ -110,7 +113,10 @@ export default function TeacherDetailsModal({
             )}
           </div>
         </div>
-        <DialogFooter className="flex-col sm:flex-row gap-3 mt-4">
+
+        <div className="h-px bg-border/80 mt-2 mb-2" />
+
+        <DialogFooter className="flex-col sm:flex-row gap-3 pt-2">
           <Button variant="outline" onClick={onClose} className="w-full sm:w-auto">
             Back
           </Button>
