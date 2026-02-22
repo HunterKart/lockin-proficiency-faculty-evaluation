@@ -268,7 +268,7 @@ export default function EvaluationHistory() {
                   {filteredEvaluations.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
-                        No past evaluations found.
+                        No past evaluation submissions found.
                       </TableCell>
                     </TableRow>
                   )}
