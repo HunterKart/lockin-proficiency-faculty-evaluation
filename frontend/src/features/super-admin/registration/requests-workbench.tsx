@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -66,6 +66,7 @@ export default function RequestsWorkbench(): JSX.Element {
       return listRegistrationRequests(params)
     },
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
   })
 
   const items = useMemo(() => {
@@ -75,6 +76,7 @@ export default function RequestsWorkbench(): JSX.Element {
   const resolvedPageSize = data?.pageSize ?? pageSize
   const totalPages = totalItems === 0 ? 0 : Math.max(1, Math.ceil(totalItems / resolvedPageSize))
   const safePage = totalPages > 0 ? Math.min(Math.max(1, page), totalPages) : 1
+  const showInitialListLoading = isLoading && !data
 
   useEffect(() => {
     setPage(1)
@@ -121,7 +123,7 @@ export default function RequestsWorkbench(): JSX.Element {
         </div>
       </header>
 
-      {isLoading ? (
+      {showInitialListLoading ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           Loading registration requests...
         </div>

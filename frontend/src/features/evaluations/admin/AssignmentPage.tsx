@@ -466,7 +466,7 @@ export default function AssignmentPage() {
               <div className="p-4">
                 <AssignmentTable
                   periods={periodsQuery.data?.data ?? []}
-                  isLoading={periodsQuery.isLoading}
+                  isLoading={periodsQuery.isLoading && !periodsQuery.data}
                   onCancel={(period) => handleCancelPeriod(period)}
                   isCancelling={isCancelling}
                 />
@@ -1137,6 +1137,7 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
   const schoolYearTotalPages = Math.max(schoolYearPagination?.totalPages ?? 0, 0)
   const safeSchoolYearPage =
     schoolYearTotalPages > 0 ? Math.min(Math.max(1, schoolYearPage), schoolYearTotalPages) : 1
+  const showInitialSchoolYearsLoading = schoolYearsQuery.isLoading && !schoolYearsQuery.data
 
   useEffect(() => {
     setSchoolYearPage(1)
@@ -1271,7 +1272,7 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
 
       <div className="mt-4 grid gap-6 lg:grid-cols-2">
         <div className="space-y-3">
-          {schoolYearsQuery.isLoading ? (
+          {showInitialSchoolYearsLoading ? (
             <p className="text-sm text-muted-foreground">Loading school years…</p>
           ) : schoolYearsQuery.isError ? (
             <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">

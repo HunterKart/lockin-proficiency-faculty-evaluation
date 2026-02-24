@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient, queryOptions } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 
 import {
   createSchoolYear,
@@ -52,6 +58,8 @@ export const schoolYearsQueryOptions = (params?: SchoolYearListParams) =>
         page: params?.page ?? 1,
         pageSize: params?.pageSize ?? 25,
       }),
+    // Avoid list blink when filters/pagination update.
+    placeholderData: keepPreviousData,
   })
 
 export function useSchoolYears(params?: SchoolYearListParams) {

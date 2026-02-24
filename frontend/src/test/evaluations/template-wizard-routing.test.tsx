@@ -85,7 +85,7 @@ describe('Evaluation template wizard routing', () => {
     )
   }
 
-  it('toggles create mode via query params and preserves filters', async () => {
+  it('toggles create mode via query params and cleans legacy list filters', async () => {
     mockUniversityAdminSession()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const history = createMemoryHistory({
@@ -102,18 +102,26 @@ describe('Evaluation template wizard routing', () => {
     )
 
     await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+      })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateSearch')
+    })
+    expect(screen.getByPlaceholderText(/search by name or code/i)).toHaveValue('Science')
 
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /create template/i }))
+    await user.click(screen.getAllByRole('button', { name: /create template/i })[0])
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/university-admin/dashboard')
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_form',
-        templateStatus: 'draft',
-        templateSearch: 'Science',
         templateMode: 'create',
       })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateSearch')
     })
 
     expect(await screen.findByRole('heading', { name: /new evaluation template/i })).toBeVisible()
@@ -124,13 +132,14 @@ describe('Evaluation template wizard routing', () => {
       expect(router.state.location.pathname).toBe('/university-admin/dashboard')
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_form',
-        templateStatus: 'draft',
-        templateSearch: 'Science',
       })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateMode')
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateSearch')
     })
   })
 
-  it('opens import mode from the list view and restores filters on exit', async () => {
+  it('opens import mode from the list view and keeps list filters local-only', async () => {
     mockUniversityAdminSession()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const history = createMemoryHistory({
@@ -155,10 +164,10 @@ describe('Evaluation template wizard routing', () => {
       expect(router.state.location.pathname).toBe('/university-admin/dashboard')
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_form',
-        templateStatus: 'active',
-        templateSearch: 'Eng',
         templateMode: 'import',
       })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateSearch')
     })
 
     expect(
@@ -172,10 +181,122 @@ describe('Evaluation template wizard routing', () => {
       expect(router.state.location.pathname).toBe('/university-admin/dashboard')
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_form',
-        templateStatus: 'active',
-        templateSearch: 'Eng',
       })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateMode')
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateSearch')
     })
+  })
+
+  it('keeps filter changes local and avoids full-list loading swap on refetch', async () => {
+    mockUniversityAdminSession()
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, async ({ request }) => {
+        const url = new URL(request.url)
+        const status = url.searchParams.get('status') ?? 'all'
+
+        if (status === 'active') {
+          await new Promise((resolve) => setTimeout(resolve, 120))
+          return HttpResponse.json(
+            {
+              data: [
+                {
+                  id: 701,
+                  code: 'TMP-701',
+                  name: 'Active Physics Template',
+                  intended_evaluator: 'student',
+                  status: 'active',
+                  likert_scale: '5_point',
+                  version: 1,
+                  created_at: new Date().toISOString(),
+                  updated_at: new Date().toISOString(),
+                  assigned_counts: { active: 0, scheduled: 0 },
+                },
+              ],
+              pagination: {
+                page: 1,
+                page_size: 5,
+                total_items: 1,
+                total_pages: 1,
+              },
+              summary: {
+                total: 1,
+                draft: 0,
+                active: 1,
+                assigned: 0,
+                archived: 0,
+              },
+            },
+            { status: 200 },
+          )
+        }
+
+        return HttpResponse.json(
+          {
+            data: [
+              {
+                id: 700,
+                code: 'TMP-700',
+                name: 'Legacy Draft Template',
+                intended_evaluator: 'student',
+                status: 'draft',
+                likert_scale: '5_point',
+                version: 1,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 0, scheduled: 0 },
+              },
+            ],
+            pagination: {
+              page: 1,
+              page_size: 5,
+              total_items: 1,
+              total_pages: 1,
+            },
+            summary: {
+              total: 1,
+              draft: 1,
+              active: 0,
+              assigned: 0,
+              archived: 0,
+            },
+          },
+          { status: 200 },
+        )
+      }),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: ['/university-admin/dashboard?view=evaluation_form'],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findAllByText('Legacy Draft Template')
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /filter by status/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /^Active$/i }))
+
+    expect(screen.queryByText('Loading evaluation templates…')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Legacy Draft Template').length).toBeGreaterThan(0)
+
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+      })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateSearch')
+    })
+
+    expect((await screen.findAllByText('Active Physics Template')).length).toBeGreaterThan(0)
   })
 
   it('shows a low-weight helper when a criterion weight is below 5%', async () => {
@@ -233,8 +354,8 @@ describe('Evaluation template wizard routing', () => {
       expect(router.state.location.pathname).toBe('/university-admin/dashboard')
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_form',
-        templateStatus: 'active',
       })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
     })
   })
 
@@ -271,9 +392,9 @@ describe('Evaluation template wizard routing', () => {
       expect(router.state.location.pathname).toBe('/university-admin/dashboard')
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_form',
-        templateStatus: 'draft',
-        templateSearch: 'Science',
       })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateSearch')
     })
   })
 
@@ -337,8 +458,8 @@ describe('Evaluation template wizard routing', () => {
       expect(router.state.location.pathname).toBe('/university-admin/dashboard')
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_form',
-        templateStatus: 'active',
       })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
     })
   })
 

@@ -2,7 +2,7 @@ import type { JSX } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import axios from 'axios'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
   CalendarDays,
@@ -636,7 +636,7 @@ export default function AccessCodesPage({
         page: listPage,
         pageSize: listPageSize,
       }),
-    placeholderData: (previousData) => previousData,
+    placeholderData: keepPreviousData,
   })
   const showInitialListLoading = listQuery.isLoading && !listQuery.data
   const showListError = listQuery.isError && !listQuery.data
