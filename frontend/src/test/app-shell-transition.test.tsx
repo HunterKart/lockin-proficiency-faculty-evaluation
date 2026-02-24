@@ -73,7 +73,10 @@ vi.mock('@/components/ui/sonner', () => ({
 vi.mock('@/lib/auth-cache', () => ({
   clearAuthSessionCache: vi.fn(async () => undefined),
   clearLogoutPending: vi.fn(),
+  clearSessionObserved: vi.fn(),
   isLogoutPending: vi.fn(() => false),
+  isSessionLikelyActive: vi.fn(() => true),
+  markSessionObserved: vi.fn(),
   resetAuthEnvironment: vi.fn(async () => undefined),
 }))
 
@@ -103,7 +106,7 @@ describe('AppShell public-to-dashboard transition', () => {
     vi.useRealTimers()
   })
 
-  it('keeps the public shell during short dashboard pending transitions', () => {
+  it('hides the public shell during authenticated dashboard transitions', () => {
     mockRouterState = {
       location: { pathname: '/student/dashboard', search: '?view=home' },
       resolvedLocation: { pathname: '/contact', search: '' },
@@ -112,15 +115,15 @@ describe('AppShell public-to-dashboard transition', () => {
 
     render(<AppShell />)
 
-    expect(screen.getByTestId('public-header')).toBeInTheDocument()
-    expect(screen.getByTestId('public-footer')).toBeInTheDocument()
+    expect(screen.queryByTestId('public-header')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('public-footer')).not.toBeInTheDocument()
     expect(screen.queryByText(/Loading dashboard/i)).not.toBeInTheDocument()
 
     act(() => {
       vi.advanceTimersByTime(119)
     })
 
-    expect(screen.getByTestId('public-header')).toBeInTheDocument()
+    expect(screen.queryByTestId('public-header')).not.toBeInTheDocument()
     expect(screen.queryByText(/Loading dashboard/i)).not.toBeInTheDocument()
   })
 

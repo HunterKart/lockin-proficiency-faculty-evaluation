@@ -30,6 +30,7 @@ import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -55,6 +56,7 @@ import {
   useTemplateImportMutations,
 } from '@/hooks/useEvaluationTemplates'
 import { useDebouncedValue } from '@/hooks/use-debounce'
+import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { cn } from '@/lib/utils'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import {
@@ -328,6 +330,10 @@ export default function TemplatesPage() {
   const pagedTemplates = templates
   const pageTemplateIds = useMemo(() => templates.map((template) => template.id), [templates])
   const showInitialTemplatesLoading = templatesQuery.isLoading && !templatesQuery.data
+  const showTemplatesUpdating = useDelayedFlag(
+    templatesQuery.isFetching && Boolean(templatesQuery.data),
+    250,
+  )
 
   useEffect(() => {
     if (currentPage !== safePage) {
@@ -880,7 +886,21 @@ export default function TemplatesPage() {
 
       <div className="overflow-hidden rounded-xl border border-border">
         {showInitialTemplatesLoading ? (
-          <div className="p-6 text-sm text-muted-foreground">Loading evaluation templates…</div>
+          <div className="space-y-3 p-4" aria-hidden="true">
+            {Array.from({ length: 7 }).map((_, index) => (
+              <div
+                key={`templates-skeleton-row-${index}`}
+                className="grid grid-cols-12 items-center gap-3"
+              >
+                <Skeleton className="col-span-4 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+              </div>
+            ))}
+            <span className="sr-only">Loading evaluation templates</span>
+          </div>
         ) : templates.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
             <div className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
@@ -1131,6 +1151,7 @@ export default function TemplatesPage() {
                   setCurrentPage(1)
                 }}
                 pageSizeOptions={TEMPLATE_PAGE_SIZE_OPTIONS}
+                isUpdating={showTemplatesUpdating}
               />
             </div>
           </>

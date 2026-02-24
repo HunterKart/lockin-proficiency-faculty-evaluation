@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import {
   listRegistrationRequests,
@@ -54,7 +56,7 @@ export default function RequestsWorkbench(): JSX.Element {
   const isMobile = useIsMobile()
   const queryClient = useQueryClient()
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching } = useQuery({
     queryKey: ['registrationRequests', statusFilter, page, pageSize],
     queryFn: () => {
       const params: ListRegistrationRequestsParams = {}
@@ -77,6 +79,7 @@ export default function RequestsWorkbench(): JSX.Element {
   const totalPages = totalItems === 0 ? 0 : Math.max(1, Math.ceil(totalItems / resolvedPageSize))
   const safePage = totalPages > 0 ? Math.min(Math.max(1, page), totalPages) : 1
   const showInitialListLoading = isLoading && !data
+  const showListUpdating = useDelayedFlag(isFetching && Boolean(data), 250)
 
   useEffect(() => {
     setPage(1)
@@ -124,8 +127,22 @@ export default function RequestsWorkbench(): JSX.Element {
       </header>
 
       {showInitialListLoading ? (
-        <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-          Loading registration requests...
+        <div className="rounded-lg border border-dashed border-border bg-muted/20 p-4">
+          <div className="space-y-3" aria-hidden="true">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div
+                key={`registration-request-skeleton-row-${index}`}
+                className="grid grid-cols-12 items-center gap-3"
+              >
+                <Skeleton className="col-span-4 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+              </div>
+            ))}
+          </div>
+          <span className="sr-only">Loading registration requests</span>
         </div>
       ) : totalItems === 0 ? (
         <div className="rounded-lg border border-dashed border-border bg-muted/20 p-8 text-center">
@@ -243,6 +260,7 @@ export default function RequestsWorkbench(): JSX.Element {
                 setPage(1)
               }}
               pageSizeOptions={PAGE_SIZE_OPTIONS}
+              isUpdating={showListUpdating}
             />
           </div>
         </div>

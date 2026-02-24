@@ -366,6 +366,76 @@ describe('AccessCodesPage', () => {
     })
   })
 
+  it('shows a subtle delayed updating indicator for long-running list refreshes', async () => {
+    let requestCount = 0
+    server.use(
+      http.get(ACCESS_CODES_URL, async ({ request }) => {
+        requestCount += 1
+        const url = new URL(request.url)
+        const role = url.searchParams.get('role') ?? 'all'
+        if (requestCount > 1) {
+          await new Promise((resolve) => globalThis.setTimeout(resolve, 450))
+        }
+
+        const isFaculty = role === 'faculty'
+        const record = {
+          id: isFaculty ? 24 : 12,
+          code: isFaculty ? 'UCLM-FAC-00000024' : 'UCLM-STU-00000012',
+          role: isFaculty ? 'faculty' : 'student',
+          status: 'active',
+          usesCurrent: 0,
+          usesLimit: 10,
+          expiresAt: '2031-01-01T00:00:00Z',
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+          archivedAt: null,
+          restoreUntil: null,
+          version: 1,
+        }
+
+        return HttpResponse.json(
+          {
+            summary: {
+              totalGenerated: 1,
+              active: 1,
+              used: 0,
+              expired: 0,
+              revoked: 0,
+            },
+            data: [record],
+            pagination: {
+              page: 1,
+              pageSize: 5,
+              totalItems: 1,
+              totalPages: 1,
+            },
+          },
+          { status: 200 },
+        )
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByText('Student')
+    await user.click(screen.getByRole('button', { name: 'All Roles' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Faculty' }))
+
+    expect(screen.queryByText('Updating...')).not.toBeInTheDocument()
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('Updating...')).toBeInTheDocument()
+      },
+      { timeout: 1500 },
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Faculty')).toBeInTheDocument()
+    })
+  })
+
   it('shows FR-042 smart guidance warning copy and unlimited CTA', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)

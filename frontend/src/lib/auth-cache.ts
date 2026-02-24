@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { SESSION_QUERY_KEY } from '@/api/auth'
 
 const LOGOUT_PENDING_KEY = 'proficiency:logoutPending'
+const SESSION_OBSERVED_KEY = 'proficiency:sessionObserved'
 
 function getSessionStorage(): Storage | null {
   if (typeof window === 'undefined') {
@@ -10,6 +11,17 @@ function getSessionStorage(): Storage | null {
   }
   try {
     return window.sessionStorage
+  } catch {
+    return null
+  }
+}
+
+function getLocalStorage(): Storage | null {
+  if (typeof window === 'undefined') {
+    return null
+  }
+  try {
+    return window.localStorage
   } catch {
     return null
   }
@@ -40,4 +52,21 @@ export function isLogoutPending(): boolean {
   const storage = getSessionStorage()
   if (!storage) return false
   return storage.getItem(LOGOUT_PENDING_KEY) === 'true'
+}
+
+export function markSessionObserved(): void {
+  const storage = getLocalStorage()
+  storage?.setItem(SESSION_OBSERVED_KEY, 'true')
+}
+
+export function clearSessionObserved(): void {
+  const storage = getLocalStorage()
+  if (!storage) return
+  storage.removeItem(SESSION_OBSERVED_KEY)
+}
+
+export function isSessionLikelyActive(): boolean {
+  const storage = getLocalStorage()
+  if (!storage) return false
+  return storage.getItem(SESSION_OBSERVED_KEY) === 'true'
 }

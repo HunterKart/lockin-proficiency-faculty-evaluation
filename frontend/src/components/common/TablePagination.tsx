@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 export type TablePaginationState = {
@@ -17,6 +18,8 @@ type TablePaginationProps = {
   pageSizeOptions?: number[]
   className?: string
   disabled?: boolean
+  isUpdating?: boolean
+  updatingLabel?: string
 }
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
@@ -32,6 +35,8 @@ export function TablePagination({
   pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
   className,
   disabled = false,
+  isUpdating = false,
+  updatingLabel = 'Updating...',
 }: TablePaginationProps): JSX.Element {
   const totalPages = Math.max(pagination.totalPages, 0)
   const hasResults = pagination.totalItems > 0
@@ -77,6 +82,17 @@ export function TablePagination({
             ? `Page ${currentPage} of ${Math.max(totalPages, 1)} (${pagination.totalItems} total)`
             : '0 results'}
         </span>
+        {isUpdating ? (
+          <span
+            role="status"
+            aria-live="polite"
+            className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/40 px-2 py-1"
+          >
+            <Skeleton className="h-2 w-2 rounded-full" />
+            <Skeleton className="h-2 w-14 rounded-full" />
+            <span className="text-[11px] text-muted-foreground">{updatingLabel}</span>
+          </span>
+        ) : null}
         <div className="flex items-center gap-1">
           {canGoToFirst ? (
             <Button

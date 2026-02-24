@@ -68,6 +68,7 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import {
   Table,
@@ -78,6 +79,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useDebouncedValue } from '@/hooks/use-debounce'
+import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { cn } from '@/lib/utils'
 
 const LIST_QUERY_KEY = 'university-admin-access-codes'
@@ -639,6 +641,7 @@ export default function AccessCodesPage({
     placeholderData: keepPreviousData,
   })
   const showInitialListLoading = listQuery.isLoading && !listQuery.data
+  const showListUpdating = useDelayedFlag(listQuery.isFetching && Boolean(listQuery.data), 250)
   const showListError = listQuery.isError && !listQuery.data
 
   const selectedListItem = useMemo(() => {
@@ -1763,8 +1766,22 @@ export default function AccessCodesPage({
         </div>
 
         {showInitialListLoading ? (
-          <div className="rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center text-sm text-muted-foreground">
-            Loading access codes...
+          <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4">
+            <div className="space-y-3" aria-hidden="true">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div
+                  key={`access-code-skeleton-row-${index}`}
+                  className="grid grid-cols-12 items-center gap-3"
+                >
+                  <Skeleton className="col-span-4 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
+                </div>
+              ))}
+            </div>
+            <span className="sr-only">Loading access codes</span>
           </div>
         ) : showListError ? (
           <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-8 text-center">
@@ -1872,6 +1889,7 @@ export default function AccessCodesPage({
                     setListPage(1)
                   }}
                   pageSizeOptions={PAGE_SIZE_OPTIONS}
+                  isUpdating={showListUpdating}
                 />
               </div>
             ) : null}

@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   useAcademicModalities,
   useAcademicTerms,
@@ -34,6 +35,7 @@ import {
 } from '@/hooks/useAcademicReferences'
 import { useEvaluationAssignments, useTemplateUsage } from '@/hooks/useEvaluationAssignments'
 import { useEvaluationTemplates } from '@/hooks/useEvaluationTemplates'
+import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { cn } from '@/lib/utils'
 import { logger } from '@/lib/logger'
@@ -180,6 +182,10 @@ export default function AssignmentPage() {
   const periodTotalPages = Math.max(periodsPagination?.total_pages ?? 0, 0)
   const safePeriodPage =
     periodTotalPages > 0 ? Math.min(Math.max(1, periodPage), periodTotalPages) : 1
+  const showPeriodsUpdating = useDelayedFlag(
+    periodsQuery.isFetching && Boolean(periodsQuery.data),
+    250,
+  )
 
   useEffect(() => {
     if (periodPage !== safePeriodPage) {
@@ -486,6 +492,7 @@ export default function AssignmentPage() {
                       setPeriodPage(1)
                     }}
                     pageSizeOptions={PERIOD_PAGE_SIZE_OPTIONS}
+                    isUpdating={showPeriodsUpdating}
                   />
                 </div>
               ) : null}
@@ -761,7 +768,19 @@ function AssignmentTable({
   isCancelling: boolean
 }) {
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading periods…</p>
+    return (
+      <div className="space-y-3 rounded-lg border border-dashed border-border bg-muted/20 p-4">
+        {Array.from({ length: 5 }).map((_, index) => (
+          <div key={`period-skeleton-row-${index}`} className="grid grid-cols-12 gap-3">
+            <Skeleton className="col-span-3 h-4" />
+            <Skeleton className="col-span-3 h-4" />
+            <Skeleton className="col-span-4 h-4" />
+            <Skeleton className="col-span-2 h-4" />
+          </div>
+        ))}
+        <span className="sr-only">Loading periods</span>
+      </div>
+    )
   }
   if (periods.length === 0) {
     return (
@@ -1138,6 +1157,10 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
   const safeSchoolYearPage =
     schoolYearTotalPages > 0 ? Math.min(Math.max(1, schoolYearPage), schoolYearTotalPages) : 1
   const showInitialSchoolYearsLoading = schoolYearsQuery.isLoading && !schoolYearsQuery.data
+  const showSchoolYearsUpdating = useDelayedFlag(
+    schoolYearsQuery.isFetching && Boolean(schoolYearsQuery.data),
+    250,
+  )
 
   useEffect(() => {
     setSchoolYearPage(1)
@@ -1273,7 +1296,17 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
       <div className="mt-4 grid gap-6 lg:grid-cols-2">
         <div className="space-y-3">
           {showInitialSchoolYearsLoading ? (
-            <p className="text-sm text-muted-foreground">Loading school years…</p>
+            <div className="space-y-3 rounded-lg border border-dashed border-border bg-muted/20 p-4">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div key={`school-year-skeleton-row-${index}`} className="grid grid-cols-12 gap-3">
+                  <Skeleton className="col-span-4 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
+                  <Skeleton className="col-span-4 h-4" />
+                </div>
+              ))}
+              <span className="sr-only">Loading school years</span>
+            </div>
           ) : schoolYearsQuery.isError ? (
             <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
               Unable to load school years.
@@ -1365,6 +1398,7 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
                       setSchoolYearPage(1)
                     }}
                     pageSizeOptions={SCHOOL_YEAR_PAGE_SIZE_OPTIONS}
+                    isUpdating={showSchoolYearsUpdating}
                   />
                 </div>
               ) : null}
