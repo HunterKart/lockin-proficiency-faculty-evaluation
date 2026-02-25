@@ -16,8 +16,16 @@ def send_reset_password_email_job(
     flow: str | None = None,
     request_id: str | None = None,
 ) -> None:
+    logger.info('email_job.reset_password_started', extra={'request_id': request_id})
     sender = AuthEmailSender()
-    asyncio.run(sender.send_reset_password_email(recipient=recipient, token=token, flow=flow))
+    try:
+        asyncio.run(sender.send_reset_password_email(recipient=recipient, token=token, flow=flow))
+    except Exception:
+        logger.exception(
+            'email_job.reset_password_failed',
+            extra={'request_id': request_id, 'recipient': recipient},
+        )
+        raise
     logger.info(
         'email_job.reset_password_sent',
         extra={'request_id': request_id, 'recipient': recipient},
@@ -31,14 +39,22 @@ def send_email_change_verification_job(
     new_email: str,
     request_id: str | None = None,
 ) -> None:
+    logger.info('email_job.email_change_started', extra={'request_id': request_id})
     sender = AuthEmailSender()
-    asyncio.run(
-        sender.send_email_change_verification(
-            recipient=recipient,
-            token=token,
-            new_email=new_email,
+    try:
+        asyncio.run(
+            sender.send_email_change_verification(
+                recipient=recipient,
+                token=token,
+                new_email=new_email,
+            )
         )
-    )
+    except Exception:
+        logger.exception(
+            'email_job.email_change_failed',
+            extra={'request_id': request_id, 'recipient': recipient},
+        )
+        raise
     logger.info(
         'email_job.email_change_sent',
         extra={'request_id': request_id, 'recipient': recipient},
@@ -52,16 +68,50 @@ def send_manual_signup_otp_job(
     expires_in_minutes: int,
     request_id: str | None = None,
 ) -> None:
+    logger.info('email_job.manual_signup_otp_started', extra={'request_id': request_id})
     sender = AuthEmailSender()
-    asyncio.run(
-        sender.send_manual_signup_otp(
-            recipient=recipient,
-            code=code,
-            expires_in_minutes=expires_in_minutes,
+    try:
+        asyncio.run(
+            sender.send_manual_signup_otp(
+                recipient=recipient,
+                code=code,
+                expires_in_minutes=expires_in_minutes,
+            )
         )
-    )
+    except Exception:
+        logger.exception(
+            'email_job.manual_signup_otp_failed',
+            extra={'request_id': request_id, 'recipient': recipient},
+        )
+        raise
     logger.info(
         'email_job.manual_signup_otp_sent',
+        extra={'request_id': request_id, 'recipient': recipient},
+    )
+
+
+def send_email_healthcheck_job(
+    *,
+    recipient: str,
+    request_id: str | None = None,
+) -> None:
+    logger.info('email_job.healthcheck_started', extra={'request_id': request_id})
+    sender = AuthEmailSender()
+    try:
+        asyncio.run(
+            sender.send_email_healthcheck(
+                recipient=recipient,
+                request_id=request_id,
+            )
+        )
+    except Exception:
+        logger.exception(
+            'email_job.healthcheck_failed',
+            extra={'request_id': request_id, 'recipient': recipient},
+        )
+        raise
+    logger.info(
+        'email_job.healthcheck_sent',
         extra={'request_id': request_id, 'recipient': recipient},
     )
 
@@ -151,6 +201,7 @@ def send_registration_rejection_email_job(
 
 __all__ = [
     'send_email_change_verification_job',
+    'send_email_healthcheck_job',
     'send_manual_signup_otp_job',
     'send_registration_approval_email_job',
     'send_registration_confirmation_email_job',

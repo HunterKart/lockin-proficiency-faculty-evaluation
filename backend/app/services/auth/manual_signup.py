@@ -893,6 +893,7 @@ class ManualSignupService:
         payload: signup_schemas.SignupCreateAccountRequest,
         *,
         client_ip: str | None = None,
+        request_id: str | None = None,
     ) -> CreateAccountOutcome:
         _validate_password(payload.password, payload.confirm_password)
 
@@ -1080,6 +1081,7 @@ class ManualSignupService:
             recipient=details.email,
             code=otp_code,
             flow='manual_signup.create_account',
+            request_id=request_id,
         )
 
         pending_token, pending_expires_at = create_pending_signup_token(
@@ -1574,7 +1576,11 @@ class ManualSignupService:
         return signup_schemas.PendingPasswordResetConfirmResponse(ok=True)
 
     async def resend_otp(
-        self, token: str, _payload: signup_schemas.OtpResendRequest | None
+        self,
+        token: str,
+        _payload: signup_schemas.OtpResendRequest | None,
+        *,
+        request_id: str | None = None,
     ) -> signup_schemas.OtpResendResponse:
         user, otp_record = await self._get_pending_user_and_otp(token)
 
@@ -1621,6 +1627,7 @@ class ManualSignupService:
             recipient=otp_record.email,
             code=otp_code,
             flow='manual_signup.otp.resend',
+            request_id=request_id,
         )
 
         return signup_schemas.OtpResendResponse(
@@ -1630,7 +1637,11 @@ class ManualSignupService:
         )
 
     async def change_email(
-        self, token: str, payload: signup_schemas.SignupEmailChangeRequest
+        self,
+        token: str,
+        payload: signup_schemas.SignupEmailChangeRequest,
+        *,
+        request_id: str | None = None,
     ) -> signup_schemas.SignupEmailChangeResponse:
         user, otp_record = await self._get_pending_user_and_otp(token)
 
@@ -1721,6 +1732,7 @@ class ManualSignupService:
             recipient=new_email,
             code=otp_code,
             flow='manual_signup.email_change',
+            request_id=request_id,
         )
 
         return signup_schemas.SignupEmailChangeResponse(

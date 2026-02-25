@@ -320,7 +320,10 @@ async def test_password_change_neutral_errors_and_success(
     # Success path
     ok = await api_client.post(
         '/api/v1/auth/password/change',
-        json={'current_password': 'ValidPass!1', 'new_password': 'NewPass!1'},
+        json={
+            'current_password': 'ValidPass!1',
+            'new_password': 'Abcdefghij1234567890!@#$%',
+        },
     )
     assert ok.status_code == status.HTTP_200_OK
     ok_payload = ok.json()

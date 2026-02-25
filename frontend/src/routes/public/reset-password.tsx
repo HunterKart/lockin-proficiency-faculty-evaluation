@@ -290,6 +290,7 @@ export default function ResetPasswordRoute(): JSX.Element {
               placeholder="Create a secure password"
               value={password}
               onChange={handlePasswordChange}
+              maxLength={25}
             />
             <ul className="mt-2 space-y-1 text-sm" aria-live="polite">
               {requirements.map((requirement) => (
@@ -314,6 +315,7 @@ export default function ResetPasswordRoute(): JSX.Element {
               placeholder="Re-enter your new password"
               value={confirmPassword}
               onChange={handleConfirmPasswordChange}
+              maxLength={25}
             />
           </div>
           {confirmErrorMessage ? (

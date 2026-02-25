@@ -2,9 +2,12 @@ import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import axios from 'axios'
+import { toast } from 'sonner'
 
 import type { ForgotPasswordPolicyHints } from '@/api/auth'
-import { changePassword } from '@/api/users'
+import { changePassword, type PasswordChangeResponse } from '@/api/users'
+import { logout } from '@/api/auth'
 import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,7 +21,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { requirementsList, validatePassword } from '@/lib/password-policy'
-import { logout } from '@/api/auth'
 import { clearAuthSessionCache, markLogoutPending, resetAuthEnvironment } from '@/lib/auth-cache'
 
 const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
@@ -106,18 +108,21 @@ export default function PasswordChangeForm(): JSX.Element {
 
   const mutation = useMutation({
     mutationFn: changePassword,
-    onError: () => {
+    onError: (mutationError) => {
+      const message = resolvePasswordChangeErrorMessage(mutationError)
       setPolicy(null)
       setSuccess(null)
       setRequestId(null)
-      setError('Unable to change password. Please check your current password and try again.')
+      setError(message)
+      toast.error(message)
     },
-    onSuccess: (response) => {
+    onSuccess: (response: PasswordChangeResponse) => {
       setPolicy(response.policy)
       setRequestId(response.requestId ?? null)
       setError(null)
       if (response.changed) {
         setSuccess('Your password has been changed.')
+        toast.success('Password changed. You will be signed out shortly.')
       } else {
         setSuccess(response.message)
       }
@@ -149,11 +154,15 @@ export default function PasswordChangeForm(): JSX.Element {
     setError(null)
     setSuccess(null)
     if (confirmMismatch) {
-      setError('New password and confirmation do not match.')
+      const message = 'New password and confirmation do not match.'
+      setError(message)
+      toast.error(message)
       return
     }
     if (!policyOk) {
-      setError('Password must meet all requirements.')
+      const message = 'Password must be 8 to 25 characters and meet all requirements.'
+      setError(message)
+      toast.error(message)
       return
     }
     if (
@@ -298,6 +307,7 @@ export default function PasswordChangeForm(): JSX.Element {
             className="placeholder:text-muted-foreground"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
+            maxLength={25}
           />
           <ul className="mt-1 space-y-0.5 text-xs" aria-live="polite">
             {requirements.map((req) => (
@@ -323,6 +333,7 @@ export default function PasswordChangeForm(): JSX.Element {
             className="placeholder:text-muted-foreground"
             value={confirmNewPassword}
             onChange={(e) => setConfirmNewPassword(e.target.value)}
+            maxLength={25}
           />
         </div>
         {confirmNewPassword.length > 0 && confirmMismatch ? (
@@ -382,6 +393,41 @@ export default function PasswordChangeForm(): JSX.Element {
       </form>
     </>
   )
+}
+
+function resolvePasswordChangeErrorMessage(error: unknown): string {
+  if (!axios.isAxiosError(error)) {
+    return 'Unable to change password. Please try again.'
+  }
+
+  const status = error.response?.status
+  const payload = error.response?.data as
+    | {
+        error?: { code?: string | null; message?: string | null } | null
+        detail?: Array<{ msg?: string | null }> | null
+      }
+    | undefined
+
+  if (status === 422) {
+    return 'Password must be 8 to 25 characters and meet all requirements.'
+  }
+
+  const code = payload?.error?.code
+  if (status === 400 && code === 'AUTH_NEUTRAL') {
+    return 'Unable to change password. Please check your current password and try again.'
+  }
+
+  const apiMessage = payload?.error?.message
+  if (typeof apiMessage === 'string' && apiMessage.trim().length > 0) {
+    return apiMessage.trim()
+  }
+
+  const detailMessage = payload?.detail?.find((entry) => typeof entry?.msg === 'string')?.msg
+  if (typeof detailMessage === 'string' && detailMessage.trim().length > 0) {
+    return detailMessage.trim()
+  }
+
+  return 'Unable to change password. Please try again.'
 }
 
 function formatDuration(totalSeconds: number): string {

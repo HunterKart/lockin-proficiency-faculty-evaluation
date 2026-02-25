@@ -193,7 +193,7 @@ describe('Manage Profile (US3) end-to-end UI', () => {
     await userEvent.type(newPassword, 'NewPass!1')
     await userEvent.type(confirmNewPassword, 'NewPass!1')
     await userEvent.click(changeBtn)
-    await screen.findByText(/unable to change password/i)
+    await within(passwordSection).findByText(/unable to change password/i)
 
     await userEvent.clear(currentPassword)
     await userEvent.clear(newPassword)
@@ -210,12 +210,13 @@ describe('Manage Profile (US3) end-to-end UI', () => {
     const currentEmailInput = await within(emailSection).findByRole('textbox', {
       name: /^current email$/i,
     })
+    expect((currentEmailInput as HTMLInputElement).value).toBe('alice.a@example.edu')
+    expect(currentEmailInput).toHaveAttribute('readonly')
     const emailInput = within(emailSection).getByPlaceholderText(/^New email$/i) as HTMLInputElement
     const emailConfirmInput = within(emailSection).getByPlaceholderText(
       /^Confirm new email$/i,
     ) as HTMLInputElement
     const emailInitBtn = await screen.findByRole('button', { name: /initiate email change/i })
-    await userEvent.type(currentEmailInput, 'change.me@example.edu')
     await userEvent.type(emailInput, 'new@example.edu')
     await userEvent.type(emailConfirmInput, 'new@example.edu')
     await userEvent.click(emailInitBtn)

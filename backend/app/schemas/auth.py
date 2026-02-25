@@ -226,8 +226,8 @@ class PasswordChangeRequest(BaseModel):
         ...,
         alias='new_password',
         min_length=8,
-        max_length=16,
-        description='New password that meets policy requirements',
+        max_length=25,
+        description='New password (8-25 chars) with a letter, number, and symbol',
     )
     verification_token: str | None = Field(
         default=None,
@@ -307,8 +307,8 @@ class ResetPasswordRequest(BaseModel):
     password: str = Field(
         ...,
         min_length=8,
-        max_length=16,
-        description='New password that meets policy requirements',
+        max_length=25,
+        description='New password (8-25 chars) with a letter, number, and symbol',
     )
 
     model_config = ConfigDict(str_strip_whitespace=True)
