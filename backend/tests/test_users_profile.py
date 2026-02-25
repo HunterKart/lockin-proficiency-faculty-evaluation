@@ -499,6 +499,82 @@ async def test_email_change_flow_initiate_status_confirm(
 
 
 @pytest.mark.asyncio
+async def test_email_change_allows_accounts_without_current_email(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, Role],
+    monkeypatch: pytest.MonkeyPatch,
+    email_policy_override: None,  # noqa: ARG001
+) -> None:
+    user = await _create_user(
+        db_session,
+        university=university,
+        role=roles[RoleName.STUDENT],
+        username='add.email',
+        email=None,
+        password='ValidPass!1',
+    )
+
+    def _enqueue_email_change(
+        *,
+        recipient: str,
+        token: str,
+        new_email: str,
+        request_id: str | None = None,
+    ) -> str:
+        return f'job-{token}'
+
+    monkeypatch.setattr(
+        users_endpoints,
+        'enqueue_email_change_verification_email',
+        _enqueue_email_change,
+    )
+
+    login = await api_client.post(
+        '/api/v1/auth/login',
+        json={'identifier': user.username, 'password': 'ValidPass!1'},
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+    new_email = 'added.email@example.edu'
+    init = await api_client.post(
+        '/api/v1/users/me/email/change-initiate',
+        json={'new_email': new_email, 'current_password': 'ValidPass!1'},
+    )
+    assert init.status_code == status.HTTP_202_ACCEPTED
+    init_payload = init.json()
+    assert init_payload['policy']['accepted'] is True
+    assert init_payload['policy']['attemptIndex'] == 1
+
+    status_resp = await api_client.get('/api/v1/users/me/email/change-status')
+    assert status_resp.status_code == status.HTTP_200_OK
+    assert status_resp.json() == {'pending': True, 'new_email': new_email}
+
+    stmt = (
+        select(VerificationToken)
+        .where(
+            VerificationToken.user_id == user.id,
+            VerificationToken.intent == VerificationIntent.VERIFY_EMAIL,
+            VerificationToken.used_at.is_(None),
+        )
+        .limit(1)
+    )
+    token = (await db_session.execute(stmt)).scalar_one()
+
+    confirm = await api_client.post(
+        '/api/v1/users/me/email/change-confirm',
+        json={'token': token.id},
+    )
+    assert confirm.status_code == status.HTTP_200_OK
+    assert confirm.json() == {'email': new_email}
+
+    me = await api_client.get('/api/v1/auth/me')
+    assert me.status_code == status.HTTP_200_OK
+    assert me.json()['email'] == new_email
+
+
+@pytest.mark.asyncio
 async def test_profile_image_validation_and_success(
     api_client: AsyncClient,
     db_session: AsyncSession,
