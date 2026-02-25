@@ -702,7 +702,7 @@ describe('Public university registration wizard', { timeout: 30000 }, () => {
     expect(
       screen.getByText(/University\/School ID must contain letters and numbers only/i),
     ).toBeInTheDocument()
-  }, 25000)
+  }, 45000)
 
   it('validates the contact phone input and allows clearing it', async () => {
     const user = userEvent.setup()

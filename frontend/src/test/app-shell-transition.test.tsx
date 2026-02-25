@@ -72,10 +72,16 @@ vi.mock('@/components/ui/sonner', () => ({
 
 vi.mock('@/lib/auth-cache', () => ({
   clearAuthSessionCache: vi.fn(async () => undefined),
+  clearRememberMeEnabled: vi.fn(),
   clearLogoutPending: vi.fn(),
+  clearSessionEndedNotice: vi.fn(),
   clearSessionObserved: vi.fn(),
+  consumeSessionEndedNotice: vi.fn(() => false),
+  isRememberMeEnabled: vi.fn(() => false),
   isLogoutPending: vi.fn(() => false),
   isSessionLikelyActive: vi.fn(() => true),
+  markRememberMeEnabled: vi.fn(),
+  markSessionEndedNotice: vi.fn(),
   markSessionObserved: vi.fn(),
   resetAuthEnvironment: vi.fn(async () => undefined),
 }))

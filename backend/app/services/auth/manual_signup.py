@@ -549,6 +549,11 @@ class ManualSignupService:
                     'request_id': request_id,
                 },
             )
+            raise ManualSignupError(
+                status_code=503,
+                code='EMAIL_DELIVERY_FAILED',
+                message="We couldn't send the verification email right now. Please try again.",
+            ) from exc
 
     async def _maybe_issue_otp(
         self,

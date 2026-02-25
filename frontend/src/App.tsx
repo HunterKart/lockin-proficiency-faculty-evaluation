@@ -11,10 +11,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Toaster } from '@/components/ui/sonner'
 import {
   clearAuthSessionCache,
+  clearRememberMeEnabled,
   clearLogoutPending,
   clearSessionObserved,
+  isRememberMeEnabled,
   isLogoutPending,
   isSessionLikelyActive,
+  markSessionEndedNotice,
   markSessionObserved,
   resetAuthEnvironment,
 } from '@/lib/auth-cache'
@@ -22,6 +25,9 @@ import { logger } from '@/lib/logger'
 import { publicPaths } from '@/routes/paths'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 import { applyTheme, getLocalTheme } from '@/lib/theme'
+import { toast } from 'sonner'
+
+const SESSION_ENDED_MESSAGE = 'Your session has ended. Please sign in again.'
 
 export default function AppShell() {
   const SESSION_REFRESH_INTERVAL_MS = 5 * 60 * 1000
@@ -104,6 +110,7 @@ export default function AppShell() {
   }, [shellPathname, shellSearch])
   const landingRedirectRef = useRef(false)
   const logoutRedirectRef = useRef(false)
+  const sessionEndedNoticeRef = useRef(false)
   const prevAuthStatusRef = useRef(authStatus)
   const lastSessionDataAtRef = useRef(0)
 
@@ -132,14 +139,46 @@ export default function AppShell() {
     if (authStatus === 'authenticated') {
       markSessionObserved()
       setSessionLikelyActive(true)
+      sessionEndedNoticeRef.current = false
       return
     }
 
     if (authStatus === 'unauthenticated') {
       clearSessionObserved()
-      setSessionLikelyActive(false)
+      setSessionLikelyActive(isRememberMeEnabled())
     }
   }, [authStatus])
+
+  useEffect(() => {
+    if (authStatus !== 'unauthenticated') {
+      sessionEndedNoticeRef.current = false
+      return
+    }
+
+    if (isLogoutPending()) {
+      return
+    }
+
+    const onHomeRoute = location.pathname === publicPaths.home
+    const onDashboardRoute = isDashboardLocation
+    if (!onHomeRoute && !onDashboardRoute) {
+      return
+    }
+
+    if (!isRememberMeEnabled() || sessionEndedNoticeRef.current) {
+      return
+    }
+
+    sessionEndedNoticeRef.current = true
+    clearRememberMeEnabled()
+    setSessionLikelyActive(false)
+    markSessionEndedNotice()
+    toast.error(SESSION_ENDED_MESSAGE)
+
+    if (onHomeRoute) {
+      void navigate({ to: publicPaths.login, replace: true })
+    }
+  }, [authStatus, isDashboardLocation, location.pathname, navigate])
 
   useEffect(() => {
     const prevStatus = prevAuthStatusRef.current
@@ -219,7 +258,7 @@ export default function AppShell() {
       await clearAuthSessionCache(queryClient)
       await resetAuthEnvironment(queryClient)
     })()
-  }, [authStatus, isDashboardLocation, location.pathname, navigate, queryClient, router])
+  }, [authStatus, isDashboardLocation, location.pathname, queryClient, router])
 
   useEffect(() => {
     if (authStatus !== 'authenticated') {

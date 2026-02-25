@@ -16,6 +16,7 @@ from app.services.auth import manual_signup as manual_signup_module
 from app.services.auth.manual_signup_tokens import create_pending_signup_token
 from app.services.auth.otp import hash_otp_code
 from app.services.auth.user_manager import UserManager
+from app.services.queue import EmailEnqueueError
 from app.services.registration.access_codes import MAX_USES_UNLIMITED
 from fastapi import status
 from fastapi_users.jwt import generate_jwt
@@ -220,6 +221,51 @@ async def test_verify_access_code_rejects_expired_code(
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     body = response.json()
     assert body['error']['code'] == ACCESS_CODE_ERROR
+
+
+@pytest.mark.asyncio
+async def test_create_account_returns_503_when_otp_email_enqueue_fails(
+    api_client: AsyncClient,
+    manual_signup_seed: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _raise_enqueue_email(**kwargs) -> str:  # pragma: no cover - stub
+        raise EmailEnqueueError('queue unavailable')
+
+    monkeypatch.setattr(
+        manual_signup_module,
+        'enqueue_manual_signup_otp_email',
+        _raise_enqueue_email,
+    )
+
+    code_record: RegistrationCode = manual_signup_seed['codes'][RoleName.STUDENT]
+    verify_response = await api_client.post(
+        '/api/v1/public/manual-signup/access-code/verify',
+        json={'accessCode': code_record.code_value, 'verificationToken': TEST_VERIFICATION_TOKEN},
+    )
+    assert verify_response.status_code == status.HTTP_200_OK
+    ticket = verify_response.json()['ticket']
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/create-account',
+        json={
+            'ticket': ticket,
+            'details': {
+                'schoolId': '23210793',
+                'email': 'queue.fail@example.com',
+                'firstName': 'Queue',
+                'lastName': 'Fail',
+                'departmentId': manual_signup_seed['department'].id,
+                'programId': manual_signup_seed['program'].id,
+            },
+            'password': 'Passw0rd!@',
+            'confirmPassword': 'Passw0rd!@',
+        },
+    )
+
+    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    payload = response.json()
+    assert payload['error']['code'] == 'EMAIL_DELIVERY_FAILED'
 
 
 @pytest.mark.asyncio

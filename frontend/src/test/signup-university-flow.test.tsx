@@ -300,7 +300,8 @@ describe('Sign up with your University flow', () => {
 
     await user.click(updateButton)
     expect(
-      (await screen.findAllByText(/queued a new verification code to your updated email/i)).length,
+      (await screen.findAllByText(/sending a new verification code to your updated email now/i))
+        .length,
     ).toBeGreaterThan(0)
   })
 

@@ -13,8 +13,10 @@ This change set updates how list pages show loading states and how the app handl
 - Test quickly:
   - Log in, close tab, reopen app at `/`.
   - Log in with "Remember me", close browser, reopen app.
+  - Repeat using an elevated role (University Admin / Super Admin): login -> PIN verify -> close browser -> reopen app.
   - Confirm it lands in the correct dashboard without showing public CTA links first.
   - Confirm unauthenticated users still see the public home page normally.
+  - Confirm elevated roles with remembered sessions are not asked for PIN again on reopen while the session is still valid.
 
 ### 2) Public-to-dashboard transition while authenticated
 - Page/module: Shell transition handling
@@ -84,7 +86,21 @@ This change set updates how list pages show loading states and how the app handl
 - Test quickly:
   - Login -> confirm reopen flow works.
   - Logout -> revisit `/` and confirm normal public home shows.
-  - Expired session case should not trap users in a loading placeholder.
+  - Remembered-session-ended case should not trap users in a loading placeholder.
+  - Remembered-session-ended case should redirect to `/login` and show a toast + inline banner: `Your session has ended. Please sign in again.`
+
+## Email dispatch regression checks
+
+### 9) Manual signup OTP email dispatch (RQ-backed)
+- Page/module: Public manual signup email verification flow
+- Main risk:
+  - OTP resend/create-account appears successful even when email enqueue fails.
+  - UI copy implies delivery is guaranteed.
+- Test quickly:
+  - Create a pending manual signup account and verify OTP email is received.
+  - Use `Resend Code` and confirm the success text does not claim the email was "queued".
+  - Simulate worker/queue outage (or stop worker) and confirm the flow shows a visible failure message instead of silent success.
+  - Check `make logs-worker` and `/api/v1/admin/email/health` to determine whether the failure is enqueue, worker, or SMTP related.
 
 ## Suggested smoke-test order for QA handoff
 1. Auth reopen flow (`/` with remembered session).
@@ -94,3 +110,4 @@ This change set updates how list pages show loading states and how the app handl
 5. Templates filters + pagination.
 6. Assignment periods + school years tables.
 7. Quick pass on other pages using shared pagination.
+8. Manual signup OTP create/resend delivery + failure visibility.
