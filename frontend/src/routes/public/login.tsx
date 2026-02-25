@@ -35,7 +35,8 @@ const LOGIN_PAYLOAD_ERROR_CODE = 'AUTH_LOGIN_PAYLOAD'
 const IDENTIFIER_REQUIRED_MESSAGE = 'Enter your email or username.'
 const PASSWORD_REQUIRED_MESSAGE = 'Enter your password.'
 const IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE = 'Enter your email or username and password.'
-const PIN_REMEMBER_ME_NOTICE = "You'll stay signed in on this device after PIN verification."
+const PIN_REMEMBER_ME_NOTICE =
+  'You will stay signed in on this device after you enter your PIN. Use a private device.'
 const LOCKOUT_STORAGE_KEY = 'proficiency:lockout-state'
 const lockoutAlertsEnabled =
   String(import.meta.env.VITE_SHOW_LOCKOUT_ALERT ?? 'true').toLowerCase() !== 'false'

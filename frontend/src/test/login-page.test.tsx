@@ -43,6 +43,11 @@ describe('LoginRoute UI', () => {
     expect(screen.getByLabelText(/Password/i)).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /^Remember Me$/i })).toBeInTheDocument()
     expect(screen.queryByText(/Use this only on a private device/i)).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        /You will stay signed in on this device after you enter your PIN\. Use a private device\./i,
+      ),
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Forgot Password/i })).toBeInTheDocument()
   })
 

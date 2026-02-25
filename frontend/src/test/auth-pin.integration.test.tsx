@@ -126,7 +126,9 @@ describe('Elevated login PIN flow', () => {
     ).not.toBeInTheDocument()
     expect(screen.getByLabelText(/Remember me/i)).toBeChecked()
     expect(
-      screen.getByText(/You'll stay signed in on this device after PIN verification\./i),
+      screen.getByText(
+        /You will stay signed in on this device after you enter your PIN\. Use a private device\./i,
+      ),
     ).toBeInTheDocument()
 
     await user.type(screen.getByLabelText(/^PIN$/i), '123456')
@@ -165,7 +167,9 @@ describe('Elevated login PIN flow', () => {
 
     await screen.findByText(/Enter your security PIN/i)
     expect(
-      screen.queryByText(/You'll stay signed in on this device after PIN verification\./i),
+      screen.queryByText(
+        /You will stay signed in on this device after you enter your PIN\. Use a private device\./i,
+      ),
     ).not.toBeInTheDocument()
     await user.type(screen.getByLabelText(/^PIN$/i), '000000')
     await user.click(screen.getByRole('button', { name: /Verify PIN/i }))
