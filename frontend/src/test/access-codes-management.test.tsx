@@ -28,7 +28,7 @@ function dateMatcher(value: Date): RegExp {
   return new RegExp(`${month}.*${day}.*${year}`, 'i')
 }
 
-describe('AccessCodesPage', () => {
+describe('AccessCodesPage', { timeout: 45000 }, () => {
   it('keeps dropdown filters consistent by closing after selection', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)

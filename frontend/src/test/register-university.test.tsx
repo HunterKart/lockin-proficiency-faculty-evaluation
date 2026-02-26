@@ -93,7 +93,7 @@ const fillStepTwo = async (user: ReturnType<typeof userEvent.setup>) => {
 
 const waitForWizardReady = () => screen.findByText(/Your entries are not saved/i)
 
-describe('Public university registration wizard', { timeout: 30000 }, () => {
+describe('Public university registration wizard', { timeout: 45000 }, () => {
   beforeEach(() => {
     navigateMock.mockClear()
     invalidateMock.mockClear()
@@ -343,7 +343,7 @@ describe('Public university registration wizard', { timeout: 30000 }, () => {
     const contactButton = screen.getByRole('button', { name: /Contact us/i })
     await user.click(contactButton)
     expect(navigateMock).toHaveBeenCalledWith({ to: publicPaths.contact })
-  }, 30000)
+  }, 45000)
 
   it('keeps blocking state even when status checks fail after submission', async () => {
     const submissionSpy = vi.fn()

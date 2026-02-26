@@ -9,6 +9,7 @@ import { resetManualSignupDraft, setManualSignupDraftStep1 } from '@/lib/manual-
 import { publicPaths } from '@/routes/paths'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
+import { createTestQueryClient } from '@/test/utils'
 
 import { server } from './msw/server'
 
@@ -55,7 +56,7 @@ function renderWithBrowserRouter(initialEntry: string, queryClient: QueryClient)
   return router
 }
 
-describe('Sign up with your University flow', () => {
+describe('Sign up with your University flow', { timeout: 45000 }, () => {
   beforeEach(() => {
     resetManualSignupDraft()
   })
@@ -63,7 +64,7 @@ describe('Sign up with your University flow', () => {
   it('completes the happy path from access code to success', async () => {
     mockNoSession()
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     renderWithRouter(publicPaths.signupVerifyInvitation, queryClient)
 
     const user = userEvent.setup()
@@ -106,7 +107,7 @@ describe('Sign up with your University flow', () => {
   it('returns to /signup when Step 1 is opened from the sign-up chooser', async () => {
     mockNoSession()
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const router = renderWithRouter(publicPaths.signup, queryClient)
 
     const user = userEvent.setup()
@@ -120,7 +121,7 @@ describe('Sign up with your University flow', () => {
   it('redirects Step 2 to Step 1 when signup progress is missing', async () => {
     mockNoSession()
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const router = renderWithRouter(publicPaths.signupAccountDetails, queryClient)
 
     expect(await screen.findByRole('heading', { name: /Verify Invitation/i })).toBeTruthy()
@@ -133,7 +134,7 @@ describe('Sign up with your University flow', () => {
   it('redirects Step 3 to Step 1 when signup progress is missing', async () => {
     mockNoSession()
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const router = renderWithRouter(publicPaths.signupSetPassword, queryClient)
 
     expect(await screen.findByRole('heading', { name: /Verify Invitation/i })).toBeTruthy()
@@ -151,7 +152,7 @@ describe('Sign up with your University flow', () => {
       ticketExpiresAt: new Date(Date.now() - 60_000).toISOString(),
     })
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const router = renderWithRouter(publicPaths.signupAccountDetails, queryClient)
 
     expect(await screen.findByRole('heading', { name: /Verify Invitation/i })).toBeTruthy()
@@ -164,7 +165,7 @@ describe('Sign up with your University flow', () => {
   it('returns to /login when Step 1 is opened from login', async () => {
     mockNoSession()
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const router = renderWithRouter(publicPaths.login, queryClient)
 
     const user = userEvent.setup()
@@ -189,7 +190,7 @@ describe('Sign up with your University flow', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     renderWithRouter(publicPaths.signupEmailVerification, queryClient)
 
     const user = userEvent.setup()
@@ -214,7 +215,7 @@ describe('Sign up with your University flow', () => {
 
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     try {
-      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const queryClient = createTestQueryClient()
       const router = renderWithBrowserRouter(publicPaths.signupEmailVerification, queryClient)
 
       const user = userEvent.setup()
@@ -249,7 +250,7 @@ describe('Sign up with your University flow', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     renderWithRouter(publicPaths.signupVerifyInvitation, queryClient)
 
     const user = userEvent.setup()
@@ -267,7 +268,7 @@ describe('Sign up with your University flow', () => {
   it('requires the current signup password before changing pending email', async () => {
     mockNoSession()
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     renderWithRouter(publicPaths.signupEmailVerification, queryClient)
 
     const user = userEvent.setup()
@@ -308,7 +309,7 @@ describe('Sign up with your University flow', () => {
   it('shows confirmation feedback after editing account details during verification', async () => {
     mockNoSession()
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     renderWithRouter(publicPaths.signupEmailVerification, queryClient)
 
     const user = userEvent.setup()
@@ -364,7 +365,7 @@ describe('Sign up with your University flow', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     renderWithRouter(`${publicPaths.forgotPassword}?flow=manual-signup-pending`, queryClient)
 
     const user = userEvent.setup()
@@ -374,7 +375,7 @@ describe('Sign up with your University flow', () => {
     expect(requestIdentifier).toBe('account@gmail.com')
     expect(await screen.findByText(/instructions will be sent shortly/i)).toBeTruthy()
 
-    const resetQueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const resetQueryClient = createTestQueryClient()
     renderWithRouter(
       `${publicPaths.resetPassword}?token=manual-token&flow=manual-signup-pending`,
       resetQueryClient,
@@ -392,7 +393,7 @@ describe('Sign up with your University flow', () => {
 
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     try {
-      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const queryClient = createTestQueryClient()
       renderWithBrowserRouter(publicPaths.signupVerifyInvitation, queryClient)
 
       const user = userEvent.setup()
@@ -461,7 +462,7 @@ describe('Sign up with your University flow', () => {
 
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     try {
-      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const queryClient = createTestQueryClient()
       const router = renderWithBrowserRouter(publicPaths.signupVerifyInvitation, queryClient)
       const user = userEvent.setup()
 

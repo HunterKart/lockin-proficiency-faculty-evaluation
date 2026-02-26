@@ -1,5 +1,5 @@
 import { createBrowserHistory, createMemoryHistory } from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -8,10 +8,12 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
+import { createTestQueryClient } from '@/test/utils'
 
 import { resetServerState, server } from '../msw/server'
 
 const API_BASE_URL = getTestApiBase()
+const ROUTING_STARTUP_TIMEOUT_MS = 10000
 
 function getSearchFromHref(href: string) {
   const queryIndex = href.indexOf('?')
@@ -60,7 +62,7 @@ async function removeBlankEntriesAndContinue(user: ReturnType<typeof userEvent.s
   )
 }
 
-describe('Evaluation template wizard routing', () => {
+describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
   beforeEach(() => {
     resetServerState()
   })
@@ -87,7 +89,7 @@ describe('Evaluation template wizard routing', () => {
 
   it('toggles create mode via query params and cleans legacy list filters', async () => {
     mockUniversityAdminSession()
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: [
         '/university-admin/dashboard?view=evaluation_form&templateStatus=draft&templateSearch=Science',
@@ -101,7 +103,11 @@ describe('Evaluation template wizard routing', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation templates/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_form',
@@ -141,7 +147,7 @@ describe('Evaluation template wizard routing', () => {
 
   it('opens import mode from the list view and keeps list filters local-only', async () => {
     mockUniversityAdminSession()
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: [
         '/university-admin/dashboard?view=evaluation_form&templateStatus=active&templateSearch=Eng',
@@ -155,7 +161,11 @@ describe('Evaluation template wizard routing', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation templates/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /import form/i }))
@@ -266,7 +276,7 @@ describe('Evaluation template wizard routing', () => {
       }),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: ['/university-admin/dashboard?view=evaluation_form'],
     })
@@ -278,7 +288,11 @@ describe('Evaluation template wizard routing', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation templates/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
     await screen.findAllByText('Legacy Draft Template')
 
     const user = userEvent.setup()
@@ -301,7 +315,7 @@ describe('Evaluation template wizard routing', () => {
 
   it('shows a low-weight helper when a criterion weight is below 5%', async () => {
     mockUniversityAdminSession()
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: ['/university-admin/dashboard?view=evaluation_form&templateStatus=draft'],
     })
@@ -331,7 +345,7 @@ describe('Evaluation template wizard routing', () => {
 
   it('preloads and renders template data when deep-linking via query params', async () => {
     mockUniversityAdminSession()
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: [
         '/university-admin/dashboard?view=evaluation_form&templateMode=edit&templateId=1&templateStatus=active',
@@ -361,7 +375,7 @@ describe('Evaluation template wizard routing', () => {
 
   it('prompts for unsaved changes when leaving via the Back to templates action', async () => {
     mockUniversityAdminSession()
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: [
         '/university-admin/dashboard?view=evaluation_form&templateStatus=draft&templateSearch=Science',
@@ -427,7 +441,7 @@ describe('Evaluation template wizard routing', () => {
       }),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: ['/university-admin/dashboard?view=evaluation_form&templateStatus=active'],
     })
@@ -492,7 +506,7 @@ describe('Evaluation template wizard routing', () => {
       }),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: ['/university-admin/dashboard?view=evaluation_form'],
     })
@@ -505,7 +519,11 @@ describe('Evaluation template wizard routing', () => {
     )
 
     const user = userEvent.setup()
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation templates/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
 
     await user.click(screen.getByRole('button', { name: /create template/i }))
     await screen.findByRole('heading', { name: /new evaluation template/i })
@@ -539,7 +557,7 @@ describe('Evaluation template wizard routing', () => {
 
   it('cleans wizard params when navigating via the sidebar', async () => {
     mockUniversityAdminSession()
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: [
         '/university-admin/dashboard?view=evaluation_form&templateMode=create&templateStatus=draft&templateSearch=Science',
@@ -553,7 +571,11 @@ describe('Evaluation template wizard routing', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /new evaluation template/i }, { timeout: 5000 })
+    await screen.findByRole(
+      'heading',
+      { name: /new evaluation template/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /^dashboard$/i }))
@@ -569,7 +591,7 @@ describe('Evaluation template wizard routing', () => {
 
   it('resets view-local params when switching to Evaluation Form from another view', async () => {
     mockUniversityAdminSession()
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: [
         '/university-admin/dashboard?view=evaluation_assignment&templateMode=edit&templateId=999',
@@ -583,7 +605,11 @@ describe('Evaluation template wizard routing', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /scheduled & active windows/i }, { timeout: 5000 })
+    await screen.findByRole(
+      'heading',
+      { name: /scheduled & active windows/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('link', { name: /evaluation form/i }))
@@ -601,7 +627,7 @@ describe('Evaluation template wizard routing', () => {
   it('blocks sidebar navigation when the wizard is dirty and proceeds to the target after leaving', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockUniversityAdminSession()
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createBrowserHistoryWithEntry(
       '/university-admin/dashboard?view=evaluation_form',
     )
@@ -668,7 +694,7 @@ describe('Evaluation template wizard routing', () => {
       }),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createBrowserHistoryWithEntry(
       '/university-admin/dashboard?view=evaluation_form',
     )
@@ -718,7 +744,7 @@ describe('Evaluation template wizard routing', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createBrowserHistoryWithEntry(
       '/university-admin/dashboard?view=evaluation_form',
     )

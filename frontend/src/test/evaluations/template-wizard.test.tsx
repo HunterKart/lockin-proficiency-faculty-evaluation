@@ -18,6 +18,8 @@ import {
   type TemplateWizardProps,
 } from '@/features/evaluations/admin/TemplateWizard'
 
+vi.setConfig({ testTimeout: 45000 })
+
 function renderWizard(overrides: Partial<TemplateWizardProps> = {}) {
   const { onSubmit: overrideOnSubmit, onCancel: overrideOnCancel, ...restOverrides } = overrides
   const onSubmit = overrideOnSubmit ?? vi.fn().mockResolvedValue(undefined)

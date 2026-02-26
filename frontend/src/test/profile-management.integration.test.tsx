@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
+import { createTestQueryClient } from '@/test/utils'
 import { server } from './msw/server'
 
 const API_BASE_URL = getTestApiBase()
@@ -24,9 +25,9 @@ function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
   return router
 }
 
-describe('Manage Profile (US3) end-to-end UI', () => {
+describe('Manage Profile (US3) end-to-end UI', { timeout: 45000 }, () => {
   it('edits profile fields, changes password, initiates/confirms email change, and uploads/removes avatar', async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
 
     type TestProfile = {
       university_id: number

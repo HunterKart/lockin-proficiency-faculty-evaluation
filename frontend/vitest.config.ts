@@ -18,6 +18,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     clearMocks: true,
+    unstubGlobals: true,
+    unstubEnvs: true,
     globals: true,
     testTimeout: 30000,
     pool: 'threads',

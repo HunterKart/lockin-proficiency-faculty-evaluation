@@ -1,9 +1,11 @@
 import '@testing-library/jest-dom/vitest'
 
 import httpAdapter from 'axios/lib/adapters/http.js'
+import { cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 
 import { apiClient } from '@/api/client'
+import { disposeTrackedTestQueryClients } from '@/test/utils'
 import { resetServerState, server } from './msw/server'
 
 if (process.env.VITEST === 'true') {
@@ -32,8 +34,14 @@ beforeAll(() => {
   server.listen({ onUnhandledRequest: 'error' })
 })
 afterEach(() => {
+  cleanup()
+  disposeTrackedTestQueryClients()
   server.resetHandlers()
   resetServerState()
+  vi.clearAllTimers()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   const root = document.documentElement
   if (root && root.dataset && root.dataset.themeSwitching !== undefined) {
     delete root.dataset.themeSwitching
