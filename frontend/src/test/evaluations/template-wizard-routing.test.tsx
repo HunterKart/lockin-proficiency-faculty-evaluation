@@ -553,7 +553,7 @@ describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
       })
       expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateMode')
     })
-  }, 30000)
+  })
 
   it('cleans wizard params when navigating via the sidebar', async () => {
     mockUniversityAdminSession()

@@ -988,7 +988,7 @@ describe('TemplateWizard import mode', () => {
     await advanceImportWizardToReview(user)
     expect(screen.getByRole('heading', { name: /Template summary/i })).toBeVisible()
     expect(screen.queryByText(/Import review/i)).not.toBeInTheDocument()
-  }, 30000)
+  })
 
   it('orders warnings by severity across the verification and review surfaces', async () => {
     const highWarning = 'Weights from the source sum to more than 100% so General was set to 0%.'

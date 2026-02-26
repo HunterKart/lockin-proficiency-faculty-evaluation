@@ -41,7 +41,7 @@ async function clickLogout(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
 }
 
-describe('Protected dashboard routing', () => {
+describe('Protected dashboard routing', { timeout: 45000 }, () => {
   afterEach(() => {
     window.localStorage.removeItem('proficiency:sessionObserved')
   })

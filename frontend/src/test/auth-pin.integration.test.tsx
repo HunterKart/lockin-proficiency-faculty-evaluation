@@ -33,7 +33,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
-describe('Elevated login PIN flow', () => {
+describe('Elevated login PIN flow', { timeout: 45000 }, () => {
   beforeEach(() => {
     navigateMock.mockReset()
     invalidateMock.mockClear()

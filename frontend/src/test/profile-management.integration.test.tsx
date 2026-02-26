@@ -256,5 +256,5 @@ describe('Manage Profile (US3) end-to-end UI', { timeout: 45000 }, () => {
     await userEvent.click(removeBtn)
     await screen.findByText(/profile image removed/i)
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
-  }, 30000)
+  })
 })

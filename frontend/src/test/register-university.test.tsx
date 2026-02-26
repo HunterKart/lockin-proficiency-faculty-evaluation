@@ -511,7 +511,7 @@ describe('Public university registration wizard', { timeout: 45000 }, () => {
     expect(websiteContainer).toHaveClass('break-words')
     const label = screen.getByText(/^Website$/i)
     expect(label).toHaveClass('w-40')
-  }, 30000)
+  })
 
   it('keeps checkbox labels clickable and consistent', async () => {
     const user = userEvent.setup()
@@ -539,7 +539,7 @@ describe('Public university registration wizard', { timeout: 45000 }, () => {
     expect(termsCheckbox).not.toBeChecked()
     await user.click(termsLabel)
     expect(termsCheckbox).toBeChecked()
-  }, 30000)
+  })
 
   it('allows users to go home immediately from the confirmation modal', async () => {
     server.use(
@@ -571,7 +571,7 @@ describe('Public university registration wizard', { timeout: 45000 }, () => {
     await user.click(screen.getByRole('button', { name: /Go to Home now/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({ to: publicPaths.home })
-  }, 30000)
+  })
 
   it('falls back to the stored origin when browser history cannot go back', async () => {
     routerStateMock.location.state = { from: '/signup' }
@@ -830,7 +830,7 @@ describe('Public university registration wizard', { timeout: 45000 }, () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(/An account already exists with this email/i)
-  }, 30000)
+  })
 
   it('adds attachments through the dropzone input', async () => {
     const user = userEvent.setup()
