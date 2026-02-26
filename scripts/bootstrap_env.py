@@ -5,7 +5,6 @@ import secrets
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 BACKEND_ENV_EXAMPLE = ROOT / "backend/.env.example"
@@ -47,6 +46,14 @@ def create_from_copy(dest: Path, source: Path) -> bool:
     return True
 
 
+def line_key(line: str) -> str | None:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or "=" not in line:
+        return None
+    key, _value = line.split("=", 1)
+    return key
+
+
 def upsert_env_keys(content: str, updates: dict[str, str]) -> str:
     lines = content.splitlines()
     seen: set[str] = set()
@@ -81,6 +88,74 @@ def env_map(content: str) -> dict[str, str]:
         key, value = line.split("=", 1)
         data[key] = value
     return data
+
+
+def env_key_order(content: str) -> list[str]:
+    keys: list[str] = []
+    for line in content.splitlines():
+        key = line_key(line)
+        if key is not None:
+            keys.append(key)
+    return keys
+
+
+def render_env_lines(lines: list[str], had_trailing_newline: bool) -> str:
+    if not lines:
+        return ""
+    return "\n".join(lines) + ("\n" if had_trailing_newline else "")
+
+
+def sync_missing_keys_in_example_order(
+    target_content: str,
+    example_content: str,
+    values_by_key: dict[str, str],
+) -> tuple[str, list[str]]:
+    target_lines = target_content.splitlines()
+    had_trailing_newline = target_content.endswith("\n")
+
+    example_keys = env_key_order(example_content)
+    target_values = env_map(target_content)
+
+    missing_keys = [key for key in example_keys if key not in target_values]
+    if not missing_keys:
+        return target_content, []
+
+    example_index_by_key = {key: index for index, key in enumerate(example_keys)}
+
+    def current_positions() -> dict[str, int]:
+        positions: dict[str, int] = {}
+        for index, line in enumerate(target_lines):
+            key = line_key(line)
+            if key is not None:
+                positions[key] = index
+        return positions
+
+    for missing_key in missing_keys:
+        positions = current_positions()
+        example_index = example_index_by_key[missing_key]
+
+        insert_at: int | None = None
+
+        for candidate_key in reversed(example_keys[:example_index]):
+            candidate_pos = positions.get(candidate_key)
+            if candidate_pos is not None:
+                insert_at = candidate_pos + 1
+                break
+
+        if insert_at is None:
+            for candidate_key in example_keys[example_index + 1 :]:
+                candidate_pos = positions.get(candidate_key)
+                if candidate_pos is not None:
+                    insert_at = candidate_pos
+                    break
+
+        if insert_at is None:
+            insert_at = len(target_lines)
+
+        value = values_by_key.get(missing_key, "")
+        target_lines.insert(insert_at, f"{missing_key}={value}")
+
+    return render_env_lines(target_lines, had_trailing_newline), missing_keys
 
 
 def existing_non_placeholder_secret() -> str | None:
@@ -130,7 +205,12 @@ def build_redis_url(url: str, host: str, password: str) -> str:
     return urlunsplit((scheme, netloc, path, query, fragment))
 
 
-def backend_updates_from_content(content: str, db_host: str, redis_host: str, secret_key: str) -> dict[str, str]:
+def backend_updates_from_content(
+    content: str,
+    db_host: str,
+    redis_host: str,
+    secret_key: str,
+) -> dict[str, str]:
     values = env_map(content)
 
     database_url = values.get("DATABASE_URL", "")
@@ -138,7 +218,9 @@ def backend_updates_from_content(content: str, db_host: str, redis_host: str, se
     redis_url = values.get("REDIS_URL", "redis://:change-me@redis:6379/0")
 
     return {
-        "DATABASE_URL": build_sqlalchemy_url(database_url, db_host) if database_url else database_url,
+        "DATABASE_URL": (
+            build_sqlalchemy_url(database_url, db_host) if database_url else database_url
+        ),
         "ALEMBIC_DATABASE_URL": build_sqlalchemy_url(alembic_database_url, db_host)
         if alembic_database_url
         else alembic_database_url,
@@ -155,26 +237,79 @@ def patch_env_file(path: Path, updates: dict[str, str]) -> None:
     print(f"Patched {path.relative_to(ROOT)}")
 
 
+def sync_missing_env_keys(
+    path: Path,
+    example_path: Path,
+    overrides: dict[str, str] | None = None,
+) -> list[str]:
+    content = read_text(path)
+    example_content = read_text(example_path)
+
+    values_by_key = env_map(example_content)
+    if overrides:
+        values_by_key.update(overrides)
+
+    updated_content, inserted_keys = sync_missing_keys_in_example_order(
+        content,
+        example_content,
+        values_by_key,
+    )
+    if not inserted_keys:
+        print(f"{path.relative_to(ROOT)} is up to date; skipping")
+        return []
+
+    write_text(path, updated_content)
+    joined_keys = ", ".join(inserted_keys)
+    print(f"Updated {path.relative_to(ROOT)} (inserted {len(inserted_keys)} missing key(s)):")
+    print(f"  {joined_keys}")
+    return inserted_keys
+
+
 def ensure_infra_env() -> None:
-    created = create_from_template(INFRA_ENV, INFRA_ENV_EXAMPLE)
-    if not created:
+    if INFRA_ENV.exists():
+        sync_missing_env_keys(
+            INFRA_ENV,
+            INFRA_ENV_EXAMPLE,
+            {"REDIS_PASSWORD": FIXED_REDIS_PASSWORD},
+        )
         return
+    create_from_template(INFRA_ENV, INFRA_ENV_EXAMPLE)
     patch_env_file(INFRA_ENV, {"REDIS_PASSWORD": FIXED_REDIS_PASSWORD})
 
 
 def ensure_frontend_envs() -> None:
-    created_frontend = create_from_template(FRONTEND_ENV, FRONTEND_ENV_EXAMPLE)
-    if created_frontend:
-        print(f"Initialized {FRONTEND_ENV.relative_to(ROOT)}")
+    if FRONTEND_ENV.exists():
+        sync_missing_env_keys(FRONTEND_ENV, FRONTEND_ENV_EXAMPLE)
+    else:
+        created_frontend = create_from_template(FRONTEND_ENV, FRONTEND_ENV_EXAMPLE)
+        if created_frontend:
+            print(f"Initialized {FRONTEND_ENV.relative_to(ROOT)}")
 
     if not FRONTEND_ENV.exists():
         raise FileNotFoundError("frontend/.env is required to create frontend/.env.docker")
 
-    create_from_copy(FRONTEND_ENV_DOCKER, FRONTEND_ENV)
+    if FRONTEND_ENV_DOCKER.exists():
+        sync_missing_env_keys(FRONTEND_ENV_DOCKER, FRONTEND_ENV_EXAMPLE)
+    else:
+        create_from_copy(FRONTEND_ENV_DOCKER, FRONTEND_ENV)
 
 
 def ensure_backend_envs() -> None:
     secret_key = existing_non_placeholder_secret() or secrets.token_hex(32)
+    backend_example_content = read_text(BACKEND_ENV_EXAMPLE)
+
+    local_backend_overrides = backend_updates_from_content(
+        backend_example_content,
+        db_host="127.0.0.1",
+        redis_host="127.0.0.1",
+        secret_key=secret_key,
+    )
+    docker_backend_overrides = backend_updates_from_content(
+        backend_example_content,
+        db_host="db",
+        redis_host="redis",
+        secret_key=secret_key,
+    )
 
     backend_created = False
     if not BACKEND_ENV.exists():
@@ -182,30 +317,20 @@ def ensure_backend_envs() -> None:
         if backend_created:
             patch_env_file(
                 BACKEND_ENV,
-                backend_updates_from_content(
-                    read_text(BACKEND_ENV),
-                    db_host="127.0.0.1",
-                    redis_host="127.0.0.1",
-                    secret_key=secret_key,
-                ),
+                local_backend_overrides,
             )
     else:
-        print(f"{BACKEND_ENV.relative_to(ROOT)} exists; skipping")
+        sync_missing_env_keys(BACKEND_ENV, BACKEND_ENV_EXAMPLE, local_backend_overrides)
 
     if not BACKEND_ENV_DOCKER.exists():
         backend_docker_created = create_from_copy(BACKEND_ENV_DOCKER, BACKEND_ENV)
         if backend_docker_created:
             patch_env_file(
                 BACKEND_ENV_DOCKER,
-                backend_updates_from_content(
-                    read_text(BACKEND_ENV_DOCKER),
-                    db_host="db",
-                    redis_host="redis",
-                    secret_key=secret_key,
-                ),
+                docker_backend_overrides,
             )
     else:
-        print(f"{BACKEND_ENV_DOCKER.relative_to(ROOT)} exists; skipping")
+        sync_missing_env_keys(BACKEND_ENV_DOCKER, BACKEND_ENV_EXAMPLE, docker_backend_overrides)
 
 
 def main() -> None:

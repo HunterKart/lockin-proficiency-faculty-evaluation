@@ -25,7 +25,7 @@
 
 ## Quickstart (Docker dev stack)
 
-1. Create missing env files (safe/idempotent): `make env-bootstrap`
+1. Create/sync env files and backfill missing keys (safe/idempotent): `make env-bootstrap`
 2. Build images (first time, or after dependency/Docker changes): `make build`
 3. Start services: `make up`
 4. Apply migrations inside Docker: `make migrate-dc`
@@ -45,8 +45,8 @@ Run `make help` for the full list.
 
 | Command | Purpose |
 | --- | --- |
-| `make bootstrap` | First-time clone setup: create missing env files, create backend virtualenv, install backend/frontend dependencies. |
-| `make env-bootstrap` | Create missing `backend/.env`, `backend/.env.docker`, `frontend/.env`, `frontend/.env.docker`, and `infra/.env`. |
+| `make bootstrap` | First-time clone setup: create/sync env files (including missing-key backfill), create backend virtualenv, install backend/frontend dependencies. |
+| `make env-bootstrap` | Create or sync `backend/.env`, `backend/.env.docker`, `frontend/.env`, `frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
 | `make setup` | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
 | `make dev-backend` / `make dev-frontend` | Start FastAPI and Vite dev servers for local development. |
 | `make dc-start` | Run `make build`, `make up`, and `make migrate-dc` in sequence (after ensuring env files exist). |

@@ -517,7 +517,7 @@ cd lockin-proficiency-faculty-evaluation
 make env-bootstrap
 ```
 
-This creates missing backend/frontend/infra `.env` files (including `.env.docker` variants) without overwriting existing files.
+This creates missing backend/frontend/infra `.env` files (including `.env.docker` variants) and also backfills any missing keys from the current `.env.example` files without overwriting existing values.
 
 > Important: Never commit `.env` files containing real passwords, API keys, or tokens to a public repository.
 

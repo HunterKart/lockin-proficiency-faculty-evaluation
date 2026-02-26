@@ -25,7 +25,7 @@ setup: ## Install backend and frontend dependencies
 	$(BACKEND_VENV_BIN)/pip-sync backend/requirements-dev.txt
 	npm --prefix $(FRONTEND_DIR) ci
 
-env-bootstrap: ## Create missing env files (.env / .env.docker) with local defaults
+env-bootstrap: ## Create/sync env files (.env / .env.docker) and backfill missing keys
 	python3 scripts/bootstrap_env.py
 
 bootstrap-backend: ## Create backend venv and install/sync Python dev dependencies
@@ -43,7 +43,7 @@ bootstrap-frontend: ## Install frontend dependencies (npm ci + npm install)
 	npm --prefix $(FRONTEND_DIR) ci
 	npm --prefix $(FRONTEND_DIR) install
 
-bootstrap: ## Post-clone setup (env files, backend venv/deps, frontend deps)
+bootstrap: ## Post-clone setup (env file sync, backend venv/deps, frontend deps)
 	$(MAKE) env-bootstrap
 	$(MAKE) bootstrap-backend
 	$(MAKE) bootstrap-frontend
