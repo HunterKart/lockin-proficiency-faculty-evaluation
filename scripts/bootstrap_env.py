@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import secrets
+from pathlib import Path
+from urllib.parse import quote, urlsplit, urlunsplit
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+BACKEND_ENV_EXAMPLE = ROOT / "backend/.env.example"
+FRONTEND_ENV_EXAMPLE = ROOT / "frontend/.env.example"
+INFRA_ENV_EXAMPLE = ROOT / "infra/.env.example"
+
+BACKEND_ENV = ROOT / "backend/.env"
+BACKEND_ENV_DOCKER = ROOT / "backend/.env.docker"
+FRONTEND_ENV = ROOT / "frontend/.env"
+FRONTEND_ENV_DOCKER = ROOT / "frontend/.env.docker"
+INFRA_ENV = ROOT / "infra/.env"
+
+FIXED_REDIS_PASSWORD = "proficiency_redis"
+
+
+def read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def write_text(path: Path, content: str) -> None:
+    path.write_text(content, encoding="utf-8")
+
+
+def create_from_template(dest: Path, source: Path) -> bool:
+    if dest.exists():
+        print(f"{dest.relative_to(ROOT)} exists; skipping")
+        return False
+    write_text(dest, read_text(source))
+    print(f"Created {dest.relative_to(ROOT)} from {source.relative_to(ROOT)}")
+    return True
+
+
+def create_from_copy(dest: Path, source: Path) -> bool:
+    if dest.exists():
+        print(f"{dest.relative_to(ROOT)} exists; skipping")
+        return False
+    write_text(dest, read_text(source))
+    print(f"Created {dest.relative_to(ROOT)} from {source.relative_to(ROOT)}")
+    return True
+
+
+def upsert_env_keys(content: str, updates: dict[str, str]) -> str:
+    lines = content.splitlines()
+    seen: set[str] = set()
+    updated_lines: list[str] = []
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            updated_lines.append(line)
+            continue
+
+        key, _value = line.split("=", 1)
+        if key in updates:
+            updated_lines.append(f"{key}={updates[key]}")
+            seen.add(key)
+        else:
+            updated_lines.append(line)
+
+    for key, value in updates.items():
+        if key not in seen:
+            updated_lines.append(f"{key}={value}")
+
+    return "\n".join(updated_lines) + ("\n" if content.endswith("\n") or updated_lines else "")
+
+
+def env_map(content: str) -> dict[str, str]:
+    data: dict[str, str] = {}
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        data[key] = value
+    return data
+
+
+def existing_non_placeholder_secret() -> str | None:
+    for path in (BACKEND_ENV, BACKEND_ENV_DOCKER):
+        if not path.exists():
+            continue
+        secret_value = env_map(read_text(path)).get("SECRET_KEY", "").strip()
+        if secret_value and not secret_value.lower().startswith("change-me"):
+            return secret_value
+    return None
+
+
+def build_sqlalchemy_url(url: str, host: str) -> str:
+    parsed = urlsplit(url)
+    if not parsed.scheme or not parsed.netloc:
+        return url
+
+    userinfo = ""
+    if parsed.username is not None:
+        userinfo = quote(parsed.username, safe="")
+        if parsed.password is not None:
+            userinfo += f":{quote(parsed.password, safe='')}"
+        userinfo += "@"
+
+    port = f":{parsed.port}" if parsed.port else ""
+    new_netloc = f"{userinfo}{host}{port}"
+    return urlunsplit((parsed.scheme, new_netloc, parsed.path, parsed.query, parsed.fragment))
+
+
+def build_redis_url(url: str, host: str, password: str) -> str:
+    parsed = urlsplit(url)
+    scheme = parsed.scheme or "redis"
+    port = parsed.port or 6379
+    path = parsed.path or "/0"
+    query = parsed.query
+    fragment = parsed.fragment
+
+    userinfo = ""
+    if parsed.username:
+        userinfo = quote(parsed.username, safe="")
+        userinfo += f":{quote(password, safe='')}"
+        userinfo += "@"
+    else:
+        userinfo = f":{quote(password, safe='')}@"
+
+    netloc = f"{userinfo}{host}:{port}"
+    return urlunsplit((scheme, netloc, path, query, fragment))
+
+
+def backend_updates_from_content(content: str, db_host: str, redis_host: str, secret_key: str) -> dict[str, str]:
+    values = env_map(content)
+
+    database_url = values.get("DATABASE_URL", "")
+    alembic_database_url = values.get("ALEMBIC_DATABASE_URL", "")
+    redis_url = values.get("REDIS_URL", "redis://:change-me@redis:6379/0")
+
+    return {
+        "DATABASE_URL": build_sqlalchemy_url(database_url, db_host) if database_url else database_url,
+        "ALEMBIC_DATABASE_URL": build_sqlalchemy_url(alembic_database_url, db_host)
+        if alembic_database_url
+        else alembic_database_url,
+        "REDIS_HOST": redis_host,
+        "REDIS_PASSWORD": FIXED_REDIS_PASSWORD,
+        "REDIS_URL": build_redis_url(redis_url, redis_host, FIXED_REDIS_PASSWORD),
+        "SECRET_KEY": secret_key,
+    }
+
+
+def patch_env_file(path: Path, updates: dict[str, str]) -> None:
+    content = read_text(path)
+    write_text(path, upsert_env_keys(content, updates))
+    print(f"Patched {path.relative_to(ROOT)}")
+
+
+def ensure_infra_env() -> None:
+    created = create_from_template(INFRA_ENV, INFRA_ENV_EXAMPLE)
+    if not created:
+        return
+    patch_env_file(INFRA_ENV, {"REDIS_PASSWORD": FIXED_REDIS_PASSWORD})
+
+
+def ensure_frontend_envs() -> None:
+    created_frontend = create_from_template(FRONTEND_ENV, FRONTEND_ENV_EXAMPLE)
+    if created_frontend:
+        print(f"Initialized {FRONTEND_ENV.relative_to(ROOT)}")
+
+    if not FRONTEND_ENV.exists():
+        raise FileNotFoundError("frontend/.env is required to create frontend/.env.docker")
+
+    create_from_copy(FRONTEND_ENV_DOCKER, FRONTEND_ENV)
+
+
+def ensure_backend_envs() -> None:
+    secret_key = existing_non_placeholder_secret() or secrets.token_hex(32)
+
+    backend_created = False
+    if not BACKEND_ENV.exists():
+        backend_created = create_from_template(BACKEND_ENV, BACKEND_ENV_EXAMPLE)
+        if backend_created:
+            patch_env_file(
+                BACKEND_ENV,
+                backend_updates_from_content(
+                    read_text(BACKEND_ENV),
+                    db_host="127.0.0.1",
+                    redis_host="127.0.0.1",
+                    secret_key=secret_key,
+                ),
+            )
+    else:
+        print(f"{BACKEND_ENV.relative_to(ROOT)} exists; skipping")
+
+    if not BACKEND_ENV_DOCKER.exists():
+        backend_docker_created = create_from_copy(BACKEND_ENV_DOCKER, BACKEND_ENV)
+        if backend_docker_created:
+            patch_env_file(
+                BACKEND_ENV_DOCKER,
+                backend_updates_from_content(
+                    read_text(BACKEND_ENV_DOCKER),
+                    db_host="db",
+                    redis_host="redis",
+                    secret_key=secret_key,
+                ),
+            )
+    else:
+        print(f"{BACKEND_ENV_DOCKER.relative_to(ROOT)} exists; skipping")
+
+
+def main() -> None:
+    ensure_infra_env()
+    ensure_backend_envs()
+    ensure_frontend_envs()
+
+
+if __name__ == "__main__":
+    main()

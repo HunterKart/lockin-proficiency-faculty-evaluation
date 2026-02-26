@@ -12,18 +12,47 @@ GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 USE_LOCAL_ALEMBIC ?= 0
 
-.PHONY: help setup compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
+.PHONY: help setup env-bootstrap bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
 help: ## Show common commands
 	@echo "Available targets:"
 	@grep -E '^[a-zA-Z0-9_-]+:.*?##' $(MAKEFILE_LIST) | sort | awk -F':|##' '{printf "  \033[1m%-15s\033[0m %s\n", $$1, $$3}'
 
 setup: ## Install backend and frontend dependencies
-	python3 -m venv backend/.venv
+	python -m venv backend/.venv
 	# Keep pip-tools compatible with pip internals used by pip-compile.
 	$(BACKEND_VENV_BIN)/python -m pip install pip==25.0.1 pip-tools==7.5.1
 	$(BACKEND_VENV_BIN)/pip-sync backend/requirements-dev.txt
 	npm --prefix $(FRONTEND_DIR) ci
+
+env-bootstrap: ## Create missing env files (.env / .env.docker) with local defaults
+	python3 scripts/bootstrap_env.py
+
+bootstrap-backend: ## Create backend venv and install/sync Python dev dependencies
+	@if [ -d backend/.venv ]; then \
+		echo "backend/.venv exists; skipping venv creation"; \
+	else \
+		python -m venv backend/.venv; \
+	fi
+	$(BACKEND_VENV_BIN)/python -m pip install pip==25.0.1 pip-tools==7.5.1
+	cd backend && .venv/bin/pip install -r requirements-dev.txt
+	cd backend && .venv/bin/pip-sync requirements-dev.txt
+
+bootstrap-frontend: ## Install frontend dependencies (npm ci + npm install)
+	rm -rf $(FRONTEND_DIR)/node_modules
+	npm --prefix $(FRONTEND_DIR) ci
+	npm --prefix $(FRONTEND_DIR) install
+
+bootstrap: ## Post-clone setup (env files, backend venv/deps, frontend deps)
+	$(MAKE) env-bootstrap
+	$(MAKE) bootstrap-backend
+	$(MAKE) bootstrap-frontend
+
+dc-start: ## Build, start Docker dev stack, and run migrations (ensures env files exist)
+	$(MAKE) env-bootstrap
+	$(MAKE) build
+	$(MAKE) up
+	$(MAKE) migrate-dc
 
 compile-reqs: ## Regenerate requirements*.txt inside pinned toolchain container
 	docker run --rm -v "$(PWD)/backend:/app" -w /app python:3.12.10-slim bash -lc "python -m pip install pip==25.0.1 pip-tools==7.5.1 && pip-compile --output-file=requirements.txt requirements-prod.in && pip-compile --output-file=requirements-dev.txt requirements-dev.in"

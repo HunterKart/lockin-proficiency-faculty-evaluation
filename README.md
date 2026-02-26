@@ -19,19 +19,18 @@
 
 ## Quickstart (local dev)
 
-1. Install dependencies: `make setup`
+1. First-time clone setup (env files + dependencies): `make bootstrap`
 2. Run backend: `make dev-backend` (default: http://localhost:8000)
 3. Run frontend: `make dev-frontend` (default: http://localhost:5173)
 
 ## Quickstart (Docker dev stack)
 
-1. Copy env templates:
-    - `cp backend/.env.example backend/.env`
-    - `cp frontend/.env.example frontend/.env`
-    - `cp infra/.env.example infra/.env`
+1. Create missing env files (safe/idempotent): `make env-bootstrap`
 2. Build images (first time, or after dependency/Docker changes): `make build`
 3. Start services: `make up`
 4. Apply migrations inside Docker: `make migrate-dc`
+
+One-liner alternative (build + up + migrate): `make dc-start`
 
 Default ports (Docker dev stack):
 
@@ -46,8 +45,11 @@ Run `make help` for the full list.
 
 | Command | Purpose |
 | --- | --- |
+| `make bootstrap` | First-time clone setup: create missing env files, create backend virtualenv, install backend/frontend dependencies. |
+| `make env-bootstrap` | Create missing `backend/.env`, `backend/.env.docker`, `frontend/.env`, `frontend/.env.docker`, and `infra/.env`. |
 | `make setup` | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
 | `make dev-backend` / `make dev-frontend` | Start FastAPI and Vite dev servers for local development. |
+| `make dc-start` | Run `make build`, `make up`, and `make migrate-dc` in sequence (after ensuring env files exist). |
 | `make build` | Build/update Docker dev images (run after Dockerfile/requirements changes). |
 | `make up` / `make down` / `make clean` | Start/stop the Docker dev stack (clean also drops volumes). |
 | `make migrate` / `make migrate-dc` | Apply Alembic migrations locally or inside the Docker backend. |

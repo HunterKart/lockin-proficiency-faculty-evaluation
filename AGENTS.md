@@ -50,10 +50,10 @@ For a short map of which documents are authoritative (and where to find what), s
 
 ## Golden Commands
 
--   Setup: `make setup`
+-   Setup: `make bootstrap` (first-time clone), `make setup` (dependency refresh), `make env-bootstrap` (env files only)
 -   Dev servers: `make dev-backend`, `make dev-frontend`
 -   Build Docker dev images (after Dockerfile/requirements changes): `make build`
--   Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`
+-   Docker dev stack: `make dc-start` (build + up + migrate), or `make up` / `make down` / `make clean`; then `make migrate-dc`
 -   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
 -   Graph check: `make alembic-check`
 -   DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
