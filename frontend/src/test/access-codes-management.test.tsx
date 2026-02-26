@@ -15,6 +15,7 @@ vi.mock('sonner', () => ({
 
 import AccessCodesPage from '@/features/university-admin/registration/access-codes/AccessCodesPage'
 import { getTestApiBase } from '@/test/api'
+import { createDeferred } from '@/test/deferred'
 import { server } from '@/test/msw/server'
 import { renderWithQueryClient } from '@/test/utils'
 
@@ -302,13 +303,14 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
   it('keeps previous table data visible while filters are refreshing', async () => {
     let requestCount = 0
+    const refreshResponseGate = createDeferred<void>()
     server.use(
       http.get(ACCESS_CODES_URL, async ({ request }) => {
         requestCount += 1
         const url = new URL(request.url)
         const role = url.searchParams.get('role') ?? 'all'
         if (requestCount > 1) {
-          await new Promise((resolve) => globalThis.setTimeout(resolve, 140))
+          await refreshResponseGate.promise
         }
 
         const isFaculty = role === 'faculty'
@@ -361,6 +363,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     expect(screen.queryByText('Loading access codes...')).not.toBeInTheDocument()
     expect(screen.getByText('Student')).toBeInTheDocument()
 
+    refreshResponseGate.resolve()
+
     await waitFor(() => {
       expect(screen.getByText('Faculty')).toBeInTheDocument()
     })
@@ -368,13 +372,14 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
   it('shows a subtle delayed updating indicator for long-running list refreshes', async () => {
     let requestCount = 0
+    const refreshResponseGate = createDeferred<void>()
     server.use(
       http.get(ACCESS_CODES_URL, async ({ request }) => {
         requestCount += 1
         const url = new URL(request.url)
         const role = url.searchParams.get('role') ?? 'all'
         if (requestCount > 1) {
-          await new Promise((resolve) => globalThis.setTimeout(resolve, 450))
+          await refreshResponseGate.promise
         }
 
         const isFaculty = role === 'faculty'
@@ -430,6 +435,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
       },
       { timeout: 1500 },
     )
+
+    refreshResponseGate.resolve()
 
     await waitFor(() => {
       expect(screen.getByText('Faculty')).toBeInTheDocument()

@@ -8,6 +8,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
+import { createDeferred } from '@/test/deferred'
 import { createTestQueryClient } from '@/test/utils'
 
 import { resetServerState, server } from '../msw/server'
@@ -200,13 +201,14 @@ describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
 
   it('keeps filter changes local and avoids full-list loading swap on refetch', async () => {
     mockUniversityAdminSession()
+    const activeTemplatesResponseGate = createDeferred<void>()
     server.use(
       http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, async ({ request }) => {
         const url = new URL(request.url)
         const status = url.searchParams.get('status') ?? 'all'
 
         if (status === 'active') {
-          await new Promise((resolve) => setTimeout(resolve, 120))
+          await activeTemplatesResponseGate.promise
           return HttpResponse.json(
             {
               data: [
@@ -309,6 +311,8 @@ describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
       expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
       expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateSearch')
     })
+
+    activeTemplatesResponseGate.resolve()
 
     expect((await screen.findAllByText('Active Physics Template')).length).toBeGreaterThan(0)
   })

@@ -665,11 +665,23 @@ From the project root:
   ```bash
   make test
   ```
+  - Runs backend pytest plus frontend `test:unit` and `test:integration`.
+
+- **Frontend unit tests only (fast tier):**
+  ```bash
+  npm --prefix frontend run test:unit -- --run
+  ```
+
+- **Frontend integration tests only (route/app-shell/MSW tier):**
+  ```bash
+  npm --prefix frontend run test:integration -- --run
+  ```
 
 - **Full CI suite locally:**
   ```bash
   make ci
   ```
+  - Mirrors the main local quality gate and includes both frontend test tiers.
 
 ---
 

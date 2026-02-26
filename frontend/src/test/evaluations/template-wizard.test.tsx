@@ -585,12 +585,18 @@ describe('TemplateWizard import mode', () => {
     await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
+    await screen.findByText(
+      /Review the detected fields, adjust if needed, then continue to the next step\./i,
+      {},
+      { timeout: 5000 },
+    )
+
     expect(
       screen.queryByRole('dialog', { name: /Import warnings detected/i }),
     ).not.toBeInTheDocument()
 
     const nextButton = screen.getByRole('button', { name: /^next$/i, hidden: true })
-    await waitFor(() => expect(nextButton).toBeEnabled())
+    await waitFor(() => expect(nextButton).toBeEnabled(), { timeout: 5000 })
   })
 
   it('keeps the import wizard on the upload step after analyzing a DOCX with structural warnings', async () => {

@@ -54,7 +54,8 @@ Run `make help` for the full list.
 | `make up` / `make down` / `make clean` | Start/stop the Docker dev stack (clean also drops volumes). |
 | `make migrate` / `make migrate-dc` | Apply Alembic migrations locally or inside the Docker backend. |
 | `make fmt` / `make fmt-check` | Apply or check formatting (Ruff + Prettier). |
-| `make lint`, `make typecheck`, `make test`, `make ci` | Run quality gates individually or together. |
+| `make lint`, `make typecheck`, `make test`, `make ci` | Run quality gates individually or together (`make test` runs backend pytest + frontend unit/integration Vitest suites). |
+| `npm --prefix frontend run test:unit` / `npm --prefix frontend run test:integration` | Run the frontend unit tier or frontend integration tier directly. |
 | `make alembic-check` | Ensure the Alembic graph has a single head revision. |
 | `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services. |
 | `make db-tz-load` / `make db-tz-check` | Load/verify MySQL timezone tables in Docker. |
@@ -71,6 +72,7 @@ Run `make help` for the full list.
 ## Quality gate (what “ready” means)
 
 - Run formatting + checks: `make fmt` then `make ci`
+- If a frontend test fails on timeout, identify the timeout source first (Vitest test timeout vs Testing Library async wait) and fix synchronization/races before widening timeouts.
 - If you need an extra confidence pass: `cd frontend && npm run build`
 
 ## Where to find feature details

@@ -70,9 +70,10 @@ lint: ## Run Ruff and ESLint
 typecheck: ## Type-check frontend
 	npm --prefix $(FRONTEND_DIR) run typecheck
 
-test: ## Run backend pytest and frontend vitest suites
+test: ## Run backend pytest and frontend Vitest unit+integration suites
 	REDIS_URL=memory:// $(BACKEND_VENV_BIN)/pytest -q backend/tests
-	npm --prefix $(FRONTEND_DIR) run test -- --run
+	npm --prefix $(FRONTEND_DIR) run test:unit -- --run
+	npm --prefix $(FRONTEND_DIR) run test:integration -- --run
 
 fmt: ## Apply formatters (Ruff + Prettier write mode)
 	$(BACKEND_VENV_BIN)/ruff format backend

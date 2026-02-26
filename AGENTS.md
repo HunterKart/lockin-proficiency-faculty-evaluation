@@ -55,6 +55,7 @@ For a short map of which documents are authoritative (and where to find what), s
 -   Build Docker dev images (after Dockerfile/requirements changes): `make build`
 -   Docker dev stack: `make dc-start` (build + up + migrate), or `make up` / `make down` / `make clean`; then `make migrate-dc`
 -   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
+-   Frontend test tiers: `npm --prefix frontend run test:unit`, `npm --prefix frontend run test:integration`
 -   Graph check: `make alembic-check`
 -   DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
 -   Geo helpers: `make geo-import` (print import commands for geo reference SQL dumps), `make geo-verify` (sanity-check geo reference tables via the configured database URL)
@@ -116,14 +117,15 @@ Don’t
 ## Testing Expectations (Concise)
 
 -   Backend: pytest + pytest‑asyncio; exercise routes with `httpx.ASGITransport`; mock external HTTP with `respx`; prefer isolated test DB and mock Redis/RQ when unit testing. CI runs Alembic migrations against MySQL before tests, so schemas must stay in sync with migrations.
--   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components. Shared polyfills and theme cleanup live in `frontend/src/test/setup.ts`; avoid reimplementing them in individual tests. MSW is configured with `onUnhandledRequest: 'error'` so tests must register handlers for every network call they trigger.
--   Keep tests deterministic and fast. Add regression tests for bugs. Run `make ci` before pushing; this is the required gate (formatting, linting, type-checking, backend pytest, frontend Vitest, Alembic head check). Browser/E2E tests (e.g., Playwright) are optional.
+-   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components. Treat colocated `src/**/*.test.*` tests (outside `frontend/src/test/`) as the fast unit tier and `frontend/src/test/**/*.test.*` as the integration tier for route/app-shell/MSW-heavy flows. Shared jsdom polyfills and cleanup live in `frontend/src/test/setup.shared.ts` and are applied through `frontend/src/test/setup.integration.ts` / `frontend/src/test/setup.unit.ts`; avoid reimplementing them in individual tests. MSW is configured with `onUnhandledRequest: 'error'` so tests must register handlers for every network call they trigger.
+-   Keep tests deterministic and fast. Prefer explicit state-based waits over time-based sleeps, and use controlled deferred responses in MSW handlers when simulating slow requests. Add regression tests for bugs. Run `make ci` before pushing; this is the required gate (formatting, linting, type-checking, backend pytest, frontend Vitest unit+integration suites, Alembic head check). Browser/E2E tests (e.g., Playwright) are optional.
 
 ## Ready-to-Merge Validation Routine
 
 This repo has a common, CI-test-like local validation routine. Use it intentionally (not repeatedly on every small edit), but treat it as the standard definition of “ready to merge.”
 
 -   **Ready-to-merge gate (run the full chain):** `make fmt` -> `make ci` -> (if `make ci` fails, fix and then run `make test`; if `make ci` succeeds, skip `make test`) -> `cd frontend && npm run build`
+-   **Frontend test execution in this gate:** `make test` runs backend pytest, then frontend `test:unit`, then frontend `test:integration` (all required for local readiness).
 -   **Run it when necessary (high-signal checkpoints):**
     -   Before opening/updating a PR as “ready for review/merge” (or before handing off work to another developer/agent).
     -   After broad refactors, dependency/tooling changes, or edits to build/test/lint config.
@@ -146,6 +148,7 @@ Rule of thumb: keep “how to run it” docs describing current behavior. Put fu
 When failures/warnings appear, prioritize **thorough research, analysis, and investigation first** before writing a fix plan or changing code:
 
 -   **Triage first, then plan:** capture the exact output, reproduce deterministically, isolate the smallest failing case, and identify whether it is a regression or a pre-existing/expected local WIP condition.
+-   **Timeout failures:** identify which timeout fired before changing anything (Vitest `testTimeout` vs Testing Library `findBy*` / `waitFor`). Fix race conditions and synchronization first (explicit readiness signals, deferred MSW responses, cleanup leaks) before increasing timeouts. If a timeout increase is still justified, scope it to the specific heavy integration suite.
 -   **Expected failures:** acceptable only on local/WIP branches. They must never land on PR branches. If an exception is unavoidable, call it out explicitly, justify it, and create a concrete follow-up task; treat it as a merge blocker unless the repo owner explicitly accepts it.
 
 ## UX Expectations (Concise)
@@ -184,7 +187,8 @@ When failures/warnings appear, prioritize **thorough research, analysis, and inv
 -   Use the headless logger in `frontend/src/lib/logger.ts` for all runtime logging; it automatically no-ops when `import.meta.env.TEST` is true so Vitest output stays clean. Do not call `console.*` directly in components, hooks, or API utilities.
 -   In tests, derive HTTP handler URLs from `getTestApiBase()` in `frontend/src/test/api.ts` instead of hardcoding `http://localhost:8000`. This keeps MSW handlers aligned with `apiClient` baseURL and environment overrides.
 -   MSW is configured with `onUnhandledRequest: 'error'`; add explicit handlers (or mocks) for every network call a test triggers so regressions surface immediately.
--   Theme transition helpers add temporary DOM attributes—tests don’t need custom cleanup beyond what `frontend/src/test/setup.ts` already handles. If you manipulate theme state manually, clear `document.documentElement.dataset.themeSwitching` and remove overlay styling before assertions.
+-   Theme transition helpers add temporary DOM attributes—tests don’t need custom cleanup beyond what `frontend/src/test/setup.integration.ts` / `frontend/src/test/setup.unit.ts` (via `frontend/src/test/setup.shared.ts`) already handle. If you manipulate theme state manually, clear `document.documentElement.dataset.themeSwitching` and remove overlay styling before assertions.
+-   Do not use real `setTimeout` sleeps to emulate slow network responses in frontend tests. Use a controlled deferred promise in the MSW handler, assert the intermediate UI state, then resolve the deferred response.
 
 ## CI & Infra Overview
 
