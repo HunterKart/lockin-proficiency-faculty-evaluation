@@ -1,6 +1,7 @@
 from app.services.queue.core import EmailEnqueueError
 from app.services.queue.email_dispatch import (
     enqueue_email_change_verification_email,
+    enqueue_email_healthcheck_email,
     enqueue_manual_signup_otp_email,
     enqueue_registration_approval_email,
     enqueue_registration_confirmation_email,
@@ -11,6 +12,7 @@ from app.services.queue.email_dispatch import (
 __all__ = [
     'EmailEnqueueError',
     'enqueue_email_change_verification_email',
+    'enqueue_email_healthcheck_email',
     'enqueue_manual_signup_otp_email',
     'enqueue_registration_approval_email',
     'enqueue_registration_confirmation_email',

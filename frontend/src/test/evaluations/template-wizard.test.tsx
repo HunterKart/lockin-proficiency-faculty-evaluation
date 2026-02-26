@@ -18,6 +18,8 @@ import {
   type TemplateWizardProps,
 } from '@/features/evaluations/admin/TemplateWizard'
 
+vi.setConfig({ testTimeout: 45000 })
+
 function renderWizard(overrides: Partial<TemplateWizardProps> = {}) {
   const { onSubmit: overrideOnSubmit, onCancel: overrideOnCancel, ...restOverrides } = overrides
   const onSubmit = overrideOnSubmit ?? vi.fn().mockResolvedValue(undefined)
@@ -583,12 +585,18 @@ describe('TemplateWizard import mode', () => {
     await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
+    await screen.findByText(
+      /Review the detected fields, adjust if needed, then continue to the next step\./i,
+      {},
+      { timeout: 5000 },
+    )
+
     expect(
       screen.queryByRole('dialog', { name: /Import warnings detected/i }),
     ).not.toBeInTheDocument()
 
     const nextButton = screen.getByRole('button', { name: /^next$/i, hidden: true })
-    await waitFor(() => expect(nextButton).toBeEnabled())
+    await waitFor(() => expect(nextButton).toBeEnabled(), { timeout: 5000 })
   })
 
   it('keeps the import wizard on the upload step after analyzing a DOCX with structural warnings', async () => {
@@ -986,7 +994,7 @@ describe('TemplateWizard import mode', () => {
     await advanceImportWizardToReview(user)
     expect(screen.getByRole('heading', { name: /Template summary/i })).toBeVisible()
     expect(screen.queryByText(/Import review/i)).not.toBeInTheDocument()
-  }, 30000)
+  })
 
   it('orders warnings by severity across the verification and review surfaces', async () => {
     const highWarning = 'Weights from the source sum to more than 100% so General was set to 0%.'

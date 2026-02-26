@@ -499,6 +499,7 @@ async def submit_registration(
     payload: RegistrationSubmissionPayload,
     attachments: Sequence[IntakeAttachment],
     ip_address: str,
+    request_trace_id: str | None = None,
 ) -> tuple[UniversityRegistrationRequest, str]:
     """Persist a new university registration request and dispatch notifications."""
 
@@ -694,22 +695,32 @@ async def submit_registration(
     )
 
     confirmation_audit_action = 'REGISTRATION_CONFIRMATION_EMAIL_SENT'
-    confirmation_audit_details: dict[str, str] | None = None
+    confirmation_audit_details: dict[str, object] | None = None
 
     try:
-        enqueue_registration_confirmation_email(
+        confirmation_job_id = enqueue_registration_confirmation_email(
             recipient_email=payload.registrant_email,
             registrant_name=f'{payload.registrant_first_name} {payload.registrant_last_name}',
             university_name=payload.university_name,
             request_id_value=request_record.id,
             review_eta='within two to three business days',
+            request_id=request_trace_id,
         )
+        confirmation_audit_details = {'jobId': confirmation_job_id}
+        if request_trace_id:
+            confirmation_audit_details['requestId'] = request_trace_id
     except EmailEnqueueError as exc:
         confirmation_audit_action = 'REGISTRATION_CONFIRMATION_EMAIL_FAILED'
         confirmation_audit_details = {'reason': str(exc)}
+        if request_trace_id:
+            confirmation_audit_details['requestId'] = request_trace_id
         logger.warning(
             'registration_email.confirmation_enqueue_failed',
-            extra={'request_id': request_record.id, 'reason': str(exc)},
+            extra={
+                'request_id': request_record.id,
+                'request_trace_id': request_trace_id,
+                'reason': str(exc),
+            },
         )
 
     session.add(

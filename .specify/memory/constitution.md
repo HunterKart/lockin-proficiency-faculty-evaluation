@@ -1,7 +1,7 @@
 <!--
 Sync Impact Report:
-- Version change: 1.1.2 → 1.1.3 (patch: documentation authority + environment variable clarification)
-- Modified principles: Development Workflow
+- Version change: 1.1.3 → 1.2.0 (minor: expanded test governance and frontend test-tier workflow)
+- Modified principles: Rigorous Testing and Quality Assurance; Development Workflow
 - Added sections: N/A
 - Removed sections: N/A
 - Templates requiring updates:
@@ -25,7 +25,15 @@ The user interface must be clean, intuitive, and consistent. This is enforced th
 
 ### III. Rigorous Testing and Quality Assurance
 
-All new code and bug fixes must be accompanied by tests. The project enforces a strict quality gate through `make ci`, which includes formatting, linting, type-checking, and running the test suites for both frontend and backend. Backend testing uses `pytest` with `pytest-asyncio`, and frontend testing uses `Vitest` with `Testing Library`. Follow `helpful-standards/testing-guidelines.md`; prefer `httpx.ASGITransport` and `respx` for backend external HTTP, and MSW for frontend API mocks.
+All new code and bug fixes must be accompanied by tests. The project enforces a strict quality gate through `make ci`, which includes formatting, linting, type-checking, and running the test suites for both frontend and backend. Backend testing uses `pytest` with `pytest-asyncio`, and frontend testing uses `Vitest` with `Testing Library`.
+
+Frontend tests must be intentionally classified and written accordingly:
+
+-   Unit tests: fast, focused, deterministic checks for a small module/component/hook, with minimal runtime dependencies and no full route/app-shell flows unless the subject itself is the route boundary.
+-   Integration tests: multi-component or route-level flows (often with Router + React Query + MSW) that validate realistic behavior across boundaries; these may be slower than unit tests but must remain deterministic and state-driven.
+-   Timeout and flake fixes: treat timeouts as a debugging signal, not a first-line configuration problem. Identify which timeout fired (Vitest test timeout vs Testing Library async wait timeout), reproduce, and fix synchronization/race conditions before increasing time budgets.
+
+Follow `helpful-standards/testing-guidelines.md`; prefer `httpx.ASGITransport` and `respx` for backend external HTTP, and MSW for frontend API mocks.
 
 ### IV. Secure and Configuration-Driven Development
 
@@ -63,6 +71,7 @@ Development must follow the established workflows to ensure consistency and qual
 -   **Environment and Docs:** Configure `VITE_API_BASE_URL` as the backend origin (example: `http://localhost:8000`, not `.../api`). Fetch dependency docs via Context7 and align with pinned versions.
 -   **Linting:** Maintain Ruff’s import grouping (`stdlib → third-party → first-party`) so `ruff check --select I` and `make lint` stay clean.
 -   **Frontend Tests:** Keep Vitest mocks aligned with runtime hooks—`@tanstack/react-router` mocks must expose `useNavigate` and `useRouterState` for login/signup flows.
+-   **Frontend Test Workflow:** Maintain the unit/integration split in Vitest configs and scripts. `make test`/`make ci` are the canonical gates and must run both frontend tiers. Prefer explicit, state-based waits and controlled async gates in tests; do not simulate network slowness with real `setTimeout` sleeps when a deterministic deferred response can express the same behavior.
 -   **Timezone Handling:** Persist and compare datetimes using the project helpers in `app.core.timezone`, which enforce Philippine Standard Time (Asia/Manila, UTC+08:00); never rely on naive `datetime.now()`.
 -   **Documentation:** Keep core docs aligned with the repo and CI. See `docs/README.md` for which docs are authoritative and how to label planned vs current behavior.
 
@@ -74,4 +83,4 @@ This Constitution is the authoritative guide for the project. All development, r
 -   **Amendments:** Changes to this constitution require a pull request, discussion, and approval. Approved changes must be reflected in a version bump.
 -   **Versioning:** MAJOR for incompatible governance/principle removals or redefinitions; MINOR for new sections or materially expanded guidance; PATCH for clarifications, wording, and non-semantic refinements.
 
-**Version**: 1.1.3 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-02-16
+**Version**: 1.2.0 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-02-26

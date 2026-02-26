@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     academic,
+    admin_email,
     admin_tickets,
     auth,
     evaluations,
@@ -24,6 +25,7 @@ api_router.include_router(geo.router)
 api_router.include_router(public_university_registration.router)
 api_router.include_router(public_manual_signup.router)
 api_router.include_router(auth.router)
+api_router.include_router(admin_email.router)
 api_router.include_router(academic.router)
 api_router.include_router(evaluations.router)
 api_router.include_router(users.router)

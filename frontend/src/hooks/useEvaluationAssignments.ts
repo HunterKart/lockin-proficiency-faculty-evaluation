@@ -1,4 +1,10 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 
 import type {
   PeriodCreatePayload,
@@ -37,6 +43,8 @@ export const evaluationPeriodsQueryOptions = (params?: {
         page: params?.page,
         page_size: params?.pageSize,
       }),
+    // Keep table content stable while pagination/filter params refetch.
+    placeholderData: keepPreviousData,
   })
 }
 

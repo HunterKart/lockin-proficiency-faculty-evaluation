@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { RouterProvider } from '@tanstack/react-router'
 import { render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
@@ -27,6 +27,11 @@ function renderAuthenticatedShell(initial: string) {
 }
 
 describe('Authenticated shell landing', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    window.sessionStorage.clear()
+  })
+
   it('hides public header/footer and lands by role', async () => {
     server.use(
       http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>

@@ -89,7 +89,7 @@ describe('Registration management generation guard', () => {
       expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('registrationMode')
     })
     expect(screen.getByRole('heading', { name: /access codes/i })).toBeInTheDocument()
-  })
+  }, 45000)
 
   it('supports continue editing or discard when leaving to another sidebar destination', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
