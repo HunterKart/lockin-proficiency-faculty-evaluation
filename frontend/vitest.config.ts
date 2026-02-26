@@ -16,10 +16,13 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    setupFiles: ['./src/test/setup.ts'],
+    setupFiles: ['./src/test/setup.integration.ts'],
     clearMocks: true,
+    unstubGlobals: true,
+    unstubEnvs: true,
     globals: true,
     testTimeout: 30000,
+    include: ['src/**/*.test.{ts,tsx}'],
     pool: 'threads',
     poolOptions: {
       threads: {

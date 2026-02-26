@@ -16,6 +16,7 @@ from app.services.auth import manual_signup as manual_signup_module
 from app.services.auth.manual_signup_tokens import create_pending_signup_token
 from app.services.auth.otp import hash_otp_code
 from app.services.auth.user_manager import UserManager
+from app.services.queue import EmailEnqueueError
 from app.services.registration.access_codes import MAX_USES_UNLIMITED
 from fastapi import status
 from fastapi_users.jwt import generate_jwt
@@ -220,6 +221,60 @@ async def test_verify_access_code_rejects_expired_code(
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     body = response.json()
     assert body['error']['code'] == ACCESS_CODE_ERROR
+
+
+@pytest.mark.asyncio
+async def test_create_account_returns_503_when_otp_email_enqueue_fails(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _raise_enqueue_email(**kwargs) -> str:  # pragma: no cover - stub
+        raise EmailEnqueueError('queue unavailable')
+
+    monkeypatch.setattr(
+        manual_signup_module,
+        'enqueue_manual_signup_otp_email',
+        _raise_enqueue_email,
+    )
+
+    code_record: RegistrationCode = manual_signup_seed['codes'][RoleName.STUDENT]
+    verify_response = await api_client.post(
+        '/api/v1/public/manual-signup/access-code/verify',
+        json={'accessCode': code_record.code_value, 'verificationToken': TEST_VERIFICATION_TOKEN},
+    )
+    assert verify_response.status_code == status.HTTP_200_OK
+    ticket = verify_response.json()['ticket']
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/create-account',
+        json={
+            'ticket': ticket,
+            'details': {
+                'schoolId': '23210793',
+                'email': 'queue.fail@example.com',
+                'firstName': 'Queue',
+                'lastName': 'Fail',
+                'departmentId': manual_signup_seed['department'].id,
+                'programId': manual_signup_seed['program'].id,
+            },
+            'password': 'Passw0rd!@',
+            'confirmPassword': 'Passw0rd!@',
+        },
+    )
+
+    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    payload = response.json()
+    assert payload['error']['code'] == 'EMAIL_DELIVERY_FAILED'
+
+    await db_session.refresh(code_record)
+    assert code_record.current_uses == 0
+
+    user_result = await db_session.execute(
+        select(User).where(User.email == 'queue.fail@example.com')
+    )
+    assert user_result.scalar_one_or_none() is None
 
 
 @pytest.mark.asyncio
@@ -1079,6 +1134,113 @@ async def test_change_email_with_correct_pending_password_updates_email(
     )
     otp_record = otp_result.scalar_one()
     assert otp_record.email == new_email
+
+
+@pytest.mark.asyncio
+async def test_resend_otp_enqueue_failure_rolls_back_state(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = await _create_pending_user(api_client, manual_signup_seed)
+
+    user_result = await db_session.execute(select(User).where(User.email == payload['email']))
+    user = user_result.scalar_one()
+    otp_result = await db_session.execute(
+        select(SignupEmailOtp).where(SignupEmailOtp.user_id == user.id)
+    )
+    otp_record = otp_result.scalar_one()
+
+    otp_record.resend_available_at = now() - timedelta(seconds=1)
+    db_session.add(otp_record)
+    await db_session.commit()
+
+    baseline_code_hash = otp_record.code_hash
+    baseline_expires_at = otp_record.expires_at
+    baseline_last_sent_at = otp_record.last_sent_at
+    baseline_resend_count = otp_record.resend_count
+    baseline_resend_available_at = otp_record.resend_available_at
+
+    def _raise_enqueue_email(**kwargs) -> str:  # pragma: no cover - stub
+        raise EmailEnqueueError('queue unavailable')
+
+    monkeypatch.setattr(
+        manual_signup_module,
+        'enqueue_manual_signup_otp_email',
+        _raise_enqueue_email,
+    )
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/otp/resend',
+        json={'verificationToken': TEST_VERIFICATION_TOKEN},
+    )
+
+    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    assert response.json()['error']['code'] == 'EMAIL_DELIVERY_FAILED'
+
+    await db_session.refresh(otp_record)
+    assert otp_record.code_hash == baseline_code_hash
+    assert otp_record.expires_at == baseline_expires_at
+    assert otp_record.last_sent_at == baseline_last_sent_at
+    assert otp_record.resend_count == baseline_resend_count
+    assert otp_record.resend_available_at == baseline_resend_available_at.replace(tzinfo=None)
+
+
+@pytest.mark.asyncio
+async def test_change_email_enqueue_failure_rolls_back_state(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = await _create_pending_user(api_client, manual_signup_seed)
+    original_email = payload['email']
+    new_email = 'account.enqueue.fail@example.edu'
+
+    user_result = await db_session.execute(select(User).where(User.email == original_email))
+    user = user_result.scalar_one()
+    otp_result = await db_session.execute(
+        select(SignupEmailOtp).where(SignupEmailOtp.user_id == user.id)
+    )
+    otp_record = otp_result.scalar_one()
+
+    baseline_code_hash = otp_record.code_hash
+    baseline_expires_at = otp_record.expires_at
+    baseline_last_sent_at = otp_record.last_sent_at
+    baseline_email_change_count = otp_record.email_change_count
+    baseline_email = otp_record.email
+
+    def _raise_enqueue_email(**kwargs) -> str:  # pragma: no cover - stub
+        raise EmailEnqueueError('queue unavailable')
+
+    monkeypatch.setattr(
+        manual_signup_module,
+        'enqueue_manual_signup_otp_email',
+        _raise_enqueue_email,
+    )
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/email/change',
+        json={
+            'oldEmail': original_email,
+            'newEmail': new_email,
+            'password': payload['password'],
+            'verificationToken': TEST_VERIFICATION_TOKEN,
+        },
+    )
+
+    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    assert response.json()['error']['code'] == 'EMAIL_DELIVERY_FAILED'
+
+    await db_session.refresh(user)
+    await db_session.refresh(otp_record)
+    assert user.email == original_email
+    assert otp_record.email == baseline_email
+    assert otp_record.code_hash == baseline_code_hash
+    assert otp_record.expires_at == baseline_expires_at
+    assert otp_record.last_sent_at == baseline_last_sent_at
+    assert otp_record.email_change_count == baseline_email_change_count
 
 
 @pytest.mark.asyncio

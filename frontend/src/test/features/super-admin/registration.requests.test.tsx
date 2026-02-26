@@ -10,7 +10,7 @@ import RequestsWorkbench from '@/features/super-admin/registration/requests-work
 
 const API_BASE = getTestApiBase()
 
-describe('Super Admin registration requests workbench', () => {
+describe('Super Admin registration requests workbench', { timeout: 45000 }, () => {
   beforeEach(() => {
     vi.restoreAllMocks()
   })

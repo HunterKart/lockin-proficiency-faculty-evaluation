@@ -184,7 +184,7 @@ async def verify_pin(
         tenant_id=user.university_id,
         primary_role=role,
         role_names=user_roles,
-        remember_me=False,
+        remember_me=challenge.remember_me,
         token_version=user.token_version,
     )
 
@@ -197,14 +197,30 @@ async def verify_pin(
         status_code=status.HTTP_200_OK,
         content=response_body.model_dump(by_alias=True),
     )
-    set_auth_cookie(response, session_issue.session_token, max_age=None)
-    if session_issue.refresh_token:
-        set_refresh_cookie(
+    if session_issue.remember_me:
+        set_auth_cookie(
             response,
-            session_issue.refresh_token,
-            expires_at=None,
-            max_age=None,
+            session_issue.session_token,
+            max_age=settings.auth_access_session_ttl_seconds,
+            expires_at=session_issue.access_expires_at,
         )
+    else:
+        set_auth_cookie(response, session_issue.session_token, max_age=None)
+    if session_issue.refresh_token:
+        if session_issue.remember_me:
+            set_refresh_cookie(
+                response,
+                session_issue.refresh_token,
+                expires_at=session_issue.refresh_expires_at,
+                max_age=settings.auth_persistent_session_ttl_seconds,
+            )
+        else:
+            set_refresh_cookie(
+                response,
+                session_issue.refresh_token,
+                expires_at=None,
+                max_age=None,
+            )
     else:
         expire_refresh_cookie(response)
 
@@ -224,6 +240,7 @@ async def verify_pin(
         extra={
             'challenge_id': challenge.challenge_id,
             'redirect_path': redirect_path,
+            'remember_me': session_issue.remember_me,
         },
     )
     await session.commit()

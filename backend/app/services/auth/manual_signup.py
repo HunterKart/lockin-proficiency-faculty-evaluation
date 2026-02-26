@@ -549,6 +549,11 @@ class ManualSignupService:
                     'request_id': request_id,
                 },
             )
+            raise ManualSignupError(
+                status_code=503,
+                code='EMAIL_DELIVERY_FAILED',
+                message="We couldn't send the verification email right now. Please try again.",
+            ) from exc
 
     async def _maybe_issue_otp(
         self,
@@ -888,6 +893,7 @@ class ManualSignupService:
         payload: signup_schemas.SignupCreateAccountRequest,
         *,
         client_ip: str | None = None,
+        request_id: str | None = None,
     ) -> CreateAccountOutcome:
         _validate_password(payload.password, payload.confirm_password)
 
@@ -1042,6 +1048,13 @@ class ManualSignupService:
                             idempotent=True,
                         )
 
+                    await self._enqueue_manual_signup_otp(
+                        recipient=details.email,
+                        code=otp_code,
+                        flow='manual_signup.create_account',
+                        request_id=request_id,
+                    )
+
             if lock_key is not None:
                 lock = _get_manual_signup_lock(lock_key)
                 async with lock:
@@ -1070,12 +1083,6 @@ class ManualSignupService:
                 code='MANUAL_SIGNUP_INCOMPLETE',
                 message='Unable to complete manual signup creation.',
             )
-
-        await self._enqueue_manual_signup_otp(
-            recipient=details.email,
-            code=otp_code,
-            flow='manual_signup.create_account',
-        )
 
         pending_token, pending_expires_at = create_pending_signup_token(
             user.id,
@@ -1569,54 +1576,72 @@ class ManualSignupService:
         return signup_schemas.PendingPasswordResetConfirmResponse(ok=True)
 
     async def resend_otp(
-        self, token: str, _payload: signup_schemas.OtpResendRequest | None
+        self,
+        token: str,
+        _payload: signup_schemas.OtpResendRequest | None,
+        *,
+        request_id: str | None = None,
     ) -> signup_schemas.OtpResendResponse:
-        user, otp_record = await self._get_pending_user_and_otp(token)
+        otp_record: SignupEmailOtp | None = None
+        async with self._session.begin():
+            user, otp_record = await self._get_pending_user_and_otp(token)
 
-        if is_locked(otp_record.resend_locked_until):
-            raise ManualSignupError(
-                status_code=400,
-                code='OTP_RESEND_LOCKED',
-                message='Resend is temporarily locked. Please wait before trying again.',
-                meta={'resendLockedUntil': self._format_timestamp(otp_record.resend_locked_until)},
+            if is_locked(otp_record.resend_locked_until):
+                raise ManualSignupError(
+                    status_code=400,
+                    code='OTP_RESEND_LOCKED',
+                    message='Resend is temporarily locked. Please wait before trying again.',
+                    meta={
+                        'resendLockedUntil': self._format_timestamp(otp_record.resend_locked_until)
+                    },
+                )
+
+            if self._is_future(otp_record.resend_available_at):
+                raise ManualSignupError(
+                    status_code=400,
+                    code='OTP_RESEND_COOLDOWN',
+                    message='Please wait before requesting another code.',
+                    meta={
+                        'resendAvailableAt': self._format_timestamp(otp_record.resend_available_at)
+                    },
+                )
+
+            otp_record, sent, otp_code = await self._maybe_issue_otp(
+                user=user,
+                otp_record=otp_record,
+                email=otp_record.email,
+                send_email=False,
+            )
+            if not sent:
+                raise ManualSignupError(
+                    status_code=400,
+                    code='OTP_RESEND_COOLDOWN',
+                    message='Please wait before requesting another code.',
+                    meta={
+                        'resendAvailableAt': self._format_timestamp(otp_record.resend_available_at)
+                    },
+                )
+
+            if otp_code is None:
+                raise ManualSignupError(
+                    status_code=500,
+                    code='MANUAL_SIGNUP_INCOMPLETE',
+                    message='Unable to resend verification code.',
+                )
+
+            await self._enqueue_manual_signup_otp(
+                recipient=otp_record.email,
+                code=otp_code,
+                flow='manual_signup.otp.resend',
+                request_id=request_id,
             )
 
-        if self._is_future(otp_record.resend_available_at):
-            raise ManualSignupError(
-                status_code=400,
-                code='OTP_RESEND_COOLDOWN',
-                message='Please wait before requesting another code.',
-                meta={'resendAvailableAt': self._format_timestamp(otp_record.resend_available_at)},
-            )
-
-        otp_record, sent, otp_code = await self._maybe_issue_otp(
-            user=user,
-            otp_record=otp_record,
-            email=otp_record.email,
-            send_email=False,
-        )
-        if not sent:
-            raise ManualSignupError(
-                status_code=400,
-                code='OTP_RESEND_COOLDOWN',
-                message='Please wait before requesting another code.',
-                meta={'resendAvailableAt': self._format_timestamp(otp_record.resend_available_at)},
-            )
-
-        await self._session.commit()
-
-        if otp_code is None:
+        if otp_record is None:  # pragma: no cover - defensive guard
             raise ManualSignupError(
                 status_code=500,
                 code='MANUAL_SIGNUP_INCOMPLETE',
                 message='Unable to resend verification code.',
             )
-
-        await self._enqueue_manual_signup_otp(
-            recipient=otp_record.email,
-            code=otp_code,
-            flow='manual_signup.otp.resend',
-        )
 
         return signup_schemas.OtpResendResponse(
             otp_expires_at=otp_record.expires_at,
@@ -1625,7 +1650,11 @@ class ManualSignupService:
         )
 
     async def change_email(
-        self, token: str, payload: signup_schemas.SignupEmailChangeRequest
+        self,
+        token: str,
+        payload: signup_schemas.SignupEmailChangeRequest,
+        *,
+        request_id: str | None = None,
     ) -> signup_schemas.SignupEmailChangeResponse:
         user, otp_record = await self._get_pending_user_and_otp(token)
 
@@ -1646,77 +1675,85 @@ class ManualSignupService:
                     )
                 },
             )
+        try:
+            old_email = (payload.old_email or '').strip().lower()
+            new_email = (payload.new_email or '').strip().lower()
+            if not old_email or not new_email:
+                raise ManualSignupError(
+                    status_code=400,
+                    code='EMAIL_INVALID',
+                    message='Email is required.',
+                )
+            if old_email != otp_record.email.lower():
+                raise ManualSignupError(
+                    status_code=400,
+                    code='EMAIL_MISMATCH',
+                    message='Email does not match the current pending signup.',
+                )
+            if old_email == new_email:
+                raise ManualSignupError(
+                    status_code=400,
+                    code='EMAIL_INVALID',
+                    message='New email must be different from your current email.',
+                )
 
-        old_email = (payload.old_email or '').strip().lower()
-        new_email = (payload.new_email or '').strip().lower()
-        if not old_email or not new_email:
-            raise ManualSignupError(
-                status_code=400,
-                code='EMAIL_INVALID',
-                message='Email is required.',
+            verified, updated_hash = PASSWORD_HELPER.verify_and_update(
+                payload.password,
+                user.hashed_password,
             )
-        if old_email != otp_record.email.lower():
-            raise ManualSignupError(
-                status_code=400,
-                code='EMAIL_MISMATCH',
-                message='Email does not match the current pending signup.',
+            if not verified:
+                raise _pending_password_invalid_error()
+            if updated_hash is not None:
+                user.hashed_password = updated_hash
+                self._session.add(user)
+
+            email_match = await self._session.execute(
+                select(User.id).where(func.lower(User.email) == new_email).limit(1)
             )
-        if old_email == new_email:
-            raise ManualSignupError(
-                status_code=400,
-                code='EMAIL_INVALID',
-                message='New email must be different from your current email.',
+            existing_user_id = email_match.scalar_one_or_none()
+            if existing_user_id is not None and existing_user_id != user.id:
+                self._log_conflict('email', context='email_change')
+                raise _details_conflict_error('email')
+
+            otp_code = generate_otp_code()
+            otp_hash = hash_otp_code(otp_code)
+            otp_record.code_hash = otp_hash
+            otp_record.expires_at = current_time + timedelta(
+                seconds=settings.manual_signup_otp_ttl_seconds
+            )
+            otp_record.verification_attempts = 0
+            otp_record.verify_locked_until = None
+            otp_record.last_sent_at = current_time
+            otp_record.email = new_email
+            otp_record.resend_available_at = self._next_resend_available_at(
+                current_time, otp_record.resend_count
             )
 
-        verified, updated_hash = PASSWORD_HELPER.verify_and_update(
-            payload.password,
-            user.hashed_password,
-        )
-        if not verified:
-            raise _pending_password_invalid_error()
-        if updated_hash is not None:
-            user.hashed_password = updated_hash
-            self._session.add(user)
+            otp_record.email_change_count += 1
+            if otp_record.email_change_count >= settings.manual_signup_email_change_limit:
+                otp_record.email_change_locked_until = current_time + timedelta(
+                    seconds=settings.manual_signup_email_change_lock_seconds
+                )
+            else:
+                otp_record.email_change_locked_until = None
 
-        email_match = await self._session.execute(
-            select(User.id).where(func.lower(User.email) == new_email).limit(1)
-        )
-        existing_user_id = email_match.scalar_one_or_none()
-        if existing_user_id is not None and existing_user_id != user.id:
-            self._log_conflict('email', context='email_change')
-            raise _details_conflict_error('email')
+            user.email = new_email
+            self._session.add_all([user, otp_record])
 
-        otp_code = generate_otp_code()
-        otp_hash = hash_otp_code(otp_code)
-        otp_record.code_hash = otp_hash
-        otp_record.expires_at = current_time + timedelta(
-            seconds=settings.manual_signup_otp_ttl_seconds
-        )
-        otp_record.verification_attempts = 0
-        otp_record.verify_locked_until = None
-        otp_record.last_sent_at = current_time
-        otp_record.email = new_email
-        otp_record.resend_available_at = self._next_resend_available_at(
-            current_time, otp_record.resend_count
-        )
-
-        otp_record.email_change_count += 1
-        if otp_record.email_change_count >= settings.manual_signup_email_change_limit:
-            otp_record.email_change_locked_until = current_time + timedelta(
-                seconds=settings.manual_signup_email_change_lock_seconds
+            await self._enqueue_manual_signup_otp(
+                recipient=new_email,
+                code=otp_code,
+                flow='manual_signup.email_change',
+                request_id=request_id,
             )
-        else:
-            otp_record.email_change_locked_until = None
+        except ManualSignupError:
+            await self._session.rollback()
+            raise
+        except Exception:
+            await self._session.rollback()
+            raise
 
-        user.email = new_email
-        self._session.add_all([user, otp_record])
         await self._session.commit()
-
-        await self._enqueue_manual_signup_otp(
-            recipient=new_email,
-            code=otp_code,
-            flow='manual_signup.email_change',
-        )
 
         return signup_schemas.SignupEmailChangeResponse(
             email=new_email,

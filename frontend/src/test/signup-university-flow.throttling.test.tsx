@@ -117,7 +117,7 @@ describe('Manual signup throttling UI', () => {
     expect(
       (
         await screen.findAllByText(
-          /We queued a new verification code. The previous code is now invalid. Please allow a short delay for delivery./i,
+          /We're sending a new verification code now. Your previous code is no longer valid./i,
         )
       ).length,
     ).toBeGreaterThan(0)

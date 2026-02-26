@@ -30,6 +30,7 @@ import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -54,6 +55,8 @@ import {
   useTemplateExportMutation,
   useTemplateImportMutations,
 } from '@/hooks/useEvaluationTemplates'
+import { useDebouncedValue } from '@/hooks/use-debounce'
+import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { cn } from '@/lib/utils'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import {
@@ -189,15 +192,17 @@ function formatUpdatedDate(value: string): string {
   }
 }
 
+function resolveTemplateStatusFilter(value: unknown): TemplateStatusFilter {
+  return STATUS_TABS.some((tab) => tab.value === value) ? (value as TemplateStatusFilter) : 'all'
+}
+
 export default function TemplatesPage() {
   const router = useRouter()
   const queryClient = useQueryClient()
   const location = useRouterState({ select: (state) => state.location })
   const searchState = location.search as TemplateFiltersSearch
-  const statusFilter = STATUS_TABS.some((tab) => tab.value === searchState.templateStatus)
-    ? (searchState.templateStatus as TemplateStatusFilter)
-    : 'all'
-  const searchTerm =
+  const legacyStatusFilter = resolveTemplateStatusFilter(searchState.templateStatus)
+  const legacySearchTerm =
     typeof searchState.templateSearch === 'string' ? searchState.templateSearch : ''
   const sourceView = typeof searchState.view === 'string' ? searchState.view : 'evaluation_form'
   const templateMode =
@@ -228,11 +233,16 @@ export default function TemplatesPage() {
   const [bulkArchiveAcknowledged, setBulkArchiveAcknowledged] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const [uiPageSize, setUiPageSize] = useState(5)
+  const [statusFilter, setStatusFilter] = useState<TemplateStatusFilter>(legacyStatusFilter)
+  const [searchInput, setSearchInput] = useState(legacySearchTerm)
   const [selectedTemplateMeta, setSelectedTemplateMeta] = useState<
     Record<number, { name: string; code: string; status: TemplateSummary['status'] }>
   >({})
   const phraseRequestIdRef = useRef(0)
+  const hasHandledLegacyFiltersRef = useRef(false)
   const [optimisticKpisHidden, setOptimisticKpisHidden] = useState<boolean | null>(null)
+  const debouncedSearchInput = useDebouncedValue(searchInput, 300)
+  const searchTerm = debouncedSearchInput.trim()
 
   const { data: preferences } = useQuery<UserPreferences>({
     queryKey: ['users', 'preferences'],
@@ -314,12 +324,16 @@ export default function TemplatesPage() {
     return fallback
   }, [templates, templatesQuery.data?.summary])
   const paginationMeta = templatesQuery.data?.pagination
-  const [searchInput, setSearchInput] = useState(searchTerm)
   const totalItems = paginationMeta?.total_items ?? templates.length
   const totalPages = Math.max(paginationMeta?.total_pages ?? 0, 0)
   const safePage = totalPages > 0 ? Math.min(Math.max(1, currentPage), totalPages) : 1
   const pagedTemplates = templates
   const pageTemplateIds = useMemo(() => templates.map((template) => template.id), [templates])
+  const showInitialTemplatesLoading = templatesQuery.isLoading && !templatesQuery.data
+  const showTemplatesUpdating = useDelayedFlag(
+    templatesQuery.isFetching && Boolean(templatesQuery.data),
+    250,
+  )
 
   useEffect(() => {
     if (currentPage !== safePage) {
@@ -404,8 +418,46 @@ export default function TemplatesPage() {
   }, [hasSelection, bulkArchiveOpen])
 
   useEffect(() => {
-    setSearchInput(searchTerm)
-  }, [searchTerm])
+    if (hasHandledLegacyFiltersRef.current) {
+      return
+    }
+    hasHandledLegacyFiltersRef.current = true
+    setStatusFilter(legacyStatusFilter)
+    setSearchInput(legacySearchTerm)
+
+    if (
+      typeof searchState.templateStatus === 'undefined' &&
+      typeof searchState.templateSearch === 'undefined'
+    ) {
+      return
+    }
+
+    void router.navigate({
+      to: location.pathname,
+      search: (prev: TemplateFiltersSearch) => {
+        const next = { ...prev }
+        next.view = sourceView
+        delete next.templateStatus
+        delete next.templateSearch
+        if (!next.templateMode) delete next.templateMode
+        if (!next.templateId) delete next.templateId
+        return next
+      },
+      replace: true,
+    } as unknown as {
+      to: string
+      search: (prev: TemplateFiltersSearch) => TemplateFiltersSearch
+      replace?: boolean
+    })
+  }, [
+    legacySearchTerm,
+    legacyStatusFilter,
+    location.pathname,
+    router,
+    searchState.templateSearch,
+    searchState.templateStatus,
+    sourceView,
+  ])
 
   useEffect(() => {
     void loadBulkArchivePhrase()
@@ -419,7 +471,7 @@ export default function TemplatesPage() {
     setBulkArchiveAcknowledged(false)
   }, [requiresBulkAcknowledgement])
 
-  const setSearch = useCallback(
+  const setRouteSearch = useCallback(
     (
       updater: (prev: TemplateFiltersSearch) => TemplateFiltersSearch,
       options?: { replace?: boolean },
@@ -429,8 +481,8 @@ export default function TemplatesPage() {
         search: (prev: TemplateFiltersSearch) => {
           const next = updater(prev)
           next.view = sourceView
-          if (!next.templateSearch) delete next.templateSearch
-          if (!next.templateStatus) delete next.templateStatus
+          delete next.templateSearch
+          delete next.templateStatus
           if (!next.templateMode) delete next.templateMode
           if (!next.templateId) delete next.templateId
           return next
@@ -445,25 +497,10 @@ export default function TemplatesPage() {
     [router, location.pathname, sourceView],
   )
 
-  const updateFilters = useCallback(
-    (partial: Partial<TemplateFiltersSearch>) => {
-      setSearch((prev) => ({ ...prev, ...partial }), { replace: true })
-    },
-    [setSearch],
-  )
-
   function handleStatusChange(nextStatus: TemplateStatusFilter) {
     setCurrentPage(1)
-    updateFilters({ templateStatus: nextStatus })
+    setStatusFilter(nextStatus)
   }
-
-  const handleSearchChange = useCallback(
-    (nextValue: string) => {
-      setCurrentPage(1)
-      updateFilters({ templateSearch: nextValue.length > 0 ? nextValue : undefined })
-    },
-    [updateFilters],
-  )
 
   const handleKpiVisibilityChange = useCallback(
     (hidden: boolean) => {
@@ -472,16 +509,6 @@ export default function TemplatesPage() {
     },
     [saveKpiVisibilityPreference],
   )
-
-  useEffect(() => {
-    if (searchInput === searchTerm) {
-      return
-    }
-    const timer = window.setTimeout(() => {
-      handleSearchChange(searchInput)
-    }, 300)
-    return () => window.clearTimeout(timer)
-  }, [searchInput, searchTerm, handleSearchChange])
 
   const allVisibleSelected =
     pageTemplateIds.length > 0 && pageTemplateIds.every((id) => selectedTemplateIds.includes(id))
@@ -531,37 +558,31 @@ export default function TemplatesPage() {
   }
 
   function openCreateWizard() {
-    setSearch((prev) => ({
+    setRouteSearch((prev) => ({
       ...prev,
       templateMode: 'create',
       templateId: undefined,
-      templateStatus: statusFilter,
-      templateSearch: searchTerm || undefined,
     }))
   }
 
   function openImportWizard() {
-    setSearch((prev) => ({
+    setRouteSearch((prev) => ({
       ...prev,
       templateMode: 'import',
       templateId: undefined,
-      templateStatus: statusFilter,
-      templateSearch: searchTerm || undefined,
     }))
   }
 
   function openEditWizard(templateId: number) {
-    setSearch((prev) => ({
+    setRouteSearch((prev) => ({
       ...prev,
       templateMode: 'edit',
       templateId: String(templateId),
-      templateStatus: statusFilter,
-      templateSearch: searchTerm || undefined,
     }))
   }
 
   function closeWizard(replace = true) {
-    setSearch(
+    setRouteSearch(
       (prev) => ({
         ...prev,
         templateMode: undefined,
@@ -864,8 +885,22 @@ export default function TemplatesPage() {
       ) : null}
 
       <div className="overflow-hidden rounded-xl border border-border">
-        {templatesQuery.isLoading ? (
-          <div className="p-6 text-sm text-muted-foreground">Loading evaluation templates…</div>
+        {showInitialTemplatesLoading ? (
+          <div className="space-y-3 p-4" aria-hidden="true">
+            {Array.from({ length: 7 }).map((_, index) => (
+              <div
+                key={`templates-skeleton-row-${index}`}
+                className="grid grid-cols-12 items-center gap-3"
+              >
+                <Skeleton className="col-span-4 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+                <Skeleton className="col-span-2 h-4" />
+              </div>
+            ))}
+            <span className="sr-only">Loading evaluation templates</span>
+          </div>
         ) : templates.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
             <div className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
@@ -1116,6 +1151,7 @@ export default function TemplatesPage() {
                   setCurrentPage(1)
                 }}
                 pageSizeOptions={TEMPLATE_PAGE_SIZE_OPTIONS}
+                isUpdating={showTemplatesUpdating}
               />
             </div>
           </>
