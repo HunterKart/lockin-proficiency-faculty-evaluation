@@ -171,10 +171,55 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     )
 
     await user.click(screen.getByText(/ay 2025 - 2026 · 1st semester/i))
-    const detailsDialog = await screen.findByRole('dialog', { name: /create new assignment/i })
-    const studentSelect = within(detailsDialog).getByLabelText(/student evaluators/i)
+    const detailsDialog = await screen.findByRole('dialog', { name: /assignment details/i })
+    expect(within(detailsDialog).getByText(/view specific information for this evaluation window/i)).toBeInTheDocument()
+    expect(within(detailsDialog).getByText(/assigned templates/i)).toBeInTheDocument()
+  })
 
-    expect((studentSelect as HTMLSelectElement).value).toBe('1')
+  it('opens and closes audit log panel from assignment details', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AssignmentPage />)
+    await waitFor(() =>
+      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument(),
+    )
+
+    await user.click(screen.getByText(/ay 2025 - 2026 · 1st semester/i))
+    const detailsDialog = await screen.findByRole('dialog', { name: /assignment details/i })
+    await user.click(within(detailsDialog).getByRole('button', { name: /view audit log/i }))
+
+    const auditPanel = await screen.findByRole('complementary', { name: /audit log/i })
+    expect(within(auditPanel).getByText(/history for:/i)).toBeInTheDocument()
+    await user.click(within(auditPanel).getByRole('button', { name: /close audit log panel/i }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('complementary', { name: /audit log/i })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('requires DELETE keyword before deleting assignment from details modal', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AssignmentPage />)
+    await waitFor(() =>
+      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument(),
+    )
+
+    await user.click(screen.getByText(/ay 2025 - 2026 · 1st semester/i))
+    const detailsDialog = await screen.findByRole('dialog', { name: /assignment details/i })
+    await user.click(within(detailsDialog).getByRole('button', { name: /^delete assignment$/i }))
+
+    const confirmDialog = await screen.findByRole('dialog', { name: /delete assignment\?/i })
+    const confirmDeleteButton = within(confirmDialog).getByRole('button', {
+      name: /^delete assignment$/i,
+    })
+    expect(confirmDeleteButton).toBeDisabled()
+
+    await user.type(within(confirmDialog).getByPlaceholderText(/type delete to confirm/i), 'DELETE')
+    await waitFor(() => expect(confirmDeleteButton).toBeEnabled())
+    await user.click(confirmDeleteButton)
+
+    await waitFor(() =>
+      expect(screen.getByText(/no evaluation periods have been scheduled yet/i)).toBeInTheDocument(),
+    )
   })
 
   it('shows mismatch confirmation before summary', async () => {
