@@ -1,20 +1,26 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import {
+  AlertTriangle,
   Archive,
   BarChart3,
   CalendarDays,
+  CheckCircle2,
   CircleDot,
   ChevronDown,
+  ChevronRight,
   Clock3,
   Copy,
   Eye,
   FileText,
+  Info,
+  Lock,
   MoreVertical,
   Pencil,
   Plus,
   Search,
   Trash2,
+  Users,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -135,6 +141,31 @@ const TEMPLATE_SELECTOR_LABELS: Record<EvaluatorRole, string> = {
   student: 'Student Evaluation Template',
   department_head: 'Department Head Evaluation Template',
 }
+
+const TARGET_SCOPE_LABELS: Record<TemplateSummary['intended_evaluator'], string> = {
+  student: 'Student evaluators',
+  department_head: 'Department Head evaluators',
+  shared: 'Shared evaluators',
+}
+
+type AssignmentChangeType = 'new' | 'modified'
+
+type AssignmentChangeSummary = {
+  role: EvaluatorRole
+  templateName: string
+  targetScope: string
+  version: number | null
+  changeType: AssignmentChangeType
+}
+
+type AssignmentBaseline = Partial<
+  Record<
+    EvaluatorRole,
+    {
+      templateId: number
+    }
+  >
+>
 
 function formatLocalDateTimeForInput(date: Date) {
   const pad = (value: number) => value.toString().padStart(2, '0')
@@ -259,6 +290,12 @@ export default function AssignmentPage() {
     endAt: string
     assessment: string
   } | null>(null)
+  const [assignmentBaseline, setAssignmentBaseline] = useState<AssignmentBaseline>({})
+  const [assignmentChangeSummary, setAssignmentChangeSummary] = useState<AssignmentChangeSummary[]>([])
+  const [showAssignmentConfirmation, setShowAssignmentConfirmation] = useState(false)
+  const [newlyAddedAssignmentExists, setNewlyAddedAssignmentExists] = useState(false)
+  const [modifiedAssignmentExists, setModifiedAssignmentExists] = useState(false)
+  const [confirmationChecked, setConfirmationChecked] = useState(false)
   const [summaryError, setSummaryError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [pendingMismatches, setPendingMismatches] = useState<EvaluatorRole[] | null>(null)
@@ -385,6 +422,8 @@ export default function AssignmentPage() {
     setSummaryOpen(open)
     if (!open) {
       setSummaryError(null)
+      setShowAssignmentConfirmation(false)
+      setConfirmationChecked(false)
     }
   }
 
@@ -522,6 +561,12 @@ export default function AssignmentPage() {
 
   function resetForm() {
     setFormState(INITIAL_FORM_STATE)
+    setAssignmentBaseline({})
+    setAssignmentChangeSummary([])
+    setShowAssignmentConfirmation(false)
+    setNewlyAddedAssignmentExists(false)
+    setModifiedAssignmentExists(false)
+    setConfirmationChecked(false)
     setAllowCrossRoleTemplates(false)
     setForcedMismatchRoles(new Set())
     setUsageTemplateId(null)
@@ -584,10 +629,47 @@ export default function AssignmentPage() {
     return null
   }
 
+  function buildAssignmentChangeSummary(
+    assignmentsForSummary: typeof assignments,
+  ): AssignmentChangeSummary[] {
+    const changes: AssignmentChangeSummary[] = []
+
+    assignmentsForSummary.forEach((assignment) => {
+      const baseline = assignmentBaseline[assignment.role]
+      if (!baseline) {
+        changes.push({
+          role: assignment.role,
+          templateName: assignment.template?.name ?? 'Unknown template',
+          targetScope: TARGET_SCOPE_LABELS[assignment.template?.intended_evaluator ?? 'shared'],
+          version: assignment.template?.version ?? null,
+          changeType: 'new',
+        })
+        return
+      }
+      if (baseline.templateId !== assignment.templateId) {
+        changes.push({
+          role: assignment.role,
+          templateName: assignment.template?.name ?? 'Unknown template',
+          targetScope: TARGET_SCOPE_LABELS[assignment.template?.intended_evaluator ?? 'shared'],
+          version: assignment.template?.version ?? null,
+          changeType: 'modified',
+        })
+      }
+    })
+
+    return changes
+  }
+
   function buildSnapshot(assignmentsForSummary: typeof assignments) {
     const termLabel = resolvedTermLabel
     const modalityLabel = resolvedModalityLabel
+    const assignmentChanges = buildAssignmentChangeSummary(assignmentsForSummary)
     setSummaryError(null)
+    setShowAssignmentConfirmation(false)
+    setConfirmationChecked(false)
+    setAssignmentChangeSummary(assignmentChanges)
+    setNewlyAddedAssignmentExists(assignmentChanges.some((change) => change.changeType === 'new'))
+    setModifiedAssignmentExists(assignmentChanges.some((change) => change.changeType === 'modified'))
     setSummarySnapshot(
       assignmentsForSummary.map((assignment) => ({
         role: assignment.role,
@@ -637,7 +719,7 @@ export default function AssignmentPage() {
     buildSnapshot(assignments)
   }
 
-  async function handleConfirmAssignment() {
+  async function submitPeriodSchedule() {
     if (!summaryWindow) return
     const payloadTemplates: TemplateAssignmentInput[] = assignments.map((assignment) => ({
       role: assignment.role,
@@ -675,6 +757,21 @@ export default function AssignmentPage() {
     }
   }
 
+  async function handleSummaryConfirmation() {
+    if (newlyAddedAssignmentExists || modifiedAssignmentExists) {
+      setConfirmationChecked(false)
+      setShowAssignmentConfirmation(true)
+      return
+    }
+    await submitPeriodSchedule()
+  }
+
+  async function handleSecondaryAssignmentConfirmation() {
+    if (!confirmationChecked) return
+    setShowAssignmentConfirmation(false)
+    await submitPeriodSchedule()
+  }
+
   async function handleCancelPeriod(period: PeriodSummary) {
     try {
       await cancelPeriod(period.id)
@@ -700,6 +797,12 @@ export default function AssignmentPage() {
     )
     const preferredUsageTemplateId =
       selectedStudentTemplate?.template_id ?? selectedDepartmentTemplate?.template_id ?? null
+    const nextBaseline: AssignmentBaseline = {}
+    period.template_assignments.forEach((assignment) => {
+      if (assignment.template_id) {
+        nextBaseline[assignment.role] = { templateId: assignment.template_id }
+      }
+    })
 
     setFormState({
       schoolYearId: matchedYear ? String(matchedYear.id) : '',
@@ -715,6 +818,12 @@ export default function AssignmentPage() {
         ? String(selectedDepartmentTemplate.template_id)
         : '',
     })
+    setAssignmentBaseline(nextBaseline)
+    setAssignmentChangeSummary([])
+    setShowAssignmentConfirmation(false)
+    setNewlyAddedAssignmentExists(false)
+    setModifiedAssignmentExists(false)
+    setConfirmationChecked(false)
     setUsageTemplateId(preferredUsageTemplateId)
     setFormError(null)
     setPendingMismatches(null)
@@ -1324,9 +1433,21 @@ export default function AssignmentPage() {
           window={summaryWindow}
           errorMessage={summaryError}
           onOpenChange={handleSummaryOpenChange}
-          onConfirm={handleConfirmAssignment}
+          onConfirm={handleSummaryConfirmation}
           isSubmitting={isSaving}
           confirmationPhrase={SUMMARY_CONFIRM_PHRASE}
+        />
+        <AssignmentConfirmationDialog
+          open={showAssignmentConfirmation}
+          assignments={assignmentChangeSummary}
+          confirmationChecked={confirmationChecked}
+          onCheckedChange={setConfirmationChecked}
+          onBack={() => {
+            setShowAssignmentConfirmation(false)
+            setConfirmationChecked(false)
+          }}
+          onConfirm={handleSecondaryAssignmentConfirmation}
+          isSubmitting={isSaving}
         />
         <MismatchDialog
           roles={pendingMismatches}
@@ -1795,6 +1916,44 @@ function SummaryDialog({
   const [confirmationValue, setConfirmationValue] = useState('')
   const trimmedValue = confirmationValue.trim()
   const canConfirm = Boolean(window) && trimmedValue === confirmationPhrase && !isSubmitting
+  const assignmentWarning = useMemo(
+    () =>
+      assignments
+        .flatMap((assignment) => assignment.warnings ?? [])
+        .find((warning) => warning.trim().length > 0) ?? null,
+    [assignments],
+  )
+  const windowTiming = useMemo(() => {
+    if (!window) return null
+    const startDate = new Date(window.startAt)
+    const endDate = new Date(window.endAt)
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      return {
+        startDateLabel: window.startAt,
+        endDateLabel: window.endAt,
+        startTimeLabel: '',
+        endTimeLabel: '',
+        durationLabel: '--',
+      }
+    }
+    const diffMs = Math.max(0, endDate.getTime() - startDate.getTime())
+    const durationDays = Math.max(1, Math.ceil(diffMs / MS_IN_DAY))
+    return {
+      startDateLabel: startDate.toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      endDateLabel: endDate.toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      startTimeLabel: startDate.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
+      endTimeLabel: endDate.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
+      durationLabel: `${durationDays} Day${durationDays > 1 ? 's' : ''} Duration`,
+    }
+  }, [window])
 
   useEffect(() => {
     if (!open) {
@@ -1804,114 +1963,333 @@ function SummaryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Confirm evaluation period</DialogTitle>
-          <DialogDescription>
-            Review the configuration carefully before locking templates and scheduling.
-          </DialogDescription>
-        </DialogHeader>
-        {window ? (
-          <div className="space-y-5 text-sm">
-            <div className="rounded-xl border border-border bg-muted/40 p-4">
-              <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                Academic term
-              </div>
-              <div className="text-lg font-semibold text-foreground">{window.termLabel}</div>
-              <div className="text-sm text-muted-foreground">{window.modalityLabel}</div>
-              <div className="text-xs uppercase text-muted-foreground">
-                Assessment:{' '}
-                <span className="font-medium normal-case text-foreground">{window.assessment}</span>
+      <DialogContent className="w-[min(92vw,760px)] !max-w-[760px] sm:!max-w-[760px] gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl">
+        <div className="max-h-[82vh] overflow-y-auto px-4 py-4">
+          <DialogHeader className="pr-6 text-left">
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5 inline-flex size-6 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <Info className="size-4" aria-hidden="true" />
+              </span>
+              <div>
+                <DialogTitle className="text-2xl font-semibold leading-tight">
+                  Confirm Evaluation Period
+                </DialogTitle>
+                <DialogDescription>
+                  Review the configuration carefully before locking templates.
+                </DialogDescription>
               </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="rounded-xl border border-border p-4">
-                <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                  Window (PST)
-                </div>
-                <dl className="mt-3 space-y-2 text-sm">
-                  <div className="flex items-start justify-between gap-3">
-                    <dt className="text-muted-foreground">Opens</dt>
-                    <dd className="text-right font-medium text-foreground">
-                      {formatDate(window.startAt)}
-                    </dd>
+          </DialogHeader>
+
+          {window ? (
+            <div className="mt-4 space-y-3 text-sm">
+              <div className="rounded-xl border border-border bg-muted/30 p-3">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Term Info
                   </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <dt className="text-muted-foreground">Closes</dt>
-                    <dd className="text-right font-medium text-foreground">
-                      {formatDate(window.endAt)}
-                    </dd>
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Current Status
                   </div>
-                </dl>
-                <p className="mt-3 text-xs text-muted-foreground">
-                  All times follow Philippine Standard Time (UTC+08:00).
-                </p>
-              </div>
-              <div className="rounded-xl border border-border p-4">
-                <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                  Template assignments
                 </div>
-                <div className="mt-3 space-y-3">
-                  {assignments.map((assignment) => (
-                    <div
-                      key={`${assignment.role}-${assignment.template_id}`}
-                      className="rounded-lg border border-dashed border-muted-foreground/40 p-3"
-                    >
-                      <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                        {ROLE_LABELS[assignment.role]}
-                      </div>
-                      <div className="font-semibold text-foreground">
-                        {assignment.template_name}
-                      </div>
-                      {assignment.warnings && assignment.warnings.length > 0 ? (
-                        <div className="mt-1 text-xs font-medium text-amber-600">
-                          {assignment.warnings[0]}
-                        </div>
-                      ) : null}
+                <div className="mt-2 flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-2xl font-semibold text-foreground">{window.termLabel}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-xs text-muted-foreground">
+                        {window.assessment}
+                      </span>
+                      <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-xs text-muted-foreground">
+                        {window.modalityLabel}
+                      </span>
                     </div>
-                  ))}
+                  </div>
+                  <span className="inline-flex items-center rounded-full border border-blue-300 bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                    SCHEDULED
+                  </span>
                 </div>
               </div>
-            </div>
-            <div className="rounded-xl border border-border p-4">
-              <Label htmlFor="schedule-confirmation-input" className="text-sm font-semibold">
-                Type{' '}
-                <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
-                  {confirmationPhrase}
-                </code>{' '}
-                to schedule
-              </Label>
-              <p className="mt-1 text-xs text-muted-foreground">
-                This protects against accidental scheduling and locks assigned templates.
-              </p>
-              <Input
-                id="schedule-confirmation-input"
-                className="mt-3"
-                value={confirmationValue}
-                onChange={(event) => setConfirmationValue(event.target.value)}
-                placeholder="Enter confirmation phrase"
-                autoComplete="off"
-                spellCheck={false}
-              />
+
+              <div className="rounded-xl border border-border bg-background p-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
+                  Schedule Window
+                </div>
+                <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Starts
+                    </p>
+                    <p className="mt-1 text-lg font-semibold text-foreground">
+                      {windowTiming?.startDateLabel ?? formatDate(window.startAt)}
+                    </p>
+                    {windowTiming?.startTimeLabel ? (
+                      <p className="text-sm text-muted-foreground">{windowTiming.startTimeLabel}</p>
+                    ) : null}
+                  </div>
+                  <div className="min-w-[120px]">
+                    <div className="h-1 rounded-full bg-muted">
+                      <div className="h-1 w-full rounded-full bg-primary" />
+                    </div>
+                    <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
+                      {windowTiming?.durationLabel ?? '--'}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Ends
+                    </p>
+                    <p className="mt-1 text-lg font-semibold text-foreground">
+                      {windowTiming?.endDateLabel ?? formatDate(window.endAt)}
+                    </p>
+                    {windowTiming?.endTimeLabel ? (
+                      <p className="text-sm text-muted-foreground">{windowTiming.endTimeLabel}</p>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="mt-3 border-t border-border pt-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Template Assignments
+                  </div>
+                  <div className="mt-2 space-y-2">
+                    {assignments.map((assignment) => (
+                      <article
+                        key={`${assignment.role}-${assignment.template_id}`}
+                        className="rounded-lg border border-border bg-muted/20 px-2.5 py-2"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex min-w-0 items-start gap-2.5">
+                            <span className="mt-0.5 text-muted-foreground">
+                              {assignment.role === 'department_head' ? (
+                                <Users className="size-4" aria-hidden="true" />
+                              ) : (
+                                <FileText className="size-4" aria-hidden="true" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                {ROLE_LABELS[assignment.role]}
+                              </p>
+                              <p className="truncate text-base font-semibold text-foreground">
+                                {assignment.template_name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Assigned to: {ROLE_LABELS[assignment.role].replace(' evaluators', 's')}
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {assignmentWarning ? (
+                <div className="rounded-lg border border-amber-300/70 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <div>
+                      <p className="font-semibold">Validation Note</p>
+                      <p>{assignmentWarning}</p>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="rounded-xl border border-blue-200/60 bg-blue-50/40 p-3">
+                <Label htmlFor="schedule-confirmation-input" className="flex items-center gap-2 text-base font-semibold">
+                  <Lock className="size-4 text-primary" aria-hidden="true" />
+                  Type{' '}
+                  <code className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-xs">
+                    {confirmationPhrase}
+                  </code>{' '}
+                  to schedule
+                </Label>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  This action locks the configuration and begins the scheduling process.
+                </p>
+                <div className="relative mt-3">
+                  <Input
+                    id="schedule-confirmation-input"
+                    value={confirmationValue}
+                    onChange={(event) => setConfirmationValue(event.target.value)}
+                    placeholder="Enter confirmation phrase"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="h-10 pr-10 font-mono text-sm"
+                  />
+                  {trimmedValue === confirmationPhrase ? (
+                    <CheckCircle2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 text-emerald-600" />
+                  ) : null}
+                </div>
+              </div>
+
               {errorMessage ? (
                 <div
                   role="alert"
-                  className="mt-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+                  className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
                 >
                   {errorMessage}
                 </div>
               ) : null}
             </div>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">Generating summary…</p>
-        )}
-        <DialogFooter className="flex flex-col gap-2 sm:flex-row">
+          ) : (
+            <p className="mt-4 text-sm text-muted-foreground">Generating summary…</p>
+          )}
+        </div>
+
+        <DialogFooter className="flex flex-col gap-2 border-t border-border bg-background px-4 py-3 sm:flex-row sm:justify-end">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button onClick={onConfirm} disabled={!canConfirm}>
-            {isSubmitting ? 'Scheduling…' : 'Confirm & schedule'}
+            <Lock className="mr-2 size-4" aria-hidden="true" />
+            {isSubmitting ? 'Scheduling…' : 'Confirm & Schedule'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function AssignmentConfirmationDialog({
+  open,
+  assignments,
+  confirmationChecked,
+  onCheckedChange,
+  onBack,
+  onConfirm,
+  isSubmitting,
+}: {
+  open: boolean
+  assignments: AssignmentChangeSummary[]
+  confirmationChecked: boolean
+  onCheckedChange: (checked: boolean) => void
+  onBack: () => void
+  onConfirm: () => Promise<void>
+  isSubmitting: boolean
+}) {
+  const confirmationCheckboxRef = useRef<HTMLInputElement | null>(null)
+  const canConfirm = confirmationChecked && !isSubmitting
+
+  return (
+    <Dialog open={open} onOpenChange={() => undefined}>
+      <DialogContent
+        id="confirm_new_assignment_modal"
+        showCloseButton={false}
+        className="sm:max-w-2xl"
+        overlayClassName="backdrop-blur-sm"
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        onInteractOutside={(event) => event.preventDefault()}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          confirmationCheckboxRef.current?.focus()
+        }}
+      >
+        <DialogHeader>
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 inline-flex size-7 items-center justify-center rounded-full bg-blue-100 text-blue-700">
+              <Info className="size-4" aria-hidden="true" />
+            </span>
+            <div className="space-y-1">
+              <DialogTitle>Confirm New Assignment</DialogTitle>
+              <DialogDescription>
+                Please review the newly added assignment before proceeding. This action will lock
+                the configuration.
+              </DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <div className="space-y-4 text-sm">
+          <div className="space-y-3">
+            {assignments.length > 0 ? (
+              assignments.map((assignment) => (
+                <article
+                  key={`${assignment.role}-${assignment.templateName}-${assignment.changeType}`}
+                  className="rounded-xl border border-blue-200/70 bg-blue-50/80 p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <div className="text-xs uppercase tracking-wide text-muted-foreground">
+                          Template name
+                        </div>
+                        <div className="font-semibold text-foreground">{assignment.templateName}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs uppercase tracking-wide text-muted-foreground">
+                          Assigned role
+                        </div>
+                        <div className="font-medium text-foreground">{ROLE_LABELS[assignment.role]}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs uppercase tracking-wide text-muted-foreground">
+                          Target scope
+                        </div>
+                        <div className="font-medium text-foreground">{assignment.targetScope}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs uppercase tracking-wide text-muted-foreground">Version</div>
+                        <div className="font-medium text-foreground">
+                          {assignment.version !== null ? `v${assignment.version}` : 'Unavailable'}
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold',
+                        assignment.changeType === 'new'
+                          ? 'border-blue-300 bg-blue-100 text-blue-700'
+                          : 'border-amber-300 bg-amber-100 text-amber-700',
+                      )}
+                    >
+                      {assignment.changeType === 'new' ? 'NEW' : 'MODIFIED'}
+                    </span>
+                  </div>
+                </article>
+              ))
+            ) : (
+              <div className="rounded-lg border border-dashed border-border p-3 text-muted-foreground">
+                No newly added or modified assignments to review.
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-start gap-3 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-amber-800">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p>
+              Once scheduled, assignments cannot be edited. Please ensure all details are correct.
+            </p>
+          </div>
+
+          <label
+            htmlFor="confirm_assignment_checkbox"
+            className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 p-3"
+          >
+            <Checkbox
+              id="confirm_assignment_checkbox"
+              ref={confirmationCheckboxRef}
+              checked={confirmationChecked}
+              onChange={(event) => onCheckedChange(event.target.checked)}
+              required
+            />
+            <span className="text-sm font-medium text-foreground">
+              I confirm that the assignment details are correct and final.
+            </span>
+          </label>
+        </div>
+
+        <DialogFooter className="flex flex-col gap-2 sm:flex-row">
+          <Button variant="ghost" onClick={onBack}>
+            Back to Edit
+          </Button>
+          <Button onClick={onConfirm} disabled={!canConfirm}>
+            <Lock className="mr-2 size-4" aria-hidden="true" />
+            {isSubmitting ? 'Scheduling…' : 'Confirm & Add Assignment'}
           </Button>
         </DialogFooter>
       </DialogContent>
