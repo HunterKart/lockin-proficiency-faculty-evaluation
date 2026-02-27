@@ -2,7 +2,7 @@ import { createBrowserHistory } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -72,7 +72,7 @@ describe('AssignmentPage navigation guard', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /manage school year/i }))
 
-    await user.click(screen.getByRole('button', { name: /^dashboard$/i }))
+    history.push('/university-admin/dashboard?view=home')
 
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({ view: 'home' })
@@ -97,15 +97,14 @@ describe('AssignmentPage navigation guard', () => {
 
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /new assignment/i }))
-    const yearSelect = await screen.findByLabelText(/school year/i, undefined, {
-      timeout: 5000,
-    })
+    const assignmentDialog = await screen.findByRole('dialog', { name: /create new assignment/i })
+    const yearSelect = within(assignmentDialog).getByRole('combobox', { name: /academic year/i })
     await user.selectOptions(yearSelect, '1')
 
-    await user.click(screen.getByRole('button', { name: /^dashboard$/i }))
+    history.push('/university-admin/dashboard?view=home')
 
-    const dialog = await screen.findByRole('dialog', { name: /unsaved changes/i })
-    expect(dialog).toBeVisible()
+    const unsavedDialog = await screen.findByRole('dialog', { name: /unsaved changes/i })
+    expect(unsavedDialog).toBeVisible()
     expect(getSearchFromHref(router.state.location.href)).toMatchObject({
       view: 'evaluation_assignment',
     })

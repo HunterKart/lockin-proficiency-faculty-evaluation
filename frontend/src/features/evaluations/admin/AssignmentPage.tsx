@@ -224,9 +224,23 @@ function matchesPeriodSearch(period: PeriodSummary, searchTerm: string): boolean
   return terms.some((value) => value.toLowerCase().includes(normalized))
 }
 
+function splitDateTimeInput(value: string): { date: string; time: string } {
+  const [date = '', time = ''] = value.split('T')
+  return {
+    date,
+    time: time.slice(0, 5),
+  }
+}
+
+function mergeDateTimeInput(date: string, time: string): string {
+  if (!date) return ''
+  return `${date}T${time || '00:00'}`
+}
+
 export default function AssignmentPage() {
   const [formState, setFormState] = useState(INITIAL_FORM_STATE)
   const [showAssignmentComposer, setShowAssignmentComposer] = useState(false)
+  const [showComposerCloseWarning, setShowComposerCloseWarning] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [summarySnapshot, setSummarySnapshot] = useState<PeriodTemplateAssignment[]>([])
   const [summaryWindow, setSummaryWindow] = useState<{
@@ -242,6 +256,7 @@ export default function AssignmentPage() {
   const [forcedMismatchRoles, setForcedMismatchRoles] = useState<Set<EvaluatorRole>>(new Set())
   const [allowCrossRoleTemplates, setAllowCrossRoleTemplates] = useState(false)
   const [usageTemplateId, setUsageTemplateId] = useState<number | null>(null)
+  const [notifyParticipants, setNotifyParticipants] = useState(true)
   const [periodStatusFilter, setPeriodStatusFilter] = useState<PeriodStatusFilter>('all')
   const [periodSearchInput, setPeriodSearchInput] = useState('')
   const [periodSearchTerm, setPeriodSearchTerm] = useState('')
@@ -249,7 +264,6 @@ export default function AssignmentPage() {
   const [showSchoolYearManager, setShowSchoolYearManager] = useState(false)
   const [periodPage, setPeriodPage] = useState(1)
   const [periodPageSize, setPeriodPageSize] = useState(20)
-  const composerSectionRef = useRef<HTMLDivElement | null>(null)
   const managerSectionRef = useRef<HTMLDivElement | null>(null)
   const debouncedPeriodSearchInput = useDebouncedValue(periodSearchInput, 300)
 
@@ -278,12 +292,6 @@ export default function AssignmentPage() {
   useEffect(() => {
     setPeriodSearchTerm(debouncedPeriodSearchInput.trim())
   }, [debouncedPeriodSearchInput])
-
-  useEffect(() => {
-    if (showAssignmentComposer && composerSectionRef.current) {
-      composerSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-  }, [showAssignmentComposer])
 
   useEffect(() => {
     if (showSchoolYearManager && managerSectionRef.current) {
@@ -444,6 +452,17 @@ export default function AssignmentPage() {
     setPeriodSearchTerm(periodSearchInput.trim())
   }
 
+  function handleDateTimePartChange(
+    field: 'startAt' | 'endAt',
+    part: 'date' | 'time',
+    value: string,
+  ) {
+    const current = splitDateTimeInput(formState[field])
+    const nextDate = part === 'date' ? value : current.date
+    const nextTime = part === 'time' ? value : current.time
+    updateForm(field, mergeDateTimeInput(nextDate, nextTime))
+  }
+
   function updateForm<K extends keyof AssignmentFormState>(
     field: K,
     value: AssignmentFormState[K],
@@ -457,11 +476,26 @@ export default function AssignmentPage() {
     }))
   }
 
+  function requestCloseComposer() {
+    if (hasUnsavedChanges) {
+      setShowComposerCloseWarning(true)
+      return
+    }
+    setShowAssignmentComposer(false)
+  }
+
+  function closeComposerAndDiscard() {
+    setShowComposerCloseWarning(false)
+    setShowAssignmentComposer(false)
+    resetForm()
+  }
+
   function resetForm() {
     setFormState(INITIAL_FORM_STATE)
     setAllowCrossRoleTemplates(false)
     setForcedMismatchRoles(new Set())
     setUsageTemplateId(null)
+    setNotifyParticipants(true)
     setFormError(null)
   }
 
@@ -594,6 +628,7 @@ export default function AssignmentPage() {
       await createPeriod(payload)
       toast.success('Evaluation period scheduled successfully.')
       setSummaryOpen(false)
+      setShowAssignmentComposer(false)
       setSummaryError(null)
       resetForm()
     } catch (error) {
@@ -656,6 +691,7 @@ export default function AssignmentPage() {
     setSummaryError(null)
     setAllowCrossRoleTemplates(false)
     setForcedMismatchRoles(new Set())
+    setNotifyParticipants(true)
     setShowAssignmentComposer(true)
     toast.success(mode === 'edit' ? 'Assignment loaded for editing.' : 'Assignment duplicated.')
   }
@@ -676,6 +712,22 @@ export default function AssignmentPage() {
     PERIOD_STATUS_OPTIONS.find((option) => option.value === periodStatusFilter)?.label ??
     'Filter by Status'
   const hasActiveTableFilters = periodStatusFilter !== 'all' || periodSearchTerm.length > 0
+  const startInputParts = splitDateTimeInput(formState.startAt)
+  const endInputParts = splitDateTimeInput(formState.endAt)
+  const minStartDate = minStartInputValue.slice(0, 10)
+  const minStartTime = minStartInputValue.slice(11, 16)
+  const scheduleError =
+    formError && /(date|window|start|end|time)/i.test(formError) ? formError : null
+  const generalFormError = formError && !scheduleError ? formError : null
+  const hasRequiredComposerFields = Boolean(
+    formState.schoolYearId &&
+      formState.termId &&
+      formState.modalityId &&
+      formState.startAt &&
+      formState.endAt &&
+      assignments.length > 0,
+  )
+  const disableScheduleAssignmentButton = disableReviewButton || !hasRequiredComposerFields
 
   return (
     <>
@@ -700,8 +752,8 @@ export default function AssignmentPage() {
             </Button>
             <Button
               onClick={() => {
+                resetForm()
                 setShowAssignmentComposer(true)
-                composerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }}
             >
               <Plus className="mr-2 size-4" aria-hidden="true" />
@@ -817,209 +869,366 @@ export default function AssignmentPage() {
           ) : null}
         </div>
 
-        <div ref={composerSectionRef}>
-          {showAssignmentComposer ? (
-            <div className="rounded-xl border border-border bg-card p-5">
-              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="text-sm uppercase tracking-wide text-muted-foreground">
-                    New assignment
-                  </p>
-                  <h3 className="text-lg font-semibold text-foreground">
-                    Configure a new evaluation window
-                  </h3>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => setShowAssignmentComposer(false)}>
-                  Hide form
-                </Button>
-              </div>
-              <div className="space-y-4">
-                <div>
-                  <Label htmlFor="school-year">School year</Label>
-                  {termsQuery.isLoading ? (
-                    <p className="mt-2 text-sm text-muted-foreground">Loading academic terms…</p>
-                  ) : termsQuery.isError ? (
-                    <div className="mt-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                      Unable to load academic terms.
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="ml-1 align-baseline p-0"
-                        onClick={() => termsQuery.refetch()}
-                      >
-                        Retry
-                      </Button>
-                    </div>
-                  ) : noAcademicTerms ? (
-                    <div className="mt-2 rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
-                      No academic terms are configured yet. Please contact support or a system admin.
-                    </div>
-                  ) : (
-                    <>
-                      <select
-                        id="school-year"
-                        className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                        value={formState.schoolYearId}
-                        onChange={(event) => updateForm('schoolYearId', event.target.value)}
-                      >
-                        <option value="">Select a school year</option>
-                        {schoolYears.map((year) => (
-                          <option key={year.id} value={year.id}>
-                            {year.label}
-                          </option>
-                        ))}
-                      </select>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Used for evaluation history and reporting.
-                      </p>
-                    </>
-                  )}
-                </div>
-                <div>
-                  <Label htmlFor="term-id">Semester</Label>
-                  <select
-                    id="term-id"
-                    className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    value={formState.termId}
-                    onChange={(event) => updateForm('termId', event.target.value)}
-                    disabled={!selectedYear || termOptions.length === 0}
+        <Dialog
+          open={showAssignmentComposer}
+          onOpenChange={(open) => {
+            if (open) {
+              setShowAssignmentComposer(true)
+              return
+            }
+            requestCloseComposer()
+          }}
+        >
+          <DialogContent className="w-[min(94vw,820px)] max-w-[820px] gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl">
+            <div className="flex max-h-[90vh] flex-col">
+              <DialogHeader className="border-b border-border bg-background px-6 py-4 text-left">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <DialogTitle className="text-2xl font-semibold text-foreground">
+                      Create New Assignment
+                    </DialogTitle>
+                    <DialogDescription className="mt-1 text-sm text-muted-foreground">
+                      Configure the parameters for the upcoming evaluation period.
+                    </DialogDescription>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-9"
+                    onClick={requestCloseComposer}
+                    aria-label="Close assignment modal"
                   >
-                    <option value="">Select a semester</option>
-                    {termOptions.map((term) => (
-                      <option key={term.id} value={term.id}>
-                        {term.label}
-                      </option>
-                    ))}
-                  </select>
-                  {(!selectedYear || termOptions.length === 0) && (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Select an active school year first to unlock semesters.
+                    <X className="size-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              </DialogHeader>
+
+              <div className="flex-1 overflow-y-auto px-6 py-6">
+                <div className="space-y-6">
+                  <section className="space-y-4">
+                    <h3 className="text-lg font-semibold text-foreground">Term & Modality</h3>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="school-year" className="text-sm font-medium">
+                          Academic Year
+                        </Label>
+                        {termsQuery.isLoading ? (
+                          <p className="text-sm text-muted-foreground">Loading academic terms…</p>
+                        ) : termsQuery.isError ? (
+                          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                            Unable to load academic terms.
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="ml-1 h-auto p-0 align-baseline"
+                              onClick={() => termsQuery.refetch()}
+                            >
+                              Retry
+                            </Button>
+                          </div>
+                        ) : noAcademicTerms ? (
+                          <div className="rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
+                            No academic terms are configured yet. Please contact support or a system
+                            admin.
+                          </div>
+                        ) : (
+                          <select
+                            id="school-year"
+                            className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            value={formState.schoolYearId}
+                            onChange={(event) => updateForm('schoolYearId', event.target.value)}
+                          >
+                            <option value="">Select a school year</option>
+                            {schoolYears.map((year) => (
+                              <option key={year.id} value={year.id}>
+                                {year.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="term-id" className="text-sm font-medium">
+                          Semester
+                        </Label>
+                        <select
+                          id="term-id"
+                          className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                          value={formState.termId}
+                          onChange={(event) => updateForm('termId', event.target.value)}
+                          disabled={!selectedYear || termOptions.length === 0}
+                        >
+                          <option value="">Select a semester</option>
+                          {termOptions.map((term) => (
+                            <option key={term.id} value={term.id}>
+                              {term.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="modality-id" className="text-sm font-medium">
+                          Modality
+                        </Label>
+                        {modalitiesQuery.isLoading ? (
+                          <p className="text-sm text-muted-foreground">Loading modalities…</p>
+                        ) : modalitiesQuery.isError ? (
+                          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                            Unable to load modalities.
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="ml-1 h-auto p-0 align-baseline"
+                              onClick={() => modalitiesQuery.refetch()}
+                            >
+                              Retry
+                            </Button>
+                          </div>
+                        ) : modalitiesUnavailable ? (
+                          <div className="rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
+                            No modalities are configured yet. Please contact support or a system admin.
+                          </div>
+                        ) : (
+                          <select
+                            id="modality-id"
+                            className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            value={formState.modalityId}
+                            onChange={(event) => updateForm('modalityId', event.target.value)}
+                          >
+                            <option value="">Select a modality</option>
+                            {modalities.map((modality) => (
+                              <option key={modality.id} value={modality.id}>
+                                {modality.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5 md:col-span-2 lg:col-span-3">
+                        <Label htmlFor="assessment-period" className="text-sm font-medium">
+                          Assessment Period
+                        </Label>
+                        <select
+                          id="assessment-period"
+                          className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                          value={formState.assessmentPeriod}
+                          onChange={(event) =>
+                            updateForm('assessmentPeriod', event.target.value as AssessmentOption)
+                          }
+                        >
+                          {ASSESSMENT_PERIOD_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="space-y-4">
+                    <h3 className="text-lg font-semibold text-foreground">Schedule Window</h3>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <p className="text-sm font-medium text-foreground">Start Date & Time</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            id="start-date"
+                            type="date"
+                            aria-label="Start date"
+                            aria-describedby="start-window-help"
+                            placeholder="dd/mm/yyyy"
+                            value={startInputParts.date}
+                            min={minStartDate}
+                            className={cn(
+                              'h-11',
+                              scheduleError && 'border-destructive focus-visible:ring-destructive',
+                            )}
+                            onChange={(event) =>
+                              handleDateTimePartChange('startAt', 'date', event.target.value)
+                            }
+                          />
+                          <Input
+                            id="start-time"
+                            type="time"
+                            aria-label="Start time"
+                            aria-describedby="start-window-help"
+                            placeholder="--:--"
+                            value={startInputParts.time}
+                            min={startInputParts.date === minStartDate ? minStartTime : undefined}
+                            className={cn(
+                              'h-11',
+                              scheduleError && 'border-destructive focus-visible:ring-destructive',
+                            )}
+                            onChange={(event) =>
+                              handleDateTimePartChange('startAt', 'time', event.target.value)
+                            }
+                          />
+                        </div>
+                        <p
+                          id="start-window-help"
+                          className={cn(
+                            'min-h-5 text-xs',
+                            scheduleError ? 'text-destructive' : 'text-muted-foreground',
+                          )}
+                          role={scheduleError ? 'alert' : undefined}
+                        >
+                          {scheduleError ||
+                            'The evaluation forms will open automatically at this time.'}
+                        </p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-sm font-medium text-foreground">End Date & Time</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            id="end-date"
+                            type="date"
+                            aria-label="End date"
+                            aria-describedby="end-window-help"
+                            placeholder="dd/mm/yyyy"
+                            value={endInputParts.date}
+                            min={startInputParts.date || minStartDate}
+                            className={cn(
+                              'h-11',
+                              scheduleError && 'border-destructive focus-visible:ring-destructive',
+                            )}
+                            onChange={(event) =>
+                              handleDateTimePartChange('endAt', 'date', event.target.value)
+                            }
+                          />
+                          <Input
+                            id="end-time"
+                            type="time"
+                            aria-label="End time"
+                            aria-describedby="end-window-help"
+                            placeholder="--:--"
+                            value={endInputParts.time}
+                            min={
+                              endInputParts.date && endInputParts.date === startInputParts.date
+                                ? startInputParts.time || undefined
+                                : undefined
+                            }
+                            className={cn(
+                              'h-11',
+                              scheduleError && 'border-destructive focus-visible:ring-destructive',
+                            )}
+                            onChange={(event) =>
+                              handleDateTimePartChange('endAt', 'time', event.target.value)
+                            }
+                          />
+                        </div>
+                        <p
+                          id="end-window-help"
+                          className={cn(
+                            'min-h-5 text-xs',
+                            scheduleError ? 'text-destructive' : 'text-muted-foreground',
+                          )}
+                        >
+                          {scheduleError || 'Submissions will be locked after this deadline.'}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Times are interpreted as Philippine Standard Time (UTC+08:00). Most evaluation
+                      windows run for 1–4 weeks. Minimum {limits.minWindowDays} days, maximum{' '}
+                      {limits.maxWindowDays} days, and start dates may be at most{' '}
+                      {limits.maxStartLeadDays} days in advance.
                     </p>
-                  )}
-                </div>
-                <div>
-                  <Label htmlFor="modality-id">Modality</Label>
-                  {modalitiesQuery.isLoading ? (
-                    <p className="mt-2 text-sm text-muted-foreground">Loading modalities…</p>
-                  ) : modalitiesQuery.isError ? (
-                    <div className="mt-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                      Unable to load modalities.
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="ml-1 align-baseline p-0"
-                        onClick={() => modalitiesQuery.refetch()}
-                      >
-                        Retry
-                      </Button>
+                  </section>
+
+                  <section className="space-y-4">
+                    <h3 className="text-lg font-semibold text-foreground">Template Selection</h3>
+                    <div className="space-y-4">
+                      <TemplateSelector
+                        label={ROLE_LABELS.student}
+                        templates={activeTemplates}
+                        value={formState.studentTemplateId}
+                        onChange={(value) => {
+                          updateForm('studentTemplateId', value)
+                          setUsageTemplateId(value ? Number(value) : null)
+                        }}
+                        role="student"
+                      />
+                      <TemplateSelector
+                        label={ROLE_LABELS.department_head}
+                        templates={activeTemplates}
+                        value={formState.departmentTemplateId}
+                        onChange={(value) => {
+                          updateForm('departmentTemplateId', value)
+                          setUsageTemplateId(value ? Number(value) : null)
+                        }}
+                        role="department_head"
+                      />
                     </div>
-                  ) : modalitiesUnavailable ? (
-                    <div className="mt-2 rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
-                      No modalities are configured yet. Please contact support or a system admin.
-                    </div>
-                  ) : (
-                    <select
-                      id="modality-id"
-                      className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      value={formState.modalityId}
-                      onChange={(event) => updateForm('modalityId', event.target.value)}
+                  </section>
+
+                  <section className="rounded-xl border border-border bg-muted/30 p-4">
+                    <label className="flex items-start gap-3">
+                      <Checkbox
+                        className="mt-1"
+                        checked={notifyParticipants}
+                        onChange={(event) => setNotifyParticipants(event.target.checked)}
+                        aria-label="Notify Participants"
+                      />
+                      <span>
+                        <span className="block text-sm font-medium text-foreground">
+                          Notify Participants
+                        </span>
+                        <span className="mt-1 block text-sm text-muted-foreground">
+                          Send an automated email notification to all students and faculty members
+                          when the evaluation period begins.
+                        </span>
+                      </span>
+                    </label>
+                  </section>
+
+                  <UsageSummary usage={usageQuery.data} isLoading={usageQuery.isLoading} />
+                  {generalFormError ? (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
                     >
-                      <option value="">Select a modality</option>
-                      {modalities.map((modality) => (
-                        <option key={modality.id} value={modality.id}>
-                          {modality.label}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                      {generalFormError}
+                    </div>
+                  ) : null}
                 </div>
-                <div>
-                  <Label htmlFor="assessment-period">Assessment period</Label>
-                  <select
-                    id="assessment-period"
-                    className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    value={formState.assessmentPeriod}
-                    onChange={(event) =>
-                      updateForm('assessmentPeriod', event.target.value as AssessmentOption)
-                    }
+              </div>
+
+              <div className="border-t border-border bg-background px-6 py-4">
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <Button
+                    variant="secondary"
+                    className="w-full sm:w-auto"
+                    onClick={requestCloseComposer}
                   >
-                    {ASSESSMENT_PERIOD_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div>
-                    <Label htmlFor="start-at">Start date</Label>
-                    <Input
-                      id="start-at"
-                      type="datetime-local"
-                      className="mt-2"
-                      value={formState.startAt}
-                      min={minStartInputValue}
-                      onChange={(event) => updateForm('startAt', event.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="end-at">End date</Label>
-                    <Input
-                      id="end-at"
-                      type="datetime-local"
-                      className="mt-2"
-                      value={formState.endAt}
-                      min={formState.startAt || minStartInputValue}
-                      onChange={(event) => updateForm('endAt', event.target.value)}
-                    />
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Times are interpreted as Philippine Standard Time (UTC+08:00). Most evaluation
-                  windows run for 1–4 weeks. Minimum {limits.minWindowDays} days, maximum{' '}
-                  {limits.maxWindowDays} days, and start dates may be at most{' '}
-                  {limits.maxStartLeadDays} days in advance.
-                </p>
-                <TemplateSelector
-                  label={ROLE_LABELS.student}
-                  templates={activeTemplates}
-                  value={formState.studentTemplateId}
-                  onChange={(value) => {
-                    updateForm('studentTemplateId', value)
-                    setUsageTemplateId(value ? Number(value) : null)
-                  }}
-                  role="student"
-                />
-                <TemplateSelector
-                  label={ROLE_LABELS.department_head}
-                  templates={activeTemplates}
-                  value={formState.departmentTemplateId}
-                  onChange={(value) => {
-                    updateForm('departmentTemplateId', value)
-                    setUsageTemplateId(value ? Number(value) : null)
-                  }}
-                  role="department_head"
-                />
-                <UsageSummary usage={usageQuery.data} isLoading={usageQuery.isLoading} />
-                {formError ? (
-                  <div
-                    role="alert"
-                    className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+                    Cancel
+                  </Button>
+                  <Button
+                    className="w-full sm:w-auto"
+                    onClick={handleReviewAssignment}
+                    disabled={disableScheduleAssignmentButton}
                   >
-                    {formError}
-                  </div>
-                ) : null}
-                <Button
-                  className="w-full"
-                  onClick={handleReviewAssignment}
-                  disabled={disableReviewButton}
-                >
-                  {isSaving ? 'Saving…' : 'Review & schedule'}
-                </Button>
+                    {isSaving ? (
+                      <span className="inline-flex items-center">
+                        <span
+                          aria-hidden="true"
+                          className="mr-2 size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
+                        />
+                        Scheduling...
+                      </span>
+                    ) : (
+                      'Schedule Assignment'
+                    )}
+                  </Button>
+                </div>
               </div>
             </div>
-          ) : null}
-        </div>
+          </DialogContent>
+        </Dialog>
 
         <SummaryDialog
           open={summaryOpen}
@@ -1044,6 +1253,24 @@ export default function AssignmentPage() {
             buildSnapshot(assignments)
           }}
         />
+        <Dialog open={showComposerCloseWarning} onOpenChange={setShowComposerCloseWarning}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Discard unsaved assignment changes?</DialogTitle>
+              <DialogDescription>
+                Your current assignment configuration has unsaved edits.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="flex flex-col gap-2 sm:flex-row">
+              <Button variant="ghost" onClick={() => setShowComposerCloseWarning(false)}>
+                Keep editing
+              </Button>
+              <Button variant="destructive" onClick={closeComposerAndDiscard}>
+                Discard changes
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <UnsavedChangesDialog
           open={navigationGuard.isBlocked}
           onOpenChange={(open) => {

@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -31,7 +31,13 @@ function getFutureDate(offsetDays: number) {
 function formatForInput(date: Date) {
   const tzOffsetMs = date.getTimezoneOffset() * 60 * 1000
   const local = new Date(date.getTime() - tzOffsetMs)
-  return local.toISOString().slice(0, 16)
+  return local.toISOString().slice(0, 10)
+}
+
+function formatTimeForInput(date: Date) {
+  const tzOffsetMs = date.getTimezoneOffset() * 60 * 1000
+  const local = new Date(date.getTime() - tzOffsetMs)
+  return local.toISOString().slice(11, 16)
 }
 
 function formatPstInputFromDate(date: Date, hour: number, minute: number) {
@@ -52,25 +58,36 @@ function toIsoFromPstInput(inputValue: string) {
 }
 
 async function ensureAssignmentFormVisible(user: ReturnType<typeof userEvent.setup>) {
-  if (!screen.queryByLabelText(/school year/i)) {
+  if (!screen.queryByRole('dialog', { name: /create new assignment/i })) {
     await user.click(screen.getByRole('button', { name: /new assignment/i }))
   }
-  return screen.findByLabelText(/school year/i)
+  return screen.findByRole('dialog', { name: /create new assignment/i })
+}
+
+function setInputValue(input: HTMLElement, value: string) {
+  fireEvent.input(input, { target: { value } })
+  fireEvent.change(input, { target: { value } })
 }
 
 async function fillBaseForm(user: ReturnType<typeof userEvent.setup>) {
-  const yearSelect = await ensureAssignmentFormVisible(user)
+  const dialog = await ensureAssignmentFormVisible(user)
+  const scope = within(dialog)
+  const yearSelect = scope.getByRole('combobox', { name: /academic year/i })
   await user.selectOptions(yearSelect, '2')
-  const termSelect = screen.getByRole('combobox', { name: /^semester$/i })
+  const termSelect = scope.getByRole('combobox', { name: /^semester$/i })
   await user.selectOptions(termSelect, '4')
-  const modalitySelect = screen.getByRole('combobox', { name: /^modality$/i })
+  const modalitySelect = scope.getByRole('combobox', { name: /^modality$/i })
   await user.selectOptions(modalitySelect, '2')
-  const startInput = screen.getByLabelText(/start date/i)
+  const startInput = scope.getByLabelText(/start date/i)
+  const startTimeInput = scope.getByLabelText(/start time/i)
   const startDate = getFutureDate(7)
-  await user.type(startInput, formatForInput(startDate))
-  const endInput = screen.getByLabelText(/end date/i)
+  setInputValue(startInput, formatForInput(startDate))
+  setInputValue(startTimeInput, formatTimeForInput(startDate))
+  const endInput = scope.getByLabelText(/end date/i)
+  const endTimeInput = scope.getByLabelText(/end time/i)
   const endDate = getFutureDate(14)
-  await user.type(endInput, formatForInput(endDate))
+  setInputValue(endInput, formatForInput(endDate))
+  setInputValue(endTimeInput, formatTimeForInput(endDate))
   return { startDate, endDate }
 }
 
@@ -82,8 +99,8 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
   it('only exposes midterms and finals for assessment period', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
-    await ensureAssignmentFormVisible(user)
-    const select = await screen.findByLabelText(/assessment period/i)
+    const dialog = await ensureAssignmentFormVisible(user)
+    const select = within(dialog).getByLabelText(/assessment period/i)
     const options = within(select)
       .getAllByRole('option')
       .map((option) => option.textContent)
@@ -121,16 +138,20 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     renderWithQueryClient(<AssignmentPage />)
 
     const { startDate } = await fillBaseForm(user)
-    const endInput = screen.getByLabelText(/end date/i)
-    await user.clear(endInput)
+    const dialog = await ensureAssignmentFormVisible(user)
+    const endInput = within(dialog).getByLabelText(/end date/i)
+    const endTimeInput = within(dialog).getByLabelText(/end time/i)
+    const studentSelect = within(dialog).getByLabelText(/student evaluators/i)
+    await user.selectOptions(studentSelect, '1')
     const invalidEnd = new Date(startDate.getTime() + MS_IN_DAY)
-    await user.type(endInput, formatForInput(invalidEnd))
-    await user.click(screen.getByRole('button', { name: /review & schedule/i }))
+    setInputValue(endInput, formatForInput(invalidEnd))
+    setInputValue(endTimeInput, formatTimeForInput(invalidEnd))
+    await user.click(within(dialog).getByRole('button', { name: /schedule assignment/i }))
 
     await waitFor(() =>
       expect(
-        screen.getByText(/evaluation windows must run for at least 3 days/i),
-      ).toBeInTheDocument(),
+        screen.getAllByText(/evaluation windows must run for at least 3 days/i).length,
+      ).toBeGreaterThan(0),
     )
     expect(screen.queryByText(/confirm evaluation period/i)).not.toBeInTheDocument()
   })
@@ -156,12 +177,13 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
 
     await fillBaseForm(user)
 
-    const studentSelect = screen.getByLabelText(/student evaluators/i)
+    const dialog = await ensureAssignmentFormVisible(user)
+    const studentSelect = within(dialog).getByLabelText(/student evaluators/i)
     await user.selectOptions(studentSelect, '2')
-    const departmentSelect = screen.getByLabelText(/department head evaluators/i)
+    const departmentSelect = within(dialog).getByLabelText(/department head evaluators/i)
     await user.selectOptions(departmentSelect, '2')
 
-    await user.click(screen.getByRole('button', { name: /review & schedule/i }))
+    await user.click(within(dialog).getByRole('button', { name: /schedule assignment/i }))
 
     await waitFor(() => expect(screen.getByText(/confirm template mismatch/i)).toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: /allow mismatch/i }))
@@ -173,9 +195,10 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     renderWithQueryClient(<AssignmentPage />)
 
     await fillBaseForm(user)
-    const studentSelect = screen.getByLabelText(/student evaluators/i)
+    const dialog = await ensureAssignmentFormVisible(user)
+    const studentSelect = within(dialog).getByLabelText(/student evaluators/i)
     await user.selectOptions(studentSelect, '1')
-    await user.click(screen.getByRole('button', { name: /review & schedule/i }))
+    await user.click(within(dialog).getByRole('button', { name: /schedule assignment/i }))
 
     await waitFor(() => expect(screen.getByText(/confirm evaluation period/i)).toBeInTheDocument())
     const confirmButton = screen.getByRole('button', { name: /confirm & schedule/i })
@@ -208,9 +231,10 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     renderWithQueryClient(<AssignmentPage />)
 
     await fillBaseForm(user)
-    const studentSelect = screen.getByLabelText(/student evaluators/i)
+    const dialog = await ensureAssignmentFormVisible(user)
+    const studentSelect = within(dialog).getByLabelText(/student evaluators/i)
     await user.selectOptions(studentSelect, '1')
-    await user.click(screen.getByRole('button', { name: /review & schedule/i }))
+    await user.click(within(dialog).getByRole('button', { name: /schedule assignment/i }))
 
     await waitFor(() => expect(screen.getByText(/confirm evaluation period/i)).toBeInTheDocument())
     const confirmationInput = screen.getByPlaceholderText(/confirmation phrase/i)
@@ -289,9 +313,9 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
   it('indicates that scheduling is based on philippine standard time', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
-    await ensureAssignmentFormVisible(user)
+    const dialog = await ensureAssignmentFormVisible(user)
     expect(
-      await screen.findByText(/times are interpreted as philippine standard time/i),
+      within(dialog).getByText(/times are interpreted as philippine standard time/i),
     ).toBeInTheDocument()
   })
 
@@ -335,18 +359,25 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
 
     renderWithQueryClient(<AssignmentPage />)
     await fillBaseForm(user)
-    const startInput = screen.getByLabelText(/start date/i)
-    const endInput = screen.getByLabelText(/end date/i)
-    await user.clear(startInput)
-    await user.type(startInput, startInputValue)
-    await user.clear(endInput)
-    await user.type(endInput, endInputValue)
-    expect((startInput as HTMLInputElement).value).toBe(startInputValue)
-    expect((endInput as HTMLInputElement).value).toBe(endInputValue)
-    const studentSelect = screen.getByLabelText(/student evaluators/i)
+    const dialog = await ensureAssignmentFormVisible(user)
+    const startInput = within(dialog).getByLabelText(/start date/i)
+    const startTimeInput = within(dialog).getByLabelText(/start time/i)
+    const endInput = within(dialog).getByLabelText(/end date/i)
+    const endTimeInput = within(dialog).getByLabelText(/end time/i)
+    const [startDatePart, startTimePart] = startInputValue.split('T')
+    const [endDatePart, endTimePart] = endInputValue.split('T')
+    setInputValue(startInput, startDatePart)
+    setInputValue(startTimeInput, startTimePart)
+    setInputValue(endInput, endDatePart)
+    setInputValue(endTimeInput, endTimePart)
+    expect((startInput as HTMLInputElement).value).toBe(startDatePart)
+    expect((startTimeInput as HTMLInputElement).value).toBe(startTimePart)
+    expect((endInput as HTMLInputElement).value).toBe(endDatePart)
+    expect((endTimeInput as HTMLInputElement).value).toBe(endTimePart)
+    const studentSelect = within(dialog).getByLabelText(/student evaluators/i)
     await user.selectOptions(studentSelect, '1')
 
-    const reviewButton = screen.getByRole('button', { name: /review & schedule/i })
+    const reviewButton = within(dialog).getByRole('button', { name: /schedule assignment/i })
     expect(reviewButton).toBeEnabled()
     await user.click(reviewButton)
     await waitFor(() => expect(screen.getByText(/confirm evaluation period/i)).toBeInTheDocument())
