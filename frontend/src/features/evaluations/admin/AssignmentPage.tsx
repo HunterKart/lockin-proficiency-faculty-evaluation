@@ -3,7 +3,10 @@ import { isAxiosError } from 'axios'
 import {
   Archive,
   BarChart3,
+  CalendarDays,
+  CircleDot,
   ChevronDown,
+  Clock3,
   Copy,
   Eye,
   FileText,
@@ -75,6 +78,7 @@ import { logger } from '@/lib/logger'
 const ASSESSMENT_PERIOD_OPTIONS = [
   { value: 'midterm', label: 'Midterms' },
   { value: 'final', label: 'Finals' },
+  { value: 'summer', label: 'Summer' },
 ] as const
 
 const MS_IN_DAY = 24 * 60 * 60 * 1000
@@ -125,6 +129,11 @@ const INITIAL_FORM_STATE: AssignmentFormState = {
 const ROLE_LABELS: Record<EvaluatorRole, string> = {
   student: 'Student evaluators',
   department_head: 'Department Head evaluators',
+}
+
+const TEMPLATE_SELECTOR_LABELS: Record<EvaluatorRole, string> = {
+  student: 'Student Evaluation Template',
+  department_head: 'Department Head Evaluation Template',
 }
 
 function formatLocalDateTimeForInput(date: Date) {
@@ -265,6 +274,10 @@ export default function AssignmentPage() {
   const [periodPage, setPeriodPage] = useState(1)
   const [periodPageSize, setPeriodPageSize] = useState(20)
   const managerSectionRef = useRef<HTMLDivElement | null>(null)
+  const startDateInputRef = useRef<HTMLInputElement | null>(null)
+  const startTimeInputRef = useRef<HTMLInputElement | null>(null)
+  const endDateInputRef = useRef<HTMLInputElement | null>(null)
+  const endTimeInputRef = useRef<HTMLInputElement | null>(null)
   const debouncedPeriodSearchInput = useDebouncedValue(periodSearchInput, 300)
 
   const hasUnsavedChanges = useMemo(() => {
@@ -488,6 +501,23 @@ export default function AssignmentPage() {
     setShowComposerCloseWarning(false)
     setShowAssignmentComposer(false)
     resetForm()
+  }
+
+  function openNativePicker(input: HTMLInputElement | null) {
+    if (!input) return
+
+    const candidate = input as HTMLInputElement & { showPicker?: () => void }
+    try {
+      if (typeof candidate.showPicker === 'function') {
+        candidate.showPicker()
+        return
+      }
+      input.focus()
+      input.click()
+    } catch {
+      input.focus()
+      input.click()
+    }
   }
 
   function resetForm() {
@@ -879,7 +909,10 @@ export default function AssignmentPage() {
             requestCloseComposer()
           }}
         >
-          <DialogContent className="w-[min(94vw,820px)] max-w-[820px] gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl">
+          <DialogContent
+            showCloseButton={false}
+            className="w-[min(92vw,900px)] !max-w-[900px] sm:!max-w-[900px] gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl"
+          >
             <div className="flex max-h-[90vh] flex-col">
               <DialogHeader className="border-b border-border bg-background px-6 py-4 text-left">
                 <div className="flex items-start justify-between gap-4">
@@ -905,9 +938,14 @@ export default function AssignmentPage() {
 
               <div className="flex-1 overflow-y-auto px-6 py-6">
                 <div className="space-y-6">
-                  <section className="space-y-4">
-                    <h3 className="text-lg font-semibold text-foreground">Term & Modality</h3>
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  <section className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <CircleDot className="size-3" aria-hidden="true" />
+                      </span>
+                      <h3 className="text-lg font-semibold text-foreground">Term & Modality</h3>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
                       <div className="space-y-1.5">
                         <Label htmlFor="school-year" className="text-sm font-medium">
                           Academic Year
@@ -934,7 +972,7 @@ export default function AssignmentPage() {
                         ) : (
                           <select
                             id="school-year"
-                            className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            className="h-11 w-full rounded-md border border-input bg-background pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                             value={formState.schoolYearId}
                             onChange={(event) => updateForm('schoolYearId', event.target.value)}
                           >
@@ -954,7 +992,7 @@ export default function AssignmentPage() {
                         </Label>
                         <select
                           id="term-id"
-                          className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                          className="h-11 w-full rounded-md border border-input bg-background pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                           value={formState.termId}
                           onChange={(event) => updateForm('termId', event.target.value)}
                           disabled={!selectedYear || termOptions.length === 0}
@@ -993,7 +1031,7 @@ export default function AssignmentPage() {
                         ) : (
                           <select
                             id="modality-id"
-                            className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            className="h-11 w-full rounded-md border border-input bg-background pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                             value={formState.modalityId}
                             onChange={(event) => updateForm('modalityId', event.target.value)}
                           >
@@ -1013,7 +1051,7 @@ export default function AssignmentPage() {
                         </Label>
                         <select
                           id="assessment-period"
-                          className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                          className="h-11 w-full rounded-md border border-input bg-background pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                           value={formState.assessmentPeriod}
                           onChange={(event) =>
                             updateForm('assessmentPeriod', event.target.value as AssessmentOption)
@@ -1029,44 +1067,71 @@ export default function AssignmentPage() {
                     </div>
                   </section>
 
-                  <section className="space-y-4">
-                    <h3 className="text-lg font-semibold text-foreground">Schedule Window</h3>
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <section className="space-y-3 border-t border-border pt-5">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <CircleDot className="size-3" aria-hidden="true" />
+                      </span>
+                      <h3 className="text-lg font-semibold text-foreground">Schedule Window</h3>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-3">
                       <div className="space-y-1.5">
-                        <p className="text-sm font-medium text-foreground">Start Date & Time</p>
+                        <p className="text-sm font-semibold text-foreground/90">Start Date & Time</p>
                         <div className="grid grid-cols-2 gap-2">
-                          <Input
-                            id="start-date"
-                            type="date"
-                            aria-label="Start date"
-                            aria-describedby="start-window-help"
-                            placeholder="dd/mm/yyyy"
-                            value={startInputParts.date}
-                            min={minStartDate}
-                            className={cn(
-                              'h-11',
-                              scheduleError && 'border-destructive focus-visible:ring-destructive',
-                            )}
-                            onChange={(event) =>
-                              handleDateTimePartChange('startAt', 'date', event.target.value)
-                            }
-                          />
-                          <Input
-                            id="start-time"
-                            type="time"
-                            aria-label="Start time"
-                            aria-describedby="start-window-help"
-                            placeholder="--:--"
-                            value={startInputParts.time}
-                            min={startInputParts.date === minStartDate ? minStartTime : undefined}
-                            className={cn(
-                              'h-11',
-                              scheduleError && 'border-destructive focus-visible:ring-destructive',
-                            )}
-                            onChange={(event) =>
-                              handleDateTimePartChange('startAt', 'time', event.target.value)
-                            }
-                          />
+                          <div className="relative">
+                            <Input
+                              id="start-date"
+                              ref={startDateInputRef}
+                              type="date"
+                              aria-label="Start date"
+                              aria-describedby="start-window-help"
+                              placeholder="dd/mm/yyyy"
+                              value={startInputParts.date}
+                              min={minStartDate}
+                              className={cn(
+                                'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
+                                scheduleError && 'border-destructive focus-visible:ring-destructive',
+                              )}
+                              onChange={(event) =>
+                                handleDateTimePartChange('startAt', 'date', event.target.value)
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              aria-label="Open calendar (start)"
+                              onClick={() => openNativePicker(startDateInputRef.current)}
+                            >
+                              <CalendarDays className="size-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                          <div className="relative">
+                            <Input
+                              id="start-time"
+                              ref={startTimeInputRef}
+                              type="time"
+                              aria-label="Start time"
+                              aria-describedby="start-window-help"
+                              placeholder="--:--"
+                              value={startInputParts.time}
+                              min={startInputParts.date === minStartDate ? minStartTime : undefined}
+                              className={cn(
+                                'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
+                                scheduleError && 'border-destructive focus-visible:ring-destructive',
+                              )}
+                              onChange={(event) =>
+                                handleDateTimePartChange('startAt', 'time', event.target.value)
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              aria-label="Open clock (start)"
+                              onClick={() => openNativePicker(startTimeInputRef.current)}
+                            >
+                              <Clock3 className="size-4" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
                         <p
                           id="start-window-help"
@@ -1082,44 +1147,66 @@ export default function AssignmentPage() {
                       </div>
 
                       <div className="space-y-1.5">
-                        <p className="text-sm font-medium text-foreground">End Date & Time</p>
+                        <p className="text-sm font-semibold text-foreground/90">End Date & Time</p>
                         <div className="grid grid-cols-2 gap-2">
-                          <Input
-                            id="end-date"
-                            type="date"
-                            aria-label="End date"
-                            aria-describedby="end-window-help"
-                            placeholder="dd/mm/yyyy"
-                            value={endInputParts.date}
-                            min={startInputParts.date || minStartDate}
-                            className={cn(
-                              'h-11',
-                              scheduleError && 'border-destructive focus-visible:ring-destructive',
-                            )}
-                            onChange={(event) =>
-                              handleDateTimePartChange('endAt', 'date', event.target.value)
-                            }
-                          />
-                          <Input
-                            id="end-time"
-                            type="time"
-                            aria-label="End time"
-                            aria-describedby="end-window-help"
-                            placeholder="--:--"
-                            value={endInputParts.time}
-                            min={
-                              endInputParts.date && endInputParts.date === startInputParts.date
-                                ? startInputParts.time || undefined
-                                : undefined
-                            }
-                            className={cn(
-                              'h-11',
-                              scheduleError && 'border-destructive focus-visible:ring-destructive',
-                            )}
-                            onChange={(event) =>
-                              handleDateTimePartChange('endAt', 'time', event.target.value)
-                            }
-                          />
+                          <div className="relative">
+                            <Input
+                              id="end-date"
+                              ref={endDateInputRef}
+                              type="date"
+                              aria-label="End date"
+                              aria-describedby="end-window-help"
+                              placeholder="dd/mm/yyyy"
+                              value={endInputParts.date}
+                              min={startInputParts.date || minStartDate}
+                              className={cn(
+                                'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
+                                scheduleError && 'border-destructive focus-visible:ring-destructive',
+                              )}
+                              onChange={(event) =>
+                                handleDateTimePartChange('endAt', 'date', event.target.value)
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              aria-label="Open calendar (end)"
+                              onClick={() => openNativePicker(endDateInputRef.current)}
+                            >
+                              <CalendarDays className="size-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                          <div className="relative">
+                            <Input
+                              id="end-time"
+                              ref={endTimeInputRef}
+                              type="time"
+                              aria-label="End time"
+                              aria-describedby="end-window-help"
+                              placeholder="--:--"
+                              value={endInputParts.time}
+                              min={
+                                endInputParts.date && endInputParts.date === startInputParts.date
+                                  ? startInputParts.time || undefined
+                                  : undefined
+                              }
+                              className={cn(
+                                'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
+                                scheduleError && 'border-destructive focus-visible:ring-destructive',
+                              )}
+                              onChange={(event) =>
+                                handleDateTimePartChange('endAt', 'time', event.target.value)
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              aria-label="Open clock (end)"
+                              onClick={() => openNativePicker(endTimeInputRef.current)}
+                            >
+                              <Clock3 className="size-4" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
                         <p
                           id="end-window-help"
@@ -1132,19 +1219,19 @@ export default function AssignmentPage() {
                         </p>
                       </div>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      Times are interpreted as Philippine Standard Time (UTC+08:00). Most evaluation
-                      windows run for 1–4 weeks. Minimum {limits.minWindowDays} days, maximum{' '}
-                      {limits.maxWindowDays} days, and start dates may be at most{' '}
-                      {limits.maxStartLeadDays} days in advance.
-                    </p>
                   </section>
 
-                  <section className="space-y-4">
-                    <h3 className="text-lg font-semibold text-foreground">Template Selection</h3>
+                  <section className="space-y-3 border-t border-border pt-5">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <CircleDot className="size-3" aria-hidden="true" />
+                      </span>
+                      <h3 className="text-lg font-semibold text-foreground">Template Selection</h3>
+                    </div>
                     <div className="space-y-4">
                       <TemplateSelector
-                        label={ROLE_LABELS.student}
+                        label={TEMPLATE_SELECTOR_LABELS.student}
+                        ariaLabel={ROLE_LABELS.student}
                         templates={activeTemplates}
                         value={formState.studentTemplateId}
                         onChange={(value) => {
@@ -1154,7 +1241,8 @@ export default function AssignmentPage() {
                         role="student"
                       />
                       <TemplateSelector
-                        label={ROLE_LABELS.department_head}
+                        label={TEMPLATE_SELECTOR_LABELS.department_head}
+                        ariaLabel={ROLE_LABELS.department_head}
                         templates={activeTemplates}
                         value={formState.departmentTemplateId}
                         onChange={(value) => {
@@ -1603,12 +1691,14 @@ function AssignmentTable({
 
 function TemplateSelector({
   label,
+  ariaLabel,
   templates,
   value,
   onChange,
   role,
 }: {
   label: string
+  ariaLabel?: string
   templates: TemplateSummary[]
   value: string
   onChange: (value: string) => void
@@ -1625,14 +1715,15 @@ function TemplateSelector({
       <Label htmlFor={selectId}>{label}</Label>
       <select
         id={selectId}
+        aria-label={ariaLabel}
         className={cn(
-          'mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+          'mt-2 w-full rounded-md border border-input bg-background py-2 pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
           isMismatch && 'border-amber-500',
         )}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
-        <option value="">Select a template</option>
+        <option value="">Select a template...</option>
         {templates.map((template) => (
           <option key={template.id} value={template.id}>
             {template.name} ({template.intended_evaluator})

@@ -96,7 +96,7 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     vi.restoreAllMocks()
   })
 
-  it('only exposes midterms and finals for assessment period', async () => {
+  it('exposes all configured assessment periods', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
     const dialog = await ensureAssignmentFormVisible(user)
@@ -104,7 +104,7 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     const options = within(select)
       .getAllByRole('option')
       .map((option) => option.textContent)
-    expect(options).toEqual(['Midterms', 'Finals'])
+    expect(options).toEqual(['Midterms', 'Finals', 'Summer'])
   })
 
   it('uses backend window limits from metadata endpoint', async () => {
@@ -123,13 +123,20 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     )
 
     renderWithQueryClient(<AssignmentPage />)
-    await ensureAssignmentFormVisible(user)
+    const { startDate } = await fillBaseForm(user)
+    const dialog = await ensureAssignmentFormVisible(user)
+    const endInput = within(dialog).getByLabelText(/end date/i)
+    const endTimeInput = within(dialog).getByLabelText(/end time/i)
+    const studentSelect = within(dialog).getByLabelText(/student evaluators/i)
+    await user.selectOptions(studentSelect, '1')
+    const invalidEnd = new Date(startDate.getTime() + 2 * MS_IN_DAY)
+    setInputValue(endInput, formatForInput(invalidEnd))
+    setInputValue(endTimeInput, formatTimeForInput(invalidEnd))
+    await user.click(within(dialog).getByRole('button', { name: /schedule assignment/i }))
     await waitFor(() =>
       expect(
-        screen.getByText(
-          /minimum 5 days, maximum 30 days, and start dates may be at most 180 days/i,
-        ),
-      ).toBeInTheDocument(),
+        screen.getAllByText(/evaluation windows must run for at least 5 days/i).length,
+      ).toBeGreaterThan(0),
     )
   })
 
@@ -310,13 +317,13 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     expect(feedback).toHaveTextContent(/already exists/i)
   })
 
-  it('indicates that scheduling is based on philippine standard time', async () => {
+  it('does not show verbose timezone guidance copy', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
     const dialog = await ensureAssignmentFormVisible(user)
     expect(
-      within(dialog).getByText(/times are interpreted as philippine standard time/i),
-    ).toBeInTheDocument()
+      within(dialog).queryByText(/times are interpreted as philippine standard time/i),
+    ).not.toBeInTheDocument()
   })
 
   it('serializes PST-based datetimes before calling the API', async () => {
