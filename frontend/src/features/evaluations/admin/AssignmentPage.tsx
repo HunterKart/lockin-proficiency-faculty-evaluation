@@ -1,5 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
+import {
+  Archive,
+  BarChart3,
+  ChevronDown,
+  Copy,
+  Eye,
+  FileText,
+  MoreVertical,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import type {
@@ -14,6 +28,7 @@ import type { SchoolYearRecord } from '@/api/academic'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -26,6 +41,22 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import {
   useAcademicModalities,
   useAcademicTerms,
   useCreateSchoolYear,
@@ -35,6 +66,7 @@ import {
 } from '@/hooks/useAcademicReferences'
 import { useEvaluationAssignments, useTemplateUsage } from '@/hooks/useEvaluationAssignments'
 import { useEvaluationTemplates } from '@/hooks/useEvaluationTemplates'
+import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { cn } from '@/lib/utils'
@@ -50,6 +82,17 @@ const PST_OFFSET_HOURS = 8
 const SUMMARY_CONFIRM_PHRASE = 'SCHEDULE'
 const PERIOD_PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
 const SCHOOL_YEAR_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
+const ASSIGNMENT_TABLE_ROW_SKELETON_COUNT = 5
+
+type PeriodStatusFilter = 'all' | PeriodSummary['state']
+
+const PERIOD_STATUS_OPTIONS: Array<{ value: PeriodStatusFilter; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'active', label: 'Active' },
+  { value: 'ended', label: 'Closed' },
+  { value: 'archived', label: 'Archived' },
+]
 
 type AssessmentOption = (typeof ASSESSMENT_PERIOD_OPTIONS)[number]['value']
 const ASSESSMENT_LABELS: Record<AssessmentOption, string> = ASSESSMENT_PERIOD_OPTIONS.reduce(
@@ -120,8 +163,70 @@ function parseInputAsPst(dateInput: string): Date | null {
   return new Date(Date.UTC(year, month - 1, day, hour - PST_OFFSET_HOURS, minute))
 }
 
+function toDateTimeInputValue(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const timezoneOffsetMs = date.getTimezoneOffset() * 60 * 1000
+  return new Date(date.getTime() - timezoneOffsetMs).toISOString().slice(0, 16)
+}
+
+function formatPeriodStateLabel(state: PeriodSummary['state']): string {
+  if (state === 'ended') return 'Closed'
+  return state.charAt(0).toUpperCase() + state.slice(1)
+}
+
+function periodStatePillClass(state: PeriodSummary['state']) {
+  switch (state) {
+    case 'active':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-200'
+    case 'scheduled':
+      return 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-400/30 dark:bg-blue-500/10 dark:text-blue-200'
+    case 'ended':
+      return 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-400/30 dark:bg-slate-500/10 dark:text-slate-200'
+    case 'archived':
+      return 'border-slate-300 bg-slate-200 text-slate-700 dark:border-slate-500/40 dark:bg-slate-500/20 dark:text-slate-200'
+    default:
+      return 'border-border bg-muted text-foreground'
+  }
+}
+
+function formatDateRange(startValue: string, endValue: string): string {
+  const startDate = new Date(startValue)
+  const endDate = new Date(endValue)
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+    return `${formatDate(startValue)} - ${formatDate(endValue)}`
+  }
+  const sameYear = startDate.getFullYear() === endDate.getFullYear()
+  const startFormatter = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  })
+  const endFormatter = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+  return `${startFormatter.format(startDate)} - ${endFormatter.format(endDate)}`
+}
+
+function matchesPeriodSearch(period: PeriodSummary, searchTerm: string): boolean {
+  if (!searchTerm) return true
+  const normalized = searchTerm.trim().toLowerCase()
+  if (!normalized) return true
+  const terms = [
+    period.term_label,
+    period.modality_label,
+    formatAssessmentLabel(period.assessment_period),
+    formatPeriodStateLabel(period.state),
+    ...period.template_assignments.map((assignment) => assignment.template_name ?? ''),
+  ]
+  return terms.some((value) => value.toLowerCase().includes(normalized))
+}
+
 export default function AssignmentPage() {
   const [formState, setFormState] = useState(INITIAL_FORM_STATE)
+  const [showAssignmentComposer, setShowAssignmentComposer] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [summarySnapshot, setSummarySnapshot] = useState<PeriodTemplateAssignment[]>([])
   const [summaryWindow, setSummaryWindow] = useState<{
@@ -137,11 +242,16 @@ export default function AssignmentPage() {
   const [forcedMismatchRoles, setForcedMismatchRoles] = useState<Set<EvaluatorRole>>(new Set())
   const [allowCrossRoleTemplates, setAllowCrossRoleTemplates] = useState(false)
   const [usageTemplateId, setUsageTemplateId] = useState<number | null>(null)
+  const [periodStatusFilter, setPeriodStatusFilter] = useState<PeriodStatusFilter>('all')
+  const [periodSearchInput, setPeriodSearchInput] = useState('')
+  const [periodSearchTerm, setPeriodSearchTerm] = useState('')
+  const [selectedPeriodIds, setSelectedPeriodIds] = useState<number[]>([])
   const [showSchoolYearManager, setShowSchoolYearManager] = useState(false)
   const [periodPage, setPeriodPage] = useState(1)
   const [periodPageSize, setPeriodPageSize] = useState(20)
+  const composerSectionRef = useRef<HTMLDivElement | null>(null)
   const managerSectionRef = useRef<HTMLDivElement | null>(null)
-  const managerCTARef = useRef<HTMLDivElement | null>(null)
+  const debouncedPeriodSearchInput = useDebouncedValue(periodSearchInput, 300)
 
   const hasUnsavedChanges = useMemo(() => {
     if (allowCrossRoleTemplates || forcedMismatchRoles.size > 0) {
@@ -166,6 +276,16 @@ export default function AssignmentPage() {
   })
 
   useEffect(() => {
+    setPeriodSearchTerm(debouncedPeriodSearchInput.trim())
+  }, [debouncedPeriodSearchInput])
+
+  useEffect(() => {
+    if (showAssignmentComposer && composerSectionRef.current) {
+      composerSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [showAssignmentComposer])
+
+  useEffect(() => {
     if (showSchoolYearManager && managerSectionRef.current) {
       managerSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
@@ -173,7 +293,7 @@ export default function AssignmentPage() {
 
   const { periodsQuery, periodMetaQuery, createPeriod, cancelPeriod, isSaving, isCancelling } =
     useEvaluationAssignments({
-      state: 'all',
+      state: periodStatusFilter === 'all' ? 'all' : periodStatusFilter,
       page: periodPage,
       pageSize: periodPageSize,
     })
@@ -186,6 +306,10 @@ export default function AssignmentPage() {
     periodsQuery.isFetching && Boolean(periodsQuery.data),
     250,
   )
+
+  useEffect(() => {
+    setPeriodPage(1)
+  }, [periodStatusFilter, periodSearchTerm])
 
   useEffect(() => {
     if (periodPage !== safePeriodPage) {
@@ -265,6 +389,60 @@ export default function AssignmentPage() {
   }, [formState.departmentTemplateId, formState.studentTemplateId, activeTemplates])
 
   const usageQuery = useTemplateUsage(usageTemplateId)
+  const periods = useMemo(() => periodsQuery.data?.data ?? [], [periodsQuery.data])
+  const filteredPeriods = useMemo(
+    () => periods.filter((period) => matchesPeriodSearch(period, periodSearchTerm)),
+    [periods, periodSearchTerm],
+  )
+  const visiblePeriodIds = useMemo(() => filteredPeriods.map((period) => period.id), [filteredPeriods])
+  const allVisibleSelected =
+    visiblePeriodIds.length > 0 && visiblePeriodIds.every((id) => selectedPeriodIds.includes(id))
+  const someVisibleSelected =
+    visiblePeriodIds.some((id) => selectedPeriodIds.includes(id)) && !allVisibleSelected
+  const currentPeriodPageSize = periodsPagination?.page_size ?? periodPageSize
+  const hasClientSearch = periodSearchTerm.length > 0
+  const periodResultCount = hasClientSearch ? filteredPeriods.length : periodTotalItems
+  const periodResultsStart =
+    periodResultCount === 0 ? 0 : hasClientSearch ? 1 : (safePeriodPage - 1) * currentPeriodPageSize + 1
+  const periodResultsEnd =
+    periodResultCount === 0
+      ? 0
+      : hasClientSearch
+        ? filteredPeriods.length
+        : Math.min(safePeriodPage * currentPeriodPageSize, periodTotalItems)
+
+  useEffect(() => {
+    const loadedIds = new Set(periods.map((period) => period.id))
+    setSelectedPeriodIds((prev) => prev.filter((periodId) => loadedIds.has(periodId)))
+  }, [periods])
+
+  function toggleSelectAllVisible(checked: boolean) {
+    if (checked) {
+      setSelectedPeriodIds((prev) => Array.from(new Set([...prev, ...visiblePeriodIds])))
+      return
+    }
+    setSelectedPeriodIds((prev) => prev.filter((periodId) => !visiblePeriodIds.includes(periodId)))
+  }
+
+  function toggleSelectPeriod(periodId: number, checked: boolean) {
+    if (checked) {
+      setSelectedPeriodIds((prev) => (prev.includes(periodId) ? prev : [...prev, periodId]))
+      return
+    }
+    setSelectedPeriodIds((prev) => prev.filter((selectedId) => selectedId !== periodId))
+  }
+
+  function clearPeriodFilters() {
+    setPeriodSearchInput('')
+    setPeriodSearchTerm('')
+    setPeriodStatusFilter('all')
+    setPeriodPage(1)
+  }
+
+  function handlePeriodSearchSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setPeriodSearchTerm(periodSearchInput.trim())
+  }
 
   function updateForm<K extends keyof AssignmentFormState>(
     field: K,
@@ -445,254 +623,404 @@ export default function AssignmentPage() {
     }
   }
 
+  function openComposerWithPeriod(period: PeriodSummary, mode: 'edit' | 'duplicate') {
+    const matchedYear = schoolYears.find((year) =>
+      year.terms.some((term) => term.id === period.term_id),
+    )
+    const selectedStudentTemplate = period.template_assignments.find(
+      (assignment) => assignment.role === 'student',
+    )
+    const selectedDepartmentTemplate = period.template_assignments.find(
+      (assignment) => assignment.role === 'department_head',
+    )
+    const preferredUsageTemplateId =
+      selectedStudentTemplate?.template_id ?? selectedDepartmentTemplate?.template_id ?? null
+
+    setFormState({
+      schoolYearId: matchedYear ? String(matchedYear.id) : '',
+      termId: String(period.term_id),
+      modalityId: String(period.modality_id),
+      assessmentPeriod: period.assessment_period,
+      startAt: toDateTimeInputValue(period.start_at),
+      endAt: toDateTimeInputValue(period.end_at),
+      studentTemplateId: selectedStudentTemplate?.template_id
+        ? String(selectedStudentTemplate.template_id)
+        : '',
+      departmentTemplateId: selectedDepartmentTemplate?.template_id
+        ? String(selectedDepartmentTemplate.template_id)
+        : '',
+    })
+    setUsageTemplateId(preferredUsageTemplateId)
+    setFormError(null)
+    setPendingMismatches(null)
+    setSummaryError(null)
+    setAllowCrossRoleTemplates(false)
+    setForcedMismatchRoles(new Set())
+    setShowAssignmentComposer(true)
+    toast.success(mode === 'edit' ? 'Assignment loaded for editing.' : 'Assignment duplicated.')
+  }
+
+  function handleViewPeriod(period: PeriodSummary) {
+    toast.message(`${period.term_label} · ${formatPeriodStateLabel(period.state)}`)
+  }
+
+  function handleOpenResultsDashboard() {
+    toast.message('Results dashboard view is not available yet.')
+  }
+
+  function handleArchivePeriod() {
+    toast.message('Archive assignment action is not available yet.')
+  }
+
+  const selectedStatusLabel =
+    PERIOD_STATUS_OPTIONS.find((option) => option.value === periodStatusFilter)?.label ??
+    'Filter by Status'
+  const hasActiveTableFilters = periodStatusFilter !== 'all' || periodSearchTerm.length > 0
+
   return (
     <>
-      <div className="space-y-8">
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm uppercase tracking-wide text-muted-foreground">
-                  Evaluation periods
-                </p>
-                <h2 className="text-xl font-semibold text-foreground">
-                  Scheduled & active windows
-                </h2>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => periodsQuery.refetch()}
-                disabled={periodsQuery.isFetching}
-              >
-                {periodsQuery.isFetching ? 'Refreshing…' : 'Refresh'}
-              </Button>
-            </div>
-            <div className="overflow-hidden rounded-xl border border-border bg-background">
-              <div className="p-4">
-                <AssignmentTable
-                  periods={periodsQuery.data?.data ?? []}
-                  isLoading={periodsQuery.isLoading && !periodsQuery.data}
-                  onCancel={(period) => handleCancelPeriod(period)}
-                  isCancelling={isCancelling}
-                />
-              </div>
-              {periodsPagination ? (
-                <div className="border-t border-border px-4 py-3">
-                  <TablePagination
-                    pagination={{
-                      page: safePeriodPage,
-                      pageSize: periodsPagination.page_size,
-                      totalItems: periodTotalItems,
-                      totalPages: periodTotalPages,
-                    }}
-                    onPageChange={setPeriodPage}
-                    onPageSizeChange={(nextPageSize) => {
-                      setPeriodPageSize(nextPageSize)
-                      setPeriodPage(1)
-                    }}
-                    pageSizeOptions={PERIOD_PAGE_SIZE_OPTIONS}
-                    isUpdating={showPeriodsUpdating}
-                  />
-                </div>
-              ) : null}
-            </div>
+      <section className="space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-sm uppercase tracking-wide text-muted-foreground">
+              Evaluations Management
+            </p>
+            <h2 className="text-2xl font-semibold text-foreground">Evaluation Assignment</h2>
+            <p className="text-sm text-muted-foreground">
+              Create reusable forms, keep assignments in sync, and archive templates safely.
+            </p>
           </div>
-          <div className="rounded-xl border border-border bg-card p-5">
-            <div className="mb-4">
-              <p className="text-sm uppercase tracking-wide text-muted-foreground">
-                New assignment
-              </p>
-              <h3 className="text-lg font-semibold text-foreground">
-                Configure a new evaluation window
-              </h3>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <Label htmlFor="school-year">School year</Label>
-                {termsQuery.isLoading ? (
-                  <p className="mt-2 text-sm text-muted-foreground">Loading academic terms…</p>
-                ) : termsQuery.isError ? (
-                  <div className="mt-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                    Unable to load academic terms.
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="ml-1 align-baseline p-0"
-                      onClick={() => termsQuery.refetch()}
-                    >
-                      Retry
-                    </Button>
-                  </div>
-                ) : noAcademicTerms ? (
-                  <div className="mt-2 rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
-                    No academic terms are configured yet. Please contact support or a system admin.
-                  </div>
-                ) : (
-                  <>
-                    <select
-                      id="school-year"
-                      className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      value={formState.schoolYearId}
-                      onChange={(event) => updateForm('schoolYearId', event.target.value)}
-                    >
-                      <option value="">Select a school year</option>
-                      {schoolYears.map((year) => (
-                        <option key={year.id} value={year.id}>
-                          {year.label}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Used for evaluation history and reporting.
-                    </p>
-                  </>
-                )}
-              </div>
-              <div>
-                <Label htmlFor="term-id">Semester</Label>
-                <select
-                  id="term-id"
-                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={formState.termId}
-                  onChange={(event) => updateForm('termId', event.target.value)}
-                  disabled={!selectedYear || termOptions.length === 0}
-                >
-                  <option value="">Select a semester</option>
-                  {termOptions.map((term) => (
-                    <option key={term.id} value={term.id}>
-                      {term.label}
-                    </option>
-                  ))}
-                </select>
-                {(!selectedYear || termOptions.length === 0) && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Select an active school year first to unlock semesters.
-                  </p>
-                )}
-              </div>
-              <div>
-                <Label htmlFor="modality-id">Modality</Label>
-                {modalitiesQuery.isLoading ? (
-                  <p className="mt-2 text-sm text-muted-foreground">Loading modalities…</p>
-                ) : modalitiesQuery.isError ? (
-                  <div className="mt-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                    Unable to load modalities.
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="ml-1 align-baseline p-0"
-                      onClick={() => modalitiesQuery.refetch()}
-                    >
-                      Retry
-                    </Button>
-                  </div>
-                ) : modalitiesUnavailable ? (
-                  <div className="mt-2 rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
-                    No modalities are configured yet. Please contact support or a system admin.
-                  </div>
-                ) : (
-                  <select
-                    id="modality-id"
-                    className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    value={formState.modalityId}
-                    onChange={(event) => updateForm('modalityId', event.target.value)}
-                  >
-                    <option value="">Select a modality</option>
-                    {modalities.map((modality) => (
-                      <option key={modality.id} value={modality.id}>
-                        {modality.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-              <div>
-                <Label htmlFor="assessment-period">Assessment period</Label>
-                <select
-                  id="assessment-period"
-                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={formState.assessmentPeriod}
-                  onChange={(event) =>
-                    updateForm('assessmentPeriod', event.target.value as AssessmentOption)
-                  }
-                >
-                  {ASSESSMENT_PERIOD_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2">
-                <div>
-                  <Label htmlFor="start-at">Start date</Label>
-                  <Input
-                    id="start-at"
-                    type="datetime-local"
-                    className="mt-2"
-                    value={formState.startAt}
-                    min={minStartInputValue}
-                    onChange={(event) => updateForm('startAt', event.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="end-at">End date</Label>
-                  <Input
-                    id="end-at"
-                    type="datetime-local"
-                    className="mt-2"
-                    value={formState.endAt}
-                    min={formState.startAt || minStartInputValue}
-                    onChange={(event) => updateForm('endAt', event.target.value)}
-                  />
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Times are interpreted as Philippine Standard Time (UTC+08:00). Most evaluation
-                windows run for 1–4 weeks. Minimum {limits.minWindowDays} days, maximum{' '}
-                {limits.maxWindowDays} days, and start dates may be at most{' '}
-                {limits.maxStartLeadDays} days in advance.
-              </p>
-              <TemplateSelector
-                label={ROLE_LABELS.student}
-                templates={activeTemplates}
-                value={formState.studentTemplateId}
-                onChange={(value) => {
-                  updateForm('studentTemplateId', value)
-                  setUsageTemplateId(value ? Number(value) : null)
-                }}
-                role="student"
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <Button
+              variant="outline"
+              onClick={() => setShowSchoolYearManager(true)}
+              disabled={showSchoolYearManager}
+            >
+              Manage School Year
+            </Button>
+            <Button
+              onClick={() => {
+                setShowAssignmentComposer(true)
+                composerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }}
+            >
+              <Plus className="mr-2 size-4" aria-hidden="true" />
+              New Assignment
+            </Button>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-muted/20 p-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <form onSubmit={handlePeriodSearchSubmit} className="relative w-full sm:max-w-xl">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={periodSearchInput}
+                onChange={(event) => setPeriodSearchInput(event.target.value)}
+                placeholder="Search term, templates and etc..."
+                className="h-11 bg-background pl-10 pr-10"
               />
-              <TemplateSelector
-                label={ROLE_LABELS.department_head}
-                templates={activeTemplates}
-                value={formState.departmentTemplateId}
-                onChange={(value) => {
-                  updateForm('departmentTemplateId', value)
-                  setUsageTemplateId(value ? Number(value) : null)
-                }}
-                role="department_head"
-              />
-              <UsageSummary usage={usageQuery.data} isLoading={usageQuery.isLoading} />
-              {formError ? (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+              {periodSearchInput ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-1 top-1/2 size-8 -translate-y-1/2"
+                  aria-label="Clear assignment search"
+                  onClick={() => {
+                    setPeriodSearchInput('')
+                    setPeriodSearchTerm('')
+                  }}
                 >
-                  {formError}
-                </div>
+                  <X className="size-4 text-muted-foreground" aria-hidden="true" />
+                </Button>
               ) : null}
-              <Button
-                className="w-full"
-                onClick={handleReviewAssignment}
-                disabled={disableReviewButton}
-              >
-                {isSaving ? 'Saving…' : 'Review & schedule'}
-              </Button>
+            </form>
+            <div className="flex w-full justify-end sm:w-auto">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    className="h-11 w-full justify-between gap-2 rounded-lg bg-background px-4 sm:w-52"
+                  >
+                    <span>{periodStatusFilter === 'all' ? 'Filter by Status' : selectedStatusLabel}</span>
+                    <ChevronDown className="size-4 text-muted-foreground" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" sideOffset={8}>
+                  {PERIOD_STATUS_OPTIONS.map((option) => (
+                    <DropdownMenuItem
+                      key={option.value}
+                      onClick={() => setPeriodStatusFilter(option.value)}
+                    >
+                      {option.label}
+                    </DropdownMenuItem>
+                  ))}
+                  {periodStatusFilter !== 'all' ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onClick={() => setPeriodStatusFilter('all')}>
+                        Clear status filter
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
         </div>
+
+        <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+          <AssignmentTable
+            periods={filteredPeriods}
+            isLoading={periodsQuery.isLoading && !periodsQuery.data}
+            isError={periodsQuery.isError && !periodsQuery.data}
+            hasActiveFilters={hasActiveTableFilters}
+            allVisibleSelected={allVisibleSelected}
+            someVisibleSelected={someVisibleSelected}
+            selectedPeriodIds={selectedPeriodIds}
+            onToggleSelectAllVisible={toggleSelectAllVisible}
+            onToggleSelectPeriod={toggleSelectPeriod}
+            onView={handleViewPeriod}
+            onEdit={(period) => openComposerWithPeriod(period, 'edit')}
+            onDuplicate={(period) => openComposerWithPeriod(period, 'duplicate')}
+            onArchive={handleArchivePeriod}
+            onViewResults={handleOpenResultsDashboard}
+            onDelete={handleCancelPeriod}
+            onRetry={() => periodsQuery.refetch()}
+            onClearFilters={clearPeriodFilters}
+            isCancelling={isCancelling}
+          />
+          {periodsPagination ? (
+            <div className="border-t border-border px-4 py-3">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <p className="text-sm text-muted-foreground">
+                  Showing {periodResultsStart} to {periodResultsEnd} of {periodResultCount} results
+                </p>
+                <TablePagination
+                  pagination={{
+                    page: safePeriodPage,
+                    pageSize: currentPeriodPageSize,
+                    totalItems: periodTotalItems,
+                    totalPages: periodTotalPages,
+                  }}
+                  onPageChange={setPeriodPage}
+                  onPageSizeChange={(nextPageSize) => {
+                    setPeriodPageSize(nextPageSize)
+                    setPeriodPage(1)
+                  }}
+                  pageSizeOptions={PERIOD_PAGE_SIZE_OPTIONS}
+                  isUpdating={showPeriodsUpdating}
+                />
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <div ref={composerSectionRef}>
+          {showAssignmentComposer ? (
+            <div className="rounded-xl border border-border bg-card p-5">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm uppercase tracking-wide text-muted-foreground">
+                    New assignment
+                  </p>
+                  <h3 className="text-lg font-semibold text-foreground">
+                    Configure a new evaluation window
+                  </h3>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => setShowAssignmentComposer(false)}>
+                  Hide form
+                </Button>
+              </div>
+              <div className="space-y-4">
+                <div>
+                  <Label htmlFor="school-year">School year</Label>
+                  {termsQuery.isLoading ? (
+                    <p className="mt-2 text-sm text-muted-foreground">Loading academic terms…</p>
+                  ) : termsQuery.isError ? (
+                    <div className="mt-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                      Unable to load academic terms.
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="ml-1 align-baseline p-0"
+                        onClick={() => termsQuery.refetch()}
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  ) : noAcademicTerms ? (
+                    <div className="mt-2 rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
+                      No academic terms are configured yet. Please contact support or a system admin.
+                    </div>
+                  ) : (
+                    <>
+                      <select
+                        id="school-year"
+                        className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        value={formState.schoolYearId}
+                        onChange={(event) => updateForm('schoolYearId', event.target.value)}
+                      >
+                        <option value="">Select a school year</option>
+                        {schoolYears.map((year) => (
+                          <option key={year.id} value={year.id}>
+                            {year.label}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Used for evaluation history and reporting.
+                      </p>
+                    </>
+                  )}
+                </div>
+                <div>
+                  <Label htmlFor="term-id">Semester</Label>
+                  <select
+                    id="term-id"
+                    className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    value={formState.termId}
+                    onChange={(event) => updateForm('termId', event.target.value)}
+                    disabled={!selectedYear || termOptions.length === 0}
+                  >
+                    <option value="">Select a semester</option>
+                    {termOptions.map((term) => (
+                      <option key={term.id} value={term.id}>
+                        {term.label}
+                      </option>
+                    ))}
+                  </select>
+                  {(!selectedYear || termOptions.length === 0) && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Select an active school year first to unlock semesters.
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <Label htmlFor="modality-id">Modality</Label>
+                  {modalitiesQuery.isLoading ? (
+                    <p className="mt-2 text-sm text-muted-foreground">Loading modalities…</p>
+                  ) : modalitiesQuery.isError ? (
+                    <div className="mt-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                      Unable to load modalities.
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="ml-1 align-baseline p-0"
+                        onClick={() => modalitiesQuery.refetch()}
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  ) : modalitiesUnavailable ? (
+                    <div className="mt-2 rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
+                      No modalities are configured yet. Please contact support or a system admin.
+                    </div>
+                  ) : (
+                    <select
+                      id="modality-id"
+                      className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      value={formState.modalityId}
+                      onChange={(event) => updateForm('modalityId', event.target.value)}
+                    >
+                      <option value="">Select a modality</option>
+                      {modalities.map((modality) => (
+                        <option key={modality.id} value={modality.id}>
+                          {modality.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                <div>
+                  <Label htmlFor="assessment-period">Assessment period</Label>
+                  <select
+                    id="assessment-period"
+                    className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    value={formState.assessmentPeriod}
+                    onChange={(event) =>
+                      updateForm('assessmentPeriod', event.target.value as AssessmentOption)
+                    }
+                  >
+                    {ASSESSMENT_PERIOD_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div>
+                    <Label htmlFor="start-at">Start date</Label>
+                    <Input
+                      id="start-at"
+                      type="datetime-local"
+                      className="mt-2"
+                      value={formState.startAt}
+                      min={minStartInputValue}
+                      onChange={(event) => updateForm('startAt', event.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="end-at">End date</Label>
+                    <Input
+                      id="end-at"
+                      type="datetime-local"
+                      className="mt-2"
+                      value={formState.endAt}
+                      min={formState.startAt || minStartInputValue}
+                      onChange={(event) => updateForm('endAt', event.target.value)}
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Times are interpreted as Philippine Standard Time (UTC+08:00). Most evaluation
+                  windows run for 1–4 weeks. Minimum {limits.minWindowDays} days, maximum{' '}
+                  {limits.maxWindowDays} days, and start dates may be at most{' '}
+                  {limits.maxStartLeadDays} days in advance.
+                </p>
+                <TemplateSelector
+                  label={ROLE_LABELS.student}
+                  templates={activeTemplates}
+                  value={formState.studentTemplateId}
+                  onChange={(value) => {
+                    updateForm('studentTemplateId', value)
+                    setUsageTemplateId(value ? Number(value) : null)
+                  }}
+                  role="student"
+                />
+                <TemplateSelector
+                  label={ROLE_LABELS.department_head}
+                  templates={activeTemplates}
+                  value={formState.departmentTemplateId}
+                  onChange={(value) => {
+                    updateForm('departmentTemplateId', value)
+                    setUsageTemplateId(value ? Number(value) : null)
+                  }}
+                  role="department_head"
+                />
+                <UsageSummary usage={usageQuery.data} isLoading={usageQuery.isLoading} />
+                {formError ? (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+                  >
+                    {formError}
+                  </div>
+                ) : null}
+                <Button
+                  className="w-full"
+                  onClick={handleReviewAssignment}
+                  disabled={disableReviewButton}
+                >
+                  {isSaving ? 'Saving…' : 'Review & schedule'}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
         <SummaryDialog
           open={summaryOpen}
           assignments={summarySnapshot}
@@ -726,27 +1054,8 @@ export default function AssignmentPage() {
           onContinue={() => navigationGuard.reset?.()}
           onLeave={() => navigationGuard.proceed?.()}
         />
-      </div>
+      </section>
 
-      <div
-        ref={managerCTARef}
-        className="rounded-xl border border-dashed border-border/60 bg-card/40 p-4 text-sm text-muted-foreground sm:flex sm:items-center sm:justify-between"
-      >
-        <div>
-          <p className="font-semibold text-foreground">Need to prep upcoming school years?</p>
-          <p className="text-sm text-muted-foreground">
-            Maintain tenant-specific academic years and semesters without leaving this page.
-          </p>
-        </div>
-        <Button
-          className="mt-3 w-full sm:mt-0 sm:w-auto"
-          variant="outline"
-          onClick={() => setShowSchoolYearManager(true)}
-          disabled={showSchoolYearManager}
-        >
-          Manage school years
-        </Button>
-      </div>
       <div ref={managerSectionRef}>
         {showSchoolYearManager ? (
           <SchoolYearManager onClose={() => setShowSchoolYearManager(false)} />
@@ -759,108 +1068,309 @@ export default function AssignmentPage() {
 function AssignmentTable({
   periods,
   isLoading,
-  onCancel,
+  isError,
+  hasActiveFilters,
+  allVisibleSelected,
+  someVisibleSelected,
+  selectedPeriodIds,
+  onToggleSelectAllVisible,
+  onToggleSelectPeriod,
+  onView,
+  onEdit,
+  onDuplicate,
+  onArchive,
+  onViewResults,
+  onDelete,
+  onRetry,
+  onClearFilters,
   isCancelling,
 }: {
   periods: PeriodSummary[]
   isLoading: boolean
-  onCancel: (period: PeriodSummary) => void
+  isError: boolean
+  hasActiveFilters: boolean
+  allVisibleSelected: boolean
+  someVisibleSelected: boolean
+  selectedPeriodIds: number[]
+  onToggleSelectAllVisible: (checked: boolean) => void
+  onToggleSelectPeriod: (periodId: number, checked: boolean) => void
+  onView: (period: PeriodSummary) => void
+  onEdit: (period: PeriodSummary) => void
+  onDuplicate: (period: PeriodSummary) => void
+  onArchive: (period: PeriodSummary) => void
+  onViewResults: (period: PeriodSummary) => void
+  onDelete: (period: PeriodSummary) => void | Promise<void>
+  onRetry: () => void
+  onClearFilters: () => void
   isCancelling: boolean
 }) {
+  const header = (
+    <TableHeader className="bg-muted/35">
+      <TableRow className="hover:bg-transparent">
+        <TableHead className="w-[48px] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
+          <Checkbox
+            aria-label="Select all visible assignments"
+            checked={allVisibleSelected}
+            ref={(input) => {
+              if (input) {
+                input.indeterminate = someVisibleSelected
+              }
+            }}
+            onChange={(event) => onToggleSelectAllVisible(event.target.checked)}
+            disabled={periods.length === 0}
+          />
+        </TableHead>
+        <TableHead className="w-[28%] px-4 py-3 text-xs font-semibold uppercase text-primary">
+          Term
+        </TableHead>
+        <TableHead className="w-[20%] px-4 py-3 text-xs font-semibold uppercase text-primary">
+          Schedule Window
+        </TableHead>
+        <TableHead className="w-[28%] px-4 py-3 text-xs font-semibold uppercase text-primary">
+          Assigned Templates
+        </TableHead>
+        <TableHead className="w-[12%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
+          Status
+        </TableHead>
+        <TableHead className="w-[12%] px-4 py-3 text-right text-xs font-semibold uppercase text-primary">
+          Action
+        </TableHead>
+      </TableRow>
+    </TableHeader>
+  )
+
   if (isLoading) {
     return (
-      <div className="space-y-3 rounded-lg border border-dashed border-border bg-muted/20 p-4">
-        {Array.from({ length: 5 }).map((_, index) => (
-          <div key={`period-skeleton-row-${index}`} className="grid grid-cols-12 gap-3">
-            <Skeleton className="col-span-3 h-4" />
-            <Skeleton className="col-span-3 h-4" />
-            <Skeleton className="col-span-4 h-4" />
-            <Skeleton className="col-span-2 h-4" />
-          </div>
-        ))}
-        <span className="sr-only">Loading periods</span>
+      <Table className="table-fixed" aria-hidden="true">
+        {header}
+        <TableBody>
+          {Array.from({ length: ASSIGNMENT_TABLE_ROW_SKELETON_COUNT }).map((_, index) => (
+            <TableRow key={`assignment-row-skeleton-${index}`} className="hover:bg-transparent">
+              <TableCell className="px-4 py-4">
+                <Skeleton className="mx-auto h-4 w-4 rounded-sm" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="h-4 w-4/5" />
+                <Skeleton className="mt-2 h-3 w-3/5" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="h-4 w-4/5" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="h-4 w-5/6" />
+                <Skeleton className="mt-2 h-4 w-2/3" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="mx-auto h-6 w-20 rounded-full" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <div className="flex justify-end gap-2">
+                  <Skeleton className="h-8 w-8 rounded-md" />
+                  <Skeleton className="h-8 w-8 rounded-md" />
+                  <Skeleton className="h-8 w-8 rounded-md" />
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    )
+  }
+
+  if (isError) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
+        <p className="text-base font-semibold text-foreground">Unable to load assignments</p>
+        <p className="max-w-md text-sm text-muted-foreground">Please refresh or try again.</p>
+        <Button variant="outline" onClick={onRetry}>
+          Retry
+        </Button>
       </div>
     )
   }
+
   if (periods.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-muted-foreground/30 p-4 text-sm text-muted-foreground">
-        No evaluation periods have been scheduled yet.
+      <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
+        <p className="text-base font-semibold text-foreground">
+          {hasActiveFilters ? 'No assignments found' : 'No evaluation periods have been scheduled yet'}
+        </p>
+        <p className="max-w-md text-sm text-muted-foreground">
+          {hasActiveFilters
+            ? 'Try adjusting your search or filter.'
+            : 'Create a new assignment to start scheduling evaluation windows.'}
+        </p>
+        {hasActiveFilters ? (
+          <Button variant="outline" onClick={onClearFilters}>
+            Clear filters
+          </Button>
+        ) : null}
       </div>
     )
   }
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-        <thead>
-          <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-            <th className="py-3 pr-4">Term</th>
-            <th className="py-3 pr-4">Window</th>
-            <th className="py-3 pr-4">Assignments</th>
-            <th className="py-3 pr-4">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {periods.map((period) => (
-            <tr key={period.id} className="border-b border-border/60">
-              <td className="py-3 pr-4 align-top">
-                <div className="font-medium text-foreground">{period.term_label}</div>
-                <div className="text-xs text-muted-foreground">
-                  {formatAssessmentLabel(period.assessment_period)}
-                </div>
-                <div className="text-xs text-muted-foreground">{period.modality_label}</div>
-                <span
-                  className={cn(
-                    'mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs capitalize',
-                    badgeClass(period.state),
-                  )}
-                >
-                  {period.state}
-                </span>
-              </td>
-              <td className="py-3 pr-4 align-top text-sm text-muted-foreground">
-                <div>Start: {formatDate(period.start_at)}</div>
-                <div>End: {formatDate(period.end_at)}</div>
-              </td>
-              <td className="py-3 pr-4 align-top">
-                <div className="space-y-2 text-sm">
-                  {period.template_assignments.map((assignment) => (
-                    <div
-                      key={`${period.id}-${assignment.role}`}
-                      className="rounded-lg border border-border/80 p-2"
-                    >
-                      <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                        {ROLE_LABELS[assignment.role]}
-                      </div>
-                      <div className="font-medium">
-                        {assignment.template_name ?? 'Not assigned'}
-                      </div>
-                      {assignment.warnings && assignment.warnings.length > 0 ? (
-                        <div className="text-xs text-amber-600">{assignment.warnings[0]}</div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </td>
-              <td className="py-3 pr-4 align-top">
-                {period.state === 'scheduled' ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onCancel(period)}
-                    disabled={isCancelling}
+    <Table className="table-fixed min-w-[920px]" aria-label="Evaluation assignments">
+      {header}
+      <TableBody>
+        {periods.map((period) => {
+          const templateNames = period.template_assignments
+            .map((assignment) => assignment.template_name?.trim())
+            .filter((name): name is string => Boolean(name))
+          const visibleTemplateNames = templateNames.slice(0, 2)
+          const hiddenTemplateCount = Math.max(templateNames.length - visibleTemplateNames.length, 0)
+
+          return (
+            <TableRow
+              key={period.id}
+              data-state={selectedPeriodIds.includes(period.id) ? 'selected' : undefined}
+              className="h-16 hover:bg-muted/40 data-[state=selected]:bg-primary/10"
+            >
+              <TableCell className="w-[48px] px-4 py-3 text-center align-middle">
+                <Checkbox
+                  aria-label={`Select ${period.term_label}`}
+                  checked={selectedPeriodIds.includes(period.id)}
+                  onChange={(event) => onToggleSelectPeriod(period.id, event.target.checked)}
+                />
+              </TableCell>
+              <TableCell className="w-[28%] px-4 py-3 align-middle">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-foreground" title={period.term_label}>
+                    {period.term_label}
+                  </p>
+                  <p
+                    className="truncate text-xs text-muted-foreground"
+                    title={`${formatAssessmentLabel(period.assessment_period)} • ${period.modality_label}`}
                   >
-                    Cancel
-                  </Button>
-                ) : (
-                  <span className="text-xs text-muted-foreground">Locked</span>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+                    {formatAssessmentLabel(period.assessment_period)} • {period.modality_label}
+                  </p>
+                </div>
+              </TableCell>
+              <TableCell className="w-[20%] px-4 py-3 align-middle">
+                <p className="truncate text-sm text-foreground" title={formatDateRange(period.start_at, period.end_at)}>
+                  {formatDateRange(period.start_at, period.end_at)}
+                </p>
+              </TableCell>
+              <TableCell className="w-[28%] px-4 py-3 align-middle">
+                <div className="space-y-1.5">
+                  {visibleTemplateNames.length > 0 ? (
+                    visibleTemplateNames.map((templateName, index) => (
+                      <div key={`${period.id}-template-${index}`} className="flex items-center gap-2">
+                        <FileText className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                        <span className="truncate text-sm text-foreground" title={templateName}>
+                          {templateName}
+                        </span>
+                        {templateNames.length > 1 ? (
+                          <span className="text-[11px] text-muted-foreground">[{index + 1}]</span>
+                        ) : null}
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-sm text-muted-foreground">No assigned templates</span>
+                  )}
+                  {hiddenTemplateCount > 0 ? (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-primary hover:underline"
+                      onClick={() =>
+                        toast.message(`${hiddenTemplateCount} additional template(s) assigned.`)
+                      }
+                    >
+                      +{hiddenTemplateCount} more
+                    </button>
+                  ) : null}
+                </div>
+              </TableCell>
+              <TableCell className="w-[12%] px-4 py-3 align-middle">
+                <div className="flex justify-center">
+                  <span
+                    className={cn(
+                      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium',
+                      periodStatePillClass(period.state),
+                    )}
+                  >
+                    {formatPeriodStateLabel(period.state)}
+                  </span>
+                </div>
+              </TableCell>
+              <TableCell className="w-[12%] px-4 py-3 text-right align-middle">
+                <div className="flex items-center justify-end gap-1">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 text-muted-foreground hover:text-primary"
+                        aria-label={`View ${period.term_label}`}
+                        onClick={() => onView(period)}
+                      >
+                        <Eye className="size-4" aria-hidden="true" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" sideOffset={6}>
+                      View
+                    </TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 text-muted-foreground hover:text-primary"
+                        aria-label={`Edit ${period.term_label}`}
+                        onClick={() => onEdit(period)}
+                      >
+                        <Pencil className="size-4" aria-hidden="true" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" sideOffset={6}>
+                      Edit
+                    </TooltipContent>
+                  </Tooltip>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 text-muted-foreground hover:text-primary"
+                        aria-label={`More actions for ${period.term_label}`}
+                        title="More"
+                      >
+                        <MoreVertical className="size-4" aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" sideOffset={8} className="min-w-[220px]">
+                      <DropdownMenuItem className="px-3 py-2" onClick={() => onDuplicate(period)}>
+                        <Copy className="size-4" aria-hidden="true" />
+                        Duplicate Assignment
+                      </DropdownMenuItem>
+                      <DropdownMenuItem className="px-3 py-2" onClick={() => onArchive(period)}>
+                        <Archive className="size-4" aria-hidden="true" />
+                        Archive Assignment
+                      </DropdownMenuItem>
+                      <DropdownMenuItem className="px-3 py-2" onClick={() => onViewResults(period)}>
+                        <BarChart3 className="size-4" aria-hidden="true" />
+                        View Results Dashboard
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        className="px-3 py-2"
+                        variant="destructive"
+                        onClick={() => onDelete(period)}
+                        disabled={isCancelling}
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                        Delete Assignment
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </TableCell>
+            </TableRow>
+          )
+        })}
+      </TableBody>
+    </Table>
   )
 }
 
@@ -1453,21 +1963,6 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
       </div>
     </div>
   )
-}
-
-function badgeClass(state: PeriodSummary['state']) {
-  switch (state) {
-    case 'active':
-      return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200'
-    case 'scheduled':
-      return 'bg-blue-100 text-blue-800 dark:bg-blue-500/10 dark:text-blue-200'
-    case 'ended':
-      return 'bg-slate-100 text-slate-700 dark:bg-slate-500/10 dark:text-slate-200'
-    case 'archived':
-      return 'bg-slate-200 text-slate-700 dark:bg-slate-500/30 dark:text-slate-200'
-    default:
-      return 'bg-muted text-foreground'
-  }
 }
 
 function formatDate(value: string) {

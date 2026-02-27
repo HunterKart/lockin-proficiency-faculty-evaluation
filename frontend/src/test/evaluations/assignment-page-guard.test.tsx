@@ -67,10 +67,10 @@ describe('AssignmentPage navigation guard', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /scheduled & active windows/i }, { timeout: 5000 })
+    await screen.findByRole('button', { name: /new assignment/i }, { timeout: 10000 })
 
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /manage school years/i }))
+    await user.click(screen.getByRole('button', { name: /manage school year/i }))
 
     await user.click(screen.getByRole('button', { name: /^dashboard$/i }))
 
@@ -96,6 +96,7 @@ describe('AssignmentPage navigation guard', () => {
     )
 
     const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /new assignment/i }))
     const yearSelect = await screen.findByLabelText(/school year/i, undefined, {
       timeout: 5000,
     })

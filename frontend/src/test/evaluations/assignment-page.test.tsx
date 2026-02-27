@@ -51,12 +51,19 @@ function toIsoFromPstInput(inputValue: string) {
   return new Date(Date.UTC(year, month - 1, day, hour - PST_OFFSET_HOURS, minute)).toISOString()
 }
 
+async function ensureAssignmentFormVisible(user: ReturnType<typeof userEvent.setup>) {
+  if (!screen.queryByLabelText(/school year/i)) {
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+  }
+  return screen.findByLabelText(/school year/i)
+}
+
 async function fillBaseForm(user: ReturnType<typeof userEvent.setup>) {
-  const yearSelect = await screen.findByLabelText(/school year/i)
+  const yearSelect = await ensureAssignmentFormVisible(user)
   await user.selectOptions(yearSelect, '2')
-  const termSelect = screen.getByLabelText(/semester/i)
+  const termSelect = screen.getByRole('combobox', { name: /^semester$/i })
   await user.selectOptions(termSelect, '4')
-  const modalitySelect = screen.getByLabelText(/modality/i)
+  const modalitySelect = screen.getByRole('combobox', { name: /^modality$/i })
   await user.selectOptions(modalitySelect, '2')
   const startInput = screen.getByLabelText(/start date/i)
   const startDate = getFutureDate(7)
@@ -73,7 +80,9 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
   })
 
   it('only exposes midterms and finals for assessment period', async () => {
+    const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
+    await ensureAssignmentFormVisible(user)
     const select = await screen.findByLabelText(/assessment period/i)
     const options = within(select)
       .getAllByRole('option')
@@ -82,6 +91,7 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
   })
 
   it('uses backend window limits from metadata endpoint', async () => {
+    const user = userEvent.setup()
     server.use(
       http.get(`${API_BASE_URL}/evaluations/periods/meta`, () =>
         HttpResponse.json(
@@ -96,6 +106,7 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     )
 
     renderWithQueryClient(<AssignmentPage />)
+    await ensureAssignmentFormVisible(user)
     await waitFor(() =>
       expect(
         screen.getByText(
@@ -125,13 +136,14 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
   })
 
   it('lists existing periods and allows cancellation', async () => {
+    const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
     await waitFor(() =>
       expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument(),
     )
 
-    const cancelButton = screen.getByRole('button', { name: /cancel/i })
-    await userEvent.click(cancelButton)
+    await user.click(screen.getByRole('button', { name: /more actions for ay 2025 - 2026/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /delete assignment/i }))
 
     await waitFor(() =>
       expect(screen.getByText(/no evaluation periods have been scheduled/i)).toBeInTheDocument(),
@@ -216,7 +228,7 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
 
-    await user.click(screen.getByRole('button', { name: /manage school years/i }))
+    await user.click(screen.getByRole('button', { name: /manage school year/i }))
     await waitFor(() =>
       expect(
         screen.getAllByText(/manage academic years for this university/i).length,
@@ -275,7 +287,9 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
   })
 
   it('indicates that scheduling is based on philippine standard time', async () => {
+    const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
+    await ensureAssignmentFormVisible(user)
     expect(
       await screen.findByText(/times are interpreted as philippine standard time/i),
     ).toBeInTheDocument()
