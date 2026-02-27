@@ -406,66 +406,42 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     expect(screen.getByText(/confirm evaluation period/i)).toBeInTheDocument()
   })
 
-  it('allows managing school years inline', async () => {
+  it('allows managing school years via modal and nested add modal', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
 
     await user.click(screen.getByRole('button', { name: /manage school year/i }))
-    await waitFor(() =>
-      expect(
-        screen.getAllByText(/manage academic years for this university/i).length,
-      ).toBeGreaterThan(0),
-    )
-
-    const statusSelect = screen.getByLabelText(/filter school years/i)
-    const yearInput = screen.getByLabelText(/year start/i)
+    const manageDialog = await screen.findByRole('dialog', {
+      name: /manage academic years for this university/i,
+    })
+    const statusSelect = within(manageDialog).getByLabelText(/filter by status/i)
     const currentYear = new Date().getFullYear()
     const futureYear = currentYear + 3
+    await user.click(within(manageDialog).getByRole('button', { name: /add school year/i }))
+
+    const addDialog = await screen.findByRole('dialog', { name: /add school year/i })
+    const yearInput = within(addDialog).getByLabelText(/year start/i)
     await user.clear(yearInput)
     await user.type(yearInput, String(futureYear))
-    await user.click(screen.getByRole('button', { name: /create school year/i }))
+    await user.click(within(addDialog).getByRole('button', { name: /create school year/i }))
 
-    const managerTable = await screen.findByRole('table', { name: /school year records/i })
     const futureLabel = `AY ${futureYear} - ${futureYear + 1}`
-    const futureCell = await within(managerTable).findByText(futureLabel)
-    const futureRow = futureCell.closest('tr')
-    expect(futureRow).not.toBeNull()
-    const retireButton = within(futureRow as HTMLTableRowElement).getByRole('button', {
-      name: /retire/i,
-    })
-    await user.click(retireButton)
+    await waitFor(() => expect(within(manageDialog).getByText(futureLabel)).toBeInTheDocument())
+    expect(within(manageDialog).getByLabelText(`Select ${futureLabel}`)).toBeChecked()
 
-    await waitFor(() => expect(statusSelect).toHaveValue('inactive'))
-    const inactiveTable = await screen.findByRole('table', { name: /school year records/i })
-    const activateButton = await within(inactiveTable).findByRole('button', { name: /activate/i })
-    const inactiveRow = activateButton.closest('tr')
-    expect(inactiveRow).not.toBeNull()
-    expect(within(inactiveRow as HTMLTableRowElement).getByText(futureLabel)).toBeInTheDocument()
-    await user.click(activateButton)
-    await waitFor(() => expect(statusSelect).toHaveValue('active'))
+    await user.click(within(manageDialog).getByRole('button', { name: /add school year/i }))
+    const duplicateDialog = await screen.findByRole('dialog', { name: /add school year/i })
+    const duplicateYearInput = within(duplicateDialog).getByLabelText(/year start/i)
+    await user.clear(duplicateYearInput)
+    await user.type(duplicateYearInput, String(futureYear))
+    expect(within(duplicateDialog).getByText(/already exists/i)).toBeInTheDocument()
 
-    const historicalYear = currentYear - 3
-    await user.clear(yearInput)
-    await user.type(yearInput, String(historicalYear))
-    await user.click(screen.getByRole('button', { name: /create school year/i }))
-    await waitFor(() => expect(statusSelect).toHaveValue('inactive'))
-    const historicalTable = await screen.findByRole('table', { name: /school year records/i })
-    const historicalLabel = `AY ${historicalYear} - ${historicalYear + 1}`
-    const historicalCell = await within(historicalTable).findByText(historicalLabel)
-    const historicalRow = historicalCell.closest('tr')
-    expect(historicalRow).not.toBeNull()
-    expect(
-      within(historicalRow as HTMLTableRowElement).getByText(/historical only/i),
-    ).toBeInTheDocument()
-    expect(
-      within(historicalRow as HTMLTableRowElement).queryByRole('button', { name: /activate/i }),
-    ).toBeNull()
-
-    await user.clear(yearInput)
-    await user.type(yearInput, String(futureYear))
-    await user.click(screen.getByRole('button', { name: /create school year/i }))
-    const feedback = await screen.findByRole('alert')
-    expect(feedback).toHaveTextContent(/already exists/i)
+    await user.selectOptions(statusSelect, 'archived')
+    await waitFor(() =>
+      expect(within(manageDialog).getByText(/no school years found/i)).toBeInTheDocument(),
+    )
+    await user.click(within(manageDialog).getByRole('button', { name: /clear filters/i }))
+    await waitFor(() => expect(statusSelect).toHaveValue('all'))
   })
 
   it('does not show verbose timezone guidance copy', async () => {
