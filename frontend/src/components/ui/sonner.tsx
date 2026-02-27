@@ -5,28 +5,15 @@ import {
   OctagonXIcon,
   TriangleAlertIcon,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useTheme } from 'next-themes'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const [theme, setTheme] = useState<ToasterProps['theme']>(() => {
-    if (typeof document === 'undefined') return 'system'
-    return document.documentElement.classList.contains('dark') ? 'dark' : 'light'
-  })
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return
-    const root = document.documentElement
-    const update = () => setTheme(root.classList.contains('dark') ? 'dark' : 'light')
-    update()
-    const observer = new MutationObserver(update)
-    observer.observe(root, { attributes: true, attributeFilter: ['class'] })
-    return () => observer.disconnect()
-  }, [])
+  const { theme = 'system' } = useTheme()
 
   return (
     <Sonner
-      theme={theme}
+      theme={theme as ToasterProps['theme']}
       className="toaster group"
       icons={{
         success: <CircleCheckIcon className="size-4" />,

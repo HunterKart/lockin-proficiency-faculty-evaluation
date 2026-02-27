@@ -29,7 +29,7 @@ After installing these tools, your day‑to‑day workflow will look like:
 
 1. Open a terminal (WSL2, macOS Terminal, or similar).
 2. Go to the project folder.
-3. Run `make bootstrap` once after cloning (or `make setup` later when dependencies change).
+3. Run `make setup` once (or when dependencies change).
 4. Run:
    - `make dev-backend` for the FastAPI dev server, and
    - `make dev-frontend` for the Vite dev server, **or**
@@ -226,19 +226,22 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
 
 3. **Run the initial setup**
    ```bash
-   make bootstrap
+   make setup
    ```
    - This will:
-     - Create missing `.env` / `.env.docker` files for backend, frontend, and infra.
      - Create a Python virtualenv in `backend/.venv`.
      - Install backend dependencies.
-     - Install frontend dependencies with `npm ci` + `npm install`.
+     - Install frontend dependencies with `npm ci`.
 
 4. **Start the Docker dev stack (databases + backend + optional frontend)**
    ```bash
-   make dc-start
+   make up
    ```
-   - This runs `make build`, `make up`, and `make migrate-dc` in sequence.
+
+5. **Run DB migrations inside Docker (one‑time per DB)**
+   ```bash
+   make migrate-dc
+   ```
 
 You are now ready to develop. See **Section 6 (Post‑Setup Workflow)** for everyday commands.
 
@@ -493,14 +496,18 @@ You can install `nvm` via Homebrew or via the official script. Here we’ll use 
 
 3. Run the initial setup:
    ```bash
-   make bootstrap
+   make setup
    ```
 
 4. Start the Docker dev stack (optional but recommended for DB + Redis):
    ```bash
-   make dc-start
+   make up
    ```
-   - This runs `make build`, `make up`, and `make migrate-dc` in sequence.
+
+5. Apply DB migrations inside Docker:
+   ```bash
+   make migrate-dc
+   ```
 
 For local dev without Docker, see the next section.
 
@@ -509,15 +516,6 @@ For local dev without Docker, see the next section.
 ## 6. Environment Files (.env)
 
 The application reads configuration (database URLs, API base URLs, Redis settings, etc.) from **environment variables** loaded via `.env` files. For local development, the repository includes example files you can copy and customize.
-
-For a first-time clone, the quickest way to create the local env files is:
-
-```bash
-cd lockin-proficiency-faculty-evaluation
-make env-bootstrap
-```
-
-This creates missing backend/frontend/infra `.env` files (including `.env.docker` variants) and also backfills any missing keys from the current `.env.example` files without overwriting existing values.
 
 > Important: Never commit `.env` files containing real passwords, API keys, or tokens to a public repository.
 
@@ -531,13 +529,16 @@ Relevant files:
 
 Steps:
 
-1. From the project root, ensure backend env files exist (or use `make env-bootstrap` above):
+1. From the project root, ensure a base backend `.env` exists:
    ```bash
    cd lockin-proficiency-faculty-evaluation
    [ -f backend/.env ] || cp backend/.env.example backend/.env
+   ```
+2. For the Docker dev stack, ensure a Docker‑specific backend `.env` exists:
+   ```bash
    [ -f backend/.env.docker ] || cp backend/.env.example backend/.env.docker
    ```
-2. Open `backend/.env` in your editor and review values such as:
+3. Open `backend/.env` in your editor and review values such as:
    - `DATABASE_URL`
    - `ALEMBIC_DATABASE_URL`
    - `REDIS_*`
@@ -556,13 +557,16 @@ Relevant files:
 
 Steps:
 
-1. Ensure frontend env files exist (or use `make env-bootstrap` above):
+1. Ensure a base frontend `.env` exists:
    ```bash
    cd lockin-proficiency-faculty-evaluation
    [ -f frontend/.env ] || cp frontend/.env.example frontend/.env
+   ```
+2. For the Docker dev stack, ensure a Docker‑specific frontend `.env` exists:
+   ```bash
    [ -f frontend/.env.docker ] || cp frontend/.env.example frontend/.env.docker
    ```
-2. Open `frontend/.env` and confirm:
+3. Open `frontend/.env` and confirm:
    - `VITE_API_BASE_URL` points to your backend (for example, `http://localhost:8000` for local dev).
    - Any other variables (such as `VITE_APP_NAME`, `VITE_TURNSTILE_SITE_KEY`) are set appropriately for your environment.
 
@@ -577,7 +581,7 @@ Relevant files:
 
 Steps:
 
-1. For local Docker development, ensure `infra/.env` exists (or use `make env-bootstrap` above):
+1. For local Docker development, ensure `infra/.env` exists:
    ```bash
    cd lockin-proficiency-faculty-evaluation
    [ -f infra/.env ] || cp infra/.env.example infra/.env
@@ -665,23 +669,11 @@ From the project root:
   ```bash
   make test
   ```
-  - Runs backend pytest plus frontend `test:unit` and `test:integration`.
-
-- **Frontend unit tests only (fast tier):**
-  ```bash
-  npm --prefix frontend run test:unit -- --run
-  ```
-
-- **Frontend integration tests only (route/app-shell/MSW tier):**
-  ```bash
-  npm --prefix frontend run test:integration -- --run
-  ```
 
 - **Full CI suite locally:**
   ```bash
   make ci
   ```
-  - Mirrors the main local quality gate and includes both frontend test tiers.
 
 ---
 

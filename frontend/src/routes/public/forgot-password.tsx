@@ -45,7 +45,7 @@ export default function ForgotPasswordRoute(): JSX.Element {
   const [cooldownSeconds, setCooldownSeconds] = useState<number | null>(null)
 
   const flow = useMemo(() => {
-    const search: unknown = location.search
+    const search = location.search
     if (typeof search === 'string') {
       const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
       return params.get('flow') ?? ''

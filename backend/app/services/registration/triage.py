@@ -278,7 +278,6 @@ async def approve_request(
     reason_code: str,
     custom_note: str | None,
     ip_address: str,
-    request_trace_id: str | None = None,
 ) -> dict[str, Any]:
     request = await _load_request_for_update(session, request_id)
     await _ensure_claimer(session, request, user_id=actor_user_id)
@@ -384,10 +383,10 @@ async def approve_request(
 
     activation_link = _build_activation_link(verification_token)
     audit_action = 'REGISTRATION_APPROVAL_EMAIL_SENT'
-    audit_details: dict[str, object] | None = None
+    audit_details: dict[str, str] | None = None
 
     try:
-        approval_job_id = enqueue_registration_approval_email(
+        enqueue_registration_approval_email(
             recipient_email=request.registrant_email,
             registrant_name=f'{request.registrant_first_name} {request.registrant_last_name}',
             university_name=request.university_name,
@@ -395,24 +394,14 @@ async def approve_request(
             activation_link=activation_link,
             reason_code=reason.code,
             reason_label=reason.label,
-            request_id=request_trace_id,
         )
-        audit_details = {'jobId': approval_job_id}
-        if request_trace_id:
-            audit_details['requestId'] = request_trace_id
         request.approval_email_sent_at = timestamp
     except EmailEnqueueError as exc:
         audit_action = 'REGISTRATION_APPROVAL_EMAIL_FAILED'
         audit_details = {'reason': str(exc)}
-        if request_trace_id:
-            audit_details['requestId'] = request_trace_id
         logger.warning(
             'registration_email.approval_enqueue_failed',
-            extra={
-                'request_id': request.id,
-                'request_trace_id': request_trace_id,
-                'reason': str(exc),
-            },
+            extra={'request_id': request.id, 'reason': str(exc)},
         )
 
     session.add(
@@ -446,7 +435,6 @@ async def reject_request(
     reason_code: str,
     custom_note: str | None,
     ip_address: str,
-    request_trace_id: str | None = None,
 ) -> dict[str, Any]:
     request = await _load_request_for_update(session, request_id)
     await _ensure_claimer(session, request, user_id=actor_user_id)
@@ -502,10 +490,10 @@ async def reject_request(
     )
 
     audit_action = 'REGISTRATION_REJECTION_EMAIL_SENT'
-    audit_details: dict[str, object] | None = None
+    audit_details: dict[str, str] | None = None
 
     try:
-        rejection_job_id = enqueue_registration_rejection_email(
+        enqueue_registration_rejection_email(
             recipient_email=request.registrant_email,
             registrant_name=f'{request.registrant_first_name} {request.registrant_last_name}',
             university_name=request.university_name,
@@ -513,23 +501,13 @@ async def reject_request(
             reason_code=reason.code,
             reason_label=reason.label,
             reason_note=note_value,
-            request_id=request_trace_id,
         )
-        audit_details = {'jobId': rejection_job_id}
-        if request_trace_id:
-            audit_details['requestId'] = request_trace_id
     except EmailEnqueueError as exc:
         audit_action = 'REGISTRATION_REJECTION_EMAIL_FAILED'
         audit_details = {'reason': str(exc)}
-        if request_trace_id:
-            audit_details['requestId'] = request_trace_id
         logger.warning(
             'registration_email.rejection_enqueue_failed',
-            extra={
-                'request_id': request.id,
-                'request_trace_id': request_trace_id,
-                'reason': str(exc),
-            },
+            extra={'request_id': request.id, 'reason': str(exc)},
         )
 
     session.add(

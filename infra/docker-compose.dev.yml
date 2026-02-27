@@ -73,7 +73,7 @@ services:
         restart: unless-stopped
         command: >-
             bash -lc ". /opt/venv/bin/activate &&
-            exec rq worker --url \"$$REDIS_URL\" email default"
+            exec rq worker email default"
         volumes:
             - ../backend:/app
         depends_on:

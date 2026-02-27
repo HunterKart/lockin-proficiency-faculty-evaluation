@@ -316,7 +316,6 @@ async def approve_registration_request(
             reason_code=payload.reason_code,
             custom_note=payload.custom_note,
             ip_address=request.client.host if request.client else '0.0.0.0',
-            request_trace_id=req_id,
         )
     except RegistrationTriageError as exc:
         return error_response(
@@ -351,7 +350,6 @@ async def reject_registration_request(
             reason_code=payload.reason_code,
             custom_note=payload.custom_note,
             ip_address=request.client.host if request.client else '0.0.0.0',
-            request_trace_id=req_id,
         )
     except RegistrationTriageError as exc:
         return error_response(

@@ -30,6 +30,7 @@ from app.services.auth.cookie import (
 from app.services.auth.pin import create_pin_challenge
 from app.services.auth.rbac import (
     ELEVATED_ROLES,
+    STANDARD_ROLES,
     choose_primary_role,
     fetch_role_names,
     redirect_path_for_role,
@@ -269,11 +270,7 @@ async def login(
 
     if role in ELEVATED_ROLES:
         await throttling.reset_login(str(user.id), ip_identifier=ip_identifier)
-        challenge_token = create_pin_challenge(
-            user.id,
-            user.token_version,
-            remember_me=bool(payload.remember_me),
-        )
+        challenge_token = create_pin_challenge(user.id, user.token_version)
         response_body = PinChallengeResponse(pin_challenge_id=challenge_token)
         response = JSONResponse(
             status_code=status.HTTP_202_ACCEPTED,
@@ -298,7 +295,8 @@ async def login(
         await session.commit()
         return response
 
-    remember_me = bool(payload.remember_me)
+    remember_me_allowed = role in STANDARD_ROLES
+    remember_me = bool(payload.remember_me) and remember_me_allowed
 
     await throttling.reset_login(str(user.id), ip_identifier=ip_identifier)
 

@@ -108,13 +108,6 @@ async def test_list_templates_filters_by_status(
     body = response.json()
     assert body['pagination']['total_items'] == 1
     assert body['data'][0]['id'] == active.id
-    assert body['summary'] == {
-        'total': 2,
-        'draft': 1,
-        'active': 1,
-        'assigned': 0,
-        'archived': 0,
-    }
 
     search = await api_client.get(
         '/api/v1/evaluations/templates',
@@ -124,13 +117,6 @@ async def test_list_templates_filters_by_status(
     search_body = search.json()
     assert search_body['pagination']['total_items'] == 1
     assert search_body['data'][0]['id'] == draft.id
-    assert search_body['summary'] == {
-        'total': 2,
-        'draft': 1,
-        'active': 1,
-        'assigned': 0,
-        'archived': 0,
-    }
 
 
 @pytest.mark.asyncio

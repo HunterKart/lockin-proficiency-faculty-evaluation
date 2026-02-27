@@ -1,10 +1,4 @@
-import {
-  keepPreviousData,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import {
   archiveTemplate,
@@ -36,8 +30,6 @@ export const templateListQueryOptions = (params: TemplateListParams) =>
   queryOptions({
     queryKey: [...TEMPLATE_QUERY_KEY, params] as const,
     queryFn: () => listTemplates(params),
-    // Keep previous page/filter data rendered while the next result is loading.
-    placeholderData: keepPreviousData,
   })
 
 export const templateDetailQueryOptions = (templateId: number) =>

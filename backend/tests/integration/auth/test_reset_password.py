@@ -175,7 +175,7 @@ async def test_reset_password_success_updates_credentials_and_logs(
         '/api/v1/auth/reset-password',
         json={
             'token': token,
-            'password': 'Abcdefghij1234567890!@#$%',
+            'password': 'NewPass!2',
         },
         headers={'X-Forwarded-For': '198.51.100.40'},
     )
