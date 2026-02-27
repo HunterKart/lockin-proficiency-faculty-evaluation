@@ -47,24 +47,6 @@ def enqueue_email_change_verification_email(
     )
 
 
-def enqueue_email_healthcheck_email(
-    *,
-    recipient: str,
-    request_id: str | None = None,
-) -> str:
-    return enqueue_email_job(
-        jobs.send_email_healthcheck_job,
-        queue_name=settings.email_queue_name,
-        kwargs={
-            'recipient': recipient,
-            'request_id': request_id,
-        },
-        flow='admin.email_healthcheck',
-        request_id=request_id,
-        recipient=recipient,
-    )
-
-
 def enqueue_manual_signup_otp_email(
     *,
     recipient: str,
@@ -184,7 +166,6 @@ def enqueue_registration_rejection_email(
 
 __all__ = [
     'enqueue_email_change_verification_email',
-    'enqueue_email_healthcheck_email',
     'enqueue_manual_signup_otp_email',
     'enqueue_registration_approval_email',
     'enqueue_registration_confirmation_email',

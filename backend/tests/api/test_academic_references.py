@@ -56,12 +56,7 @@ async def test_create_and_list_school_years(
 
     listing = await api_client.get('/api/v1/academic/school-years', params={'status': 'all'})
     assert listing.status_code == status.HTTP_200_OK
-    listing_body = listing.json()
-    rows = listing_body['data']
-    assert listing_body['pagination']['page'] == 1
-    assert listing_body['pagination']['pageSize'] == 25
-    assert listing_body['pagination']['totalItems'] >= len(rows)
-    assert listing_body['pagination']['totalPages'] >= 1
+    rows = listing.json()['data']
     assert any(row['id'] == created['id'] for row in rows)
     assert any(row['source'] == 'system' for row in rows)
 
@@ -143,47 +138,6 @@ async def test_school_year_filters_by_status(
         await api_client.get('/api/v1/academic/school-years', params={'status': 'all'})
     ).json()['data']
     assert any(row['id'] == year_id for row in all_rows)
-
-
-@pytest.mark.asyncio
-async def test_school_year_list_supports_pagination(
-    api_client: AsyncClient,
-    admin_context: AdminContext,
-) -> None:
-    await login_admin(api_client, admin_context)
-    base_year = date.today().year + 4
-    for offset in range(2):
-        create = await api_client.post(
-            '/api/v1/academic/school-years',
-            json={'year_start': base_year + offset},
-        )
-        assert create.status_code == status.HTTP_201_CREATED
-
-    page_one = await api_client.get(
-        '/api/v1/academic/school-years',
-        params={'status': 'all', 'page': 1, 'pageSize': 1},
-    )
-    assert page_one.status_code == status.HTTP_200_OK
-    body_one = page_one.json()
-    assert body_one['pagination'] == {
-        'page': 1,
-        'pageSize': 1,
-        'totalItems': body_one['pagination']['totalItems'],
-        'totalPages': body_one['pagination']['totalPages'],
-    }
-    assert len(body_one['data']) == 1
-    assert body_one['pagination']['totalItems'] >= 2
-    assert body_one['pagination']['totalPages'] >= 2
-
-    page_two = await api_client.get(
-        '/api/v1/academic/school-years',
-        params={'status': 'all', 'page': 2, 'pageSize': 1},
-    )
-    assert page_two.status_code == status.HTTP_200_OK
-    body_two = page_two.json()
-    assert body_two['pagination']['page'] == 2
-    assert body_two['pagination']['pageSize'] == 1
-    assert len(body_two['data']) == 1
 
 
 @pytest.mark.asyncio

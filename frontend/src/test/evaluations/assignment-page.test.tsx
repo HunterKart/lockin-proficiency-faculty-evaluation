@@ -67,7 +67,7 @@ async function fillBaseForm(user: ReturnType<typeof userEvent.setup>) {
   return { startDate, endDate }
 }
 
-describe('AssignmentPage', { timeout: 45000 }, () => {
+describe('AssignmentPage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })

@@ -1,7 +1,7 @@
 import axios, { type AxiosError } from 'axios'
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
-import { apiClient, fetchAuthSessionShared } from '@/api/client'
+import { apiClient } from '@/api/client'
 
 export type RoleName =
   | 'student'
@@ -211,7 +211,7 @@ export const sessionQueryOptions = () =>
 
 export async function fetchSession(): Promise<SessionResponse> {
   try {
-    const response = await fetchAuthSessionShared<SessionResponse>()
+    const response = await apiClient.get<SessionResponse>('/api/v1/auth/session')
     return response.data
   } catch (error) {
     if (axios.isAxiosError(error) && error.response) {
@@ -256,7 +256,7 @@ export type CurrentUserProfile = {
   username: string
   token_version: number
   profile_image_path?: string | null
-  email?: string | null
+  email?: string
 }
 
 export async function fetchCurrentUserProfile(): Promise<CurrentUserProfile> {

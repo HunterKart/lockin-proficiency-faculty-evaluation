@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class SchoolTermRead(BaseModel):
@@ -47,15 +47,5 @@ class SchoolYearUpdateRequest(BaseModel):
     is_active: bool
 
 
-class AcademicPaginationMeta(BaseModel):
-    page: int
-    page_size: int = Field(..., alias='pageSize')
-    total_items: int = Field(..., alias='totalItems')
-    total_pages: int = Field(..., alias='totalPages')
-
-    model_config = ConfigDict(populate_by_name=True)
-
-
 class AcademicSchoolYearsResponse(BaseModel):
     data: list[SchoolYearRead]
-    pagination: AcademicPaginationMeta

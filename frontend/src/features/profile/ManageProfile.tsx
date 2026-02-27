@@ -1,7 +1,5 @@
 import type { JSX } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import axios from 'axios'
-import { toast } from 'sonner'
 
 import { fetchCurrentUserProfile, type RoleName } from '@/api/auth'
 import { getApiBase } from '@/api/base'
@@ -45,18 +43,6 @@ export default function ManageProfile(): JSX.Element {
     mutationFn: updateMyProfile,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
-      toast.success('Profile updated.')
-    },
-    onError: (error) => {
-      let message = 'Unable to update profile.'
-      if (axios.isAxiosError(error)) {
-        const payload = error.response?.data as { error?: { message?: string | null } } | undefined
-        const apiMessage = payload?.error?.message
-        if (typeof apiMessage === 'string' && apiMessage.trim().length > 0) {
-          message = apiMessage.trim()
-        }
-      }
-      toast.error(message)
     },
   })
 
@@ -68,11 +54,7 @@ export default function ManageProfile(): JSX.Element {
       last_name: String(formData.get('last_name') || ''),
       middle_name: String(formData.get('middle_name') || ''),
     }
-    try {
-      await updateMutation.mutateAsync(payload)
-    } catch {
-      // handled in mutation callbacks
-    }
+    await updateMutation.mutateAsync(payload)
   }
 
   if (!profile) {

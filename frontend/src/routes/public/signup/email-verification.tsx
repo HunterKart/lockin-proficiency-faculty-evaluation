@@ -237,7 +237,7 @@ export default function EmailVerificationRoute(): JSX.Element {
         }
       })
       const successMessage =
-        "We're sending a new verification code now. Your previous code is no longer valid."
+        'We queued a new verification code. The previous code is now invalid. Please allow a short delay for delivery.'
       setResendError(null)
       setResendSuccess(successMessage)
       setFormError(null)
@@ -328,7 +328,8 @@ export default function EmailVerificationRoute(): JSX.Element {
           emailChangeRemaining: remaining,
         }
       })
-      const successMessage = "We're sending a new verification code to your updated email now."
+      const successMessage =
+        'We queued a new verification code to your updated email. Please allow a short delay for delivery.'
       setChangeError(null)
       setChangeSuccess(successMessage)
       setChangeEmail('')

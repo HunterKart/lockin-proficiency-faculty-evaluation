@@ -2,10 +2,8 @@ import type { JSX } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import axios from 'axios'
-import { toast } from 'sonner'
 
-import { fetchCurrentUserProfile, type ForgotPasswordPolicyHints } from '@/api/auth'
+import type { ForgotPasswordPolicyHints } from '@/api/auth'
 import { confirmEmailChange, getEmailChangeStatus, startEmailChange } from '@/api/users'
 import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import { Button } from '@/components/ui/button'
@@ -20,6 +18,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { fetchCurrentUserProfile } from '@/api/auth'
 
 const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
 
@@ -38,7 +37,6 @@ export default function EmailChange(): JSX.Element {
     queryKey: ['auth', 'me'],
     queryFn: fetchCurrentUserProfile,
   })
-  const currentEmailOnFile = typeof profile?.email === 'string' ? profile.email.trim() : ''
 
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -121,32 +119,12 @@ export default function EmailChange(): JSX.Element {
       setNotice(response.message)
       setError(null)
       if (response.policy.accepted) {
-        toast.success('Email change initiated. Check your inbox.')
-      } else {
-        toast.info(response.message)
-      }
-      if (response.policy.accepted) {
         await queryClient.invalidateQueries({ queryKey: ['users', 'email-change-status'] })
       }
     },
-    onError: (mutationError) => {
-      const parsed = parseProfileApiError(mutationError)
-      const fallback = 'We could not initiate the email change. Please try a different email.'
-      const baseMessage = parsed.message ?? fallback
-      const message = withReferenceId(baseMessage, parsed.requestId)
-      setRequestId(parsed.requestId)
-      setPolicy(null)
+    onError: () => {
       setNotice(null)
-      if (parsed.code === 'EMAIL_CHANGE_PASSWORD_INVALID') {
-        setPasswordError(message)
-        setError(null)
-        setPasswordModalOpen(true)
-      } else {
-        setPasswordError(null)
-        setPasswordModalOpen(false)
-        setError(message)
-      }
-      toast.error(message)
+      setError('We could not initiate the email change. Please try a different email.')
     },
     onSettled: () => {
       setTurnstileToken(null)
@@ -160,17 +138,12 @@ export default function EmailChange(): JSX.Element {
     onSuccess: async () => {
       setNotice('Your email has been updated.')
       setError(null)
-      toast.success('Email updated.')
       await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
       await queryClient.invalidateQueries({ queryKey: ['users', 'email-change-status'] })
     },
-    onError: (mutationError) => {
-      const parsed = parseProfileApiError(mutationError)
-      const baseMessage = parsed.message ?? 'The confirmation token is invalid or expired.'
-      const message = withReferenceId(baseMessage, parsed.requestId)
+    onError: () => {
       setNotice(null)
-      setError(message)
-      toast.error(message)
+      setError('The confirmation token is invalid or expired.')
     },
   })
 
@@ -208,16 +181,15 @@ export default function EmailChange(): JSX.Element {
     e.preventDefault()
     const formEl = e.currentTarget
     const formData = new FormData(formEl)
+    const old_email = String(formData.get('old_email') || '').trim()
     const new_email = String(formData.get('new_email') || '').trim()
     const confirm_new_email = String(formData.get('confirm_new_email') || '').trim()
     if (confirm_new_email !== new_email) {
-      const message = 'New email and confirmation do not match.'
       setNotice(null)
-      setError(message)
-      toast.error(message)
+      setError('New email and confirmation do not match.')
       return
     }
-    setPendingOldEmail(currentEmailOnFile)
+    setPendingOldEmail(old_email)
     setPendingNewEmail(new_email)
     setAccountPassword('')
     setPasswordError(null)
@@ -268,7 +240,7 @@ export default function EmailChange(): JSX.Element {
               try {
                 await initiate.mutateAsync(payload)
               } catch {
-                // handled in onError
+                setPasswordError('We could not verify your password. Please try again.')
               }
             }}
           >
@@ -316,25 +288,21 @@ export default function EmailChange(): JSX.Element {
       </Dialog>
       <div>
         <form onSubmit={onInitiate} className="grid gap-4">
-          {currentEmailOnFile ? (
+          {profile?.email ? (
             <div className="grid gap-1.5">
               <Label htmlFor="email-current">Current email</Label>
               <Input
                 id="email-current"
+                name="old_email"
                 type="email"
+                placeholder="Current email"
+                required
                 sensitive
                 aria-label="Current email"
                 className="placeholder:text-muted-foreground"
-                value={currentEmailOnFile}
-                readOnly
-                aria-readonly="true"
               />
             </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No email is currently on file. Enter a new email below to add one.
-            </p>
-          )}
+          ) : null}
           <div className="grid gap-1.5">
             <Label htmlFor="email-new">New email</Label>
             <Input
@@ -462,36 +430,6 @@ export default function EmailChange(): JSX.Element {
       ) : null}
     </div>
   )
-}
-
-type ProfileApiErrorPayload = {
-  error?: { code?: string | null; message?: string | null } | null
-}
-
-function parseProfileApiError(error: unknown): {
-  code: string | null
-  message: string | null
-  requestId: string | null
-} {
-  if (!axios.isAxiosError(error)) {
-    return { code: null, message: null, requestId: null }
-  }
-
-  const payload = error.response?.data as ProfileApiErrorPayload | undefined
-  const code = payload?.error?.code
-  const message = payload?.error?.message
-  const requestId = (error as { requestId?: string }).requestId
-
-  return {
-    code: typeof code === 'string' && code.trim().length > 0 ? code.trim() : null,
-    message: typeof message === 'string' && message.trim().length > 0 ? message.trim() : null,
-    requestId: typeof requestId === 'string' && requestId.trim().length > 0 ? requestId : null,
-  }
-}
-
-function withReferenceId(message: string, requestId: string | null): string {
-  if (!requestId) return message
-  return `${message} (Ref: ${requestId})`
 }
 
 function formatDuration(totalSeconds: number): string {

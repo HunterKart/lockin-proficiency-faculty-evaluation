@@ -5,12 +5,7 @@ import ContactForm from '@/features/contact/ContactForm'
 
 export default function ContactRoute(): JSX.Element {
   const { location } = useRouterState()
-  const search =
-    typeof window !== 'undefined'
-      ? window.location.search
-      : typeof location.search === 'string'
-        ? location.search
-        : ''
+  const search = typeof window !== 'undefined' ? window.location.search : (location.search ?? '')
   const params = new URLSearchParams(search)
   const returnTo = params.get('returnTo') ?? undefined
 

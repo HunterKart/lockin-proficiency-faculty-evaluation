@@ -108,21 +108,9 @@ export type PeriodWindowMeta = {
 
 export async function listEvaluationPeriods(params?: {
   state?: PeriodState | 'all'
-  page?: number
-  page_size?: number
 }): Promise<PeriodListResponse> {
-  const query: Record<string, string> = {}
-  if (params?.state && params.state !== 'all') {
-    query.state = params.state
-  }
-  if (typeof params?.page === 'number') {
-    query.page = String(params.page)
-  }
-  if (typeof params?.page_size === 'number') {
-    query.page_size = String(params.page_size)
-  }
   const response = await apiClient.get<PeriodListResponse>('/api/v1/evaluations/periods', {
-    params: query,
+    params: params?.state && params.state !== 'all' ? { state: params.state } : undefined,
   })
   return response.data
 }

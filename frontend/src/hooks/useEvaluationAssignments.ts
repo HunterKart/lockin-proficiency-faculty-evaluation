@@ -1,10 +1,4 @@
-import {
-  keepPreviousData,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import type {
   PeriodCreatePayload,
@@ -24,27 +18,11 @@ import {
 const PERIODS_QUERY_KEY = ['evaluations', 'periods'] as const
 const TEMPLATE_USAGE_KEY = ['evaluations', 'template-usage'] as const
 
-export const evaluationPeriodsQueryOptions = (params?: {
-  state?: PeriodState | 'all'
-  page?: number
-  pageSize?: number
-}) => {
-  const queryKey = [
-    ...PERIODS_QUERY_KEY,
-    params?.state ?? 'all',
-    params?.page ?? 1,
-    params?.pageSize ?? 20,
-  ] as const
+export const evaluationPeriodsQueryOptions = (params?: { state?: PeriodState | 'all' }) => {
+  const queryKey = [...PERIODS_QUERY_KEY, params?.state ?? 'all'] as const
   return queryOptions({
     queryKey,
-    queryFn: () =>
-      listEvaluationPeriods({
-        state: params?.state,
-        page: params?.page,
-        page_size: params?.pageSize,
-      }),
-    // Keep table content stable while pagination/filter params refetch.
-    placeholderData: keepPreviousData,
+    queryFn: () => listEvaluationPeriods({ state: params?.state }),
   })
 }
 
@@ -59,11 +37,7 @@ export const periodMetaQueryOptions = queryOptions({
   queryFn: () => fetchEvaluationPeriodMeta(),
 })
 
-export function useEvaluationAssignments(params?: {
-  state?: PeriodState | 'all'
-  page?: number
-  pageSize?: number
-}) {
+export function useEvaluationAssignments(params?: { state?: PeriodState | 'all' }) {
   const queryClient = useQueryClient()
   const periodsQuery = useQuery(evaluationPeriodsQueryOptions(params))
   const periodMetaQuery = useQuery(periodMetaQueryOptions)

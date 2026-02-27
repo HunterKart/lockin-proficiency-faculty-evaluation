@@ -183,15 +183,6 @@ class PaginationMeta(BaseModel):
     total_pages: int
 
 
-class TemplateListSummary(BaseModel):
-    total: int
-    draft: int
-    active: int
-    assigned: int
-    archived: int
-
-
 class TemplatePage(BaseModel):
     data: list[TemplateSummary]
     pagination: PaginationMeta
-    summary: TemplateListSummary

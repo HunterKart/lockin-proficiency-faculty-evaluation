@@ -229,13 +229,8 @@ async def create_account(
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
     service = ManualSignupService(session)
-    request_id = getattr(request.state, 'request_id', None)
     try:
-        outcome: CreateAccountOutcome = await service.create_account(
-            payload,
-            client_ip=_client_ip(request),
-            request_id=request_id,
-        )
+        outcome: CreateAccountOutcome = await service.create_account(payload)
     except ManualSignupError as exc:
         return _handle_error(request, exc)
 
@@ -430,9 +425,8 @@ async def resend_otp(
             request_id=getattr(request.state, 'request_id', None),
         )
     service = ManualSignupService(session)
-    request_id = getattr(request.state, 'request_id', None)
     try:
-        response = await service.resend_otp(token, payload, request_id=request_id)
+        response = await service.resend_otp(token, payload)
     except ManualSignupError as exc:
         return _handle_error(request, exc)
     return JSONResponse(
@@ -465,9 +459,8 @@ async def change_email(
     if turnstile_response is not None:
         return turnstile_response
     service = ManualSignupService(session)
-    request_id = getattr(request.state, 'request_id', None)
     try:
-        response = await service.change_email(token, payload, request_id=request_id)
+        response = await service.change_email(token, payload)
     except ManualSignupError as exc:
         return _handle_error(request, exc)
     return JSONResponse(

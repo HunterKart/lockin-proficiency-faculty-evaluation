@@ -18,25 +18,19 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { publicPaths } from '@/routes/paths'
-import {
-  clearAuthSessionCache,
-  clearRememberMeEnabled,
-  consumeSessionEndedNotice,
-  markRememberMeEnabled,
-  markSessionObserved,
-} from '@/lib/auth-cache'
+import { clearAuthSessionCache } from '@/lib/auth-cache'
 
 const NEUTRAL_ERROR_MESSAGE = 'Invalid credentials or not authorized.'
 const PIN_NEUTRAL_ERROR_MESSAGE = 'Invalid PIN or not authorized.'
 const GENERIC_ERROR_MESSAGE = 'We could not complete the request. Please try again shortly.'
+const ELEVATED_NOTICE =
+  'Remember me is disabled for admin accounts for security reasons. You can continue without it.'
 const THROTTLE_ERROR_MESSAGE = 'Too many attempts. Please try again later.'
 const LOGIN_INPUT_ERROR_CODE = 'AUTH_LOGIN_INPUT'
 const LOGIN_PAYLOAD_ERROR_CODE = 'AUTH_LOGIN_PAYLOAD'
 const IDENTIFIER_REQUIRED_MESSAGE = 'Enter your email or username.'
 const PASSWORD_REQUIRED_MESSAGE = 'Enter your password.'
 const IDENTIFIER_AND_PASSWORD_REQUIRED_MESSAGE = 'Enter your email or username and password.'
-const PIN_REMEMBER_ME_NOTICE =
-  'You will stay signed in on this device after you enter your PIN. Use a private device.'
 const LOCKOUT_STORAGE_KEY = 'proficiency:lockout-state'
 const lockoutAlertsEnabled =
   String(import.meta.env.VITE_SHOW_LOCKOUT_ALERT ?? 'true').toLowerCase() !== 'false'
@@ -58,7 +52,6 @@ type LockoutState = {
   remainingSeconds: number
 }
 export default function LoginRoute(): JSX.Element {
-  const SESSION_ENDED_MESSAGE = 'Your session has ended. Please sign in again.'
   const navigate = useNavigate()
   const router = useRouter()
   const routerState = useRouterState()
@@ -75,8 +68,8 @@ export default function LoginRoute(): JSX.Element {
   const [rememberMe, setRememberMe] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [alertMessage, setAlertMessage] = useState<string | null>(null)
+  const [elevatedNotice, setElevatedNotice] = useState<string | null>(null)
   const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null)
-  const [sessionEndedMessage, setSessionEndedMessage] = useState<string | null>(null)
   const [lockoutState, setLockoutState] = useState<LockoutState | null>(null)
 
   // PIN modal state
@@ -130,12 +123,6 @@ export default function LoginRoute(): JSX.Element {
       })
     }
   }, [resetSuccess, navigate])
-
-  useEffect(() => {
-    if (consumeSessionEndedNotice()) {
-      setSessionEndedMessage(SESSION_ENDED_MESSAGE)
-    }
-  }, [SESSION_ENDED_MESSAGE])
 
   useEffect(() => {
     if (!lockoutAlertsEnabled) return
@@ -217,6 +204,7 @@ export default function LoginRoute(): JSX.Element {
     }
 
     setAlertMessage(null)
+    setElevatedNotice(null)
     setIsSubmitting(true)
 
     try {
@@ -232,12 +220,6 @@ export default function LoginRoute(): JSX.Element {
           persistLockoutState(null)
         }
         setAlertMessage(null)
-        markSessionObserved()
-        if (rememberMe) {
-          markRememberMeEnabled()
-        } else {
-          clearRememberMeEnabled()
-        }
         await clearAuthSessionCache(queryClient)
         router.clearCache()
         const sessionData = await queryClient.fetchQuery(sessionQueryOptions())
@@ -254,6 +236,11 @@ export default function LoginRoute(): JSX.Element {
       setPinError(null)
       setPinSubmitting(false)
       setPinModalOpen(true)
+
+      if (rememberMe) {
+        setElevatedNotice(ELEVATED_NOTICE)
+        setRememberMe(false)
+      }
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'status' in error) {
         const apiError = error as { status: number; data?: unknown }
@@ -306,12 +293,6 @@ export default function LoginRoute(): JSX.Element {
         pin: pinValue,
       })
 
-      markSessionObserved()
-      if (rememberMe) {
-        markRememberMeEnabled()
-      } else {
-        clearRememberMeEnabled()
-      }
       await clearAuthSessionCache(queryClient)
       router.clearCache()
       const sessionData = await queryClient.fetchQuery(sessionQueryOptions())
@@ -352,6 +333,7 @@ export default function LoginRoute(): JSX.Element {
 
   const handleRememberMeChange = (event: ChangeEvent<HTMLInputElement>) => {
     setRememberMe(event.target.checked)
+    setElevatedNotice(null)
   }
 
   const handlePinValueChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -415,14 +397,6 @@ export default function LoginRoute(): JSX.Element {
             {resetSuccessMessage}
           </p>
         ) : null}
-        {sessionEndedMessage ? (
-          <p
-            className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-foreground"
-            role="status"
-          >
-            {sessionEndedMessage}
-          </p>
-        ) : null}
         <form
           className="mt-6 space-y-6"
           onSubmit={handleLoginSubmit}
@@ -465,7 +439,7 @@ export default function LoginRoute(): JSX.Element {
                 checked={rememberMe}
                 onChange={handleRememberMeChange}
               />
-              <span>Remember Me</span>
+              <span>Remember me</span>
             </label>
             <button
               type="button"
@@ -475,6 +449,11 @@ export default function LoginRoute(): JSX.Element {
               Forgot Password?
             </button>
           </div>
+          {elevatedNotice ? (
+            <p className="rounded-md bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
+              {elevatedNotice}
+            </p>
+          ) : null}
           {(() => {
             const alertText = lockoutState ? buildLockoutAlertText(lockoutState) : alertMessage
             if (!alertText) return null
@@ -527,11 +506,6 @@ export default function LoginRoute(): JSX.Element {
             </DialogDescription>
           </DialogHeader>
           <form className="space-y-4" onSubmit={handlePinSubmit}>
-            {rememberMe ? (
-              <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                {PIN_REMEMBER_ME_NOTICE}
-              </p>
-            ) : null}
             <div className="space-y-2">
               <label htmlFor="login-pin" className="text-sm font-medium text-foreground">
                 PIN

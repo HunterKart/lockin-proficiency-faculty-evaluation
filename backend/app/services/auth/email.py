@@ -23,7 +23,6 @@ logger = logging.getLogger(__name__)
 RESET_EMAIL_SUBJECT = 'Reset your Proficiency password'
 EMAIL_CHANGE_SUBJECT = 'Confirm your new Proficiency email'
 SIGNUP_OTP_SUBJECT = 'Your Proficiency signup verification code'
-EMAIL_HEALTHCHECK_SUBJECT = 'Proficiency email health check'
 
 
 class MailSenderUnavailableError(RuntimeError):
@@ -427,49 +426,6 @@ class AuthEmailSender:
 """
         message = MessageSchema(
             subject=SIGNUP_OTP_SUBJECT,
-            recipients=[recipient],
-            body=body,
-            subtype='html',
-        )
-        if background_tasks:
-            background_tasks.add_task(mail.send_message, message)
-        else:
-            await mail.send_message(message)
-
-    async def send_email_healthcheck(
-        self,
-        *,
-        recipient: str,
-        request_id: str | None = None,
-        background_tasks: BackgroundTasks | None = None,
-    ) -> None:
-        """Send a small admin-triggered email to verify SMTP delivery end-to-end."""
-
-        try:
-            mail = self._ensure_mail()
-        except MailSenderUnavailableError as exc:
-            logger.warning('email_sending_unavailable', extra={'reason': str(exc)})
-            raise
-
-        request_id_note = (
-            f'<p style="margin:8px 0 0; color:#6b7280;">Request ID: {request_id}</p>'
-            if request_id
-            else ''
-        )
-        body = f"""\
-<!DOCTYPE html>
-<html lang="en">
-  <body style="font-family:Helvetica,Arial,sans-serif; color:#111827; padding:24px;">
-    <h1 style="font-size:20px; margin:0 0 12px;">Email health check</h1>
-    <p style="margin:0;">
-      This is a Proficiency admin-triggered test email to confirm SMTP delivery is working.
-    </p>
-    {request_id_note}
-  </body>
-</html>
-"""
-        message = MessageSchema(
-            subject=EMAIL_HEALTHCHECK_SUBJECT,
             recipients=[recipient],
             body=body,
             subtype='html',
