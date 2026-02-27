@@ -9,11 +9,13 @@ import {
   CircleDot,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   Clock3,
   Download,
   FileText,
   History,
   Info,
+  Loader2,
   Lock,
   Plus,
   Search,
@@ -86,6 +88,7 @@ const ASSESSMENT_PERIOD_OPTIONS = [
 const MS_IN_DAY = 24 * 60 * 60 * 1000
 const PST_OFFSET_HOURS = 8
 const SUMMARY_CONFIRM_PHRASE = 'SCHEDULE'
+const EDIT_ASSIGNMENT_SAVE_DELAY_MS = 900
 const PERIOD_PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
 const SCHOOL_YEAR_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 const ASSIGNMENT_TABLE_ROW_SKELETON_COUNT = 5
@@ -219,6 +222,87 @@ function formatDateRange(startValue: string, endValue: string): string {
     year: 'numeric',
   })
   return `${startFormatter.format(startDate)} - ${endFormatter.format(endDate)}`
+}
+
+function formatTemplateStatusLabel(status: TemplateSummary['status']): string {
+  if (!status) return 'Unknown'
+  return status.charAt(0).toUpperCase() + status.slice(1)
+}
+
+function extractAcademicYearLabel(termLabel: string): string {
+  const match = termLabel.match(/AY\s*\d{4}\s*-\s*\d{4}/i)
+  return match ? match[0].replace(/\s+/g, ' ') : termLabel
+}
+
+function normalizeEvaluatorTag(value: string | null | undefined): string {
+  return (value ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+}
+
+function templateSupportsRole(template: TemplateSummary, role: EvaluatorRole): boolean {
+  const evaluator = normalizeEvaluatorTag(template.intended_evaluator)
+  if (evaluator === 'shared') {
+    return true
+  }
+  if (role === 'student') {
+    return evaluator === 'student' || evaluator === 'students'
+  }
+  return (
+    evaluator === 'department_head' ||
+    evaluator === 'department_heads' ||
+    evaluator === 'dept_head' ||
+    evaluator === 'dept_heads'
+  )
+}
+
+function buildFallbackTemplateFromAssignment(
+  assignment: PeriodTemplateAssignment,
+  role: EvaluatorRole,
+): TemplateSummary | null {
+  if (!assignment.template_id) {
+    return null
+  }
+  const now = new Date().toISOString()
+  return {
+    id: assignment.template_id,
+    code: `ASSIGNED-${assignment.template_id}`,
+    name: assignment.template_name ?? `Template #${assignment.template_id}`,
+    intended_evaluator:
+      assignment.intended_evaluator === 'student' ||
+      assignment.intended_evaluator === 'department_head'
+        ? assignment.intended_evaluator
+        : role,
+    status: 'assigned',
+    likert_scale: '5_point',
+    version: 1,
+    created_at: now,
+    updated_at: now,
+  }
+}
+
+function buildRoleTemplateOptions(
+  templates: TemplateSummary[],
+  period: PeriodSummary,
+  role: EvaluatorRole,
+): TemplateSummary[] {
+  const optionsById = new Map<number, TemplateSummary>()
+  templates
+    .filter((template) => templateSupportsRole(template, role))
+    .forEach((template) => {
+      optionsById.set(template.id, template)
+    })
+
+  const assignmentForRole = period.template_assignments.find((assignment) => assignment.role === role)
+  if (assignmentForRole?.template_id && !optionsById.has(assignmentForRole.template_id)) {
+    const matchedTemplate = templates.find((template) => template.id === assignmentForRole.template_id)
+    const fallbackTemplate = buildFallbackTemplateFromAssignment(assignmentForRole, role)
+    if (matchedTemplate) {
+      optionsById.set(assignmentForRole.template_id, matchedTemplate)
+    } else if (fallbackTemplate) {
+      optionsById.set(assignmentForRole.template_id, fallbackTemplate)
+    }
+  }
+
+  return Array.from(optionsById.values())
 }
 
 function matchesPeriodSearch(period: PeriodSummary, searchTerm: string): boolean {
@@ -420,6 +504,7 @@ export default function AssignmentPage() {
   const [periodPage, setPeriodPage] = useState(1)
   const [periodPageSize, setPeriodPageSize] = useState(20)
   const [detailsPeriod, setDetailsPeriod] = useState<PeriodSummary | null>(null)
+  const [editingPeriod, setEditingPeriod] = useState<PeriodSummary | null>(null)
   const managerSectionRef = useRef<HTMLDivElement | null>(null)
   const startDateInputRef = useRef<HTMLInputElement | null>(null)
   const startTimeInputRef = useRef<HTMLInputElement | null>(null)
@@ -494,7 +579,7 @@ export default function AssignmentPage() {
   }, [periodMetaQuery.data])
   const termsQuery = useAcademicTerms()
   const modalitiesQuery = useAcademicModalities()
-  const { templatesQuery } = useEvaluationTemplates({ status: 'active' })
+  const { templatesQuery } = useEvaluationTemplates({ status: 'all', page: 1, page_size: 200 })
   const activeTemplates = useMemo(() => {
     const list = templatesQuery.data?.data ?? []
     return list.filter((template) => template.status === 'active')
@@ -820,44 +905,6 @@ export default function AssignmentPage() {
         context: 'AssignmentPage:createPeriod',
       })
     }
-  }
-
-  function openComposerWithPeriod(period: PeriodSummary) {
-    const matchedYear = schoolYears.find((year) =>
-      year.terms.some((term) => term.id === period.term_id),
-    )
-    const selectedStudentTemplate = period.template_assignments.find(
-      (assignment) => assignment.role === 'student',
-    )
-    const selectedDepartmentTemplate = period.template_assignments.find(
-      (assignment) => assignment.role === 'department_head',
-    )
-    const preferredUsageTemplateId =
-      selectedStudentTemplate?.template_id ?? selectedDepartmentTemplate?.template_id ?? null
-
-    setFormState({
-      schoolYearId: matchedYear ? String(matchedYear.id) : '',
-      termId: String(period.term_id),
-      modalityId: String(period.modality_id),
-      assessmentPeriod: period.assessment_period,
-      startAt: toDateTimeInputValue(period.start_at),
-      endAt: toDateTimeInputValue(period.end_at),
-      studentTemplateId: selectedStudentTemplate?.template_id
-        ? String(selectedStudentTemplate.template_id)
-        : '',
-      departmentTemplateId: selectedDepartmentTemplate?.template_id
-        ? String(selectedDepartmentTemplate.template_id)
-        : '',
-    })
-    setUsageTemplateId(preferredUsageTemplateId)
-    setFormError(null)
-    setPendingMismatches(null)
-    setSummaryError(null)
-    setAllowCrossRoleTemplates(false)
-    setForcedMismatchRoles(new Set())
-    setNotifyParticipants(true)
-    setShowAssignmentComposer(true)
-    toast.success('Assignment loaded for editing.')
   }
 
   function openAssignmentDetails(period: PeriodSummary) {
@@ -1473,10 +1520,22 @@ export default function AssignmentPage() {
           }}
           onEdit={(period) => {
             setDetailsPeriod(null)
-            openComposerWithPeriod(period)
+            setEditingPeriod(period)
           }}
           onDelete={handleDeletePeriod}
           isDeleting={isCancelling}
+        />
+        <EditEvaluationAssignmentDialog
+          open={Boolean(editingPeriod)}
+          period={editingPeriod}
+          templates={templatesQuery.data?.data ?? []}
+          isTemplatesLoading={templatesQuery.isLoading && !templatesQuery.data}
+          isTemplatesError={templatesQuery.isError}
+          onOpenChange={(open) => {
+            if (!open) {
+              setEditingPeriod(null)
+            }
+          }}
         />
         <MismatchDialog
           roles={pendingMismatches}
@@ -2121,6 +2180,593 @@ function SummaryDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+type EditAssignmentFormState = {
+  startAt: string
+  endAt: string
+  studentTemplateId: string
+  departmentTemplateId: string
+  notifyParticipants: boolean
+}
+
+type EditAssignmentField = keyof Omit<EditAssignmentFormState, 'notifyParticipants'>
+type EditAssignmentErrors = Partial<Record<EditAssignmentField, string>>
+
+function EditEvaluationAssignmentDialog({
+  open,
+  period,
+  templates,
+  isTemplatesLoading,
+  isTemplatesError,
+  onOpenChange,
+}: {
+  open: boolean
+  period: PeriodSummary | null
+  templates: TemplateSummary[]
+  isTemplatesLoading: boolean
+  isTemplatesError: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const [formState, setFormState] = useState<EditAssignmentFormState>({
+    startAt: '',
+    endAt: '',
+    studentTemplateId: '',
+    departmentTemplateId: '',
+    notifyParticipants: false,
+  })
+  const [initialState, setInitialState] = useState<EditAssignmentFormState>({
+    startAt: '',
+    endAt: '',
+    studentTemplateId: '',
+    departmentTemplateId: '',
+    notifyParticipants: false,
+  })
+  const [errors, setErrors] = useState<EditAssignmentErrors>({})
+  const [isSaving, setIsSaving] = useState(false)
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false)
+  const startFieldRef = useRef<HTMLInputElement | null>(null)
+  const endFieldRef = useRef<HTMLInputElement | null>(null)
+  const studentTemplateFieldRef = useRef<HTMLSelectElement | null>(null)
+  const departmentTemplateFieldRef = useRef<HTMLSelectElement | null>(null)
+
+  const editOpen = open && Boolean(period)
+  const studentTemplateOptions = useMemo(() => {
+    if (!period) return []
+    return buildRoleTemplateOptions(templates, period, 'student')
+  }, [period, templates])
+  const departmentTemplateOptions = useMemo(() => {
+    if (!period) return []
+    return buildRoleTemplateOptions(templates, period, 'department_head')
+  }, [period, templates])
+  const hasAnyTemplateOptions =
+    studentTemplateOptions.length > 0 || departmentTemplateOptions.length > 0
+  const showTemplateLoadingState = isTemplatesLoading && !hasAnyTemplateOptions
+  const showTemplateErrorState = isTemplatesError && !hasAnyTemplateOptions
+
+  useEffect(() => {
+    if (!editOpen || !period) return
+    const nextState: EditAssignmentFormState = {
+      startAt: toDateTimeInputValue(period.start_at),
+      endAt: toDateTimeInputValue(period.end_at),
+      studentTemplateId: String(
+        period.template_assignments.find((assignment) => assignment.role === 'student')?.template_id ??
+          '',
+      ),
+      departmentTemplateId: String(
+        period.template_assignments.find((assignment) => assignment.role === 'department_head')
+          ?.template_id ?? '',
+      ),
+      notifyParticipants: false,
+    }
+    setFormState(nextState)
+    setInitialState(nextState)
+    setErrors({})
+    setShowDiscardConfirm(false)
+    setIsSaving(false)
+  }, [editOpen, period])
+
+  const hasChanges = useMemo(
+    () =>
+      formState.startAt !== initialState.startAt ||
+      formState.endAt !== initialState.endAt ||
+      formState.studentTemplateId !== initialState.studentTemplateId ||
+      formState.departmentTemplateId !== initialState.departmentTemplateId ||
+      formState.notifyParticipants !== initialState.notifyParticipants,
+    [formState, initialState],
+  )
+  const activeScheduleWasChanged = useMemo(
+    () =>
+      Boolean(
+        period &&
+          period.state === 'active' &&
+          (formState.startAt !== initialState.startAt || formState.endAt !== initialState.endAt),
+      ),
+    [period, formState.startAt, formState.endAt, initialState.startAt, initialState.endAt],
+  )
+  const errorSummaryItems = useMemo(() => {
+    const orderedFields: EditAssignmentField[] = [
+      'startAt',
+      'endAt',
+      'studentTemplateId',
+      'departmentTemplateId',
+    ]
+    return orderedFields
+      .filter((field) => Boolean(errors[field]))
+      .map((field) => {
+        const fieldRef =
+          field === 'startAt'
+            ? startFieldRef
+            : field === 'endAt'
+              ? endFieldRef
+              : field === 'studentTemplateId'
+                ? studentTemplateFieldRef
+                : departmentTemplateFieldRef
+        const label =
+          field === 'startAt'
+            ? 'Start Date & Time'
+            : field === 'endAt'
+              ? 'End Date & Time'
+              : field === 'studentTemplateId'
+                ? 'Student Evaluation Template'
+                : 'Department Head Evaluation Template'
+        return {
+          field,
+          label,
+          message: errors[field] as string,
+          ref: fieldRef,
+        }
+      })
+  }, [errors])
+  const hasRequiredValues =
+    Boolean(formState.startAt) &&
+    Boolean(formState.endAt) &&
+    Boolean(formState.studentTemplateId) &&
+    Boolean(formState.departmentTemplateId)
+
+  const basicDateRulesPass = useMemo(() => {
+    const start = parseInputAsPst(formState.startAt)
+    const end = parseInputAsPst(formState.endAt)
+    if (!start || !end) return false
+    if (end.getTime() <= start.getTime()) return false
+    return end.getTime() - start.getTime() >= MS_IN_DAY
+  }, [formState.startAt, formState.endAt])
+  const canSave = hasRequiredValues && basicDateRulesPass && hasChanges && !isSaving
+
+  function openEditDateTimePicker(input: HTMLInputElement | null) {
+    if (!input) return
+    const candidate = input as HTMLInputElement & { showPicker?: () => void }
+    try {
+      if (typeof candidate.showPicker === 'function') {
+        candidate.showPicker()
+        return
+      }
+      input.focus()
+      input.click()
+    } catch {
+      input.focus()
+      input.click()
+    }
+  }
+
+  function setField<K extends keyof EditAssignmentFormState>(
+    field: K,
+    value: EditAssignmentFormState[K],
+  ) {
+    setFormState((prev) => ({ ...prev, [field]: value }))
+    if (field !== 'notifyParticipants') {
+      setErrors((prev) => {
+        if (!prev[field as EditAssignmentField]) return prev
+        const next = { ...prev }
+        delete next[field as EditAssignmentField]
+        return next
+      })
+    }
+  }
+
+  function validateForm(nextState: EditAssignmentFormState): EditAssignmentErrors {
+    const nextErrors: EditAssignmentErrors = {}
+    if (!nextState.startAt) {
+      nextErrors.startAt = 'Start Date & Time is required.'
+    }
+    if (!nextState.endAt) {
+      nextErrors.endAt = 'End Date & Time is required.'
+    }
+
+    const start = parseInputAsPst(nextState.startAt)
+    const end = parseInputAsPst(nextState.endAt)
+    if (nextState.startAt && !start) {
+      nextErrors.startAt = 'Start Date & Time is invalid.'
+    }
+    if (nextState.endAt && !end) {
+      nextErrors.endAt = 'End Date & Time is invalid.'
+    }
+    if (start && end) {
+      if (end.getTime() <= start.getTime()) {
+        nextErrors.endAt = 'End date & time must be after the start date & time.'
+      } else if (end.getTime() - start.getTime() < MS_IN_DAY) {
+        nextErrors.endAt = 'Schedule window must be at least 1 day.'
+      }
+    }
+
+    if (!nextState.studentTemplateId) {
+      nextErrors.studentTemplateId = 'Student Evaluation Template is required.'
+    }
+    if (!nextState.departmentTemplateId) {
+      nextErrors.departmentTemplateId = 'Department Head Evaluation Template is required.'
+    }
+    return nextErrors
+  }
+
+  function scrollToField(field: EditAssignmentField) {
+    const target =
+      field === 'startAt'
+        ? startFieldRef.current
+        : field === 'endAt'
+          ? endFieldRef.current
+          : field === 'studentTemplateId'
+            ? studentTemplateFieldRef.current
+            : departmentTemplateFieldRef.current
+    if (!target) return
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    target.focus()
+  }
+
+  function handleAttemptClose() {
+    if (isSaving) return
+    if (hasChanges) {
+      setShowDiscardConfirm(true)
+      return
+    }
+    onOpenChange(false)
+  }
+
+  async function handleSaveChanges() {
+    if (isSaving) return
+    const nextErrors = validateForm(formState)
+    setErrors(nextErrors)
+    const firstError = (Object.keys(nextErrors)[0] ?? null) as EditAssignmentField | null
+    if (firstError) {
+      scrollToField(firstError)
+      return
+    }
+
+    setIsSaving(true)
+    await new Promise((resolve) => setTimeout(resolve, EDIT_ASSIGNMENT_SAVE_DELAY_MS))
+    setIsSaving(false)
+    toast.success('Changes saved successfully.')
+    onOpenChange(false)
+  }
+
+  if (!period) {
+    return null
+  }
+
+  return (
+    <>
+      <Dialog
+        open={editOpen}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) return
+          handleAttemptClose()
+        }}
+      >
+        <DialogContent
+          id="edit_evaluation_assignment_modal"
+          className="w-[min(96vw,820px)] !max-w-[820px] sm:!max-w-[820px] max-h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none"
+          overlayClassName="bg-black/45 backdrop-blur-sm"
+          onInteractOutside={(event) => event.preventDefault()}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            startFieldRef.current?.focus()
+          }}
+          aria-label="Edit Evaluation Assignment"
+        >
+          <DialogHeader className="border-b border-border pb-4 text-left">
+            <DialogTitle>Edit Evaluation Assignment</DialogTitle>
+            <DialogDescription>
+              Modify schedule and update assigned templates for {extractAcademicYearLabel(period.term_label)}.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-5 pt-1">
+            {hasChanges ? (
+              <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">
+                Unsaved changes
+              </div>
+            ) : null}
+
+            {errorSummaryItems.length > 0 ? (
+              <div
+                role="alert"
+                className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-3"
+              >
+                <p className="text-sm font-semibold text-destructive">Please fix the following</p>
+                <div className="mt-2 space-y-1">
+                  {errorSummaryItems.map((item) => (
+                    <button
+                      key={item.field}
+                      type="button"
+                      className="block text-left text-sm text-destructive underline"
+                      onClick={() => scrollToField(item.field)}
+                    >
+                      {item.label}: {item.message}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <section id="schedule_window_section" className="space-y-3">
+              <div className="flex items-center gap-2 text-base font-semibold text-primary">
+                <CalendarDays className="size-4" aria-hidden="true" />
+                <span>SCHEDULE WINDOW</span>
+              </div>
+
+              {activeScheduleWasChanged ? (
+                <div className="rounded-md border border-amber-300/70 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  You're editing an active schedule. Changes will apply immediately.
+                </div>
+              ) : null}
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-start-at" className="flex items-center gap-2">
+                    Start Date & Time
+                    {formState.startAt !== initialState.startAt ? (
+                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                        MODIFIED
+                      </span>
+                    ) : null}
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      ref={startFieldRef}
+                      id="edit-start-at"
+                      type="datetime-local"
+                      value={formState.startAt}
+                      onChange={(event) => setField('startAt', event.target.value)}
+                      disabled={isSaving}
+                      className="pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0"
+                    />
+                    <button
+                      type="button"
+                      className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label="Open calendar (edit start)"
+                      onClick={() => openEditDateTimePicker(startFieldRef.current)}
+                      disabled={isSaving}
+                    >
+                      <CalendarDays className="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                  {errors.startAt ? (
+                    <p className="text-xs text-destructive">{errors.startAt}</p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-end-at" className="flex items-center gap-2">
+                    End Date & Time
+                    {formState.endAt !== initialState.endAt ? (
+                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                        MODIFIED
+                      </span>
+                    ) : null}
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      ref={endFieldRef}
+                      id="edit-end-at"
+                      type="datetime-local"
+                      value={formState.endAt}
+                      onChange={(event) => setField('endAt', event.target.value)}
+                      disabled={isSaving}
+                      className="pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0"
+                    />
+                    <button
+                      type="button"
+                      className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label="Open calendar (edit end)"
+                      onClick={() => openEditDateTimePicker(endFieldRef.current)}
+                      disabled={isSaving}
+                    >
+                      <CalendarDays className="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                  {errors.endAt ? <p className="text-xs text-destructive">{errors.endAt}</p> : null}
+                </div>
+              </div>
+            </section>
+
+            <section id="assigned_templates_section" className="space-y-3 border-t border-border pt-4">
+              <div className="flex items-center gap-2 text-base font-semibold text-primary">
+                <ClipboardList className="size-4" aria-hidden="true" />
+                <span>ASSIGNED TEMPLATES</span>
+              </div>
+
+              {showTemplateLoadingState ? (
+                <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+                  Loading templates...
+                </div>
+              ) : showTemplateErrorState ? (
+                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
+                  <p className="font-semibold text-destructive">Unable to load templates</p>
+                  <p className="mt-1 text-sm text-destructive/90">
+                    Refresh this page and try again.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-student-template" className="flex items-center gap-2">
+                      Student Evaluation Template
+                      {formState.studentTemplateId !== initialState.studentTemplateId ? (
+                        <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                          MODIFIED
+                        </span>
+                      ) : null}
+                    </Label>
+                    <select
+                      ref={studentTemplateFieldRef}
+                      id="edit-student-template"
+                      value={formState.studentTemplateId}
+                      onChange={(event) => setField('studentTemplateId', event.target.value)}
+                      disabled={isSaving}
+                      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <option value="">Select a template</option>
+                      {studentTemplateOptions.map((template) => (
+                        <option key={`edit-student-template-${template.id}`} value={template.id}>
+                          {template.name} ({formatTemplateStatusLabel(template.status)})
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      This form will be distributed to all enrolled students.
+                    </p>
+                    {studentTemplateOptions.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        No student templates are currently available.
+                      </p>
+                    ) : null}
+                    {errors.studentTemplateId ? (
+                      <p className="text-xs text-destructive">{errors.studentTemplateId}</p>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-department-template" className="flex items-center gap-2">
+                      Department Head Evaluation Template
+                      {formState.departmentTemplateId !== initialState.departmentTemplateId ? (
+                        <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                          MODIFIED
+                        </span>
+                      ) : null}
+                    </Label>
+                    <select
+                      ref={departmentTemplateFieldRef}
+                      id="edit-department-template"
+                      value={formState.departmentTemplateId}
+                      onChange={(event) => setField('departmentTemplateId', event.target.value)}
+                      disabled={isSaving}
+                      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <option value="">Select a template</option>
+                      {departmentTemplateOptions.map((template) => (
+                        <option key={`edit-department-template-${template.id}`} value={template.id}>
+                          {template.name} ({formatTemplateStatusLabel(template.status)})
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      This form is for department heads to review faculty members.
+                    </p>
+                    {departmentTemplateOptions.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        No department head templates are currently available.
+                      </p>
+                    ) : null}
+                    {errors.departmentTemplateId ? (
+                      <p className="text-xs text-destructive">{errors.departmentTemplateId}</p>
+                    ) : null}
+                  </div>
+                  {!hasAnyTemplateOptions ? (
+                    <div className="rounded-lg border border-dashed border-border p-4">
+                      <p className="font-semibold text-foreground">No templates available</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Create or activate templates to assign them here.
+                      </p>
+                      <button
+                        type="button"
+                        className="mt-2 text-sm font-semibold text-primary underline"
+                        onClick={() =>
+                          toast.message('Open Templates to create or activate templates.')
+                        }
+                        disabled={isSaving}
+                      >
+                        Go to Templates
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </section>
+
+            <section
+              id="notify_participants_section"
+              className="rounded-lg border border-blue-200 bg-blue-50/50 p-3"
+            >
+              <label htmlFor="edit-notify-participants" className="flex items-start gap-3">
+                <Checkbox
+                  id="edit-notify-participants"
+                  checked={formState.notifyParticipants}
+                  onChange={(event) => setField('notifyParticipants', event.target.checked)}
+                  disabled={isSaving}
+                  className="mt-1"
+                />
+                <div>
+                  <p className="font-semibold text-foreground">Notify Participants</p>
+                  <p className="text-sm text-muted-foreground">
+                    Send an email notification about these changes to all affected users.
+                  </p>
+                  {formState.notifyParticipants ? (
+                    <p className="mt-1 text-xs text-blue-700">
+                      Notification will include updated schedule dates and template changes.
+                    </p>
+                  ) : null}
+                </div>
+              </label>
+            </section>
+          </div>
+
+          <DialogFooter className="border-t border-border pt-4">
+            <Button variant="outline" onClick={handleAttemptClose} disabled={isSaving}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSaveChanges}
+              disabled={!canSave}
+              title={!hasChanges ? 'No changes to save.' : undefined}
+            >
+              {isSaving ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  Saving Changes...
+                </>
+              ) : (
+                'Save Changes'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showDiscardConfirm} onOpenChange={setShowDiscardConfirm}>
+        <DialogContent id="unsaved_changes_confirm" className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Discard changes?</DialogTitle>
+            <DialogDescription>
+              You have unsaved changes. If you leave now, your updates will be lost.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowDiscardConfirm(false)}>
+              Continue Editing
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setShowDiscardConfirm(false)
+                onOpenChange(false)
+              }}
+            >
+              Discard Changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 

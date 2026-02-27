@@ -176,6 +176,113 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     expect(within(detailsDialog).getByText(/assigned templates/i)).toBeInTheDocument()
   })
 
+  it('opens edit evaluation assignment modal from assignment details', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AssignmentPage />)
+    await waitFor(() =>
+      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument(),
+    )
+
+    await user.click(screen.getByText(/ay 2025 - 2026 · 1st semester/i))
+    const detailsDialog = await screen.findByRole('dialog', { name: /assignment details/i })
+    await user.click(within(detailsDialog).getByRole('button', { name: /edit assignment/i }))
+
+    const editDialog = await screen.findByRole('dialog', { name: /edit evaluation assignment/i })
+    const saveButton = within(editDialog).getByRole('button', { name: /save changes/i })
+    expect(saveButton).toBeDisabled()
+  })
+
+  it('keeps edit template fields visible when one evaluator group has no templates', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get(`${API_BASE_URL}/evaluations/templates`, () =>
+        HttpResponse.json(
+          {
+            data: [
+              {
+                id: 1,
+                code: 'STU-001',
+                name: 'Student Faculty Evaluation',
+                status: 'active',
+                intended_evaluator: 'student',
+                likert_scale: '5_point',
+                version: 1,
+                created_at: new Date(Date.now() - 86400000 * 7).toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 1, scheduled: 0 },
+              },
+            ],
+            pagination: {
+              page: 1,
+              page_size: 200,
+              total_items: 1,
+              total_pages: 1,
+            },
+            summary: {
+              total: 1,
+              draft: 0,
+              active: 1,
+              assigned: 0,
+              archived: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderWithQueryClient(<AssignmentPage />)
+    await waitFor(() =>
+      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument(),
+    )
+
+    await user.click(screen.getByText(/ay 2025 - 2026 · 1st semester/i))
+    const detailsDialog = await screen.findByRole('dialog', { name: /assignment details/i })
+    await user.click(within(detailsDialog).getByRole('button', { name: /edit assignment/i }))
+
+    const editDialog = await screen.findByRole('dialog', { name: /edit evaluation assignment/i })
+    expect(within(editDialog).getByLabelText(/student evaluation template/i)).toBeInTheDocument()
+    expect(
+      within(editDialog).getByLabelText(/department head evaluation template/i),
+    ).toBeInTheDocument()
+    expect(within(editDialog).queryByText(/no templates available/i)).not.toBeInTheDocument()
+    expect(
+      within(editDialog).getByText(/no department head templates are currently available/i),
+    ).toBeInTheDocument()
+  })
+
+  it('shows discard confirmation when closing a dirty edit modal', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AssignmentPage />)
+    await waitFor(() =>
+      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument(),
+    )
+
+    await user.click(screen.getByText(/ay 2025 - 2026 · 1st semester/i))
+    const detailsDialog = await screen.findByRole('dialog', { name: /assignment details/i })
+    await user.click(within(detailsDialog).getByRole('button', { name: /edit assignment/i }))
+
+    const editDialog = await screen.findByRole('dialog', { name: /edit evaluation assignment/i })
+    const startInput = within(editDialog).getByLabelText(/start date & time/i)
+    const currentValue = (startInput as HTMLInputElement).value
+    const nextValue = currentValue.endsWith(':30')
+      ? `${currentValue.slice(0, 14)}31`
+      : `${currentValue.slice(0, 14)}30`
+    setInputValue(startInput, nextValue)
+
+    await user.click(within(editDialog).getByRole('button', { name: /cancel/i }))
+    const discardDialog = await screen.findByRole('dialog', { name: /discard changes\?/i })
+    expect(
+      within(discardDialog).getByText(/you have unsaved changes/i),
+    ).toBeInTheDocument()
+
+    await user.click(within(discardDialog).getByRole('button', { name: /continue editing/i }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /discard changes\?/i })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('dialog', { name: /edit evaluation assignment/i })).toBeInTheDocument()
+  })
+
   it('opens and closes audit log panel from assignment details', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
