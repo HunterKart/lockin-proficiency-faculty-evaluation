@@ -69,20 +69,6 @@ function setInputValue(input: HTMLElement, value: string) {
   fireEvent.change(input, { target: { value } })
 }
 
-async function confirmNewAssignmentModal(user: ReturnType<typeof userEvent.setup>) {
-  const modal = await screen.findByRole('dialog', { name: /confirm new assignment/i })
-  const scope = within(modal)
-  const confirmButton = scope.getByRole('button', { name: /confirm & add assignment/i })
-  expect(confirmButton).toBeDisabled()
-  await user.click(
-    scope.getByRole('checkbox', {
-      name: /i confirm that the assignment details are correct and final/i,
-    }),
-  )
-  await waitFor(() => expect(confirmButton).toBeEnabled())
-  await user.click(confirmButton)
-}
-
 async function fillBaseForm(user: ReturnType<typeof userEvent.setup>) {
   const dialog = await ensureAssignmentFormVisible(user)
   const scope = within(dialog)
@@ -177,19 +163,18 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     expect(screen.queryByText(/confirm evaluation period/i)).not.toBeInTheDocument()
   })
 
-  it('lists existing periods and allows cancellation', async () => {
+  it('opens assignment details when a row is clicked', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
     await waitFor(() =>
       expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument(),
     )
 
-    await user.click(screen.getByRole('button', { name: /more actions for ay 2025 - 2026/i }))
-    await user.click(await screen.findByRole('menuitem', { name: /delete assignment/i }))
+    await user.click(screen.getByText(/ay 2025 - 2026 · 1st semester/i))
+    const detailsDialog = await screen.findByRole('dialog', { name: /create new assignment/i })
+    const studentSelect = within(detailsDialog).getByLabelText(/student evaluators/i)
 
-    await waitFor(() =>
-      expect(screen.getByText(/no evaluation periods have been scheduled/i)).toBeInTheDocument(),
-    )
+    expect((studentSelect as HTMLSelectElement).value).toBe('1')
   })
 
   it('shows mismatch confirmation before summary', async () => {
@@ -228,34 +213,7 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     await user.type(confirmationInput, ' SCHEDULE ')
     await waitFor(() => expect(confirmButton).toBeEnabled())
     await user.click(confirmButton)
-    await confirmNewAssignmentModal(user)
 
-    await waitFor(() =>
-      expect(screen.getAllByText(/AY 2025 - 2026 · 1st Semester/i)).toHaveLength(2),
-    )
-  })
-
-  it('skips extra confirmation when template assignments are unchanged', async () => {
-    const user = userEvent.setup()
-    renderWithQueryClient(<AssignmentPage />)
-
-    await waitFor(() =>
-      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument(),
-    )
-    await user.click(screen.getByRole('button', { name: /edit ay 2025 - 2026/i }))
-    const dialog = await ensureAssignmentFormVisible(user)
-    await user.click(within(dialog).getByRole('button', { name: /schedule assignment/i }))
-
-    await waitFor(() => expect(screen.getByText(/confirm evaluation period/i)).toBeInTheDocument())
-    const confirmationInput = screen.getByPlaceholderText(/confirmation phrase/i)
-    const confirmButton = screen.getByRole('button', { name: /confirm & schedule/i })
-    await user.type(confirmationInput, 'SCHEDULE')
-    await waitFor(() => expect(confirmButton).toBeEnabled())
-    await user.click(confirmButton)
-
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: /confirm new assignment/i })).not.toBeInTheDocument(),
-    )
     await waitFor(() =>
       expect(screen.getAllByText(/AY 2025 - 2026 · 1st Semester/i)).toHaveLength(2),
     )
@@ -290,7 +248,6 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
     await user.type(confirmationInput, 'SCHEDULE')
     await waitFor(() => expect(confirmButton).toBeEnabled())
     await user.click(confirmButton)
-    await confirmNewAssignmentModal(user)
 
     const inlineError = await screen.findByRole('alert')
     expect(inlineError).toHaveTextContent(/cannot exceed 45 days/i)
@@ -436,7 +393,6 @@ describe('AssignmentPage', { timeout: 45000 }, () => {
       expect(screen.getByRole('button', { name: /confirm & schedule/i })).toBeEnabled(),
     )
     await user.click(screen.getByRole('button', { name: /confirm & schedule/i }))
-    await confirmNewAssignmentModal(user)
 
     await waitFor(() => expect(receivedPayload).not.toBeNull())
     const expectedStartIso = toIsoFromPstInput(startInputValue)

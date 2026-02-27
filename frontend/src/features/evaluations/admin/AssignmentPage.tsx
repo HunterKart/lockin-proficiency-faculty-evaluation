@@ -2,24 +2,17 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import {
   AlertTriangle,
-  Archive,
-  BarChart3,
   CalendarDays,
   CheckCircle2,
   CircleDot,
   ChevronDown,
   ChevronRight,
   Clock3,
-  Copy,
-  Eye,
   FileText,
   Info,
   Lock,
-  MoreVertical,
-  Pencil,
   Plus,
   Search,
-  Trash2,
   Users,
   X,
 } from 'lucide-react'
@@ -64,7 +57,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   useAcademicModalities,
   useAcademicTerms,
@@ -141,31 +133,6 @@ const TEMPLATE_SELECTOR_LABELS: Record<EvaluatorRole, string> = {
   student: 'Student Evaluation Template',
   department_head: 'Department Head Evaluation Template',
 }
-
-const TARGET_SCOPE_LABELS: Record<TemplateSummary['intended_evaluator'], string> = {
-  student: 'Student evaluators',
-  department_head: 'Department Head evaluators',
-  shared: 'Shared evaluators',
-}
-
-type AssignmentChangeType = 'new' | 'modified'
-
-type AssignmentChangeSummary = {
-  role: EvaluatorRole
-  templateName: string
-  targetScope: string
-  version: number | null
-  changeType: AssignmentChangeType
-}
-
-type AssignmentBaseline = Partial<
-  Record<
-    EvaluatorRole,
-    {
-      templateId: number
-    }
-  >
->
 
 function formatLocalDateTimeForInput(date: Date) {
   const pad = (value: number) => value.toString().padStart(2, '0')
@@ -290,12 +257,6 @@ export default function AssignmentPage() {
     endAt: string
     assessment: string
   } | null>(null)
-  const [assignmentBaseline, setAssignmentBaseline] = useState<AssignmentBaseline>({})
-  const [assignmentChangeSummary, setAssignmentChangeSummary] = useState<AssignmentChangeSummary[]>([])
-  const [showAssignmentConfirmation, setShowAssignmentConfirmation] = useState(false)
-  const [newlyAddedAssignmentExists, setNewlyAddedAssignmentExists] = useState(false)
-  const [modifiedAssignmentExists, setModifiedAssignmentExists] = useState(false)
-  const [confirmationChecked, setConfirmationChecked] = useState(false)
   const [summaryError, setSummaryError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [pendingMismatches, setPendingMismatches] = useState<EvaluatorRole[] | null>(null)
@@ -349,12 +310,11 @@ export default function AssignmentPage() {
     }
   }, [showSchoolYearManager])
 
-  const { periodsQuery, periodMetaQuery, createPeriod, cancelPeriod, isSaving, isCancelling } =
-    useEvaluationAssignments({
-      state: periodStatusFilter === 'all' ? 'all' : periodStatusFilter,
-      page: periodPage,
-      pageSize: periodPageSize,
-    })
+  const { periodsQuery, periodMetaQuery, createPeriod, isSaving } = useEvaluationAssignments({
+    state: periodStatusFilter === 'all' ? 'all' : periodStatusFilter,
+    page: periodPage,
+    pageSize: periodPageSize,
+  })
   const periodsPagination = periodsQuery.data?.pagination
   const periodTotalItems = periodsPagination?.total_items ?? 0
   const periodTotalPages = Math.max(periodsPagination?.total_pages ?? 0, 0)
@@ -422,8 +382,6 @@ export default function AssignmentPage() {
     setSummaryOpen(open)
     if (!open) {
       setSummaryError(null)
-      setShowAssignmentConfirmation(false)
-      setConfirmationChecked(false)
     }
   }
 
@@ -561,12 +519,6 @@ export default function AssignmentPage() {
 
   function resetForm() {
     setFormState(INITIAL_FORM_STATE)
-    setAssignmentBaseline({})
-    setAssignmentChangeSummary([])
-    setShowAssignmentConfirmation(false)
-    setNewlyAddedAssignmentExists(false)
-    setModifiedAssignmentExists(false)
-    setConfirmationChecked(false)
     setAllowCrossRoleTemplates(false)
     setForcedMismatchRoles(new Set())
     setUsageTemplateId(null)
@@ -629,47 +581,10 @@ export default function AssignmentPage() {
     return null
   }
 
-  function buildAssignmentChangeSummary(
-    assignmentsForSummary: typeof assignments,
-  ): AssignmentChangeSummary[] {
-    const changes: AssignmentChangeSummary[] = []
-
-    assignmentsForSummary.forEach((assignment) => {
-      const baseline = assignmentBaseline[assignment.role]
-      if (!baseline) {
-        changes.push({
-          role: assignment.role,
-          templateName: assignment.template?.name ?? 'Unknown template',
-          targetScope: TARGET_SCOPE_LABELS[assignment.template?.intended_evaluator ?? 'shared'],
-          version: assignment.template?.version ?? null,
-          changeType: 'new',
-        })
-        return
-      }
-      if (baseline.templateId !== assignment.templateId) {
-        changes.push({
-          role: assignment.role,
-          templateName: assignment.template?.name ?? 'Unknown template',
-          targetScope: TARGET_SCOPE_LABELS[assignment.template?.intended_evaluator ?? 'shared'],
-          version: assignment.template?.version ?? null,
-          changeType: 'modified',
-        })
-      }
-    })
-
-    return changes
-  }
-
   function buildSnapshot(assignmentsForSummary: typeof assignments) {
     const termLabel = resolvedTermLabel
     const modalityLabel = resolvedModalityLabel
-    const assignmentChanges = buildAssignmentChangeSummary(assignmentsForSummary)
     setSummaryError(null)
-    setShowAssignmentConfirmation(false)
-    setConfirmationChecked(false)
-    setAssignmentChangeSummary(assignmentChanges)
-    setNewlyAddedAssignmentExists(assignmentChanges.some((change) => change.changeType === 'new'))
-    setModifiedAssignmentExists(assignmentChanges.some((change) => change.changeType === 'modified'))
     setSummarySnapshot(
       assignmentsForSummary.map((assignment) => ({
         role: assignment.role,
@@ -757,35 +672,7 @@ export default function AssignmentPage() {
     }
   }
 
-  async function handleSummaryConfirmation() {
-    if (newlyAddedAssignmentExists || modifiedAssignmentExists) {
-      setConfirmationChecked(false)
-      setShowAssignmentConfirmation(true)
-      return
-    }
-    await submitPeriodSchedule()
-  }
-
-  async function handleSecondaryAssignmentConfirmation() {
-    if (!confirmationChecked) return
-    setShowAssignmentConfirmation(false)
-    await submitPeriodSchedule()
-  }
-
-  async function handleCancelPeriod(period: PeriodSummary) {
-    try {
-      await cancelPeriod(period.id)
-      toast.success('Period cancelled.')
-    } catch (error) {
-      toast.error('Unable to cancel the period. Please try again.')
-      logger.error({
-        error,
-        context: 'AssignmentPage:cancelPeriod',
-      })
-    }
-  }
-
-  function openComposerWithPeriod(period: PeriodSummary, mode: 'edit' | 'duplicate') {
+  function openComposerWithPeriod(period: PeriodSummary, mode: 'edit' | 'duplicate' | 'details') {
     const matchedYear = schoolYears.find((year) =>
       year.terms.some((term) => term.id === period.term_id),
     )
@@ -797,12 +684,6 @@ export default function AssignmentPage() {
     )
     const preferredUsageTemplateId =
       selectedStudentTemplate?.template_id ?? selectedDepartmentTemplate?.template_id ?? null
-    const nextBaseline: AssignmentBaseline = {}
-    period.template_assignments.forEach((assignment) => {
-      if (assignment.template_id) {
-        nextBaseline[assignment.role] = { templateId: assignment.template_id }
-      }
-    })
 
     setFormState({
       schoolYearId: matchedYear ? String(matchedYear.id) : '',
@@ -818,12 +699,6 @@ export default function AssignmentPage() {
         ? String(selectedDepartmentTemplate.template_id)
         : '',
     })
-    setAssignmentBaseline(nextBaseline)
-    setAssignmentChangeSummary([])
-    setShowAssignmentConfirmation(false)
-    setNewlyAddedAssignmentExists(false)
-    setModifiedAssignmentExists(false)
-    setConfirmationChecked(false)
     setUsageTemplateId(preferredUsageTemplateId)
     setFormError(null)
     setPendingMismatches(null)
@@ -832,19 +707,13 @@ export default function AssignmentPage() {
     setForcedMismatchRoles(new Set())
     setNotifyParticipants(true)
     setShowAssignmentComposer(true)
-    toast.success(mode === 'edit' ? 'Assignment loaded for editing.' : 'Assignment duplicated.')
-  }
-
-  function handleViewPeriod(period: PeriodSummary) {
-    toast.message(`${period.term_label} · ${formatPeriodStateLabel(period.state)}`)
-  }
-
-  function handleOpenResultsDashboard() {
-    toast.message('Results dashboard view is not available yet.')
-  }
-
-  function handleArchivePeriod() {
-    toast.message('Archive assignment action is not available yet.')
+    if (mode === 'edit') {
+      toast.success('Assignment loaded for editing.')
+      return
+    }
+    if (mode === 'duplicate') {
+      toast.success('Assignment duplicated.')
+    }
   }
 
   const selectedStatusLabel =
@@ -972,15 +841,9 @@ export default function AssignmentPage() {
             selectedPeriodIds={selectedPeriodIds}
             onToggleSelectAllVisible={toggleSelectAllVisible}
             onToggleSelectPeriod={toggleSelectPeriod}
-            onView={handleViewPeriod}
-            onEdit={(period) => openComposerWithPeriod(period, 'edit')}
-            onDuplicate={(period) => openComposerWithPeriod(period, 'duplicate')}
-            onArchive={handleArchivePeriod}
-            onViewResults={handleOpenResultsDashboard}
-            onDelete={handleCancelPeriod}
+            onOpenDetails={(period) => openComposerWithPeriod(period, 'details')}
             onRetry={() => periodsQuery.refetch()}
             onClearFilters={clearPeriodFilters}
-            isCancelling={isCancelling}
           />
           {periodsPagination ? (
             <div className="border-t border-border px-4 py-3">
@@ -1433,21 +1296,9 @@ export default function AssignmentPage() {
           window={summaryWindow}
           errorMessage={summaryError}
           onOpenChange={handleSummaryOpenChange}
-          onConfirm={handleSummaryConfirmation}
+          onConfirm={submitPeriodSchedule}
           isSubmitting={isSaving}
           confirmationPhrase={SUMMARY_CONFIRM_PHRASE}
-        />
-        <AssignmentConfirmationDialog
-          open={showAssignmentConfirmation}
-          assignments={assignmentChangeSummary}
-          confirmationChecked={confirmationChecked}
-          onCheckedChange={setConfirmationChecked}
-          onBack={() => {
-            setShowAssignmentConfirmation(false)
-            setConfirmationChecked(false)
-          }}
-          onConfirm={handleSecondaryAssignmentConfirmation}
-          isSubmitting={isSaving}
         />
         <MismatchDialog
           roles={pendingMismatches}
@@ -1511,15 +1362,9 @@ function AssignmentTable({
   selectedPeriodIds,
   onToggleSelectAllVisible,
   onToggleSelectPeriod,
-  onView,
-  onEdit,
-  onDuplicate,
-  onArchive,
-  onViewResults,
-  onDelete,
+  onOpenDetails,
   onRetry,
   onClearFilters,
-  isCancelling,
 }: {
   periods: PeriodSummary[]
   isLoading: boolean
@@ -1530,15 +1375,9 @@ function AssignmentTable({
   selectedPeriodIds: number[]
   onToggleSelectAllVisible: (checked: boolean) => void
   onToggleSelectPeriod: (periodId: number, checked: boolean) => void
-  onView: (period: PeriodSummary) => void
-  onEdit: (period: PeriodSummary) => void
-  onDuplicate: (period: PeriodSummary) => void
-  onArchive: (period: PeriodSummary) => void
-  onViewResults: (period: PeriodSummary) => void
-  onDelete: (period: PeriodSummary) => void | Promise<void>
+  onOpenDetails: (period: PeriodSummary) => void
   onRetry: () => void
   onClearFilters: () => void
-  isCancelling: boolean
 }) {
   const header = (
     <TableHeader className="bg-muted/35">
@@ -1568,7 +1407,7 @@ function AssignmentTable({
         <TableHead className="w-[12%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
           Status
         </TableHead>
-        <TableHead className="w-[12%] px-4 py-3 text-right text-xs font-semibold uppercase text-primary">
+        <TableHead className="w-[56px] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
           Action
         </TableHead>
       </TableRow>
@@ -1600,11 +1439,7 @@ function AssignmentTable({
                 <Skeleton className="mx-auto h-6 w-20 rounded-full" />
               </TableCell>
               <TableCell className="px-4 py-4">
-                <div className="flex justify-end gap-2">
-                  <Skeleton className="h-8 w-8 rounded-md" />
-                  <Skeleton className="h-8 w-8 rounded-md" />
-                  <Skeleton className="h-8 w-8 rounded-md" />
-                </div>
+                <Skeleton className="ml-auto h-8 w-8 rounded-md" />
               </TableCell>
             </TableRow>
           ))}
@@ -1660,7 +1495,25 @@ function AssignmentTable({
             <TableRow
               key={period.id}
               data-state={selectedPeriodIds.includes(period.id) ? 'selected' : undefined}
-              className="h-16 hover:bg-muted/40 data-[state=selected]:bg-primary/10"
+              className="h-16 cursor-pointer hover:bg-muted/40 data-[state=selected]:bg-primary/10"
+              onClick={(event) => {
+                const target = event.target as HTMLElement
+                if (target.closest('input,button,a,[role="button"],label')) {
+                  return
+                }
+                onOpenDetails(period)
+              }}
+              onKeyDown={(event) => {
+                const target = event.target as HTMLElement
+                if (target.closest('input,button,a,[role="button"],label')) {
+                  return
+                }
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onOpenDetails(period)
+                }
+              }}
+              tabIndex={0}
             >
               <TableCell className="w-[48px] px-4 py-3 text-center align-middle">
                 <Checkbox
@@ -1729,78 +1582,16 @@ function AssignmentTable({
                   </span>
                 </div>
               </TableCell>
-              <TableCell className="w-[12%] px-4 py-3 text-right align-middle">
-                <div className="flex items-center justify-end gap-1">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 text-muted-foreground hover:text-primary"
-                        aria-label={`View ${period.term_label}`}
-                        onClick={() => onView(period)}
-                      >
-                        <Eye className="size-4" aria-hidden="true" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" sideOffset={6}>
-                      View
-                    </TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 text-muted-foreground hover:text-primary"
-                        aria-label={`Edit ${period.term_label}`}
-                        onClick={() => onEdit(period)}
-                      >
-                        <Pencil className="size-4" aria-hidden="true" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" sideOffset={6}>
-                      Edit
-                    </TooltipContent>
-                  </Tooltip>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 text-muted-foreground hover:text-primary"
-                        aria-label={`More actions for ${period.term_label}`}
-                        title="More"
-                      >
-                        <MoreVertical className="size-4" aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" sideOffset={8} className="min-w-[220px]">
-                      <DropdownMenuItem className="px-3 py-2" onClick={() => onDuplicate(period)}>
-                        <Copy className="size-4" aria-hidden="true" />
-                        Duplicate Assignment
-                      </DropdownMenuItem>
-                      <DropdownMenuItem className="px-3 py-2" onClick={() => onArchive(period)}>
-                        <Archive className="size-4" aria-hidden="true" />
-                        Archive Assignment
-                      </DropdownMenuItem>
-                      <DropdownMenuItem className="px-3 py-2" onClick={() => onViewResults(period)}>
-                        <BarChart3 className="size-4" aria-hidden="true" />
-                        View Results Dashboard
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        className="px-3 py-2"
-                        variant="destructive"
-                        onClick={() => onDelete(period)}
-                        disabled={isCancelling}
-                      >
-                        <Trash2 className="size-4" aria-hidden="true" />
-                        Delete Assignment
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
+              <TableCell className="w-[56px] px-4 py-3 text-center align-middle">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 text-muted-foreground hover:text-primary"
+                  aria-label={`Open details for ${period.term_label}`}
+                  onClick={() => onOpenDetails(period)}
+                >
+                  <ChevronRight className="size-4" aria-hidden="true" />
+                </Button>
               </TableCell>
             </TableRow>
           )
@@ -2148,148 +1939,6 @@ function SummaryDialog({
           <Button onClick={onConfirm} disabled={!canConfirm}>
             <Lock className="mr-2 size-4" aria-hidden="true" />
             {isSubmitting ? 'Scheduling…' : 'Confirm & Schedule'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function AssignmentConfirmationDialog({
-  open,
-  assignments,
-  confirmationChecked,
-  onCheckedChange,
-  onBack,
-  onConfirm,
-  isSubmitting,
-}: {
-  open: boolean
-  assignments: AssignmentChangeSummary[]
-  confirmationChecked: boolean
-  onCheckedChange: (checked: boolean) => void
-  onBack: () => void
-  onConfirm: () => Promise<void>
-  isSubmitting: boolean
-}) {
-  const confirmationCheckboxRef = useRef<HTMLInputElement | null>(null)
-  const canConfirm = confirmationChecked && !isSubmitting
-
-  return (
-    <Dialog open={open} onOpenChange={() => undefined}>
-      <DialogContent
-        id="confirm_new_assignment_modal"
-        showCloseButton={false}
-        className="sm:max-w-2xl"
-        overlayClassName="backdrop-blur-sm"
-        onEscapeKeyDown={(event) => event.preventDefault()}
-        onInteractOutside={(event) => event.preventDefault()}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          confirmationCheckboxRef.current?.focus()
-        }}
-      >
-        <DialogHeader>
-          <div className="flex items-start gap-3">
-            <span className="mt-0.5 inline-flex size-7 items-center justify-center rounded-full bg-blue-100 text-blue-700">
-              <Info className="size-4" aria-hidden="true" />
-            </span>
-            <div className="space-y-1">
-              <DialogTitle>Confirm New Assignment</DialogTitle>
-              <DialogDescription>
-                Please review the newly added assignment before proceeding. This action will lock
-                the configuration.
-              </DialogDescription>
-            </div>
-          </div>
-        </DialogHeader>
-
-        <div className="space-y-4 text-sm">
-          <div className="space-y-3">
-            {assignments.length > 0 ? (
-              assignments.map((assignment) => (
-                <article
-                  key={`${assignment.role}-${assignment.templateName}-${assignment.changeType}`}
-                  className="rounded-xl border border-blue-200/70 bg-blue-50/80 p-4"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="grid flex-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                          Template name
-                        </div>
-                        <div className="font-semibold text-foreground">{assignment.templateName}</div>
-                      </div>
-                      <div>
-                        <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                          Assigned role
-                        </div>
-                        <div className="font-medium text-foreground">{ROLE_LABELS[assignment.role]}</div>
-                      </div>
-                      <div>
-                        <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                          Target scope
-                        </div>
-                        <div className="font-medium text-foreground">{assignment.targetScope}</div>
-                      </div>
-                      <div>
-                        <div className="text-xs uppercase tracking-wide text-muted-foreground">Version</div>
-                        <div className="font-medium text-foreground">
-                          {assignment.version !== null ? `v${assignment.version}` : 'Unavailable'}
-                        </div>
-                      </div>
-                    </div>
-                    <span
-                      className={cn(
-                        'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold',
-                        assignment.changeType === 'new'
-                          ? 'border-blue-300 bg-blue-100 text-blue-700'
-                          : 'border-amber-300 bg-amber-100 text-amber-700',
-                      )}
-                    >
-                      {assignment.changeType === 'new' ? 'NEW' : 'MODIFIED'}
-                    </span>
-                  </div>
-                </article>
-              ))
-            ) : (
-              <div className="rounded-lg border border-dashed border-border p-3 text-muted-foreground">
-                No newly added or modified assignments to review.
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-start gap-3 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-amber-800">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <p>
-              Once scheduled, assignments cannot be edited. Please ensure all details are correct.
-            </p>
-          </div>
-
-          <label
-            htmlFor="confirm_assignment_checkbox"
-            className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 p-3"
-          >
-            <Checkbox
-              id="confirm_assignment_checkbox"
-              ref={confirmationCheckboxRef}
-              checked={confirmationChecked}
-              onChange={(event) => onCheckedChange(event.target.checked)}
-              required
-            />
-            <span className="text-sm font-medium text-foreground">
-              I confirm that the assignment details are correct and final.
-            </span>
-          </label>
-        </div>
-
-        <DialogFooter className="flex flex-col gap-2 sm:flex-row">
-          <Button variant="ghost" onClick={onBack}>
-            Back to Edit
-          </Button>
-          <Button onClick={onConfirm} disabled={!canConfirm}>
-            <Lock className="mr-2 size-4" aria-hidden="true" />
-            {isSubmitting ? 'Scheduling…' : 'Confirm & Add Assignment'}
           </Button>
         </DialogFooter>
       </DialogContent>
