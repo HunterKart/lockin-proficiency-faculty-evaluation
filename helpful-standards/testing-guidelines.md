@@ -10,6 +10,7 @@ description: Project-specific testing guidelines for Proficiency across backend 
 ## Minimums & Gates
 
 - Run `make ci` locally before pushing; CI runs formatting, lint, typecheck (frontend), and tests.
+- `make test` is the local combined test command: backend pytest + frontend `test:unit` + frontend `test:integration`.
 - Aim for meaningful coverage; prioritize core modules and new code. Add regression tests for all bug fixes.
 - For shared features used across roles, prefer testing the shared module once with role-variant scenarios over duplicating near-identical tests per role.
 
@@ -32,18 +33,37 @@ description: Project-specific testing guidelines for Proficiency across backend 
 ## Frontend (Vitest + Testing Library)
 
 - Tooling: Vitest, @testing-library/*, jsdom, MSW (see `frontend/package.json`).
-- Config: `vitest.config.ts` sets `jsdom` env and `src/test/setup.ts` hook; extend setup to start MSW once API mocks are defined.
+- Config:
+  - `frontend/vitest.unit.config.ts` runs the fast unit tier (colocated tests outside `frontend/src/test/**`) using `frontend/src/test/setup.unit.ts`.
+  - `frontend/vitest.integration.config.ts` runs the integration tier (`frontend/src/test/**/*.test.*`) using `frontend/src/test/setup.integration.ts`.
+  - `frontend/vitest.config.ts` remains the default local Vitest config and mirrors the integration-style environment for ad hoc runs.
 - Patterns:
   - Prefer role/name queries for accessibility.
   - Components are built on shadcn/ui: test behavior and accessible output; avoid snapshotting library internals or relying on implementation markup.
-  - Mock API calls with MSW; do not hit real backend in unit tests.
-  - Keep tests colocated with components or under `src/test`; be consistent within a feature.
+  - Mock API calls with MSW for integration tests; do not hit real backend in unit tests.
+  - Unit tests: keep them small, fast, and local to the module/component/hook under test. Avoid rendering full route/app-shell flows unless the route boundary is the subject.
+  - Integration tests: use `frontend/src/test/**` for router/query/MSW-heavy flows that validate behavior across boundaries.
+  - Prefer explicit state-based waits (`findBy*`, `waitFor` on real readiness signals) over arbitrary sleeps.
+  - Do not simulate network slowness with real `setTimeout` delays inside MSW handlers when a controllable deferred response can express the same intermediate-state assertion.
 - Coverage: focus on core UI flows (submission, dashboards, admin actions) and error states.
 
 ## Data & Determinism
 
 - Seed randomness in tests using factories (backend) or fixed inputs (frontend).
 - Keep fixtures small; share only via module-level or package-level fixtures when needed.
+- Reset or dispose shared test resources (query clients, mocks, global stubs, timers) through the shared test setup helpers instead of ad hoc teardown in each file.
+
+## Timeout & Flake Triage
+
+- Identify the timeout source before changing code:
+  - Vitest `testTimeout` / suite timeout (whole test too slow or hanging)
+  - Testing Library async timeout (`findBy*` / `waitFor`) (UI readiness race or insufficient wait budget)
+- Reproduce in the smallest scope first (single file or single test), then confirm behavior in a full-suite run if the failure is load-sensitive.
+- Fix determinism first:
+  - wait for a concrete UI state or network completion signal
+  - remove real sleeps and use controlled deferred responses
+  - ensure cleanup is not leaking state/timers/mocks between tests
+- If a timeout increase is still required, apply it narrowly (file/suite-level integration tests) and document why; avoid broad global increases unless the whole suite genuinely needs it.
 
 ## When to Add E2E
 
@@ -52,7 +72,7 @@ description: Project-specific testing guidelines for Proficiency across backend 
 ## References
 
 - Backend dev deps: `backend/requirements-dev.txt`
-- Frontend test config: `frontend/vitest.config.ts`
-- Frontend setup: `frontend/src/test/setup.ts`
+- Frontend test configs: `frontend/vitest.config.ts`, `frontend/vitest.unit.config.ts`, `frontend/vitest.integration.config.ts`
+- Frontend setup: `frontend/src/test/setup.shared.ts`, `frontend/src/test/setup.unit.ts`, `frontend/src/test/setup.integration.ts`
 - Backend rate limiting tests run with `REDIS_URL=memory://` (see `backend/tests/conftest.py` and CI); do not depend on a live Redis service.
 ---

@@ -45,14 +45,34 @@ export type SchoolYearRecord = SchoolYearOption
 
 type AcademicSchoolYearsResponse = {
   data: SchoolYearRecord[]
+  pagination: {
+    page: number
+    pageSize: number
+    totalItems: number
+    totalPages: number
+  }
 }
 
-export async function listSchoolYears(status: 'active' | 'inactive' | 'all' = 'active') {
+export async function listSchoolYears(params?: {
+  status?: 'active' | 'inactive' | 'all'
+  page?: number
+  pageSize?: number
+}): Promise<AcademicSchoolYearsResponse> {
+  const query: Record<string, string> = {}
+  if (params?.status) {
+    query.status = params.status
+  }
+  if (typeof params?.page === 'number') {
+    query.page = String(params.page)
+  }
+  if (typeof params?.pageSize === 'number') {
+    query.pageSize = String(params.pageSize)
+  }
   const response = await apiClient.get<AcademicSchoolYearsResponse>(
     '/api/v1/academic/school-years',
-    { params: { status } },
+    { params: query },
   )
-  return response.data.data
+  return response.data
 }
 
 export async function createSchoolYear(payload: { year_start: number; is_active?: boolean }) {

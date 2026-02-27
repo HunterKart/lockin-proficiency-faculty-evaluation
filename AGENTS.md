@@ -50,11 +50,12 @@ For a short map of which documents are authoritative (and where to find what), s
 
 ## Golden Commands
 
--   Setup: `make setup`
+-   Setup: `make bootstrap` (first-time clone), `make setup` (dependency refresh), `make env-bootstrap` (env files only)
 -   Dev servers: `make dev-backend`, `make dev-frontend`
 -   Build Docker dev images (after Dockerfile/requirements changes): `make build`
--   Docker dev stack: `make up` / `make down` / `make clean`; then `make migrate-dc`
+-   Docker dev stack: `make dc-start` (build + up + migrate), or `make up` / `make down` / `make clean`; then `make migrate-dc`
 -   Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, or `make ci`
+-   Frontend test tiers: `npm --prefix frontend run test:unit`, `npm --prefix frontend run test:integration`
 -   Graph check: `make alembic-check`
 -   DB timezone tables (Docker MySQL): `make db-tz-load`, `make db-tz-check`
 -   Geo helpers: `make geo-import` (print import commands for geo reference SQL dumps), `make geo-verify` (sanity-check geo reference tables via the configured database URL)
@@ -116,14 +117,15 @@ Don’t
 ## Testing Expectations (Concise)
 
 -   Backend: pytest + pytest‑asyncio; exercise routes with `httpx.ASGITransport`; mock external HTTP with `respx`; prefer isolated test DB and mock Redis/RQ when unit testing. CI runs Alembic migrations against MySQL before tests, so schemas must stay in sync with migrations.
--   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components. Shared polyfills and theme cleanup live in `frontend/src/test/setup.ts`; avoid reimplementing them in individual tests. MSW is configured with `onUnhandledRequest: 'error'` so tests must register handlers for every network call they trigger.
--   Keep tests deterministic and fast. Add regression tests for bugs. Run `make ci` before pushing; this is the required gate (formatting, linting, type-checking, backend pytest, frontend Vitest, Alembic head check). Browser/E2E tests (e.g., Playwright) are optional.
+-   Frontend: Vitest + Testing Library; MSW for API mocks; test behavior and accessible output of shadcn/ui‑based components. Treat colocated `src/**/*.test.*` tests (outside `frontend/src/test/`) as the fast unit tier and `frontend/src/test/**/*.test.*` as the integration tier for route/app-shell/MSW-heavy flows. Shared jsdom polyfills and cleanup live in `frontend/src/test/setup.shared.ts` and are applied through `frontend/src/test/setup.integration.ts` / `frontend/src/test/setup.unit.ts`; avoid reimplementing them in individual tests. MSW is configured with `onUnhandledRequest: 'error'` so tests must register handlers for every network call they trigger.
+-   Keep tests deterministic and fast. Prefer explicit state-based waits over time-based sleeps, and use controlled deferred responses in MSW handlers when simulating slow requests. Add regression tests for bugs. Run `make ci` before pushing; this is the required gate (formatting, linting, type-checking, backend pytest, frontend Vitest unit+integration suites, Alembic head check). Browser/E2E tests (e.g., Playwright) are optional.
 
 ## Ready-to-Merge Validation Routine
 
 This repo has a common, CI-test-like local validation routine. Use it intentionally (not repeatedly on every small edit), but treat it as the standard definition of “ready to merge.”
 
 -   **Ready-to-merge gate (run the full chain):** `make fmt` -> `make ci` -> (if `make ci` fails, fix and then run `make test`; if `make ci` succeeds, skip `make test`) -> `cd frontend && npm run build`
+-   **Frontend test execution in this gate:** `make test` runs backend pytest, then frontend `test:unit`, then frontend `test:integration` (all required for local readiness).
 -   **Run it when necessary (high-signal checkpoints):**
     -   Before opening/updating a PR as “ready for review/merge” (or before handing off work to another developer/agent).
     -   After broad refactors, dependency/tooling changes, or edits to build/test/lint config.
@@ -146,6 +148,7 @@ Rule of thumb: keep “how to run it” docs describing current behavior. Put fu
 When failures/warnings appear, prioritize **thorough research, analysis, and investigation first** before writing a fix plan or changing code:
 
 -   **Triage first, then plan:** capture the exact output, reproduce deterministically, isolate the smallest failing case, and identify whether it is a regression or a pre-existing/expected local WIP condition.
+-   **Timeout failures:** identify which timeout fired before changing anything (Vitest `testTimeout` vs Testing Library `findBy*` / `waitFor`). Fix race conditions and synchronization first (explicit readiness signals, deferred MSW responses, cleanup leaks) before increasing timeouts. If a timeout increase is still justified, scope it to the specific heavy integration suite.
 -   **Expected failures:** acceptable only on local/WIP branches. They must never land on PR branches. If an exception is unavoidable, call it out explicitly, justify it, and create a concrete follow-up task; treat it as a merge blocker unless the repo owner explicitly accepts it.
 
 ## UX Expectations (Concise)
@@ -157,6 +160,7 @@ When failures/warnings appear, prioritize **thorough research, analysis, and inv
 -   Treat user-action feedback as mandatory UX: for submit/update/resend/change flows, always surface success/error (and warning/partial-success when relevant) via inline form feedback and/or toasts so users can clearly tell what happened.
 -   All interactive controls (buttons, links, checkboxes, toggles, select triggers) must show a pointer cursor; disabled states switch to not-allowed/default and keep the UI consistent.
 -   **Search bars:** keep typing responsive by debouncing filter/query updates (≈250–300 ms) and holding a local input state; only push router/query changes after the debounce or on Enter/blur so users don’t see rapid “blink” refreshes.
+-   **Data tables/matrices:** standardize pagination with the shared `frontend/src/components/common/TablePagination.tsx` component (including page-size selector and summary). Avoid one-off paginator implementations.
 
 ## Configuration & Security
 
@@ -183,7 +187,8 @@ When failures/warnings appear, prioritize **thorough research, analysis, and inv
 -   Use the headless logger in `frontend/src/lib/logger.ts` for all runtime logging; it automatically no-ops when `import.meta.env.TEST` is true so Vitest output stays clean. Do not call `console.*` directly in components, hooks, or API utilities.
 -   In tests, derive HTTP handler URLs from `getTestApiBase()` in `frontend/src/test/api.ts` instead of hardcoding `http://localhost:8000`. This keeps MSW handlers aligned with `apiClient` baseURL and environment overrides.
 -   MSW is configured with `onUnhandledRequest: 'error'`; add explicit handlers (or mocks) for every network call a test triggers so regressions surface immediately.
--   Theme transition helpers add temporary DOM attributes—tests don’t need custom cleanup beyond what `frontend/src/test/setup.ts` already handles. If you manipulate theme state manually, clear `document.documentElement.dataset.themeSwitching` and remove overlay styling before assertions.
+-   Theme transition helpers add temporary DOM attributes—tests don’t need custom cleanup beyond what `frontend/src/test/setup.integration.ts` / `frontend/src/test/setup.unit.ts` (via `frontend/src/test/setup.shared.ts`) already handle. If you manipulate theme state manually, clear `document.documentElement.dataset.themeSwitching` and remove overlay styling before assertions.
+-   Do not use real `setTimeout` sleeps to emulate slow network responses in frontend tests. Use a controlled deferred promise in the MSW handler, assert the intermediate UI state, then resolve the deferred response.
 
 ## CI & Infra Overview
 
@@ -248,12 +253,10 @@ When I detect that I am stuck in a loop or repeatedly failing at a task, I will 
 4.  **Request Explicit Guidance:** If the above steps fail to resolve the issue, I will stop and explicitly ask you for help. I will summarize what I tried, what failed, and ask for a specific instruction on how to proceed.
 
 ## Recent Changes
+- 008-registration-management: Added the feature spec and planning docs for registration access code management (no implementation changes yet).
 - 007-manual-university-signup: Added Backend Python 3.12 (FastAPI); Frontend TypeScript 5.9 (React 19) + FastAPI (async), SQLAlchemy[asyncio], Alembic, MySQL 8, Redis (throttling), RQ (jobs); React 19, Vite, TanStack Router/Query, Axios, Zod, Tailwind CSS v4, shadcn/ui, `@marsidev/react-turnstile`
 
--   006-faculty-evaluation-flow: Added Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.12.0 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod
-
--   005-super-admin-university-registration: Added Backend Python 3.12.10 (async FastAPI); Frontend TypeScript (React 19) under Node 24.12.0+. + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, fastapi-users, Pydantic v2, fastapi-mail; React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Router & Query, Axios, Zod, React Hook Form, date-fns.
-
+- 006-faculty-evaluation-flow: Added Python 3.12 (FastAPI) & TypeScript 5.9 on Node >= 24.12.0 (React 19) + FastAPI, SQLAlchemy[asyncio], Alembic, Redis/RQ, slowapi, Pydantic v2, Axios, TanStack Router & Query, shadcn/ui, Tailwind CSS v4, Zod
 
 ## Active Technologies
 - Backend Python 3.12 (FastAPI); Frontend TypeScript 5.9 (React 19) + FastAPI (async), SQLAlchemy[asyncio], Alembic, MySQL 8, Redis (throttling), RQ (jobs); React 19, Vite, TanStack Router/Query, Axios, Zod, Tailwind CSS v4, shadcn/ui, `@marsidev/react-turnstile` (007-manual-university-signup)

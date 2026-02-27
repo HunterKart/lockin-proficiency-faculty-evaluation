@@ -125,6 +125,9 @@ export function allowedViewsForRole(role: RoleName): string[] {
       if ('children' in item) views.push(...item.children.map((c) => c.view))
     }
   }
+  if (role === 'university_admin') {
+    views.push('access_codes')
+  }
   // Always allow profile from account footer
   views.push('profile')
   // Allow in-shell Contact for all except super admin

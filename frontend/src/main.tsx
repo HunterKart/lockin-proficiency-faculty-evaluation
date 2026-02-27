@@ -5,6 +5,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { router } from '@/routes/router'
 import { QueryProvider } from '@/providers/query-provider'
 import { RouterDevtools } from '@/providers/router-devtools'
+import { Toaster } from '@/components/ui/sonner'
 
 import '@/styles/globals.css'
 
@@ -18,6 +19,7 @@ createRoot(rootElement).render(
   <StrictMode>
     <QueryProvider>
       <RouterProvider router={router} />
+      <Toaster />
       <RouterDevtools router={router} />
     </QueryProvider>
   </StrictMode>,

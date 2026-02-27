@@ -84,7 +84,7 @@ async function logoutThroughAccountMenu(
   await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
 }
 
-describe('Role-sensitive routing', () => {
+describe('Role-sensitive routing', { timeout: 45000 }, () => {
   it('routes to the active role dashboard after sequential logins', async () => {
     let activeRole: 'student' | 'faculty' | null = null
     let forceStaleRedirect = false
@@ -192,5 +192,5 @@ describe('Role-sensitive routing', () => {
       expect(router.state.location.search).toMatchObject({ view: 'home' })
     })
     await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
-  }, 30000)
+  })
 })

@@ -11,6 +11,7 @@ import type {
 } from '@/api/evaluations/assignments'
 import type { TemplateSummary } from '@/api/evaluations/templates'
 import type { SchoolYearRecord } from '@/api/academic'
+import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import {
@@ -23,6 +24,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   useAcademicModalities,
   useAcademicTerms,
@@ -33,6 +35,7 @@ import {
 } from '@/hooks/useAcademicReferences'
 import { useEvaluationAssignments, useTemplateUsage } from '@/hooks/useEvaluationAssignments'
 import { useEvaluationTemplates } from '@/hooks/useEvaluationTemplates'
+import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { cn } from '@/lib/utils'
 import { logger } from '@/lib/logger'
@@ -45,6 +48,8 @@ const ASSESSMENT_PERIOD_OPTIONS = [
 const MS_IN_DAY = 24 * 60 * 60 * 1000
 const PST_OFFSET_HOURS = 8
 const SUMMARY_CONFIRM_PHRASE = 'SCHEDULE'
+const PERIOD_PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
+const SCHOOL_YEAR_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 
 type AssessmentOption = (typeof ASSESSMENT_PERIOD_OPTIONS)[number]['value']
 const ASSESSMENT_LABELS: Record<AssessmentOption, string> = ASSESSMENT_PERIOD_OPTIONS.reduce(
@@ -133,6 +138,8 @@ export default function AssignmentPage() {
   const [allowCrossRoleTemplates, setAllowCrossRoleTemplates] = useState(false)
   const [usageTemplateId, setUsageTemplateId] = useState<number | null>(null)
   const [showSchoolYearManager, setShowSchoolYearManager] = useState(false)
+  const [periodPage, setPeriodPage] = useState(1)
+  const [periodPageSize, setPeriodPageSize] = useState(20)
   const managerSectionRef = useRef<HTMLDivElement | null>(null)
   const managerCTARef = useRef<HTMLDivElement | null>(null)
 
@@ -167,7 +174,24 @@ export default function AssignmentPage() {
   const { periodsQuery, periodMetaQuery, createPeriod, cancelPeriod, isSaving, isCancelling } =
     useEvaluationAssignments({
       state: 'all',
+      page: periodPage,
+      pageSize: periodPageSize,
     })
+  const periodsPagination = periodsQuery.data?.pagination
+  const periodTotalItems = periodsPagination?.total_items ?? 0
+  const periodTotalPages = Math.max(periodsPagination?.total_pages ?? 0, 0)
+  const safePeriodPage =
+    periodTotalPages > 0 ? Math.min(Math.max(1, periodPage), periodTotalPages) : 1
+  const showPeriodsUpdating = useDelayedFlag(
+    periodsQuery.isFetching && Boolean(periodsQuery.data),
+    250,
+  )
+
+  useEffect(() => {
+    if (periodPage !== safePeriodPage) {
+      setPeriodPage(safePeriodPage)
+    }
+  }, [periodPage, safePeriodPage])
   const limits = useMemo(() => {
     const meta = periodMetaQuery.data
     return {
@@ -448,11 +472,30 @@ export default function AssignmentPage() {
               <div className="p-4">
                 <AssignmentTable
                   periods={periodsQuery.data?.data ?? []}
-                  isLoading={periodsQuery.isLoading}
+                  isLoading={periodsQuery.isLoading && !periodsQuery.data}
                   onCancel={(period) => handleCancelPeriod(period)}
                   isCancelling={isCancelling}
                 />
               </div>
+              {periodsPagination ? (
+                <div className="border-t border-border px-4 py-3">
+                  <TablePagination
+                    pagination={{
+                      page: safePeriodPage,
+                      pageSize: periodsPagination.page_size,
+                      totalItems: periodTotalItems,
+                      totalPages: periodTotalPages,
+                    }}
+                    onPageChange={setPeriodPage}
+                    onPageSizeChange={(nextPageSize) => {
+                      setPeriodPageSize(nextPageSize)
+                      setPeriodPage(1)
+                    }}
+                    pageSizeOptions={PERIOD_PAGE_SIZE_OPTIONS}
+                    isUpdating={showPeriodsUpdating}
+                  />
+                </div>
+              ) : null}
             </div>
           </div>
           <div className="rounded-xl border border-border bg-card p-5">
@@ -725,7 +768,19 @@ function AssignmentTable({
   isCancelling: boolean
 }) {
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading periods…</p>
+    return (
+      <div className="space-y-3 rounded-lg border border-dashed border-border bg-muted/20 p-4">
+        {Array.from({ length: 5 }).map((_, index) => (
+          <div key={`period-skeleton-row-${index}`} className="grid grid-cols-12 gap-3">
+            <Skeleton className="col-span-3 h-4" />
+            <Skeleton className="col-span-3 h-4" />
+            <Skeleton className="col-span-4 h-4" />
+            <Skeleton className="col-span-2 h-4" />
+          </div>
+        ))}
+        <span className="sr-only">Loading periods</span>
+      </div>
+    )
   }
   if (periods.length === 0) {
     return (
@@ -1078,10 +1133,16 @@ function MismatchDialog({
 
 function SchoolYearManager({ onClose }: { onClose: () => void }) {
   const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active')
+  const [schoolYearPage, setSchoolYearPage] = useState(1)
+  const [schoolYearPageSize, setSchoolYearPageSize] = useState(5)
   const [yearStartInput, setYearStartInput] = useState('')
   const [createActive, setCreateActive] = useState(true)
   const [createError, setCreateError] = useState<string | null>(null)
-  const schoolYearsQuery = useSchoolYears(statusFilter)
+  const schoolYearsQuery = useSchoolYears({
+    status: statusFilter,
+    page: schoolYearPage,
+    pageSize: schoolYearPageSize,
+  })
   const createMutation = useCreateSchoolYear()
   const retireMutation = useRetireSchoolYear()
   const activateMutation = useActivateSchoolYear()
@@ -1089,6 +1150,27 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
   const createFormRef = useRef<HTMLFormElement | null>(null)
   const yearInputRef = useRef<HTMLInputElement | null>(null)
   const isHistoricalYear = (yearStart: number) => yearStart <= currentYear - 2
+  const schoolYearRows = schoolYearsQuery.data?.data ?? []
+  const schoolYearPagination = schoolYearsQuery.data?.pagination
+  const schoolYearTotalItems = schoolYearPagination?.totalItems ?? 0
+  const schoolYearTotalPages = Math.max(schoolYearPagination?.totalPages ?? 0, 0)
+  const safeSchoolYearPage =
+    schoolYearTotalPages > 0 ? Math.min(Math.max(1, schoolYearPage), schoolYearTotalPages) : 1
+  const showInitialSchoolYearsLoading = schoolYearsQuery.isLoading && !schoolYearsQuery.data
+  const showSchoolYearsUpdating = useDelayedFlag(
+    schoolYearsQuery.isFetching && Boolean(schoolYearsQuery.data),
+    250,
+  )
+
+  useEffect(() => {
+    setSchoolYearPage(1)
+  }, [statusFilter])
+
+  useEffect(() => {
+    if (schoolYearPage !== safeSchoolYearPage) {
+      setSchoolYearPage(safeSchoolYearPage)
+    }
+  }, [schoolYearPage, safeSchoolYearPage])
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -1213,8 +1295,18 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
 
       <div className="mt-4 grid gap-6 lg:grid-cols-2">
         <div className="space-y-3">
-          {schoolYearsQuery.isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading school years…</p>
+          {showInitialSchoolYearsLoading ? (
+            <div className="space-y-3 rounded-lg border border-dashed border-border bg-muted/20 p-4">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div key={`school-year-skeleton-row-${index}`} className="grid grid-cols-12 gap-3">
+                  <Skeleton className="col-span-4 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
+                  <Skeleton className="col-span-4 h-4" />
+                </div>
+              ))}
+              <span className="sr-only">Loading school years</span>
+            </div>
           ) : schoolYearsQuery.isError ? (
             <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
               Unable to load school years.
@@ -1227,68 +1319,89 @@ function SchoolYearManager({ onClose }: { onClose: () => void }) {
                 Retry
               </Button>
             </div>
-          ) : schoolYearsQuery.data?.length === 0 ? (
+          ) : schoolYearRows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No school years match the selected filter.
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-border/70">
-              <table className="w-full text-sm" aria-label="School year records">
-                <thead>
-                  <tr className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="py-2 pl-3 text-left font-medium">Year</th>
-                    <th className="py-2 text-left font-medium">Status</th>
-                    <th className="py-2 text-left font-medium">Source</th>
-                    <th className="py-2 pr-3 text-left font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {schoolYearsQuery.data?.map((year) => (
-                    <tr key={year.id} className="border-t border-border/60">
-                      <td className="py-2 pl-3 font-medium text-foreground">{year.label}</td>
-                      <td className="py-2 capitalize text-sm">
-                        {year.is_active ? (
-                          <span className="rounded-full bg-emerald-50/60 px-2 py-0.5 text-xs text-emerald-700">
-                            Active
-                          </span>
-                        ) : (
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                            Inactive
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2 text-sm capitalize">{year.source}</td>
-                      <td className="py-2 pr-3 text-sm">
-                        {year.owned_by_tenant ? (
-                          year.is_active ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleRetire(year)}
-                              disabled={retireMutation.isPending}
-                            >
-                              Retire
-                            </Button>
-                          ) : !isHistoricalYear(year.year_start) ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleActivate(year)}
-                              disabled={activateMutation.isPending}
-                            >
-                              Activate
-                            </Button>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">Historical only</span>
-                          )
-                        ) : (
-                          <span className="text-xs text-muted-foreground">System</span>
-                        )}
-                      </td>
+            <div className="overflow-hidden rounded-lg border border-border/70">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm" aria-label="School year records">
+                  <thead>
+                    <tr className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
+                      <th className="py-2 pl-3 text-left font-medium">Year</th>
+                      <th className="py-2 text-left font-medium">Status</th>
+                      <th className="py-2 text-left font-medium">Source</th>
+                      <th className="py-2 pr-3 text-left font-medium">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {schoolYearRows.map((year) => (
+                      <tr key={year.id} className="border-t border-border/60">
+                        <td className="py-2 pl-3 font-medium text-foreground">{year.label}</td>
+                        <td className="py-2 capitalize text-sm">
+                          {year.is_active ? (
+                            <span className="rounded-full bg-emerald-50/60 px-2 py-0.5 text-xs text-emerald-700">
+                              Active
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                              Inactive
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 text-sm capitalize">{year.source}</td>
+                        <td className="py-2 pr-3 text-sm">
+                          {year.owned_by_tenant ? (
+                            year.is_active ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleRetire(year)}
+                                disabled={retireMutation.isPending}
+                              >
+                                Retire
+                              </Button>
+                            ) : !isHistoricalYear(year.year_start) ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleActivate(year)}
+                                disabled={activateMutation.isPending}
+                              >
+                                Activate
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">Historical only</span>
+                            )
+                          ) : (
+                            <span className="text-xs text-muted-foreground">System</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {schoolYearPagination ? (
+                <div className="border-t border-border px-3 py-3">
+                  <TablePagination
+                    pagination={{
+                      page: safeSchoolYearPage,
+                      pageSize: schoolYearPagination.pageSize,
+                      totalItems: schoolYearTotalItems,
+                      totalPages: schoolYearTotalPages,
+                    }}
+                    onPageChange={setSchoolYearPage}
+                    onPageSizeChange={(nextPageSize) => {
+                      setSchoolYearPageSize(nextPageSize)
+                      setSchoolYearPage(1)
+                    }}
+                    pageSizeOptions={SCHOOL_YEAR_PAGE_SIZE_OPTIONS}
+                    isUpdating={showSchoolYearsUpdating}
+                  />
+                </div>
+              ) : null}
             </div>
           )}
         </div>

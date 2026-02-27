@@ -36,7 +36,7 @@ export default function ResetPasswordRoute(): JSX.Element {
   const navigate = useNavigate()
   const { location } = useRouterState()
   const token = useMemo(() => {
-    const search = location.search
+    const search: unknown = location.search
     if (typeof search === 'string') {
       const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
       return params.get('token') ?? ''
@@ -45,7 +45,7 @@ export default function ResetPasswordRoute(): JSX.Element {
     return typeof value === 'string' ? value : ''
   }, [location.search])
   const flow = useMemo(() => {
-    const search = location.search
+    const search: unknown = location.search
     if (typeof search === 'string') {
       const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
       return params.get('flow') ?? ''
@@ -290,6 +290,7 @@ export default function ResetPasswordRoute(): JSX.Element {
               placeholder="Create a secure password"
               value={password}
               onChange={handlePasswordChange}
+              maxLength={25}
             />
             <ul className="mt-2 space-y-1 text-sm" aria-live="polite">
               {requirements.map((requirement) => (
@@ -314,6 +315,7 @@ export default function ResetPasswordRoute(): JSX.Element {
               placeholder="Re-enter your new password"
               value={confirmPassword}
               onChange={handleConfirmPasswordChange}
+              maxLength={25}
             />
           </div>
           {confirmErrorMessage ? (

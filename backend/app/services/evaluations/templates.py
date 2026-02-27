@@ -106,9 +106,19 @@ class PaginationData:
 
 
 @dataclass(slots=True)
+class TemplateListSummaryData:
+    total: int
+    draft: int
+    active: int
+    assigned: int
+    archived: int
+
+
+@dataclass(slots=True)
 class TemplateListResult:
     items: list[TemplateSummaryRow]
     pagination: PaginationData
+    summary: TemplateListSummaryData
 
 
 @dataclass(slots=True)
@@ -134,6 +144,26 @@ class TemplatesService(BaseEvaluationService):
     ) -> TemplateListResult:
         page = max(1, page)
         page_size = max(1, min(page_size, 100))
+        summary_stmt = (
+            select(
+                func.count(EvaluationTemplate.id),
+                func.sum(case((EvaluationTemplate.status == TemplateStatus.DRAFT, 1), else_=0)),
+                func.sum(case((EvaluationTemplate.status == TemplateStatus.ACTIVE, 1), else_=0)),
+                func.sum(case((EvaluationTemplate.status == TemplateStatus.ASSIGNED, 1), else_=0)),
+                func.sum(case((EvaluationTemplate.status == TemplateStatus.ARCHIVED, 1), else_=0)),
+            )
+            .select_from(EvaluationTemplate)
+            .where(EvaluationTemplate.university_id == university_id)
+        )
+        summary_row = (await self.session.execute(summary_stmt)).one()
+        summary = TemplateListSummaryData(
+            total=int(summary_row[0] or 0),
+            draft=int(summary_row[1] or 0),
+            active=int(summary_row[2] or 0),
+            assigned=int(summary_row[3] or 0),
+            archived=int(summary_row[4] or 0),
+        )
+
         filters: list = [EvaluationTemplate.university_id == university_id]
         if status_filter is not None:
             filters.append(EvaluationTemplate.status == status_filter)
@@ -201,6 +231,7 @@ class TemplatesService(BaseEvaluationService):
         return TemplateListResult(
             items=items,
             pagination=PaginationData(page=page, page_size=page_size, total_items=total_items),
+            summary=summary,
         )
 
     async def get_template(

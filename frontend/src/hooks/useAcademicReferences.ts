@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient, queryOptions } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 
 import {
   createSchoolYear,
@@ -12,6 +18,11 @@ import {
 const ACADEMIC_TERMS_KEY = ['academic', 'terms'] as const
 const ACADEMIC_MODALITIES_KEY = ['academic', 'modalities'] as const
 const SCHOOL_YEARS_KEY = ['academic', 'school-years'] as const
+type SchoolYearListParams = {
+  status?: 'active' | 'inactive' | 'all'
+  page?: number
+  pageSize?: number
+}
 
 export const academicTermsQueryOptions = () =>
   queryOptions({
@@ -33,14 +44,26 @@ export function useAcademicModalities() {
   return useQuery(academicModalitiesQueryOptions())
 }
 
-export const schoolYearsQueryOptions = (status: 'active' | 'inactive' | 'all' = 'active') =>
+export const schoolYearsQueryOptions = (params?: SchoolYearListParams) =>
   queryOptions({
-    queryKey: [...SCHOOL_YEARS_KEY, status] as const,
-    queryFn: () => listSchoolYears(status),
+    queryKey: [
+      ...SCHOOL_YEARS_KEY,
+      params?.status ?? 'active',
+      params?.page ?? 1,
+      params?.pageSize ?? 25,
+    ] as const,
+    queryFn: () =>
+      listSchoolYears({
+        status: params?.status ?? 'active',
+        page: params?.page ?? 1,
+        pageSize: params?.pageSize ?? 25,
+      }),
+    // Avoid list blink when filters/pagination update.
+    placeholderData: keepPreviousData,
   })
 
-export function useSchoolYears(status: 'active' | 'inactive' | 'all' = 'active') {
-  return useQuery(schoolYearsQueryOptions(status))
+export function useSchoolYears(params?: SchoolYearListParams) {
+  return useQuery(schoolYearsQueryOptions(params))
 }
 
 export function useCreateSchoolYear() {

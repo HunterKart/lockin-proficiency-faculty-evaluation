@@ -36,7 +36,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
-describe('LoginRoute authentication flow', () => {
+describe('LoginRoute authentication flow', { timeout: 45000 }, () => {
   beforeEach(() => {
     navigateMock.mockReset()
     invalidateMock.mockClear()

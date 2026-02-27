@@ -14,6 +14,7 @@ import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import { getManualSignupDraft, setManualSignupDraftStep3 } from '@/lib/manual-signup/draft'
 import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
+import { requirementsList, validatePassword } from '@/lib/password-policy'
 import { publicPaths } from '@/routes/paths'
 
 export default function SetPasswordRoute(): JSX.Element {
@@ -51,11 +52,14 @@ export default function SetPasswordRoute(): JSX.Element {
   }, [navigate])
 
   const mismatch = confirmPassword.length > 0 && password !== confirmPassword
+  const passwordRequirements = useMemo(() => requirementsList(password), [password])
+  const passwordPolicyOk = validatePassword(password).isValid
   const canContinue = useMemo(() => {
     if (password.trim().length === 0) return false
     if (confirmPassword.trim().length === 0) return false
+    if (!passwordPolicyOk) return false
     return password === confirmPassword
-  }, [password, confirmPassword])
+  }, [confirmPassword, password, passwordPolicyOk])
 
   const createAccountMutation = useMutation({
     mutationFn: createManualSignupAccount,
@@ -78,6 +82,10 @@ export default function SetPasswordRoute(): JSX.Element {
     event.preventDefault()
     if (!step1 || !step2) {
       setFormError('Please complete the previous steps first.')
+      return
+    }
+    if (!passwordPolicyOk) {
+      setFormError('Password must meet all requirements.')
       return
     }
     if (!canContinue || createAccountMutation.isPending) return
@@ -134,10 +142,22 @@ export default function SetPasswordRoute(): JSX.Element {
             placeholder="••••••••"
             autoComplete="new-password"
             disabled={draftMissing}
+            maxLength={25}
           />
           <p className="text-sm leading-relaxed text-muted-foreground">
             8–25 characters, including a letter, a number, and a symbol
           </p>
+          <ul className="mt-1 space-y-0.5 text-xs" aria-live="polite">
+            {passwordRequirements.map((requirement) => (
+              <li
+                key={requirement.id}
+                data-testid={`signup-password-requirement-${requirement.id}`}
+                className={requirement.met ? 'text-primary' : 'text-muted-foreground'}
+              >
+                {requirement.met ? '[x]' : '[ ]'} {requirement.label}
+              </li>
+            ))}
+          </ul>
         </div>
 
         <div className="space-y-2">
@@ -152,6 +172,7 @@ export default function SetPasswordRoute(): JSX.Element {
             placeholder="••••••••"
             autoComplete="new-password"
             disabled={draftMissing}
+            maxLength={25}
           />
           {mismatch ? (
             <p className="auth-error-in text-sm text-destructive">Passwords do not match.</p>

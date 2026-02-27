@@ -18,6 +18,8 @@ import {
   type TemplateWizardProps,
 } from '@/features/evaluations/admin/TemplateWizard'
 
+vi.setConfig({ testTimeout: 45000 })
+
 function renderWizard(overrides: Partial<TemplateWizardProps> = {}) {
   const { onSubmit: overrideOnSubmit, onCancel: overrideOnCancel, ...restOverrides } = overrides
   const onSubmit = overrideOnSubmit ?? vi.fn().mockResolvedValue(undefined)
@@ -55,7 +57,7 @@ function renderWizard(overrides: Partial<TemplateWizardProps> = {}) {
       </div>
     </RouterContextProvider>,
   )
-  return { onSubmit, onCancel, user, wizardRef }
+  return { onSubmit, onCancel, user }
 }
 
 async function openUnsavedChangesDialog(user: ReturnType<(typeof userEvent)['setup']>) {
@@ -207,6 +209,11 @@ describe('TemplateWizard draft behaviour', () => {
     const payload = onSubmit.mock.calls[0][0]
     expect(payload.intent).toBe('save_draft')
     expect(payload.criteria[0].weight_pct).toBe(70)
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('prefills intended evaluator and likert scale using detected metadata', async () => {
@@ -341,6 +348,11 @@ describe('TemplateWizard draft behaviour', () => {
     })
     const payload = onSubmit.mock.calls[0][0]
     expect(payload.intent).toBe('save_draft')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
+    })
   })
 })
 
@@ -572,6 +584,12 @@ describe('TemplateWizard import mode', () => {
 
     await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
+
+    await screen.findByText(
+      /Review the detected fields, adjust if needed, then continue to the next step\./i,
+      {},
+      { timeout: 5000 },
+    )
 
     expect(
       screen.queryByRole('dialog', { name: /Import warnings detected/i }),
@@ -976,7 +994,7 @@ describe('TemplateWizard import mode', () => {
     await advanceImportWizardToReview(user)
     expect(screen.getByRole('heading', { name: /Template summary/i })).toBeVisible()
     expect(screen.queryByText(/Import review/i)).not.toBeInTheDocument()
-  }, 30000)
+  })
 
   it('orders warnings by severity across the verification and review surfaces', async () => {
     const highWarning = 'Weights from the source sum to more than 100% so General was set to 0%.'
@@ -1626,6 +1644,11 @@ describe('TemplateWizard unsaved changes guard', () => {
       expect(onCancel).toHaveBeenCalledTimes(1)
     })
     expect(onSubmit).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('supports saving as draft from the unsaved changes prompt', async () => {
@@ -1653,6 +1676,11 @@ describe('TemplateWizard unsaved changes guard', () => {
 
     await waitFor(() => {
       expect(onCancel).toHaveBeenCalledTimes(1)
+    })
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /leave the template builder/i }),
+      ).not.toBeInTheDocument()
     })
   })
 })

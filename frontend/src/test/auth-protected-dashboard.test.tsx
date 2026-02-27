@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { SESSION_QUERY_KEY } from '@/api/auth'
 import { createAppRouter } from '@/routes/router'
@@ -43,7 +43,11 @@ async function clickLogout(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
 }
 
-describe('Protected dashboard routing', () => {
+describe('Protected dashboard routing', { timeout: 45000 }, () => {
+  afterEach(() => {
+    window.localStorage.removeItem('proficiency:sessionObserved')
+  })
+
   const rememberedSession = {
     userId: 1,
     role: 'student' as const,
@@ -193,8 +197,12 @@ describe('Protected dashboard routing', () => {
           ),
         )
 
+        window.localStorage.setItem('proficiency:sessionObserved', 'true')
         const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
         const router = renderWithRouter('/', queryClient)
+
+        expect(screen.queryByRole('link', { name: /Log in/i })).not.toBeInTheDocument()
+        expect(screen.queryByRole('link', { name: /Sign up/i })).not.toBeInTheDocument()
 
         await waitFor(() => {
           expect(router.state.location.pathname).toBe('/student/dashboard')

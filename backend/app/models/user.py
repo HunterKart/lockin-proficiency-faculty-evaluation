@@ -124,7 +124,10 @@ class User(Base):
         foreign_keys=[department_id],
     )
     program: Mapped[Program | None] = relationship(back_populates='users')
-    registration_code: Mapped[RegistrationCode | None] = relationship(back_populates='users')
+    registration_code: Mapped[RegistrationCode | None] = relationship(
+        back_populates='users',
+        foreign_keys=[registration_code_id],
+    )
     signup_email_otp: Mapped[SignupEmailOtp | None] = relationship(
         back_populates='user',
         uselist=False,

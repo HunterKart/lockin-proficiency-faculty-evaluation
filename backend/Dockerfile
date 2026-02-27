@@ -8,6 +8,7 @@ WORKDIR /app
 
 # Runtime deps required by WeasyPrint, ONNX tooling, and other native wheels.
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
     libffi8 \
     libcairo2 \
     libpango-1.0-0 \

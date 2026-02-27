@@ -276,6 +276,7 @@ async def create_university_registration(
             payload=payload,
             attachments=attachments_payload,
             ip_address=client_ip,
+            request_trace_id=request_id,
         )
     except RegistrationIntakeError as exc:
         return error_response(

@@ -19,19 +19,18 @@
 
 ## Quickstart (local dev)
 
-1. Install dependencies: `make setup`
+1. First-time clone setup (env files + dependencies): `make bootstrap`
 2. Run backend: `make dev-backend` (default: http://localhost:8000)
 3. Run frontend: `make dev-frontend` (default: http://localhost:5173)
 
 ## Quickstart (Docker dev stack)
 
-1. Copy env templates:
-    - `cp backend/.env.example backend/.env`
-    - `cp frontend/.env.example frontend/.env`
-    - `cp infra/.env.example infra/.env`
+1. Create/sync env files and backfill missing keys (safe/idempotent): `make env-bootstrap`
 2. Build images (first time, or after dependency/Docker changes): `make build`
 3. Start services: `make up`
 4. Apply migrations inside Docker: `make migrate-dc`
+
+One-liner alternative (build + up + migrate): `make dc-start`
 
 Default ports (Docker dev stack):
 
@@ -46,13 +45,17 @@ Run `make help` for the full list.
 
 | Command | Purpose |
 | --- | --- |
+| `make bootstrap` | First-time clone setup: create/sync env files (including missing-key backfill), create backend virtualenv, install backend/frontend dependencies. |
+| `make env-bootstrap` | Create or sync `backend/.env`, `backend/.env.docker`, `frontend/.env`, `frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
 | `make setup` | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
 | `make dev-backend` / `make dev-frontend` | Start FastAPI and Vite dev servers for local development. |
+| `make dc-start` | Run `make build`, `make up`, and `make migrate-dc` in sequence (after ensuring env files exist). |
 | `make build` | Build/update Docker dev images (run after Dockerfile/requirements changes). |
 | `make up` / `make down` / `make clean` | Start/stop the Docker dev stack (clean also drops volumes). |
 | `make migrate` / `make migrate-dc` | Apply Alembic migrations locally or inside the Docker backend. |
 | `make fmt` / `make fmt-check` | Apply or check formatting (Ruff + Prettier). |
-| `make lint`, `make typecheck`, `make test`, `make ci` | Run quality gates individually or together. |
+| `make lint`, `make typecheck`, `make test`, `make ci` | Run quality gates individually or together (`make test` runs backend pytest + frontend unit/integration Vitest suites). |
+| `npm --prefix frontend run test:unit` / `npm --prefix frontend run test:integration` | Run the frontend unit tier or frontend integration tier directly. |
 | `make alembic-check` | Ensure the Alembic graph has a single head revision. |
 | `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services. |
 | `make db-tz-load` / `make db-tz-check` | Load/verify MySQL timezone tables in Docker. |
@@ -69,6 +72,7 @@ Run `make help` for the full list.
 ## Quality gate (what “ready” means)
 
 - Run formatting + checks: `make fmt` then `make ci`
+- If a frontend test fails on timeout, identify the timeout source first (Vitest test timeout vs Testing Library async wait) and fix synchronization/races before widening timeouts.
 - If you need an extra confidence pass: `cd frontend && npm run build`
 
 ## Where to find feature details
