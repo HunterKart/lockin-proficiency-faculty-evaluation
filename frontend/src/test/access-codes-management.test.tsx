@@ -24,9 +24,10 @@ const ACCESS_CODES_URL = `${API_BASE_URL}/api/v1/university-admin/registration/a
 
 function dateMatcher(value: Date): RegExp {
   const month = value.toLocaleDateString('en-US', { month: 'long' })
+  const escapedMonth = month.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const day = String(value.getDate())
   const year = String(value.getFullYear())
-  return new RegExp(`${month}.*${day}.*${year}`, 'i')
+  return new RegExp(`\\b${escapedMonth}\\s+${day}(?:st|nd|rd|th)?,\\s+${year}\\b`, 'i')
 }
 
 describe('AccessCodesPage', { timeout: 45000 }, () => {

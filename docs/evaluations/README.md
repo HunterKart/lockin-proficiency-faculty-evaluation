@@ -2,6 +2,20 @@
 
 This note summarizes how evaluation periods are keyed and validated after the 006 faculty-evaluation updates.
 
+## Current Branch Status (`eval-assignment-ui-cleanup`)
+
+- Evaluation Assignment backend logic is intentionally disabled while the module is being rebuilt.
+- The following endpoints remain reachable but currently return `501` with code `EVALUATION_ASSIGNMENT_DISABLED`:
+  - `GET /api/v1/evaluations/periods`
+  - `POST /api/v1/evaluations/periods`
+  - `GET /api/v1/evaluations/periods/{periodId}`
+  - `PATCH /api/v1/evaluations/periods/{periodId}`
+  - `DELETE /api/v1/evaluations/periods/{periodId}`
+  - `GET /api/v1/evaluations/periods/meta`
+  - `GET /api/v1/evaluations/templates/{templateId}/usage`
+- The Evaluation Assignment page and navigation entry remain visible in the frontend.
+- Existing database schema/migrations for evaluation periods are intentionally unchanged in this phase.
+
 ## Template Import / Export
 
 - Supported formats: `.xlsx`, `.csv`, `.docx`, `.pdf`. XLSX/CSV follow the canonical column schema (`criterion_code`, `criterion_label`, `weight_pct`, `question_text`, `type`, `is_required`, `placeholder`, `order_index`). DOCX/PDF rely on heading/bullet heuristics and will emit warnings when parsing is ambiguous.
@@ -22,6 +36,7 @@ This note summarizes how evaluation periods are keyed and validated after the 00
 
 ## Period Windows and Confirmation
 
+- The behavior below is historical reference from the previous implementation and is currently inactive while backend logic is disabled.
 - Window limits are configurable in `app.core.config` (defaults: min 3 days, max 45 days, max lead 365 days). Backend `_validate_window` and frontend `validateForm()` enforce the same rules.
 - Admins select an active school year, semester, and modality before scheduling; inactive years are hidden unless the manager filter switches to `Inactive` or `All`.
 - The summary dialog shows the derived label (`AY YYYY - YYYY · Semester · Modality`) and requires typing `SCHEDULE` before locking templates.

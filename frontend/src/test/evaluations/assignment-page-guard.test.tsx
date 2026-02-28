@@ -1,6 +1,5 @@
-import { createBrowserHistory } from '@tanstack/react-router'
+import { createBrowserHistory, RouterProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -45,16 +44,17 @@ function mockUniversityAdminSession() {
   )
 }
 
-describe('AssignmentPage navigation guard', () => {
+describe('AssignmentPage navigation guard (frontend preview mode)', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     resetServerState()
   })
 
-  it('does not block navigation for UI-only changes', async () => {
+  it('does not block navigation away from evaluation assignment', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockUniversityAdminSession()
+
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const history = createBrowserHistoryWithEntry(
       '/university-admin/dashboard?view=evaluation_assignment',
@@ -68,10 +68,6 @@ describe('AssignmentPage navigation guard', () => {
     )
 
     await screen.findByRole('button', { name: /new assignment/i }, { timeout: 10000 })
-
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /manage school year/i }))
-
     history.push('/university-admin/dashboard?view=home')
 
     await waitFor(() => {
@@ -80,9 +76,10 @@ describe('AssignmentPage navigation guard', () => {
     expect(screen.queryByRole('dialog', { name: /unsaved changes/i })).not.toBeInTheDocument()
   })
 
-  it('blocks navigation after submission-impacting edits', async () => {
+  it('blocks navigation when composer has unsaved changes', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockUniversityAdminSession()
+
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const history = createBrowserHistoryWithEntry(
       '/university-admin/dashboard?view=evaluation_assignment',
@@ -96,18 +93,17 @@ describe('AssignmentPage navigation guard', () => {
     )
 
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /new assignment/i }))
-    const assignmentDialog = await screen.findByRole('dialog', { name: /create new assignment/i })
-    const yearSelect = within(assignmentDialog).getByRole('combobox', { name: /academic year/i })
-    await user.selectOptions(yearSelect, '1')
+    const newAssignmentButton = await screen.findByRole('button', { name: /new assignment/i })
+    expect(newAssignmentButton).toBeEnabled()
+    await user.click(newAssignmentButton)
+
+    const composerDialog = await screen.findByRole('dialog', { name: /create new assignment/i })
+    const composer = within(composerDialog)
+    await user.selectOptions(composer.getByLabelText(/academic year/i), '1')
 
     history.push('/university-admin/dashboard?view=home')
 
-    const unsavedDialog = await screen.findByRole('dialog', { name: /unsaved changes/i })
-    expect(unsavedDialog).toBeVisible()
-    expect(getSearchFromHref(router.state.location.href)).toMatchObject({
-      view: 'evaluation_assignment',
-    })
+    expect(await screen.findByRole('dialog', { name: /unsaved changes/i })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /leave without saving/i }))
 

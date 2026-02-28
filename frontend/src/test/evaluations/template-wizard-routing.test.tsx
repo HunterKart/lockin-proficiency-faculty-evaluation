@@ -611,7 +611,7 @@ describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
 
     await screen.findByRole(
       'heading',
-      { name: /scheduled & active windows/i },
+      { name: /evaluation assignment/i },
       { timeout: ROUTING_STARTUP_TIMEOUT_MS },
     )
 

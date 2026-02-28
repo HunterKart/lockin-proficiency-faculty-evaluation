@@ -25,13 +25,6 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
-import type {
-  EvaluatorRole,
-  PeriodSummary,
-  PeriodTemplateAssignment,
-  TemplateAssignmentInput,
-  TemplateUsage,
-} from '@/api/evaluations/assignments'
 import type { TemplateSummary } from '@/api/evaluations/templates'
 import type { SchoolYearRecord } from '@/api/academic'
 import { TablePagination } from '@/components/common/TablePagination'
@@ -71,13 +64,22 @@ import {
   useCreateSchoolYear,
   useSchoolYears,
 } from '@/hooks/useAcademicReferences'
-import { useEvaluationAssignments, useTemplateUsage } from '@/hooks/useEvaluationAssignments'
 import { useEvaluationTemplates } from '@/hooks/useEvaluationTemplates'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { cn } from '@/lib/utils'
 import { logger } from '@/lib/logger'
+import {
+  ASSIGNMENT_BACKEND_DISABLED_MESSAGE,
+  type EvaluatorRole,
+  type PeriodSummary,
+  type PeriodTemplateAssignment,
+  type TemplateAssignmentInput,
+  type TemplateUsage,
+  useEvaluationAssignments,
+  useTemplateUsage,
+} from '@/features/evaluations/admin/assignment-backend-disabled'
 
 const ASSESSMENT_PERIOD_OPTIONS = [
   { value: 'midterm', label: 'Midterms' },
@@ -234,7 +236,10 @@ function extractAcademicYearLabel(termLabel: string): string {
 }
 
 function normalizeEvaluatorTag(value: string | null | undefined): string {
-  return (value ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return (value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
 }
 
 function templateSupportsRole(template: TemplateSummary, role: EvaluatorRole): boolean {
@@ -290,9 +295,13 @@ function buildRoleTemplateOptions(
       optionsById.set(template.id, template)
     })
 
-  const assignmentForRole = period.template_assignments.find((assignment) => assignment.role === role)
+  const assignmentForRole = period.template_assignments.find(
+    (assignment) => assignment.role === role,
+  )
   if (assignmentForRole?.template_id && !optionsById.has(assignmentForRole.template_id)) {
-    const matchedTemplate = templates.find((template) => template.id === assignmentForRole.template_id)
+    const matchedTemplate = templates.find(
+      (template) => template.id === assignmentForRole.template_id,
+    )
     const fallbackTemplate = buildFallbackTemplateFromAssignment(assignmentForRole, role)
     if (matchedTemplate) {
       optionsById.set(assignmentForRole.template_id, matchedTemplate)
@@ -648,7 +657,10 @@ export default function AssignmentPage() {
     () => periods.filter((period) => matchesPeriodSearch(period, periodSearchTerm)),
     [periods, periodSearchTerm],
   )
-  const visiblePeriodIds = useMemo(() => filteredPeriods.map((period) => period.id), [filteredPeriods])
+  const visiblePeriodIds = useMemo(
+    () => filteredPeriods.map((period) => period.id),
+    [filteredPeriods],
+  )
   const allVisibleSelected =
     visiblePeriodIds.length > 0 && visiblePeriodIds.every((id) => selectedPeriodIds.includes(id))
   const someVisibleSelected =
@@ -657,7 +669,11 @@ export default function AssignmentPage() {
   const hasClientSearch = periodSearchTerm.length > 0
   const periodResultCount = hasClientSearch ? filteredPeriods.length : periodTotalItems
   const periodResultsStart =
-    periodResultCount === 0 ? 0 : hasClientSearch ? 1 : (safePeriodPage - 1) * currentPeriodPageSize + 1
+    periodResultCount === 0
+      ? 0
+      : hasClientSearch
+        ? 1
+        : (safePeriodPage - 1) * currentPeriodPageSize + 1
   const periodResultsEnd =
     periodResultCount === 0
       ? 0
@@ -876,10 +892,14 @@ export default function AssignmentPage() {
       role: assignment.role,
       template_id: assignment.templateId,
       force_mismatch: forcedMismatchRoles.has(assignment.role),
+      template_name: assignment.template?.name ?? undefined,
+      intended_evaluator: assignment.template?.intended_evaluator ?? null,
     }))
     const payload = {
       term_id: Number(formState.termId),
+      term_label: resolvedTermLabel,
       modality_id: Number(formState.modalityId),
+      modality_label: resolvedModalityLabel,
       assessment_period: formState.assessmentPeriod,
       start_at: parseInputAsPst(formState.startAt)?.toISOString() ?? new Date().toISOString(),
       end_at: parseInputAsPst(formState.endAt)?.toISOString() ?? new Date().toISOString(),
@@ -981,6 +1001,21 @@ export default function AssignmentPage() {
           </div>
         </div>
 
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-blue-900 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-100"
+        >
+          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">Evaluation Assignment frontend preview mode</p>
+            <p className="text-sm">{ASSIGNMENT_BACKEND_DISABLED_MESSAGE}</p>
+            <p className="text-xs text-blue-800/90 dark:text-blue-200/90">
+              Interactions on this page are preserved for UI validation while backend reintegration
+              is in progress.
+            </p>
+          </div>
+        </div>
+
         <div className="rounded-xl border border-border bg-muted/20 p-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <form onSubmit={handlePeriodSearchSubmit} className="relative w-full sm:max-w-xl">
@@ -1014,7 +1049,9 @@ export default function AssignmentPage() {
                     variant="outline"
                     className="h-11 w-full justify-between gap-2 rounded-lg bg-background px-4 sm:w-52"
                   >
-                    <span>{periodStatusFilter === 'all' ? 'Filter by Status' : selectedStatusLabel}</span>
+                    <span>
+                      {periodStatusFilter === 'all' ? 'Filter by Status' : selectedStatusLabel}
+                    </span>
                     <ChevronDown className="size-4 text-muted-foreground" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -1209,7 +1246,8 @@ export default function AssignmentPage() {
                           </div>
                         ) : modalitiesUnavailable ? (
                           <div className="rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
-                            No modalities are configured yet. Please contact support or a system admin.
+                            No modalities are configured yet. Please contact support or a system
+                            admin.
                           </div>
                         ) : (
                           <select
@@ -1259,7 +1297,9 @@ export default function AssignmentPage() {
                     </div>
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-3">
                       <div className="space-y-1.5">
-                        <p className="text-sm font-semibold text-foreground/90">Start Date & Time</p>
+                        <p className="text-sm font-semibold text-foreground/90">
+                          Start Date & Time
+                        </p>
                         <div className="grid grid-cols-2 gap-2">
                           <div className="relative">
                             <Input
@@ -1273,7 +1313,8 @@ export default function AssignmentPage() {
                               min={minStartDate}
                               className={cn(
                                 'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
-                                scheduleError && 'border-destructive focus-visible:ring-destructive',
+                                scheduleError &&
+                                  'border-destructive focus-visible:ring-destructive',
                               )}
                               onChange={(event) =>
                                 handleDateTimePartChange('startAt', 'date', event.target.value)
@@ -1300,7 +1341,8 @@ export default function AssignmentPage() {
                               min={startInputParts.date === minStartDate ? minStartTime : undefined}
                               className={cn(
                                 'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
-                                scheduleError && 'border-destructive focus-visible:ring-destructive',
+                                scheduleError &&
+                                  'border-destructive focus-visible:ring-destructive',
                               )}
                               onChange={(event) =>
                                 handleDateTimePartChange('startAt', 'time', event.target.value)
@@ -1344,7 +1386,8 @@ export default function AssignmentPage() {
                               min={startInputParts.date || minStartDate}
                               className={cn(
                                 'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
-                                scheduleError && 'border-destructive focus-visible:ring-destructive',
+                                scheduleError &&
+                                  'border-destructive focus-visible:ring-destructive',
                               )}
                               onChange={(event) =>
                                 handleDateTimePartChange('endAt', 'date', event.target.value)
@@ -1375,7 +1418,8 @@ export default function AssignmentPage() {
                               }
                               className={cn(
                                 'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
-                                scheduleError && 'border-destructive focus-visible:ring-destructive',
+                                scheduleError &&
+                                  'border-destructive focus-visible:ring-destructive',
                               )}
                               onChange={(event) =>
                                 handleDateTimePartChange('endAt', 'time', event.target.value)
@@ -1579,10 +1623,7 @@ export default function AssignmentPage() {
           onContinue={() => navigationGuard.reset?.()}
           onLeave={() => navigationGuard.proceed?.()}
         />
-        <SchoolYearManager
-          open={showSchoolYearManager}
-          onOpenChange={setShowSchoolYearManager}
-        />
+        <SchoolYearManager open={showSchoolYearManager} onOpenChange={setShowSchoolYearManager} />
       </section>
     </>
   )
@@ -1700,7 +1741,9 @@ function AssignmentTable({
     return (
       <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
         <p className="text-base font-semibold text-foreground">
-          {hasActiveFilters ? 'No assignments found' : 'No evaluation periods have been scheduled yet'}
+          {hasActiveFilters
+            ? 'No assignments found'
+            : 'No evaluation periods have been scheduled yet'}
         </p>
         <p className="max-w-md text-sm text-muted-foreground">
           {hasActiveFilters
@@ -1725,7 +1768,10 @@ function AssignmentTable({
             .map((assignment) => assignment.template_name?.trim())
             .filter((name): name is string => Boolean(name))
           const visibleTemplateNames = templateNames.slice(0, 2)
-          const hiddenTemplateCount = Math.max(templateNames.length - visibleTemplateNames.length, 0)
+          const hiddenTemplateCount = Math.max(
+            templateNames.length - visibleTemplateNames.length,
+            0,
+          )
 
           return (
             <TableRow
@@ -1772,7 +1818,10 @@ function AssignmentTable({
                 </div>
               </TableCell>
               <TableCell className="w-[20%] px-4 py-3 align-middle">
-                <p className="truncate text-sm text-foreground" title={formatDateRange(period.start_at, period.end_at)}>
+                <p
+                  className="truncate text-sm text-foreground"
+                  title={formatDateRange(period.start_at, period.end_at)}
+                >
                   {formatDateRange(period.start_at, period.end_at)}
                 </p>
               </TableCell>
@@ -1780,7 +1829,10 @@ function AssignmentTable({
                 <div className="space-y-1.5">
                   {visibleTemplateNames.length > 0 ? (
                     visibleTemplateNames.map((templateName, index) => (
-                      <div key={`${period.id}-template-${index}`} className="flex items-center gap-2">
+                      <div
+                        key={`${period.id}-template-${index}`}
+                        className="flex items-center gap-2"
+                      >
                         <FileText className="size-3.5 text-muted-foreground" aria-hidden="true" />
                         <span className="truncate text-sm text-foreground" title={templateName}>
                           {templateName}
@@ -1976,7 +2028,10 @@ function SummaryDialog({
         day: 'numeric',
         year: 'numeric',
       }),
-      startTimeLabel: startDate.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
+      startTimeLabel: startDate.toLocaleTimeString(undefined, {
+        hour: 'numeric',
+        minute: '2-digit',
+      }),
       endTimeLabel: endDate.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
       durationLabel: `${durationDays} Day${durationDays > 1 ? 's' : ''} Duration`,
     }
@@ -2102,11 +2157,15 @@ function SummaryDialog({
                                 {assignment.template_name}
                               </p>
                               <p className="text-xs text-muted-foreground">
-                                Assigned to: {ROLE_LABELS[assignment.role].replace(' evaluators', 's')}
+                                Assigned to:{' '}
+                                {ROLE_LABELS[assignment.role].replace(' evaluators', 's')}
                               </p>
                             </div>
                           </div>
-                          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                          <ChevronRight
+                            className="size-4 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
                         </div>
                       </article>
                     ))}
@@ -2127,7 +2186,10 @@ function SummaryDialog({
               ) : null}
 
               <div className="rounded-xl border border-blue-200/60 bg-blue-50/40 p-3">
-                <Label htmlFor="schedule-confirmation-input" className="flex items-center gap-2 text-base font-semibold">
+                <Label
+                  htmlFor="schedule-confirmation-input"
+                  className="flex items-center gap-2 text-base font-semibold"
+                >
                   <Lock className="size-4 text-primary" aria-hidden="true" />
                   Type{' '}
                   <code className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-xs">
@@ -2250,8 +2312,8 @@ function EditEvaluationAssignmentDialog({
       startAt: toDateTimeInputValue(period.start_at),
       endAt: toDateTimeInputValue(period.end_at),
       studentTemplateId: String(
-        period.template_assignments.find((assignment) => assignment.role === 'student')?.template_id ??
-          '',
+        period.template_assignments.find((assignment) => assignment.role === 'student')
+          ?.template_id ?? '',
       ),
       departmentTemplateId: String(
         period.template_assignments.find((assignment) => assignment.role === 'department_head')
@@ -2465,7 +2527,8 @@ function EditEvaluationAssignmentDialog({
           <DialogHeader className="border-b border-border pb-4 text-left">
             <DialogTitle>Edit Evaluation Assignment</DialogTitle>
             <DialogDescription>
-              Modify schedule and update assigned templates for {extractAcademicYearLabel(period.term_label)}.
+              Modify schedule and update assigned templates for{' '}
+              {extractAcademicYearLabel(period.term_label)}.
             </DialogDescription>
           </DialogHeader>
 
@@ -2578,7 +2641,10 @@ function EditEvaluationAssignmentDialog({
               </div>
             </section>
 
-            <section id="assigned_templates_section" className="space-y-3 border-t border-border pt-4">
+            <section
+              id="assigned_templates_section"
+              className="space-y-3 border-t border-border pt-4"
+            >
               <div className="flex items-center gap-2 text-base font-semibold text-primary">
                 <ClipboardList className="size-4" aria-hidden="true" />
                 <span>ASSIGNED TEMPLATES</span>
@@ -2915,7 +2981,9 @@ function AssignmentDetailsDialog({
           onOpenAutoFocus={(event) => {
             event.preventDefault()
             const dialog = event.currentTarget as HTMLElement
-            const closeButton = dialog.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')
+            const closeButton = dialog.querySelector<HTMLButtonElement>(
+              '[data-slot="dialog-close"]',
+            )
             closeButton?.focus()
           }}
           aria-label="Assignment Details"
@@ -2942,7 +3010,9 @@ function AssignmentDetailsDialog({
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                       Term Info
                     </p>
-                    <h3 className="mt-1 text-3xl font-semibold text-foreground">{period.term_label}</h3>
+                    <h3 className="mt-1 text-3xl font-semibold text-foreground">
+                      {period.term_label}
+                    </h3>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <span className="inline-flex rounded-md border border-border bg-muted/30 px-2 py-0.5 text-xs text-muted-foreground">
                         {formatAssessmentLabel(period.assessment_period)}
@@ -2978,8 +3048,12 @@ function AssignmentDetailsDialog({
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                       Starts
                     </p>
-                    <p className="text-xl font-semibold text-foreground">{formatDateOnly(period.start_at)}</p>
-                    <p className="text-sm text-muted-foreground">{formatTimeOnly(period.start_at)}</p>
+                    <p className="text-xl font-semibold text-foreground">
+                      {formatDateOnly(period.start_at)}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {formatTimeOnly(period.start_at)}
+                    </p>
                   </div>
                   <div className="min-w-[140px]">
                     <div className="h-1 rounded-full bg-muted">
@@ -2993,7 +3067,9 @@ function AssignmentDetailsDialog({
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                       Ends
                     </p>
-                    <p className="text-xl font-semibold text-foreground">{formatDateOnly(period.end_at)}</p>
+                    <p className="text-xl font-semibold text-foreground">
+                      {formatDateOnly(period.end_at)}
+                    </p>
                     <p className="text-sm text-muted-foreground">{formatTimeOnly(period.end_at)}</p>
                   </div>
                 </div>
@@ -3018,12 +3094,20 @@ function AssignmentDetailsDialog({
                       >
                         <div className="flex items-start gap-2.5">
                           {assignment.role === 'department_head' ? (
-                            <Users className="mt-0.5 size-4 text-muted-foreground" aria-hidden="true" />
+                            <Users
+                              className="mt-0.5 size-4 text-muted-foreground"
+                              aria-hidden="true"
+                            />
                           ) : (
-                            <FileText className="mt-0.5 size-4 text-muted-foreground" aria-hidden="true" />
+                            <FileText
+                              className="mt-0.5 size-4 text-muted-foreground"
+                              aria-hidden="true"
+                            />
                           )}
                           <div>
-                            <p className="font-semibold text-foreground">{assignment.template_name}</p>
+                            <p className="font-semibold text-foreground">
+                              {assignment.template_name}
+                            </p>
                             <p className="text-sm text-muted-foreground">
                               Assigned to:{' '}
                               {assignment.role === 'student' ? 'Students' : 'Department Heads'}
@@ -3145,7 +3229,9 @@ function AssignmentDetailsDialog({
                             )}
                           />
                           <div className="flex items-start justify-between gap-2">
-                            <h5 className="font-semibold text-foreground">{AUDIT_EVENT_LABELS[event.type]}</h5>
+                            <h5 className="font-semibold text-foreground">
+                              {AUDIT_EVENT_LABELS[event.type]}
+                            </h5>
                             <span className="text-xs text-muted-foreground">
                               {formatAuditTimestamp(event.timestamp)}
                             </span>
@@ -3161,7 +3247,9 @@ function AssignmentDetailsDialog({
                                 .toUpperCase()}
                             </span>
                             <div>
-                              <p className="text-sm font-medium text-foreground">{event.actorName}</p>
+                              <p className="text-sm font-medium text-foreground">
+                                {event.actorName}
+                              </p>
                               <p className="text-xs text-muted-foreground">{event.actorRole}</p>
                             </div>
                           </div>
@@ -3468,14 +3556,13 @@ function SchoolYearManager({
       setSelectedSchoolYearId(created.id)
       setYearStartError(null)
       toast.success('School year created.')
-      await Promise.all([
-        activeSchoolYearsQuery.refetch(),
-        inactiveSchoolYearsQuery.refetch(),
-      ])
+      await Promise.all([activeSchoolYearsQuery.refetch(), inactiveSchoolYearsQuery.refetch()])
     } catch (error) {
       const duplicate =
         isAxiosError(error) && error.response?.data?.error?.code === 'SCHOOL_YEAR_DUPLICATE'
-      const message = duplicate ? 'This school year already exists.' : 'Unable to create the school year.'
+      const message = duplicate
+        ? 'This school year already exists.'
+        : 'Unable to create the school year.'
       setYearStartError(message)
       toast.error(message)
       logger.error({
@@ -3529,7 +3616,9 @@ function SchoolYearManager({
                   aria-label="Filter by Status"
                   className="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   value={statusFilter}
-                  onChange={(event) => setStatusFilter(event.target.value as SchoolYearStatusFilter)}
+                  onChange={(event) =>
+                    setStatusFilter(event.target.value as SchoolYearStatusFilter)
+                  }
                 >
                   <option value="all">All</option>
                   <option value="active">Active</option>
@@ -3548,7 +3637,10 @@ function SchoolYearManager({
               {showInitialSchoolYearsLoading ? (
                 <div className="space-y-3 p-4">
                   {Array.from({ length: pageSize }).map((_, index) => (
-                    <div key={`school-year-loading-${index}`} className="grid grid-cols-[40px_1fr_140px] gap-3">
+                    <div
+                      key={`school-year-loading-${index}`}
+                      className="grid grid-cols-[40px_1fr_140px] gap-3"
+                    >
                       <Skeleton className="h-5 w-5 rounded-full" />
                       <Skeleton className="h-5 w-52" />
                       <Skeleton className="h-5 w-24" />
@@ -3576,7 +3668,9 @@ function SchoolYearManager({
               ) : totalFiltered === 0 ? (
                 <div className="flex flex-col items-center gap-2 p-8 text-center">
                   <p className="font-semibold text-foreground">No school years found</p>
-                  <p className="text-sm text-muted-foreground">Try adjusting your search or filters.</p>
+                  <p className="text-sm text-muted-foreground">
+                    Try adjusting your search or filters.
+                  </p>
                   <Button variant="outline" type="button" onClick={clearFilters}>
                     Clear filters
                   </Button>
@@ -3624,7 +3718,9 @@ function SchoolYearManager({
                                   AY {year.year_start} - {year.year_end}
                                 </p>
                                 {!year.owned_by_tenant ? (
-                                  <p className="text-xs text-muted-foreground">System year (read-only)</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    System year (read-only)
+                                  </p>
                                 ) : null}
                               </td>
                               <td className="px-3 py-3 text-right">
@@ -3742,8 +3838,11 @@ function SchoolYearManager({
                 <p className="inline-flex items-start gap-2">
                   <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   <span>
-                    Automatically creates <strong>AY {noteYearStart} - {noteYearEnd}</strong> with
-                    standard semesters based on your system configuration.
+                    Automatically creates{' '}
+                    <strong>
+                      AY {noteYearStart} - {noteYearEnd}
+                    </strong>{' '}
+                    with standard semesters based on your system configuration.
                   </span>
                 </p>
               </div>

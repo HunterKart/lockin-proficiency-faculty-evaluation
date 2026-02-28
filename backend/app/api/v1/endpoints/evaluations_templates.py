@@ -20,6 +20,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
+from app.core.config import get_settings
 from app.db.session import get_session
 from app.models.evaluations import IntendedEvaluator, LikertScale, TemplateStatus
 from app.models.role import RoleName
@@ -48,7 +49,6 @@ from app.schemas.evaluations.templates import (
 )
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
-from app.services.evaluations import TemplatesService, build_evaluation_services
 from app.services.evaluations.exceptions import TemplateExportError
 from app.services.evaluations.template_examples import TemplateExampleFactory
 from app.services.evaluations.template_exporter import TemplateExporter
@@ -66,6 +66,7 @@ from app.services.evaluations.templates import (
     TemplateLockedError,
     TemplateNameConflict,
     TemplateNotFoundError,
+    TemplatesService,
     TemplateSummaryRow,
     TemplateValidationError,
     TemplateVersionConflict,
@@ -77,8 +78,7 @@ SessionUser = Annotated[User, Depends(require_session_user)]
 
 
 def get_templates_service(session: AsyncSession = Depends(get_session)) -> TemplatesService:  # noqa: B008
-    services = build_evaluation_services(session=session)
-    return services.templates
+    return TemplatesService(session=session, settings=get_settings())
 
 
 def get_template_importer(
