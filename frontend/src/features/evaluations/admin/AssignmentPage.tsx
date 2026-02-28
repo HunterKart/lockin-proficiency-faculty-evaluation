@@ -2516,7 +2516,6 @@ function EditEvaluationAssignmentDialog({
         <DialogContent
           id="edit_evaluation_assignment_modal"
           className="w-[min(96vw,820px)] !max-w-[820px] sm:!max-w-[820px] max-h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none"
-          overlayClassName="bg-black/45 backdrop-blur-sm"
           onInteractOutside={(event) => event.preventDefault()}
           onOpenAutoFocus={(event) => {
             event.preventDefault()
@@ -2976,7 +2975,6 @@ function AssignmentDetailsDialog({
             'w-[min(95vw,720px)] !max-w-[720px] sm:!max-w-[720px] h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none',
             auditOpen && 'xl:left-[calc(50%-220px)]',
           )}
-          overlayClassName="bg-black/45 backdrop-blur-sm"
           onInteractOutside={(event) => event.preventDefault()}
           onOpenAutoFocus={(event) => {
             event.preventDefault()
@@ -3584,7 +3582,6 @@ function SchoolYearManager({
         <DialogContent
           id="manage_school_years_modal"
           className="w-[min(96vw,900px)] !max-w-[900px] sm:!max-w-[900px] max-h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none"
-          overlayClassName="bg-black/45 backdrop-blur-sm"
           onInteractOutside={(event) => event.preventDefault()}
           onOpenAutoFocus={(event) => {
             event.preventDefault()
@@ -3785,7 +3782,6 @@ function SchoolYearManager({
         <DialogContent
           id="add_school_year_modal"
           className="w-[min(95vw,640px)] !max-w-[640px] sm:!max-w-[640px] max-h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none"
-          overlayClassName="bg-black/45 backdrop-blur-sm"
           onInteractOutside={(event) => event.preventDefault()}
           onOpenAutoFocus={(event) => {
             event.preventDefault()
