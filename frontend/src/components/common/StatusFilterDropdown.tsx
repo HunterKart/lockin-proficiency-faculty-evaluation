@@ -48,6 +48,7 @@ export function StatusFilterDropdown<T extends string>({
 }: StatusFilterDropdownProps<T>) {
   const selectedLabel =
     options.find((option) => option.value === value)?.label ?? triggerPlaceholder
+  const triggerText = value === allValue ? triggerPlaceholder : selectedLabel
   const hasAllOption = options.some((option) => option.value === allValue)
   const nonAllOptions = options.filter((option) => option.value !== allValue)
 
@@ -56,12 +57,14 @@ export function StatusFilterDropdown<T extends string>({
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
-          className={cn('justify-between gap-2', triggerClassName)}
+          className={cn('min-w-0 justify-between gap-2', triggerClassName)}
           aria-label={ariaLabel}
           disabled={disabled}
         >
-          <span>{value === allValue ? triggerPlaceholder : selectedLabel}</span>
-          <ChevronDown className="size-4 text-muted-foreground" aria-hidden />
+          <span className="min-w-0 flex-1 truncate text-left" title={triggerText}>
+            {triggerText}
+          </span>
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
