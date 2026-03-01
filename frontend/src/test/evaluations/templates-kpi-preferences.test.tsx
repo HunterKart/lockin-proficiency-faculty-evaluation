@@ -15,9 +15,9 @@ const API_BASE_URL = getTestApiBase()
 
 function expectKpiValue(label: string, value: string): void {
   const labelNode = screen.getByText(label)
-  const cardBody = labelNode.closest('div')?.parentElement
-  expect(cardBody).not.toBeNull()
-  expect(cardBody).toHaveTextContent(value)
+  const card = labelNode.closest('button') ?? labelNode.closest('div')
+  expect(card).not.toBeNull()
+  expect(card).toHaveTextContent(value)
 }
 
 function createRouterRender() {
@@ -108,6 +108,80 @@ describe('TemplatesPage KPI preferences', () => {
       expectKpiValue('Active', '13')
       expectKpiValue('Assigned', '7')
       expectKpiValue('Archived', '10')
+    })
+  })
+
+  it('applies status filtering when a KPI card is clicked', async () => {
+    mockUniversityAdminSession()
+    const user = userEvent.setup()
+    const requestedStatuses: Array<string | null> = []
+    const templates = [
+      {
+        id: 1,
+        code: 'TMP-001',
+        name: 'Template One',
+        intended_evaluator: 'student',
+        status: 'active',
+        likert_scale: '5_point',
+        version: 1,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        assigned_counts: { active: 1, scheduled: 0 },
+      },
+      {
+        id: 2,
+        code: 'TMP-002',
+        name: 'Template Two',
+        intended_evaluator: 'department_head',
+        status: 'archived',
+        likert_scale: '4_point',
+        version: 1,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        assigned_counts: { active: 0, scheduled: 0 },
+      },
+    ]
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, ({ request }) => {
+        const url = new URL(request.url)
+        const status = url.searchParams.get('status')
+        requestedStatuses.push(status)
+        const filtered =
+          status == null ? templates : templates.filter((template) => template.status === status)
+
+        return HttpResponse.json(
+          {
+            data: filtered,
+            pagination: {
+              page: 1,
+              page_size: 5,
+              total_items: filtered.length,
+              total_pages: 1,
+            },
+            summary: {
+              total: templates.length,
+              draft: 0,
+              active: 1,
+              assigned: 0,
+              archived: 1,
+            },
+          },
+          { status: 200 },
+        )
+      }),
+    )
+
+    createRouterRender()
+    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await waitFor(() => expect(requestedStatuses.length).toBeGreaterThan(0))
+
+    await user.click(screen.getByRole('button', { name: /filter templates by active status/i }))
+
+    await waitFor(() => {
+      expect(requestedStatuses).toContain('active')
+      expect(screen.getByRole('button', { name: /^active$/i })).toBeInTheDocument()
+      expect(screen.queryByText('Template Two')).not.toBeInTheDocument()
     })
   })
 

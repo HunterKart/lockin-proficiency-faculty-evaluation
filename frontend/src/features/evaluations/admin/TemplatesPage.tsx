@@ -135,15 +135,19 @@ function KpiCard({
   icon,
   accentClass,
   iconClass,
+  onClick,
+  ariaLabel,
 }: {
   label: string
   value: number
   icon: ReactNode
   accentClass: string
   iconClass: string
+  onClick?: () => void
+  ariaLabel?: string
 }) {
-  return (
-    <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+  const cardContent = (
+    <>
       <div className={cn('h-1 w-full', accentClass)} />
       <div className="p-4">
         <div className="flex items-start justify-between gap-3">
@@ -158,7 +162,26 @@ function KpiCard({
         </div>
         <p className="mt-2 text-2xl font-semibold text-foreground">{value.toLocaleString()}</p>
       </div>
-    </div>
+    </>
+  )
+
+  if (onClick == null) {
+    return (
+      <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+        {cardContent}
+      </div>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel ?? label}
+      className="w-full cursor-pointer overflow-hidden rounded-xl border border-border bg-background text-left shadow-sm transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {cardContent}
+    </button>
   )
 }
 
@@ -756,6 +779,8 @@ export default function TemplatesPage() {
             icon={<FileText className="h-4 w-4" aria-hidden />}
             accentClass="bg-violet-500/45"
             iconClass="bg-violet-500/15 text-violet-700"
+            onClick={() => handleStatusChange('all')}
+            ariaLabel="Filter templates by all statuses"
           />
           <KpiCard
             label="Draft"
@@ -763,6 +788,8 @@ export default function TemplatesPage() {
             icon={<Pencil className="h-4 w-4" aria-hidden />}
             accentClass="bg-amber-500/50"
             iconClass="bg-amber-500/15 text-amber-700"
+            onClick={() => handleStatusChange('draft')}
+            ariaLabel="Filter templates by draft status"
           />
           <KpiCard
             label="Active"
@@ -770,6 +797,8 @@ export default function TemplatesPage() {
             icon={<Eye className="h-4 w-4" aria-hidden />}
             accentClass="bg-emerald-500/50"
             iconClass="bg-emerald-500/15 text-emerald-700"
+            onClick={() => handleStatusChange('active')}
+            ariaLabel="Filter templates by active status"
           />
           <KpiCard
             label="Assigned"
@@ -777,6 +806,8 @@ export default function TemplatesPage() {
             icon={<RotateCcw className="h-4 w-4" aria-hidden />}
             accentClass="bg-blue-500/45"
             iconClass="bg-blue-500/15 text-blue-700"
+            onClick={() => handleStatusChange('assigned')}
+            ariaLabel="Filter templates by assigned status"
           />
           <KpiCard
             label="Archived"
@@ -784,6 +815,8 @@ export default function TemplatesPage() {
             icon={<Archive className="h-4 w-4" aria-hidden />}
             accentClass="bg-slate-500/50"
             iconClass="bg-slate-500/15 text-slate-700"
+            onClick={() => handleStatusChange('archived')}
+            ariaLabel="Filter templates by archived status"
           />
         </div>
       )}
