@@ -964,8 +964,44 @@ export function getEvaluationHandlers(): HttpHandler[] {
       const url = new URL(request.url)
       const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
       const pageSize = Math.max(1, Number(url.searchParams.get('page_size') ?? '20') || 20)
+      const state = url.searchParams.get('state')
+      const termIdParam = url.searchParams.get('term_id')
+      const termId = termIdParam == null ? null : Number(termIdParam)
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+      const assessmentLabels: Record<string, string> = {
+        prelim: 'Prelims',
+        midterm: 'Midterms',
+        final: 'Finals',
+        custom: 'Custom',
+      }
+      const stateLabels: Record<string, string> = {
+        scheduled: 'Scheduled',
+        active: 'Active',
+        ended: 'Closed',
+        archived: 'Archived',
+      }
+
+      const filtered = evaluationState.periods.map(serializePeriod).filter((period) => {
+        if (state && state !== 'all' && period.state !== state) return false
+        if (termId != null && Number.isFinite(termId) && period.term_id !== termId) {
+          return false
+        }
+        if (!q) return true
+
+        const searchValues = [
+          period.term_label,
+          period.modality_label,
+          period.assessment_period,
+          assessmentLabels[period.assessment_period] ?? period.assessment_period,
+          period.state,
+          stateLabels[period.state] ?? period.state,
+          ...period.template_assignments.map((assignment) => assignment.template_name ?? ''),
+        ]
+        return searchValues.some((value) => value.toLowerCase().includes(q))
+      })
+
       return HttpResponse.json({
-        ...buildPagination(evaluationState.periods.map(serializePeriod), {
+        ...buildPagination(filtered, {
           page,
           pageSize,
         }),

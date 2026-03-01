@@ -1,28 +1,198 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
+from app.models.evaluations import (
+    AssignmentState,
+    EvaluationPeriod,
+    EvaluationPeriodTemplate,
+    IntendedEvaluator,
+    PeriodState,
+)
 from fastapi import status
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import AdminContext, login_admin
 
 DISABLED_CODE = 'EVALUATION_ASSIGNMENT_DISABLED'
 
 
+async def _seed_periods(
+    *,
+    db_session: AsyncSession,
+    admin_context: AdminContext,
+    evaluation_template_factory,
+) -> None:
+    student_template = await evaluation_template_factory(
+        university=admin_context.university,
+        intended=IntendedEvaluator.STUDENT,
+    )
+    department_template = await evaluation_template_factory(
+        university=admin_context.university,
+        intended=IntendedEvaluator.DEPARTMENT_HEAD,
+    )
+
+    now = datetime.now(tz=UTC)
+    periods = [
+        EvaluationPeriod(
+            university_id=admin_context.university.id,
+            term_id=1,
+            modality_id=1,
+            assessment_period='midterm',
+            state=PeriodState.SCHEDULED,
+            start_at=now + timedelta(days=14),
+            end_at=now + timedelta(days=24),
+            created_by=admin_context.user.id,
+            updated_by=admin_context.user.id,
+        ),
+        EvaluationPeriod(
+            university_id=admin_context.university.id,
+            term_id=4,
+            modality_id=2,
+            assessment_period='final',
+            state=PeriodState.ACTIVE,
+            start_at=now + timedelta(days=6),
+            end_at=now + timedelta(days=16),
+            created_by=admin_context.user.id,
+            updated_by=admin_context.user.id,
+        ),
+        EvaluationPeriod(
+            university_id=admin_context.university.id,
+            term_id=2,
+            modality_id=3,
+            assessment_period='midterm',
+            state=PeriodState.ENDED,
+            start_at=now - timedelta(days=30),
+            end_at=now - timedelta(days=10),
+            created_by=admin_context.user.id,
+            updated_by=admin_context.user.id,
+        ),
+    ]
+    db_session.add_all(periods)
+    await db_session.flush()
+
+    db_session.add_all(
+        [
+            EvaluationPeriodTemplate(
+                period_id=periods[0].id,
+                template_id=student_template.id,
+                evaluator_role=IntendedEvaluator.STUDENT,
+                assigned_state=AssignmentState.SCHEDULED,
+                assigned_by=admin_context.user.id,
+                assigned_at=now,
+            ),
+            EvaluationPeriodTemplate(
+                period_id=periods[1].id,
+                template_id=department_template.id,
+                evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
+                assigned_state=AssignmentState.ACTIVE,
+                assigned_by=admin_context.user.id,
+                assigned_at=now,
+            ),
+            EvaluationPeriodTemplate(
+                period_id=periods[2].id,
+                template_id=student_template.id,
+                evaluator_role=IntendedEvaluator.STUDENT,
+                assigned_state=AssignmentState.RELEASED,
+                assigned_by=admin_context.user.id,
+                assigned_at=now,
+                released_at=now - timedelta(days=10),
+            ),
+        ]
+    )
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_assignment_meta_returns_configured_limits(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    response = await api_client.get('/api/v1/evaluations/periods/meta')
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+
+    assert body == {
+        'min_window_days': 3,
+        'max_window_days': 45,
+        'max_start_lead_days': 365,
+    }
+
+
+@pytest.mark.asyncio
+async def test_assignment_list_supports_pagination_filters_and_search(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    evaluation_template_factory,
+) -> None:
+    await login_admin(api_client, admin_context)
+    await _seed_periods(
+        db_session=db_session,
+        admin_context=admin_context,
+        evaluation_template_factory=evaluation_template_factory,
+    )
+
+    first_page = await api_client.get(
+        '/api/v1/evaluations/periods',
+        params={'page': 1, 'page_size': 2},
+    )
+    assert first_page.status_code == status.HTTP_200_OK
+    first_page_body = first_page.json()
+    assert first_page_body['pagination'] == {
+        'page': 1,
+        'page_size': 2,
+        'total_items': 3,
+        'total_pages': 2,
+    }
+    assert len(first_page_body['data']) == 2
+    assert first_page_body['data'][0]['term_label'] == 'AY 2024 - 2025 · 1st Semester'
+    assert first_page_body['data'][0]['template_assignments'][0]['role'] == 'student'
+
+    second_page = await api_client.get(
+        '/api/v1/evaluations/periods',
+        params={'page': 2, 'page_size': 2},
+    )
+    assert second_page.status_code == status.HTTP_200_OK
+    second_page_body = second_page.json()
+    assert second_page_body['pagination']['total_items'] == 3
+    assert len(second_page_body['data']) == 1
+
+    by_state = await api_client.get('/api/v1/evaluations/periods', params={'state': 'active'})
+    assert by_state.status_code == status.HTTP_200_OK
+    by_state_body = by_state.json()
+    assert by_state_body['pagination']['total_items'] == 1
+    assert by_state_body['data'][0]['state'] == 'active'
+
+    by_term = await api_client.get('/api/v1/evaluations/periods', params={'term_id': 2})
+    assert by_term.status_code == status.HTTP_200_OK
+    by_term_body = by_term.json()
+    assert by_term_body['pagination']['total_items'] == 1
+    assert by_term_body['data'][0]['term_id'] == 2
+
+    by_search = await api_client.get('/api/v1/evaluations/periods', params={'q': 'closed'})
+    assert by_search.status_code == status.HTTP_200_OK
+    by_search_body = by_search.json()
+    assert by_search_body['pagination']['total_items'] == 1
+    assert by_search_body['data'][0]['state'] == 'ended'
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('method', 'path', 'payload'),
     [
-        ('get', '/api/v1/evaluations/periods', None),
         ('post', '/api/v1/evaluations/periods', {'term_id': 1}),
         ('get', '/api/v1/evaluations/periods/1', None),
         ('patch', '/api/v1/evaluations/periods/1', {'term_id': 2}),
         ('delete', '/api/v1/evaluations/periods/1', None),
-        ('get', '/api/v1/evaluations/periods/meta', None),
         ('get', '/api/v1/evaluations/templates/1/usage', None),
     ],
 )
-async def test_assignment_endpoints_are_disabled_for_admin(
+async def test_assignment_mutation_endpoints_remain_disabled_for_admin(
     api_client: AsyncClient,
     admin_context: AdminContext,
     method: str,
@@ -45,6 +215,8 @@ async def test_assignment_endpoints_are_disabled_for_admin(
 
 @pytest.mark.asyncio
 async def test_assignment_endpoints_require_authentication(api_client: AsyncClient) -> None:
-    response = await api_client.get('/api/v1/evaluations/periods')
+    list_response = await api_client.get('/api/v1/evaluations/periods')
+    assert list_response.status_code == status.HTTP_401_UNAUTHORIZED
 
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    meta_response = await api_client.get('/api/v1/evaluations/periods/meta')
+    assert meta_response.status_code == status.HTTP_401_UNAUTHORIZED

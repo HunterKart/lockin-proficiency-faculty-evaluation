@@ -1,7 +1,7 @@
 import { createBrowserHistory, RouterProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -44,7 +44,7 @@ function mockUniversityAdminSession() {
   )
 }
 
-describe('AssignmentPage navigation guard (frontend preview mode)', () => {
+describe('AssignmentPage navigation guard (read-only mode)', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
@@ -76,7 +76,7 @@ describe('AssignmentPage navigation guard (frontend preview mode)', () => {
     expect(screen.queryByRole('dialog', { name: /unsaved changes/i })).not.toBeInTheDocument()
   })
 
-  it('blocks navigation when composer has unsaved changes', async () => {
+  it('keeps navigation unblocked when write controls are disabled', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockUniversityAdminSession()
 
@@ -94,18 +94,12 @@ describe('AssignmentPage navigation guard (frontend preview mode)', () => {
 
     const user = userEvent.setup()
     const newAssignmentButton = await screen.findByRole('button', { name: /new assignment/i })
-    expect(newAssignmentButton).toBeEnabled()
+    expect(newAssignmentButton).toBeDisabled()
     await user.click(newAssignmentButton)
-
-    const composerDialog = await screen.findByRole('dialog', { name: /create new assignment/i })
-    const composer = within(composerDialog)
-    await user.selectOptions(composer.getByLabelText(/academic year/i), '1')
 
     history.push('/university-admin/dashboard?view=home')
 
-    expect(await screen.findByRole('dialog', { name: /unsaved changes/i })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: /leave without saving/i }))
+    expect(screen.queryByRole('dialog', { name: /unsaved changes/i })).not.toBeInTheDocument()
 
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({ view: 'home' })

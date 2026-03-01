@@ -1,8 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import AssignmentPage from '@/features/evaluations/admin/AssignmentPage'
+import { getTestApiBase } from '@/test/api'
+import { server } from '@/test/msw/server'
 import { renderWithQueryClient } from '@/test/utils'
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -17,78 +20,121 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   }
 })
 
-function formatInputDate(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
+const API_BASE_URL = `${getTestApiBase()}/api/v1`
 
-describe('AssignmentPage (frontend preview mode)', () => {
-  it('shows preview messaging while keeping assignment controls enabled', async () => {
+describe('AssignmentPage (read-only backend mode)', () => {
+  it('shows read-only messaging and disables write actions', async () => {
     renderWithQueryClient(<AssignmentPage />)
 
-    expect(
-      await screen.findByText(/evaluation assignment frontend preview mode/i),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/backend logic is disabled while the module is being rebuilt/i),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /new assignment/i })).toBeEnabled()
+    expect(await screen.findByText(/evaluation assignment read-only mode/i)).toBeInTheDocument()
+    expect(screen.getByText(/list\/search\/pagination are now backend-driven/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /new assignment/i })).toBeDisabled()
   })
 
-  it('opens the composer from new assignment', async () => {
+  it('renders backend data and supports status filtering', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AssignmentPage />)
 
-    const newAssignmentButton = await screen.findByRole('button', { name: /new assignment/i })
-    await user.click(newAssignmentButton)
+    expect(await screen.findByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
+    expect(screen.getByText(/page 1 of 1 \(1 total\)/i)).toBeInTheDocument()
+    expect(screen.queryByText(/showing \d+ to \d+ of \d+ results/i)).not.toBeInTheDocument()
 
-    expect(
-      await screen.findByRole('dialog', { name: /create new assignment/i }),
-    ).toBeInTheDocument()
-  })
-
-  it('schedules a period with local preview state', async () => {
-    const user = userEvent.setup()
-    renderWithQueryClient(<AssignmentPage />)
-
-    await user.click(await screen.findByRole('button', { name: /new assignment/i }))
-    const composerDialog = await screen.findByRole('dialog', { name: /create new assignment/i })
-    const composer = within(composerDialog)
-
-    await user.selectOptions(composer.getByLabelText(/academic year/i), '1')
-    await user.selectOptions(composer.getByLabelText(/semester/i), '1')
-    await user.selectOptions(composer.getByLabelText(/modality/i), '1')
-
-    const startDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-    const endDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
-
-    await user.clear(composer.getByLabelText(/start date/i))
-    await user.type(composer.getByLabelText(/start date/i), formatInputDate(startDate))
-    await user.clear(composer.getByLabelText(/start time/i))
-    await user.type(composer.getByLabelText(/start time/i), '09:00')
-    await user.clear(composer.getByLabelText(/end date/i))
-    await user.type(composer.getByLabelText(/end date/i), formatInputDate(endDate))
-    await user.clear(composer.getByLabelText(/end time/i))
-    await user.type(composer.getByLabelText(/end time/i), '10:00')
-
-    await user.selectOptions(composer.getByLabelText(/student evaluators/i), '1')
-    await user.selectOptions(composer.getByLabelText(/department head evaluators/i), '2')
-    await user.click(composer.getByRole('button', { name: /schedule assignment/i }))
-
-    const summaryDialog = await screen.findByRole('dialog', { name: /confirm evaluation period/i })
-    const summary = within(summaryDialog)
-    await user.type(summary.getByPlaceholderText(/enter confirmation phrase/i), 'SCHEDULE')
-    await user.click(summary.getByRole('button', { name: /confirm & schedule/i }))
+    await user.click(screen.getByRole('button', { name: /filter by status/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /active/i }))
 
     await waitFor(() => {
-      expect(
-        screen.queryByRole('dialog', { name: /confirm evaluation period/i }),
-      ).not.toBeInTheDocument()
+      expect(screen.getByText(/no assignments found/i)).toBeInTheDocument()
     })
 
-    expect(await screen.findByText(/ay 2024 - 2025 · 1st semester/i)).toBeInTheDocument()
-    expect(screen.queryByText(/unable to load assignments/i)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /active/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /clear status filter/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
+    })
+  })
+
+  it('applies server-side search and recovers when cleared', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AssignmentPage />)
+
+    const searchInput = await screen.findByPlaceholderText(/search term, templates and etc/i)
+    await user.clear(searchInput)
+    await user.type(searchInput, 'department head')
+
+    await waitFor(() => {
+      expect(screen.getByText(/no assignments found/i)).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: /clear assignment search/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
+    })
+  })
+
+  it('keeps selected rows when changing pages and clears only on filter changes', async () => {
+    const periods = Array.from({ length: 6 }, (_, index) => ({
+      id: index + 1,
+      term_id: 100 + index,
+      term_label: `AY 2025 - 2026 · Section ${index + 1}`,
+      modality_id: 2,
+      modality_label: 'Face-to-Face',
+      assessment_period: 'midterm',
+      state: 'scheduled',
+      start_at: new Date(Date.now() + 86400000).toISOString(),
+      end_at: new Date(Date.now() + 86400000 * 7).toISOString(),
+      template_assignments: [
+        {
+          role: 'student',
+          template_id: 1,
+          template_name: `Template ${index + 1}`,
+          intended_evaluator: 'student',
+          state: 'scheduled',
+        },
+      ],
+      summary_snapshot: null,
+    }))
+
+    server.use(
+      http.get(`${API_BASE_URL}/evaluations/periods`, ({ request }) => {
+        const url = new URL(request.url)
+        const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
+        const pageSize = Math.max(1, Number(url.searchParams.get('page_size') ?? '5') || 5)
+        const start = (page - 1) * pageSize
+        const pagedData = periods.slice(start, start + pageSize)
+        return HttpResponse.json({
+          data: pagedData,
+          pagination: {
+            page,
+            page_size: pageSize,
+            total_items: periods.length,
+            total_pages: Math.ceil(periods.length / pageSize),
+          },
+        })
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<AssignmentPage />)
+
+    const firstRowCheckbox = await screen.findByRole('checkbox', {
+      name: /select ay 2025 - 2026 · section 1/i,
+    })
+    await user.click(firstRowCheckbox)
+    expect(screen.getByText(/selected 1 assignment/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /go to next page/i }))
+    await waitFor(() => {
+      expect(screen.getByText(/page 2 of 2 \(6 total\)/i)).toBeInTheDocument()
+    })
+    expect(screen.getByText(/selected 1 assignment/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /go to previous page/i }))
+    await waitFor(() => {
+      expect(
+        screen.getByRole('checkbox', { name: /select ay 2025 - 2026 · section 1/i }),
+      ).toBeChecked()
+    })
   })
 })

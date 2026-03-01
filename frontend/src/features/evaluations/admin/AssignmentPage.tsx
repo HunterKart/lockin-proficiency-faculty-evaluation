@@ -91,8 +91,9 @@ const MS_IN_DAY = 24 * 60 * 60 * 1000
 const PST_OFFSET_HOURS = 8
 const SUMMARY_CONFIRM_PHRASE = 'SCHEDULE'
 const EDIT_ASSIGNMENT_SAVE_DELAY_MS = 900
-const PERIOD_PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
+const PERIOD_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 const ASSIGNMENT_TABLE_ROW_SKELETON_COUNT = 5
+const ASSIGNMENT_READ_ONLY_MODE = true
 
 type PeriodStatusFilter = 'all' | PeriodSummary['state']
 
@@ -135,6 +136,19 @@ const INITIAL_FORM_STATE: AssignmentFormState = {
 const ROLE_LABELS: Record<EvaluatorRole, string> = {
   student: 'Student evaluators',
   department_head: 'Department Head evaluators',
+}
+
+function roleDisplayLabel(role: string): string {
+  if (role === 'student' || role === 'department_head') {
+    return ROLE_LABELS[role]
+  }
+  return role.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase())
+}
+
+function roleAssignedToLabel(role: string): string {
+  if (role === 'student') return 'Students'
+  if (role === 'department_head') return 'Department Heads'
+  return roleDisplayLabel(role)
 }
 
 const TEMPLATE_SELECTOR_LABELS: Record<EvaluatorRole, string> = {
@@ -311,20 +325,6 @@ function buildRoleTemplateOptions(
   }
 
   return Array.from(optionsById.values())
-}
-
-function matchesPeriodSearch(period: PeriodSummary, searchTerm: string): boolean {
-  if (!searchTerm) return true
-  const normalized = searchTerm.trim().toLowerCase()
-  if (!normalized) return true
-  const terms = [
-    period.term_label,
-    period.modality_label,
-    formatAssessmentLabel(period.assessment_period),
-    formatPeriodStateLabel(period.state),
-    ...period.template_assignments.map((assignment) => assignment.template_name ?? ''),
-  ]
-  return terms.some((value) => value.toLowerCase().includes(normalized))
 }
 
 function splitDateTimeInput(value: string): { date: string; time: string } {
@@ -510,7 +510,7 @@ export default function AssignmentPage() {
   const [selectedPeriodIds, setSelectedPeriodIds] = useState<number[]>([])
   const [showSchoolYearManager, setShowSchoolYearManager] = useState(false)
   const [periodPage, setPeriodPage] = useState(1)
-  const [periodPageSize, setPeriodPageSize] = useState(20)
+  const [periodPageSize, setPeriodPageSize] = useState(5)
   const [detailsPeriod, setDetailsPeriod] = useState<PeriodSummary | null>(null)
   const [editingPeriod, setEditingPeriod] = useState<PeriodSummary | null>(null)
   const startDateInputRef = useRef<HTMLInputElement | null>(null)
@@ -548,6 +548,7 @@ export default function AssignmentPage() {
   const { periodsQuery, periodMetaQuery, createPeriod, cancelPeriod, isSaving, isCancelling } =
     useEvaluationAssignments({
       state: periodStatusFilter === 'all' ? 'all' : periodStatusFilter,
+      q: periodSearchTerm || undefined,
       page: periodPage,
       pageSize: periodPageSize,
     })
@@ -564,6 +565,10 @@ export default function AssignmentPage() {
   useEffect(() => {
     setPeriodPage(1)
   }, [periodStatusFilter, periodSearchTerm])
+
+  useEffect(() => {
+    setSelectedPeriodIds([])
+  }, [periodStatusFilter, periodSearchTerm, periodPageSize])
 
   useEffect(() => {
     if (periodPage !== safePeriodPage) {
@@ -653,38 +658,13 @@ export default function AssignmentPage() {
 
   const usageQuery = useTemplateUsage(usageTemplateId)
   const periods = useMemo(() => periodsQuery.data?.data ?? [], [periodsQuery.data])
-  const filteredPeriods = useMemo(
-    () => periods.filter((period) => matchesPeriodSearch(period, periodSearchTerm)),
-    [periods, periodSearchTerm],
-  )
-  const visiblePeriodIds = useMemo(
-    () => filteredPeriods.map((period) => period.id),
-    [filteredPeriods],
-  )
+  const visiblePeriodIds = useMemo(() => periods.map((period) => period.id), [periods])
   const allVisibleSelected =
     visiblePeriodIds.length > 0 && visiblePeriodIds.every((id) => selectedPeriodIds.includes(id))
   const someVisibleSelected =
     visiblePeriodIds.some((id) => selectedPeriodIds.includes(id)) && !allVisibleSelected
   const currentPeriodPageSize = periodsPagination?.page_size ?? periodPageSize
-  const hasClientSearch = periodSearchTerm.length > 0
-  const periodResultCount = hasClientSearch ? filteredPeriods.length : periodTotalItems
-  const periodResultsStart =
-    periodResultCount === 0
-      ? 0
-      : hasClientSearch
-        ? 1
-        : (safePeriodPage - 1) * currentPeriodPageSize + 1
-  const periodResultsEnd =
-    periodResultCount === 0
-      ? 0
-      : hasClientSearch
-        ? filteredPeriods.length
-        : Math.min(safePeriodPage * currentPeriodPageSize, periodTotalItems)
-
-  useEffect(() => {
-    const loadedIds = new Set(periods.map((period) => period.id))
-    setSelectedPeriodIds((prev) => prev.filter((periodId) => loadedIds.has(periodId)))
-  }, [periods])
+  const hasPeriodSelection = selectedPeriodIds.length > 0
 
   function toggleSelectAllVisible(checked: boolean) {
     if (checked) {
@@ -991,9 +971,11 @@ export default function AssignmentPage() {
             </Button>
             <Button
               onClick={() => {
+                if (ASSIGNMENT_READ_ONLY_MODE) return
                 resetForm()
                 setShowAssignmentComposer(true)
               }}
+              disabled={ASSIGNMENT_READ_ONLY_MODE}
             >
               <Plus className="mr-2 size-4" aria-hidden="true" />
               New Assignment
@@ -1007,11 +989,11 @@ export default function AssignmentPage() {
         >
           <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
           <div className="space-y-1">
-            <p className="text-sm font-semibold">Evaluation Assignment frontend preview mode</p>
+            <p className="text-sm font-semibold">Evaluation Assignment read-only mode</p>
             <p className="text-sm">{ASSIGNMENT_BACKEND_DISABLED_MESSAGE}</p>
             <p className="text-xs text-blue-800/90 dark:text-blue-200/90">
-              Interactions on this page are preserved for UI validation while backend reintegration
-              is in progress.
+              List/search/pagination are now backend-driven. Create, edit, and delete actions are
+              temporarily disabled.
             </p>
           </div>
         </div>
@@ -1078,15 +1060,34 @@ export default function AssignmentPage() {
           </div>
         </div>
 
+        {hasPeriodSelection ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/50 px-4 py-3">
+            <div>
+              <p className="text-sm font-medium">
+                Selected {selectedPeriodIds.length} assignment
+                {selectedPeriodIds.length === 1 ? '' : 's'}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Selection is available for consistency; write actions remain disabled in read-only
+                mode.
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => setSelectedPeriodIds([])}>
+              Clear selection
+            </Button>
+          </div>
+        ) : null}
+
         <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
           <AssignmentTable
-            periods={filteredPeriods}
+            periods={periods}
             isLoading={periodsQuery.isLoading && !periodsQuery.data}
             isError={periodsQuery.isError && !periodsQuery.data}
             hasActiveFilters={hasActiveTableFilters}
             allVisibleSelected={allVisibleSelected}
             someVisibleSelected={someVisibleSelected}
             selectedPeriodIds={selectedPeriodIds}
+            readOnly={ASSIGNMENT_READ_ONLY_MODE}
             onToggleSelectAllVisible={toggleSelectAllVisible}
             onToggleSelectPeriod={toggleSelectPeriod}
             onOpenDetails={openAssignmentDetails}
@@ -1095,26 +1096,21 @@ export default function AssignmentPage() {
           />
           {periodsPagination ? (
             <div className="border-t border-border px-4 py-3">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <p className="text-sm text-muted-foreground">
-                  Showing {periodResultsStart} to {periodResultsEnd} of {periodResultCount} results
-                </p>
-                <TablePagination
-                  pagination={{
-                    page: safePeriodPage,
-                    pageSize: currentPeriodPageSize,
-                    totalItems: periodTotalItems,
-                    totalPages: periodTotalPages,
-                  }}
-                  onPageChange={setPeriodPage}
-                  onPageSizeChange={(nextPageSize) => {
-                    setPeriodPageSize(nextPageSize)
-                    setPeriodPage(1)
-                  }}
-                  pageSizeOptions={PERIOD_PAGE_SIZE_OPTIONS}
-                  isUpdating={showPeriodsUpdating}
-                />
-              </div>
+              <TablePagination
+                pagination={{
+                  page: safePeriodPage,
+                  pageSize: currentPeriodPageSize,
+                  totalItems: periodTotalItems,
+                  totalPages: periodTotalPages,
+                }}
+                onPageChange={setPeriodPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setPeriodPageSize(nextPageSize)
+                  setPeriodPage(1)
+                }}
+                pageSizeOptions={PERIOD_PAGE_SIZE_OPTIONS}
+                isUpdating={showPeriodsUpdating}
+              />
             </div>
           ) : null}
         </div>
@@ -1558,6 +1554,7 @@ export default function AssignmentPage() {
         <AssignmentDetailsDialog
           open={Boolean(detailsPeriod)}
           period={detailsPeriod}
+          readOnly={ASSIGNMENT_READ_ONLY_MODE}
           onOpenChange={(open) => {
             if (!open) {
               setDetailsPeriod(null)
@@ -1637,6 +1634,7 @@ function AssignmentTable({
   allVisibleSelected,
   someVisibleSelected,
   selectedPeriodIds,
+  readOnly,
   onToggleSelectAllVisible,
   onToggleSelectPeriod,
   onOpenDetails,
@@ -1650,6 +1648,7 @@ function AssignmentTable({
   allVisibleSelected: boolean
   someVisibleSelected: boolean
   selectedPeriodIds: number[]
+  readOnly: boolean
   onToggleSelectAllVisible: (checked: boolean) => void
   onToggleSelectPeriod: (periodId: number, checked: boolean) => void
   onOpenDetails: (period: PeriodSummary) => void
@@ -1743,12 +1742,16 @@ function AssignmentTable({
         <p className="text-base font-semibold text-foreground">
           {hasActiveFilters
             ? 'No assignments found'
-            : 'No evaluation periods have been scheduled yet'}
+            : readOnly
+              ? 'No evaluation periods are currently available'
+              : 'No evaluation periods have been scheduled yet'}
         </p>
         <p className="max-w-md text-sm text-muted-foreground">
           {hasActiveFilters
             ? 'Try adjusting your search or filter.'
-            : 'Create a new assignment to start scheduling evaluation windows.'}
+            : readOnly
+              ? 'Create/edit actions are temporarily unavailable during backend rewrite.'
+              : 'Create a new assignment to start scheduling evaluation windows.'}
         </p>
         {hasActiveFilters ? (
           <Button variant="outline" onClick={onClearFilters}>
@@ -2151,14 +2154,13 @@ function SummaryDialog({
                             </span>
                             <div className="min-w-0">
                               <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                {ROLE_LABELS[assignment.role]}
+                                {roleDisplayLabel(assignment.role)}
                               </p>
                               <p className="truncate text-base font-semibold text-foreground">
                                 {assignment.template_name}
                               </p>
                               <p className="text-xs text-muted-foreground">
-                                Assigned to:{' '}
-                                {ROLE_LABELS[assignment.role].replace(' evaluators', 's')}
+                                Assigned to: {roleAssignedToLabel(assignment.role)}
                               </p>
                             </div>
                           </div>
@@ -2837,6 +2839,7 @@ function EditEvaluationAssignmentDialog({
 function AssignmentDetailsDialog({
   open,
   period,
+  readOnly,
   onOpenChange,
   onEdit,
   onDelete,
@@ -2844,6 +2847,7 @@ function AssignmentDetailsDialog({
 }: {
   open: boolean
   period: PeriodSummary | null
+  readOnly: boolean
   onOpenChange: (open: boolean) => void
   onEdit: (period: PeriodSummary) => void
   onDelete: (period: PeriodSummary) => Promise<void>
@@ -2862,9 +2866,10 @@ function AssignmentDetailsDialog({
 
   const auditEvents = useMemo(() => (period ? buildAuditEvents(period) : []), [period])
 
-  const canEdit = period ? period.state === 'scheduled' : false
-  const canArchive = period ? period.state === 'scheduled' || period.state === 'active' : false
-  const canDelete = period ? period.state === 'scheduled' : false
+  const canEdit = !readOnly && (period ? period.state === 'scheduled' : false)
+  const canArchive =
+    !readOnly && (period ? period.state === 'scheduled' || period.state === 'active' : false)
+  const canDelete = !readOnly && (period ? period.state === 'scheduled' : false)
 
   useEffect(() => {
     if (!detailsOpen) {

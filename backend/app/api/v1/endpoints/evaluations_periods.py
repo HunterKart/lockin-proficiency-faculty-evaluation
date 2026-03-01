@@ -1,14 +1,29 @@
 from __future__ import annotations
 
+import math
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.responses import error_response
+from app.core.config import get_settings
 from app.db.session import get_session
+from app.models.academic import SchoolTerm
+from app.models.evaluations import EvaluationPeriod, EvaluationPeriodTemplate, PeriodState
 from app.models.role import RoleName
 from app.models.user import User
+from app.schemas.evaluations.assignments import (
+    PeriodMetaResponse,
+    PeriodPage,
+    PeriodPaginationMeta,
+    PeriodSummary,
+    PeriodSummarySnapshot,
+    PeriodTemplateAssignment,
+)
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
 
@@ -23,6 +38,21 @@ DISABLED_MESSAGE = (
     'Evaluation Assignment backend logic is temporarily disabled on this branch and '
     'reserved for a backend rewrite.'
 )
+
+ASSESSMENT_LABELS: dict[str, str] = {
+    'prelim': 'Prelims',
+    'midterm': 'Midterms',
+    'final': 'Finals',
+    'summer': 'Summer',
+    'custom': 'Custom',
+}
+
+STATE_LABELS: dict[str, str] = {
+    'scheduled': 'Scheduled',
+    'active': 'Active',
+    'ended': 'Closed',
+    'archived': 'Archived',
+}
 
 
 async def _ensure_admin_access(
@@ -52,28 +82,193 @@ def _disabled_response(request: Request) -> Response:
     )
 
 
-@periods_router.get('/meta')
+def _enum_value(value: object) -> str:
+    return value.value if hasattr(value, 'value') else str(value)
+
+
+def _format_term_label(period: EvaluationPeriod) -> str:
+    term = period.term
+    if term is None:
+        return f'Term {period.term_id}'
+    semester_label = _enum_value(term.semester)
+    if term.school_year is None:
+        return semester_label
+    return f'AY {term.school_year.year_start} - {term.school_year.year_end} · {semester_label}'
+
+
+def _format_modality_label(period: EvaluationPeriod) -> str:
+    if period.modality is None:
+        return f'Modality {period.modality_id}'
+    return _enum_value(period.modality.name)
+
+
+def _format_assessment_label(value: str) -> str:
+    if value in ASSESSMENT_LABELS:
+        return ASSESSMENT_LABELS[value]
+    return value.replace('_', ' ').title()
+
+
+def _format_state_label(value: str) -> str:
+    if value in STATE_LABELS:
+        return STATE_LABELS[value]
+    return value.replace('_', ' ').title()
+
+
+def _serialize_snapshot(raw: object) -> PeriodSummarySnapshot | dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return PeriodSummarySnapshot.model_validate(raw)
+    except ValidationError:
+        return raw
+
+
+def _matches_period_search(
+    *,
+    period: EvaluationPeriod,
+    term_label: str,
+    modality_label: str,
+    search_term: str | None,
+) -> bool:
+    if not search_term:
+        return True
+    normalized = search_term.strip().lower()
+    if not normalized:
+        return True
+
+    period_state = _enum_value(period.state)
+    values = [
+        term_label,
+        modality_label,
+        period.assessment_period,
+        _format_assessment_label(period.assessment_period),
+        period_state,
+        _format_state_label(period_state),
+    ]
+    values.extend(
+        assignment.template.name
+        for assignment in period.assignments
+        if assignment.template is not None and assignment.template.name
+    )
+    return any(normalized in value.lower() for value in values if value)
+
+
+def _serialize_period(period: EvaluationPeriod) -> PeriodSummary:
+    term_label = _format_term_label(period)
+    modality_label = _format_modality_label(period)
+    assignments = [
+        PeriodTemplateAssignment(
+            role=_enum_value(assignment.evaluator_role),
+            template_id=assignment.template_id,
+            template_name=assignment.template.name if assignment.template is not None else None,
+            intended_evaluator=(
+                _enum_value(assignment.template.intended_evaluator)
+                if assignment.template is not None
+                else None
+            ),
+            state=_enum_value(assignment.assigned_state),
+        )
+        for assignment in sorted(
+            period.assignments,
+            key=lambda entry: (
+                _enum_value(entry.evaluator_role),
+                entry.template_id,
+            ),
+        )
+    ]
+    period_state = _enum_value(period.state)
+    return PeriodSummary(
+        id=period.id,
+        term_id=period.term_id,
+        term_label=term_label,
+        modality_id=period.modality_id,
+        modality_label=modality_label,
+        assessment_period=period.assessment_period,
+        state=period_state,
+        start_at=period.start_at,
+        end_at=period.end_at,
+        template_assignments=assignments,
+        summary_snapshot=_serialize_snapshot(period.summary_snapshot),
+    )
+
+
+@periods_router.get('/meta', response_model=PeriodMetaResponse)
 async def get_period_meta(
     request: Request,
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> Response:
+) -> PeriodMetaResponse | Response:
     access_denied = await _ensure_admin_access(request=request, session=session, user=user)
     if access_denied is not None:
         return access_denied
-    return _disabled_response(request)
+    settings = get_settings()
+    return PeriodMetaResponse(
+        min_window_days=settings.evaluation_min_window_days,
+        max_window_days=settings.evaluation_max_window_days,
+        max_start_lead_days=settings.evaluation_max_start_lead_days,
+    )
 
 
-@periods_router.get('')
+@periods_router.get('', response_model=PeriodPage)
 async def list_periods(
     request: Request,
     user: SessionUser,
+    state: Annotated[
+        str,
+        Query(pattern='^(scheduled|active|ended|archived|all)$'),
+    ] = 'all',
+    term_id: Annotated[int | None, Query(ge=1)] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> Response:
+) -> PeriodPage | Response:
     access_denied = await _ensure_admin_access(request=request, session=session, user=user)
     if access_denied is not None:
         return access_denied
-    return _disabled_response(request)
+
+    stmt = (
+        select(EvaluationPeriod)
+        .options(
+            selectinload(EvaluationPeriod.assignments).selectinload(
+                EvaluationPeriodTemplate.template
+            ),
+            selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
+            selectinload(EvaluationPeriod.modality),
+        )
+        .where(EvaluationPeriod.university_id == user.university_id)
+        .order_by(EvaluationPeriod.start_at.desc(), EvaluationPeriod.id.desc())
+    )
+    if state != 'all':
+        stmt = stmt.where(EvaluationPeriod.state == PeriodState(state))
+    if term_id is not None:
+        stmt = stmt.where(EvaluationPeriod.term_id == term_id)
+
+    periods = (await session.execute(stmt)).scalars().unique().all()
+    serialized = [
+        _serialize_period(period)
+        for period in periods
+        if _matches_period_search(
+            period=period,
+            term_label=_format_term_label(period),
+            modality_label=_format_modality_label(period),
+            search_term=q,
+        )
+    ]
+    total_items = len(serialized)
+    total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
+    offset = (page - 1) * page_size
+    paged_data = serialized[offset : offset + page_size]
+
+    return PeriodPage(
+        data=paged_data,
+        pagination=PeriodPaginationMeta(
+            page=page,
+            page_size=page_size,
+            total_items=total_items,
+            total_pages=total_pages,
+        ),
+    )
 
 
 @periods_router.post('')
