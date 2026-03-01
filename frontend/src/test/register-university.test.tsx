@@ -678,6 +678,20 @@ describe('Public university registration wizard', { timeout: 45000 }, () => {
     expect(screen.getByRole('button', { name: /Review details/i })).toBeInTheDocument()
   })
 
+  it('generates username suggestions for short numeric school IDs without repeated digits', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<RegisterUniversityRoute />)
+
+    await waitForWizardReady()
+    await fillStepOne(user)
+    await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+
+    const schoolIdField = screen.getByLabelText(/University\/School ID/i)
+    await user.type(schoolIdField, '2')
+
+    await waitFor(() => expect(screen.getByLabelText(/^Username/i)).toHaveValue('eul-2000'))
+  })
+
   it('shows friendly validation messages for email and University/School ID', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)

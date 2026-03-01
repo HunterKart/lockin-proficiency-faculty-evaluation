@@ -195,6 +195,27 @@ async def test_registration_accepts_and_normalizes_spaced_names(
 
 
 @pytest.mark.asyncio
+async def test_registration_short_numeric_school_id_generates_zero_padded_username(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    registration_payload_factory,
+) -> None:
+    data = registration_payload_factory('shortschool')
+    data['acronym'] = 'UCLM'
+    data['registrantSchoolId'] = '2'
+
+    response = await api_client.post('/api/v1/public/university-registration', data=data)
+
+    assert response.status_code == status.HTTP_201_CREATED
+    payload = response.json()
+    record = await db_session.get(UniversityRegistrationRequest, int(payload['requestId']))
+    assert record is not None
+    details = record.details if isinstance(record.details, dict) else {}
+    pre_approval = details.get('preApprovalAccount', {}) if isinstance(details, dict) else {}
+    assert pre_approval.get('username') == 'uclm-200'
+
+
+@pytest.mark.asyncio
 async def test_registration_rejects_middle_name_with_non_letters(
     api_client: AsyncClient,
     registration_payload_factory,

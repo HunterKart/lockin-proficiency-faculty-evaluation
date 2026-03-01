@@ -61,6 +61,23 @@ describe('Sign up with your University flow', { timeout: 45000 }, () => {
     resetManualSignupDraft()
   })
 
+  it('generates username suggestions for short numeric school IDs without repeated digits', async () => {
+    mockNoSession()
+
+    const queryClient = createTestQueryClient()
+    renderWithRouter(publicPaths.signupVerifyInvitation, queryClient)
+
+    const user = userEvent.setup()
+    const accessCodeInput = await screen.findByLabelText(/Access Code/i)
+    await user.type(accessCodeInput, 'CODE0000')
+    await user.click(screen.getByRole('button', { name: /Verify Code/i }))
+
+    expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
+
+    await user.type(screen.getByLabelText(/University\/School ID/i), '2')
+    await waitFor(() => expect(screen.getByLabelText(/Username/i)).toHaveValue('tu-20000'))
+  })
+
   it('completes the happy path from access code to success', async () => {
     mockNoSession()
 

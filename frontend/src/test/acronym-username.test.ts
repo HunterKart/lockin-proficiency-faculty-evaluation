@@ -10,4 +10,8 @@ describe('generateUsernameSuggestion', () => {
   it('derives acronym-school format when University/School ID is present', () => {
     expect(generateUsernameSuggestion('UCLM', '23210792')).toBe('uclm-23210792')
   })
+
+  it('pads short numeric University/School IDs without repeating the same digit', () => {
+    expect(generateUsernameSuggestion('UCLM', '2')).toBe('uclm-200')
+  })
 })

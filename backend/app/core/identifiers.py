@@ -10,6 +10,7 @@ USERNAME_MIN_LENGTH = 8
 USERNAME_MAX_LENGTH = 25
 USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{6,23})[a-z0-9]$')
 SCHOOL_ID_PATTERN = re.compile(r'^[A-Za-z0-9]+$')
+NUMERIC_TOKEN_PATTERN = re.compile(r'^[0-9]+$')
 
 
 def normalize_email(raw: str) -> str:
@@ -91,6 +92,13 @@ def _sanitize_username_value(raw: str) -> str:
     return normalized.strip('.-')
 
 
+def _username_padding_seed(acronym_token: str, school_token: str) -> str:
+    # Avoid repeating short numeric school IDs (e.g. "2" -> "...222").
+    if school_token and NUMERIC_TOKEN_PATTERN.fullmatch(school_token):
+        return '0'
+    return acronym_token or 'user'
+
+
 def derive_username_from_acronym_school_id(acronym: str, school_id: str) -> str:
     """Derive a deterministic 8-25 character username from acronym and school ID."""
 
@@ -110,7 +118,7 @@ def derive_username_from_acronym_school_id(acronym: str, school_id: str) -> str:
         candidate = candidate[:USERNAME_MAX_LENGTH].rstrip('.-')
 
     if len(candidate) < USERNAME_MIN_LENGTH:
-        seed = school_token or acronym_token or 'user'
+        seed = _username_padding_seed(acronym_token, school_token)
         index = 0
         while len(candidate) < USERNAME_MIN_LENGTH:
             candidate += seed[index % len(seed)]

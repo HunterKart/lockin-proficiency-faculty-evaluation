@@ -31,6 +31,7 @@ export function generateUniversityAcronym(name: string): string {
 const USERNAME_ALLOWED = /[^a-z0-9.-]/g
 const USERNAME_TOKEN_ALLOWED = /[^a-z0-9]+/g
 const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{8,25}(?<![.-])$/
+const NUMERIC_TOKEN_PATTERN = /^[0-9]+$/
 const USERNAME_MIN_LENGTH = 8
 const USERNAME_MAX_LENGTH = 25
 
@@ -46,6 +47,14 @@ function sanitizeUsernameValue(value: string): string {
     .replace(/-{2,}/g, '-')
     .replace(/\.{2,}/g, '.')
     .replace(/^[.-]+|[.-]+$/g, '')
+}
+
+function buildUsernamePaddingSeed(acronymToken: string, schoolToken: string): string {
+  // Avoid repeating short numeric school IDs (e.g. "2" -> "...222").
+  if (schoolToken && NUMERIC_TOKEN_PATTERN.test(schoolToken)) {
+    return '0'
+  }
+  return acronymToken || 'user'
 }
 
 export function generateUsernameSuggestion(acronym: string, schoolId: string): string {
@@ -75,7 +84,7 @@ export function generateUsernameSuggestion(acronym: string, schoolId: string): s
   }
 
   if (candidate.length < USERNAME_MIN_LENGTH) {
-    const seed = schoolToken || acronymToken || 'user'
+    const seed = buildUsernamePaddingSeed(acronymToken, schoolToken)
     let index = 0
     while (candidate.length < USERNAME_MIN_LENGTH) {
       candidate += seed[index % seed.length]

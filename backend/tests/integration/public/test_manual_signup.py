@@ -1013,6 +1013,37 @@ async def test_pending_details_roundtrip(
 
 
 @pytest.mark.asyncio
+async def test_pending_details_update_short_numeric_school_id_uses_zero_padding(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    manual_signup_seed: dict[str, object],
+) -> None:
+    department = manual_signup_seed['department']
+    program = manual_signup_seed['program']
+    await _create_pending_user(api_client, manual_signup_seed)
+
+    response = await api_client.post(
+        '/api/v1/public/manual-signup/pending/details',
+        json={
+            'schoolId': '2',
+            'firstName': 'Alex',
+            'lastName': 'Morgan',
+            'departmentId': department.id,
+            'programId': program.id,
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    updated = response.json()
+    assert updated['schoolId'] == '2'
+    assert updated['username'] == 'tu-20000'
+
+    user_result = await db_session.execute(select(User).where(User.username == 'tu-20000'))
+    user = user_result.scalar_one()
+    assert user.school_id == '2'
+
+
+@pytest.mark.asyncio
 async def test_pending_details_update_rejects_invalid_school_id(
     api_client: AsyncClient,
     manual_signup_seed: dict[str, object],
