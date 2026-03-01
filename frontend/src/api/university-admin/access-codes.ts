@@ -228,17 +228,6 @@ export async function archiveAccessCode(
   )
 }
 
-export async function restoreAccessCode(
-  accessCodeId: number,
-  payload: AccessCodeVersionPayload,
-): Promise<AccessCodeDetail> {
-  const response = await apiClient.post<AccessCodeDetail>(
-    `/api/v1/university-admin/registration/access-codes/${accessCodeId}/restore`,
-    payload,
-  )
-  return response.data
-}
-
 export async function reactivateAccessCode(
   accessCodeId: number,
   payload: AccessCodeVersionPayload,

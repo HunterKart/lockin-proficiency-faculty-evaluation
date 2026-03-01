@@ -1291,49 +1291,10 @@ class AccessCodesService:
         version: int,
         client_ip: str | None,
     ) -> AccessCodeDetail:
-        timestamp = now()
-        await self.purge_expired_archived_codes(university_id=university_id)
-        code = await self._load_code_for_write(
-            university_id=university_id, access_code_id=access_code_id
-        )
-        if code.version != version:
-            raise AccessCodeConflictError()
-        if code.archived_at is None:
-            raise AccessCodeValidationError(
-                code='ACCESS_CODE_NOT_ARCHIVED',
-                message='Only archived access codes can be restored.',
-                status_code=409,
-            )
-        if (
-            code.soft_delete_expires_at is None
-            or ensure_timezone(code.soft_delete_expires_at) < timestamp
-        ):
-            await self._purge_code_if_expired(code)
-            await self.session.commit()
-            raise AccessCodeNotFoundError()
-
-        code.archived_at = None
-        code.archived_by_user_id = None
-        code.soft_delete_expires_at = None
-        code.updated_by_user_id = actor_user.id
-        code.updated_at = timestamp
-        code.version += 1
-        await self._emit_derived_status_events(code)
-
-        await emit_access_code_audit_event(
-            self.session,
-            code=code,
-            action='ACCESS_CODE_RESTORED',
-            actor_type='admin',
-            actor_user=actor_user,
-            ip_address=client_ip,
-        )
-        await self.session.commit()
-
-        return await self.get_access_code_detail(
-            university_id=university_id,
-            access_code_id=access_code_id,
-            run_purge=False,
+        raise AccessCodeValidationError(
+            code='ACCESS_CODE_RESTORE_DISABLED',
+            message=('Archived access codes cannot be restored. Reactivate revoked codes instead.'),
+            status_code=409,
         )
 
     async def reactivate_access_code(
@@ -1362,10 +1323,10 @@ class AccessCodesService:
                 await self._purge_code_if_expired(code)
                 await self.session.commit()
                 raise AccessCodeNotFoundError()
-        elif code.status != RegistrationCodeStatus.INACTIVE.value:
+        if code.status != RegistrationCodeStatus.INACTIVE.value:
             raise AccessCodeValidationError(
                 code='ACCESS_CODE_NOT_REACTIVATABLE',
-                message='Only revoked or archived access codes can be reactivated.',
+                message='Only revoked access codes can be reactivated.',
                 status_code=409,
             )
 

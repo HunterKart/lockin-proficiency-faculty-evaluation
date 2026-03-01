@@ -789,67 +789,18 @@ export function getUniversityAdminAccessCodeHandlers(): HttpHandler[] {
       return HttpResponse.text('', { status: 204 })
     }),
     http.post(`${API_BASE_URL}/:accessCodeId/restore`, async ({ params, request }) => {
-      const id = Number(params.accessCodeId)
-      const payload = (await request.json()) as { version?: number }
-      const code = findCode(id)
-      if (!code) {
-        return HttpResponse.json(
-          {
-            error: { code: 'ACCESS_CODE_NOT_FOUND', message: 'Access code not found.' },
-            requestId: 'req-test',
+      void params
+      void request
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'ACCESS_CODE_RESTORE_DISABLED',
+            message: 'Archived access codes cannot be restored. Reactivate revoked codes instead.',
           },
-          { status: 404 },
-        )
-      }
-      if (code.version !== payload.version) {
-        return HttpResponse.json(
-          {
-            error: {
-              code: 'ACCESS_CODE_VERSION_CONFLICT',
-              message:
-                'This access code was updated by another admin. Please refresh and try again.',
-            },
-            requestId: 'req-test',
-          },
-          { status: 409 },
-        )
-      }
-      if (code.archivedAt == null) {
-        return HttpResponse.json(
-          {
-            error: {
-              code: 'ACCESS_CODE_NOT_ARCHIVED',
-              message: 'Only archived codes can be restored.',
-            },
-            requestId: 'req-test',
-          },
-          { status: 409 },
-        )
-      }
-      if (code.restoreUntil && new Date(code.restoreUntil).getTime() < Date.now()) {
-        mockCodes = mockCodes.filter((item) => item.id !== code.id)
-        delete mockAuditEntriesByCode[code.id]
-        return HttpResponse.json(
-          {
-            error: { code: 'ACCESS_CODE_NOT_FOUND', message: 'Access code not found.' },
-            requestId: 'req-test',
-          },
-          { status: 404 },
-        )
-      }
-      code.archivedAt = null
-      code.restoreUntil = null
-      code.version += 1
-      code.updatedAt = nowIso()
-      pushAudit(
-        code.id,
-        'ACCESS_CODE_RESTORED',
-        'Access code restored',
-        'The archived access code was restored.',
-        'admin',
-        { id: 12, fullName: 'Noah Admin' },
+          requestId: 'req-test',
+        },
+        { status: 409 },
       )
-      return HttpResponse.json(code, { status: 200 })
     }),
     http.post(`${API_BASE_URL}/:accessCodeId/reactivate`, async ({ params, request }) => {
       const id = Number(params.accessCodeId)
@@ -877,6 +828,18 @@ export function getUniversityAdminAccessCodeHandlers(): HttpHandler[] {
           { status: 409 },
         )
       }
+      if (code.status !== 'revoked') {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ACCESS_CODE_NOT_REACTIVATABLE',
+              message: 'Only revoked access codes can be reactivated.',
+            },
+            requestId: 'req-test',
+          },
+          { status: 409 },
+        )
+      }
       const expired = code.expiresAt != null && !isFutureIso(code.expiresAt)
       const exhausted = code.usesLimit != null && code.usesCurrent >= code.usesLimit
       if (expired || exhausted) {
@@ -886,18 +849,6 @@ export function getUniversityAdminAccessCodeHandlers(): HttpHandler[] {
               code: 'ACCESS_CODE_REACTIVATE_NOT_ELIGIBLE',
               message:
                 'This access code cannot be reactivated because it is already expired or has reached its usage limit. Generate a new access code instead.',
-            },
-            requestId: 'req-test',
-          },
-          { status: 409 },
-        )
-      }
-      if (code.status !== 'revoked' && code.archivedAt == null) {
-        return HttpResponse.json(
-          {
-            error: {
-              code: 'ACCESS_CODE_NOT_REACTIVATABLE',
-              message: 'Only revoked or archived access codes can be reactivated.',
             },
             requestId: 'req-test',
           },

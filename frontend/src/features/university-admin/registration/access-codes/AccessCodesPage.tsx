@@ -33,7 +33,6 @@ import {
   listAccessCodes,
   previewAccessCode,
   reactivateAccessCode,
-  restoreAccessCode,
   revokeAccessCode,
   type AccessCodeAuditLogEntry,
   type AccessCodeDetail,
@@ -288,6 +287,21 @@ function maskPreviewCode(value: string): string {
 function calculateUsagePercent(item: AccessCodeListItem | AccessCodeDetail): number {
   if (item.usesLimit == null) return 0
   return Math.min(100, (item.usesCurrent / Math.max(item.usesLimit, 1)) * 100)
+}
+
+function isPastOrNowIso(value: string | null): boolean {
+  if (!value) return false
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return false
+  return parsed.getTime() <= Date.now()
+}
+
+function canReactivateCode(item: AccessCodeListItem | AccessCodeDetail): boolean {
+  if (item.status !== 'revoked') return false
+  if (item.usesLimit != null && item.usesCurrent >= item.usesLimit) return false
+  if (isPastOrNowIso(item.expiresAt)) return false
+  if (item.archivedAt != null && isPastOrNowIso(item.restoreUntil)) return false
+  return true
 }
 
 function parseUsageLimitInput(value: string): number | null {
@@ -789,9 +803,7 @@ export default function AccessCodesPage({
   const selectedDetail = detailQuery.data ?? selectedListItem
   const selectedIsTerminal = selectedDetail ? selectedDetail.status !== 'active' : false
   const selectedIsArchived = selectedDetail ? selectedDetail.archivedAt != null : false
-  const selectedCanReactivate = selectedDetail
-    ? selectedDetail.status === 'revoked' || selectedDetail.archivedAt != null
-    : false
+  const selectedCanReactivate = selectedDetail ? canReactivateCode(selectedDetail) : false
   const selectedCreatedByLabel = isAccessCodeDetail(selectedDetail)
     ? (selectedDetail.createdBy?.fullName ?? 'System (Legacy)')
     : 'System (Legacy)'
@@ -820,17 +832,12 @@ export default function AccessCodesPage({
       ),
     [selectedAccessCodes],
   )
-  const selectedArchivedAccessCodes = useMemo(
-    () => selectedAccessCodes.filter((record) => record.archived),
-    [selectedAccessCodes],
-  )
   const selectedRevokeSkippedCount = selectedAccessCodes.length - selectedActiveAccessCodes.length
   const selectedArchiveSkippedCount =
     selectedAccessCodes.length - selectedArchivableAccessCodes.length
   const hasSelection = selectedAccessCodeIds.length > 0
   const canBulkRevoke = selectedActiveAccessCodes.length > 0
   const canBulkArchive = selectedArchivableAccessCodes.length > 0
-  const canBulkRestore = selectedArchivedAccessCodes.length > 0
 
   useEffect(() => {
     if (hasSelection) return
@@ -1058,17 +1065,6 @@ export default function AccessCodesPage({
     onError: (error) => handleMutationError(error, 'Unable to archive access code.'),
   })
 
-  const restoreMutation = useMutation({
-    mutationFn: ({ id, version }: { id: number; version: number }) =>
-      restoreAccessCode(id, { version }),
-    onSuccess: async (updated) => {
-      await invalidateAccessCodes()
-      await invalidateSelected(updated.id)
-      toast.success('Access code restored.')
-    },
-    onError: (error) => handleMutationError(error, 'Unable to restore access code.'),
-  })
-
   const reactivateMutation = useMutation({
     mutationFn: ({ id, version }: { id: number; version: number }) =>
       reactivateAccessCode(id, { version }),
@@ -1292,18 +1288,6 @@ export default function AccessCodesPage({
     }
   }
 
-  const handleRestore = async () => {
-    if (!selectedDetail || restoreMutation.isPending) return
-    try {
-      await restoreMutation.mutateAsync({
-        id: selectedDetail.id,
-        version: selectedDetail.version,
-      })
-    } catch (error) {
-      void error
-    }
-  }
-
   const submitReactivate = async () => {
     if (!selectedDetail || reactivateMutation.isPending) return
     try {
@@ -1483,50 +1467,6 @@ export default function AccessCodesPage({
     } catch (error) {
       void error
       toast.error('Unable to archive selected access codes.')
-    } finally {
-      setBulkActionInProgress(false)
-    }
-  }
-
-  const handleBulkRestore = async () => {
-    if (!canBulkRestore || bulkActionInProgress) return
-    const targets = selectedArchivedAccessCodes
-    if (targets.length === 0) {
-      toast.error('No eligible access codes selected for restore.')
-      return
-    }
-
-    setBulkActionInProgress(true)
-    try {
-      const results = await Promise.allSettled(
-        targets.map((record) =>
-          restoreAccessCode(record.id, {
-            version: record.version,
-          }),
-        ),
-      )
-      const succeeded = results.filter((result) => result.status === 'fulfilled').length
-      const failed = results.length - succeeded
-
-      await invalidateAccessCodes()
-      if (selectedId != null) {
-        await invalidateSelected(selectedId)
-      }
-      clearBulkSelection()
-
-      if (succeeded > 0) {
-        toast.success(
-          `Restored ${succeeded} access code${succeeded === 1 ? '' : 's'}${
-            failed > 0 ? ` (${failed} failed).` : '.'
-          }`,
-        )
-      }
-      if (failed > 0 && succeeded === 0) {
-        toast.error('Unable to restore selected access codes.')
-      }
-    } catch (error) {
-      void error
-      toast.error('Unable to restore selected access codes.')
     } finally {
       setBulkActionInProgress(false)
     }
@@ -2166,9 +2106,8 @@ export default function AccessCodesPage({
               </p>
               <p className="text-xs text-muted-foreground">
                 {selectedActiveAccessCodes.length} active (revoke),{' '}
-                {selectedArchivableAccessCodes.length} terminal (archive),{' '}
-                {selectedArchivedAccessCodes.length} archived (restore). Ineligible rows are skipped
-                for each bulk action.
+                {selectedArchivableAccessCodes.length} terminal (archive). Ineligible rows are
+                skipped for each bulk action.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -2190,16 +2129,6 @@ export default function AccessCodesPage({
                   onClick={() => setBulkArchiveOpen(true)}
                 >
                   {bulkActionInProgress ? 'Processing...' : 'Bulk archive'}
-                </Button>
-              ) : null}
-              {canBulkRestore ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={bulkActionInProgress}
-                  onClick={() => void handleBulkRestore()}
-                >
-                  {bulkActionInProgress ? 'Processing...' : 'Bulk restore'}
                 </Button>
               ) : null}
               <Button variant="outline" size="sm" onClick={clearBulkSelection}>
@@ -2548,7 +2477,7 @@ export default function AccessCodesPage({
                       <div className="rounded-md border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
                         Archived at {formatIsoDateTime(selectedDetail.archivedAt)}.
                         {selectedDetail.restoreUntil
-                          ? ` Restore window until ${formatIsoDateTime(selectedDetail.restoreUntil)}.`
+                          ? ` Scheduled for permanent deletion on ${formatIsoDateTime(selectedDetail.restoreUntil)}.`
                           : ''}
                       </div>
                     ) : null}
@@ -2638,23 +2567,6 @@ export default function AccessCodesPage({
                           <Archive className="h-4 w-4" aria-hidden />
                         )}
                         Archive Code
-                      </Button>
-                    ) : null}
-
-                    {selectedIsArchived ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full gap-2"
-                        onClick={() => void handleRestore()}
-                        disabled={restoreMutation.isPending}
-                      >
-                        {restoreMutation.isPending ? (
-                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                        ) : (
-                          <RotateCcw className="h-4 w-4" aria-hidden />
-                        )}
-                        Restore Code
                       </Button>
                     ) : null}
                   </div>
@@ -2977,8 +2889,7 @@ export default function AccessCodesPage({
             <DialogTitle>Archive Access Code</DialogTitle>
             <DialogDescription>
               Type <span className="font-semibold">{ARCHIVE_CONFIRMATION_PHRASE}</span> to confirm.
-              This code is archived now, not deleted. It is permanently deleted after 7 days. You
-              can restore it before then.
+              This code is archived now, not deleted. It is permanently deleted after 7 days.
             </DialogDescription>
           </DialogHeader>
           <Input
@@ -3123,8 +3034,7 @@ export default function AccessCodesPage({
                     selectedArchiveSkippedCount === 1 ? ' is' : 's are'
                   } not eligible and will be skipped.`
                 : ''}{' '}
-              Archived codes are not deleted immediately; they are permanently deleted after 7 days
-              and can be restored before then.
+              Archived codes are not deleted immediately; they are permanently deleted after 7 days.
             </DialogDescription>
           </DialogHeader>
           <Input

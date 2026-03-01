@@ -714,7 +714,6 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     expect(await screen.findByRole('dialog', { name: 'Archive Access Code' })).toBeInTheDocument()
     expect(screen.getByText(/archived now, not deleted/i)).toBeInTheDocument()
     expect(screen.getByText(/permanently deleted after 7 days/i)).toBeInTheDocument()
-    expect(screen.getByText(/restore it before then/i)).toBeInTheDocument()
 
     const archiveInput = screen.getByLabelText('Archive confirmation phrase')
     const archiveButton = screen.getByRole('button', { name: 'Archive' })
@@ -731,6 +730,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     await waitFor(() => {
       expect(toastSuccess).toHaveBeenCalledWith('Access code archived.')
     })
+    expect(screen.queryByRole('button', { name: 'Reactivate Code' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Restore Code' })).not.toBeInTheDocument()
   })
 
   it('opens reactivation confirmation and can switch to generate-new flow', async () => {
@@ -869,26 +870,6 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     await waitFor(() => {
       expect(toastSuccess).toHaveBeenCalledWith('Archived 1 access code.')
-    })
-  })
-
-  it('supports selecting archived codes for bulk restore', async () => {
-    const user = userEvent.setup()
-    toastSuccess.mockReset()
-    renderWithQueryClient(<AccessCodesPage />)
-
-    await screen.findByRole('button', { name: 'Generate Access Code' })
-    await chooseStatusFilter(user, 'Archived')
-    await waitFor(() => {
-      expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
-    })
-
-    await user.click(screen.getByLabelText('Select all visible access codes'))
-    expect(screen.getByText(/selected 1 access code/i)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Bulk restore' }))
-
-    await waitFor(() => {
-      expect(toastSuccess).toHaveBeenCalledWith('Restored 1 access code.')
     })
   })
 })

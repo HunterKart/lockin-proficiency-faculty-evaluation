@@ -554,7 +554,7 @@ async def test_generate_and_update_reject_zero_limit_and_past_expiry(
 
 
 @pytest.mark.asyncio
-async def test_archive_restore_and_audit_log(
+async def test_archive_restore_endpoint_disabled_and_audit_log(
     api_client: AsyncClient,
     db_session: AsyncSession,
     university: University,
@@ -617,10 +617,8 @@ async def test_archive_restore_and_audit_log(
         f'/api/v1/university-admin/registration/access-codes/{terminal_code.id}/restore',
         json={'version': archived_detail['version']},
     )
-    assert restore_response.status_code == status.HTTP_200_OK
-    restored = restore_response.json()
-    assert restored['archivedAt'] is None
-    assert restored['status'] == 'revoked'
+    assert restore_response.status_code == status.HTTP_409_CONFLICT
+    assert restore_response.json()['error']['code'] == 'ACCESS_CODE_RESTORE_DISABLED'
 
     audit_response = await api_client.get(
         f'/api/v1/university-admin/registration/access-codes/{terminal_code.id}/audit-log',
@@ -628,7 +626,7 @@ async def test_archive_restore_and_audit_log(
     assert audit_response.status_code == status.HTTP_200_OK
     actions = {entry['action'] for entry in audit_response.json()['data']}
     assert 'ACCESS_CODE_ARCHIVED' in actions
-    assert 'ACCESS_CODE_RESTORED' in actions
+    assert 'ACCESS_CODE_RESTORED' not in actions
 
 
 @pytest.mark.asyncio
@@ -716,6 +714,58 @@ async def test_reactivate_revoked_and_archived_codes(
     assert audit_response.status_code == status.HTTP_200_OK
     actions = {entry['action'] for entry in audit_response.json()['data']}
     assert 'ACCESS_CODE_REACTIVATED' in actions
+
+
+@pytest.mark.asyncio
+async def test_reactivate_rejects_archived_used_or_expired_codes(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, object],
+    university_admin_user: tuple[User, str, str],
+) -> None:
+    student_role = roles[RoleName.STUDENT]
+    used_code = await _create_code(
+        db_session,
+        university_id=university.id,
+        role_id=student_role.id,
+        code_value='TU-STU-USEDARC',
+        status_value=RegistrationCodeStatus.ACTIVE.value,
+        uses_limit=2,
+        uses_current=2,
+        archived=True,
+    )
+    expired_code = await _create_code(
+        db_session,
+        university_id=university.id,
+        role_id=student_role.id,
+        code_value='TU-STU-EXPARC',
+        status_value=RegistrationCodeStatus.ACTIVE.value,
+        uses_limit=3,
+        uses_current=1,
+        archived=True,
+    )
+    expired_code.expires_at = now() - timedelta(days=1)
+    await db_session.commit()
+
+    user, password, pin = university_admin_user
+    await _login_university_admin(
+        api_client, identifier=user.email or user.username, password=password, pin=pin
+    )
+
+    used_reactivate = await api_client.post(
+        f'/api/v1/university-admin/registration/access-codes/{used_code.id}/reactivate',
+        json={'version': used_code.version},
+    )
+    assert used_reactivate.status_code == status.HTTP_409_CONFLICT
+    assert used_reactivate.json()['error']['code'] == 'ACCESS_CODE_NOT_REACTIVATABLE'
+
+    expired_reactivate = await api_client.post(
+        f'/api/v1/university-admin/registration/access-codes/{expired_code.id}/reactivate',
+        json={'version': expired_code.version},
+    )
+    assert expired_reactivate.status_code == status.HTTP_409_CONFLICT
+    assert expired_reactivate.json()['error']['code'] == 'ACCESS_CODE_NOT_REACTIVATABLE'
 
 
 @pytest.mark.asyncio
