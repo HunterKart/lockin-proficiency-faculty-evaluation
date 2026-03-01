@@ -43,6 +43,7 @@ import {
   updateAccessCode,
 } from '@/api/university-admin/access-codes'
 import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
+import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import {
   KpiHiddenInlineNotice,
   KpiVisibilityToggleButton,
@@ -81,6 +82,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { cn } from '@/lib/utils'
@@ -1117,6 +1119,10 @@ export default function AccessCodesPage({
     setSearchInput('')
     setSearchQuery('')
   }
+  const hasActiveListFilters =
+    roleFilter !== 'all' || statusFilter !== 'all' || searchInput.trim().length > 0
+  const showListResetButton =
+    [ROLE_FILTER_OPTIONS.length > 0, STATUS_FILTER_OPTIONS.length > 0].filter(Boolean).length > 1
 
   const handleKpiVisibilityChange = useCallback(
     (hidden: boolean) => {
@@ -2027,9 +2033,9 @@ export default function AccessCodesPage({
           </div>
         )}
 
-        <div className="rounded-xl border border-border bg-muted/20 p-3">
-          <div className="grid gap-3 md:grid-cols-12 md:items-end">
-            <div className="relative w-full md:col-span-5">
+        <FiltersToolbar
+          search={
+            <div className="relative w-full">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 id="access-code-search"
@@ -2045,57 +2051,72 @@ export default function AccessCodesPage({
                 className="h-11 bg-background pl-10"
               />
             </div>
-            <div className="md:col-span-3">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    className="h-11 w-full justify-between rounded-lg bg-background px-4"
-                  >
-                    <span className="text-sm font-medium">
-                      {ROLE_FILTER_OPTIONS.find((option) => option.value === roleFilter)?.label}
-                    </span>
-                    <ChevronDown className="h-4 w-4 opacity-60" aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="start"
-                  className="w-[var(--radix-dropdown-menu-trigger-width)]"
-                >
-                  {ROLE_FILTER_OPTIONS.map((option) => (
-                    <DropdownMenuItem
-                      key={option.value}
-                      onSelect={() => setRoleFilter(option.value)}
+          }
+          filtersClassName="justify-start lg:justify-end"
+          filters={
+            <>
+              <div className="w-full sm:w-[220px]">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      className="h-11 w-full min-w-0 justify-between rounded-lg bg-background px-3.5"
                     >
-                      {option.label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-            <div className="md:col-span-3">
-              <StatusFilterDropdown
-                value={statusFilter}
-                options={STATUS_FILTER_OPTIONS}
-                allValue="all"
-                onValueChange={setStatusFilter}
-                align="start"
-                triggerClassName="h-11 w-full rounded-lg bg-background px-4"
-                matchTriggerWidth
-              />
-            </div>
-            <div className="md:col-span-1">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11 w-full"
-                onClick={resetFilters}
-              >
-                Reset
-              </Button>
-            </div>
-          </div>
-        </div>
+                      <span className="min-w-0 flex-1 truncate text-left text-sm font-medium">
+                        {ROLE_FILTER_OPTIONS.find((option) => option.value === roleFilter)?.label}
+                      </span>
+                      <ChevronDown className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="start"
+                    className="w-[var(--radix-dropdown-menu-trigger-width)]"
+                  >
+                    {ROLE_FILTER_OPTIONS.map((option) => (
+                      <DropdownMenuItem
+                        key={option.value}
+                        onSelect={() => setRoleFilter(option.value)}
+                      >
+                        {option.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+              <div className="w-full sm:w-[220px]">
+                <StatusFilterDropdown
+                  value={statusFilter}
+                  options={STATUS_FILTER_OPTIONS}
+                  allValue="all"
+                  onValueChange={setStatusFilter}
+                  align="start"
+                  triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
+                  matchTriggerWidth
+                />
+              </div>
+              {showListResetButton ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="h-11 w-11 shrink-0"
+                      onClick={resetFilters}
+                      disabled={!hasActiveListFilters}
+                      aria-label="Reset filters"
+                    >
+                      <RotateCcw className="size-4" aria-hidden />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" sideOffset={6}>
+                    Reset filters
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
+            </>
+          }
+        />
 
         {hasSelection ? (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/50 px-4 py-3">

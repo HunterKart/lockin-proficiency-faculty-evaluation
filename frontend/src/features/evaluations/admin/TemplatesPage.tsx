@@ -18,6 +18,7 @@ import {
   KpiHiddenInlineNotice,
   KpiVisibilityToggleButton,
 } from '@/components/common/KpiVisibilityControls'
+import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
@@ -841,9 +842,9 @@ export default function TemplatesPage() {
         </div>
       )}
 
-      <div className="rounded-xl border border-border bg-muted/20 p-3">
-        <div className="grid gap-3 md:grid-cols-12 md:items-end">
-          <div className="relative w-full md:col-span-5">
+      <FiltersToolbar
+        search={
+          <div className="relative w-full">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={searchInput}
@@ -852,44 +853,56 @@ export default function TemplatesPage() {
               className="h-11 bg-background pl-10"
             />
           </div>
-          <div className="md:col-span-3">
-            <StatusFilterDropdown
-              value={statusFilter}
-              options={STATUS_TABS}
-              allValue="all"
-              onValueChange={handleStatusChange}
-              triggerClassName="h-11 w-full rounded-lg bg-background px-4"
-              matchTriggerWidth
-            />
-          </div>
-          <div className="md:col-span-3">
-            <StatusFilterDropdown
-              value={roleFilter}
-              options={ROLE_FILTER_OPTIONS}
-              allValue="all"
-              onValueChange={handleRoleChange}
-              triggerPlaceholder="Filter by Role"
-              allOptionLabel="All roles"
-              ariaLabel="Filter by Role"
-              triggerClassName="h-11 w-full rounded-lg bg-background px-4"
-              matchTriggerWidth
-            />
-          </div>
-          {showTemplateResetButton ? (
-            <div className="md:col-span-1">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11 w-full"
-                onClick={resetTemplateFilters}
-                disabled={!hasActiveTemplateFilters}
-              >
-                Reset
-              </Button>
+        }
+        filtersClassName="justify-start lg:justify-end"
+        filters={
+          <>
+            <div className="w-full sm:w-[220px]">
+              <StatusFilterDropdown
+                value={statusFilter}
+                options={STATUS_TABS}
+                allValue="all"
+                onValueChange={handleStatusChange}
+                triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
+                matchTriggerWidth
+              />
             </div>
-          ) : null}
-        </div>
-      </div>
+            <div className="w-full sm:w-[220px]">
+              <StatusFilterDropdown
+                value={roleFilter}
+                options={ROLE_FILTER_OPTIONS}
+                allValue="all"
+                onValueChange={handleRoleChange}
+                triggerPlaceholder="Filter by Role"
+                allOptionLabel="All roles"
+                ariaLabel="Filter by Role"
+                triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
+                matchTriggerWidth
+              />
+            </div>
+            {showTemplateResetButton ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="h-11 w-11 shrink-0"
+                    onClick={resetTemplateFilters}
+                    disabled={!hasActiveTemplateFilters}
+                    aria-label="Reset filters"
+                  >
+                    <RotateCcw className="size-4" aria-hidden />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top" sideOffset={6}>
+                  Reset filters
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
+          </>
+        }
+      />
 
       {hasSelection ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/50 px-4 py-3">
