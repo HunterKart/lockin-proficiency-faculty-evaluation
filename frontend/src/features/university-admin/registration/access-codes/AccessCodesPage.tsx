@@ -19,6 +19,7 @@ import {
   Plus,
   RefreshCcw,
   RotateCcw,
+  Search,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -31,6 +32,7 @@ import {
   getAccessCodeDetail,
   listAccessCodes,
   previewAccessCode,
+  reactivateAccessCode,
   restoreAccessCode,
   revokeAccessCode,
   type AccessCodeAuditLogEntry,
@@ -46,6 +48,7 @@ import {
   KpiHiddenInlineNotice,
   KpiVisibilityToggleButton,
 } from '@/components/common/KpiVisibilityControls'
+import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
@@ -104,17 +107,14 @@ const ROLE_FILTER_OPTIONS: Array<{ value: 'all' | AccessCodeRole; label: string 
   { value: 'all', label: 'All Roles' },
   ...ROLE_OPTIONS,
 ]
-const STATUS_FILTER_OPTIONS: Array<{ value: 'all' | AccessCodeStatus; label: string }> = [
-  { value: 'all', label: 'All Statuses' },
+type AccessCodeStatusFilter = 'all' | AccessCodeStatus | 'archived'
+
+const STATUS_FILTER_OPTIONS: Array<{ value: AccessCodeStatusFilter; label: string }> = [
+  { value: 'all', label: 'All statuses' },
   { value: 'active', label: 'Active' },
   { value: 'used', label: 'Used' },
   { value: 'expired', label: 'Expired' },
   { value: 'revoked', label: 'Revoked' },
-]
-const TAB_OPTIONS: Array<{ value: AccessCodeTab; label: string }> = [
-  { value: 'operational', label: 'All' },
-  { value: 'active', label: 'Active' },
-  { value: 'closed', label: 'Closed' },
   { value: 'archived', label: 'Archived' },
 ]
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
@@ -546,9 +546,8 @@ export default function AccessCodesPage({
   const [generateExpiryPickerOpen, setGenerateExpiryPickerOpen] = useState(false)
   const generateExpiryRef = useRef<HTMLButtonElement | null>(null)
 
-  const [tab, setTab] = useState<AccessCodeTab>('operational')
   const [roleFilter, setRoleFilter] = useState<'all' | AccessCodeRole>('all')
-  const [statusFilter, setStatusFilter] = useState<'all' | AccessCodeStatus>('all')
+  const [statusFilter, setStatusFilter] = useState<AccessCodeStatusFilter>('all')
   const [listPage, setListPage] = useState(1)
   const [listPageSize, setListPageSize] = useState(5)
   const [searchInput, setSearchInput] = useState('')
@@ -583,6 +582,7 @@ export default function AccessCodesPage({
   const [revokePhrase, setRevokePhrase] = useState('')
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [archivePhrase, setArchivePhrase] = useState('')
+  const [reactivateOpen, setReactivateOpen] = useState(false)
   const generatePreviewReservationRef = useRef<string | null>(null)
   const previousModeRef = useRef<AccessCodesPageMode>(mode)
   const [optimisticKpisHidden, setOptimisticKpisHidden] = useState<boolean | null>(null)
@@ -639,7 +639,7 @@ export default function AccessCodesPage({
 
   useEffect(() => {
     setListPage(1)
-  }, [tab, roleFilter, statusFilter, searchQuery, listPageSize])
+  }, [roleFilter, statusFilter, searchQuery, listPageSize])
 
   useEffect(() => {
     if (!editLimitsOpen) return
@@ -668,13 +668,49 @@ export default function AccessCodesPage({
     }
   }, [])
 
+  const listFilterParams = useMemo<{
+    tab: AccessCodeTab
+    status: 'all' | AccessCodeStatus
+    includeArchived: boolean
+  }>(() => {
+    if (statusFilter === 'all') {
+      return {
+        tab: 'operational',
+        status: 'all',
+        includeArchived: true,
+      }
+    }
+    if (statusFilter === 'archived') {
+      return {
+        tab: 'archived',
+        status: 'all',
+        includeArchived: false,
+      }
+    }
+    return {
+      tab: 'operational',
+      status: statusFilter,
+      includeArchived: false,
+    }
+  }, [statusFilter])
+
   const listQuery = useQuery({
-    queryKey: [LIST_QUERY_KEY, tab, roleFilter, statusFilter, searchQuery, listPage, listPageSize],
+    queryKey: [
+      LIST_QUERY_KEY,
+      listFilterParams.tab,
+      listFilterParams.status,
+      listFilterParams.includeArchived,
+      roleFilter,
+      searchQuery,
+      listPage,
+      listPageSize,
+    ],
     queryFn: () =>
       listAccessCodes({
-        tab,
+        tab: listFilterParams.tab,
         role: roleFilter,
-        status: statusFilter,
+        status: listFilterParams.status,
+        includeArchived: listFilterParams.includeArchived,
         q: searchQuery || undefined,
         page: listPage,
         pageSize: listPageSize,
@@ -693,7 +729,7 @@ export default function AccessCodesPage({
   useEffect(() => {
     setSelectedAccessCodeIds([])
     setSelectedAccessCodeMeta({})
-  }, [tab, roleFilter, statusFilter, searchQuery, listPageSize])
+  }, [roleFilter, statusFilter, searchQuery, listPageSize])
 
   const visibleAccessCodes = useMemo(() => listQuery.data?.data ?? [], [listQuery.data?.data])
   const visibleAccessCodeIds = useMemo(
@@ -753,6 +789,9 @@ export default function AccessCodesPage({
   const selectedDetail = detailQuery.data ?? selectedListItem
   const selectedIsTerminal = selectedDetail ? selectedDetail.status !== 'active' : false
   const selectedIsArchived = selectedDetail ? selectedDetail.archivedAt != null : false
+  const selectedCanReactivate = selectedDetail
+    ? selectedDetail.status === 'revoked' || selectedDetail.archivedAt != null
+    : false
   const selectedCreatedByLabel = isAccessCodeDetail(selectedDetail)
     ? (selectedDetail.createdBy?.fullName ?? 'System (Legacy)')
     : 'System (Legacy)'
@@ -880,7 +919,11 @@ export default function AccessCodesPage({
   }
 
   const handleMutationError = (error: unknown, fallback: string) => {
-    if (axios.isAxiosError(error) && error.response?.status === 409) {
+    if (
+      axios.isAxiosError(error) &&
+      error.response?.status === 409 &&
+      resolveApiErrorCode(error) === 'ACCESS_CODE_VERSION_CONFLICT'
+    ) {
       toast.error('This access code changed in another session. Refreshing data now.')
       void invalidateAccessCodes()
       if (selectedId != null) {
@@ -1026,6 +1069,18 @@ export default function AccessCodesPage({
     onError: (error) => handleMutationError(error, 'Unable to restore access code.'),
   })
 
+  const reactivateMutation = useMutation({
+    mutationFn: ({ id, version }: { id: number; version: number }) =>
+      reactivateAccessCode(id, { version }),
+    onSuccess: async (updated) => {
+      setReactivateOpen(false)
+      await invalidateAccessCodes()
+      await invalidateSelected(updated.id)
+      toast.success('Access code reactivated.')
+    },
+    onError: (error) => handleMutationError(error, 'Unable to reactivate access code.'),
+  })
+
   const openDetails = (id: number) => {
     setSelectedId(id)
     setAuditOpen(false)
@@ -1043,6 +1098,7 @@ export default function AccessCodesPage({
     setRevokePhrase('')
     setArchiveOpen(false)
     setArchivePhrase('')
+    setReactivateOpen(false)
   }
 
   const openGenerate = () => {
@@ -1060,7 +1116,6 @@ export default function AccessCodesPage({
   const resetFilters = () => {
     setRoleFilter('all')
     setStatusFilter('all')
-    setTab('operational')
     setListPage(1)
     setListPageSize(5)
     setSearchInput('')
@@ -1076,7 +1131,6 @@ export default function AccessCodesPage({
   )
 
   const applySummaryStatusFilter = useCallback((nextStatus: 'all' | AccessCodeStatus) => {
-    setTab('operational')
     setStatusFilter(nextStatus)
   }, [])
 
@@ -1248,6 +1302,24 @@ export default function AccessCodesPage({
     } catch (error) {
       void error
     }
+  }
+
+  const submitReactivate = async () => {
+    if (!selectedDetail || reactivateMutation.isPending) return
+    try {
+      await reactivateMutation.mutateAsync({
+        id: selectedDetail.id,
+        version: selectedDetail.version,
+      })
+    } catch (error) {
+      void error
+    }
+  }
+
+  const continueWithNewCodeGeneration = () => {
+    setReactivateOpen(false)
+    closeDetails()
+    openGenerate()
   }
 
   const clearBulkSelection = useCallback(() => {
@@ -1947,20 +2019,7 @@ export default function AccessCodesPage({
         </Button>
       </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {TAB_OPTIONS.map((option) => (
-            <Button
-              key={option.value}
-              type="button"
-              size="sm"
-              variant={tab === option.value ? 'default' : 'outline'}
-              onClick={() => setTab(option.value)}
-            >
-              {option.label}
-            </Button>
-          ))}
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {!registrationKpisHidden ? (
           <KpiVisibilityToggleButton
             hidden={registrationKpisHidden}
@@ -2028,10 +2087,10 @@ export default function AccessCodesPage({
           </div>
         )}
 
-        <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
-          <div className="grid gap-4 md:grid-cols-12 md:items-end">
-            <div className="md:col-span-5">
-              <Label htmlFor="access-code-search">Search</Label>
+        <div className="rounded-xl border border-border bg-muted/20 p-3">
+          <div className="grid gap-3 md:grid-cols-12 md:items-end">
+            <div className="relative w-full md:col-span-5">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 id="access-code-search"
                 value={searchInput}
@@ -2043,14 +2102,16 @@ export default function AccessCodesPage({
                   }
                 }}
                 placeholder="Search access code"
-                className="mt-2"
+                className="h-11 bg-background pl-10"
               />
             </div>
             <div className="md:col-span-3">
-              <Label>Role</Label>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" className="mt-2 w-full justify-between">
+                  <Button
+                    variant="outline"
+                    className="h-11 w-full justify-between rounded-lg bg-background px-4"
+                  >
                     <span className="text-sm font-medium">
                       {ROLE_FILTER_OPTIONS.find((option) => option.value === roleFilter)?.label}
                     </span>
@@ -2073,36 +2134,21 @@ export default function AccessCodesPage({
               </DropdownMenu>
             </div>
             <div className="md:col-span-3">
-              <Label>Status</Label>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" className="mt-2 w-full justify-between">
-                    <span className="text-sm font-medium">
-                      {STATUS_FILTER_OPTIONS.find((option) => option.value === statusFilter)?.label}
-                    </span>
-                    <ChevronDown className="h-4 w-4 opacity-60" aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="start"
-                  className="w-[var(--radix-dropdown-menu-trigger-width)]"
-                >
-                  {STATUS_FILTER_OPTIONS.map((option) => (
-                    <DropdownMenuItem
-                      key={option.value}
-                      onSelect={() => setStatusFilter(option.value)}
-                    >
-                      {option.label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <StatusFilterDropdown
+                value={statusFilter}
+                options={STATUS_FILTER_OPTIONS}
+                allValue="all"
+                onValueChange={setStatusFilter}
+                align="start"
+                triggerClassName="h-11 w-full rounded-lg bg-background px-4"
+                matchTriggerWidth
+              />
             </div>
             <div className="md:col-span-1">
               <Button
                 type="button"
                 variant="outline"
-                className="mt-6 w-full"
+                className="h-11 w-full"
                 onClick={resetFilters}
               >
                 Reset
@@ -2558,6 +2604,23 @@ export default function AccessCodesPage({
                       Revoke Code
                     </Button>
 
+                    {selectedCanReactivate ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full gap-2"
+                        onClick={() => setReactivateOpen(true)}
+                        disabled={reactivateMutation.isPending}
+                      >
+                        {reactivateMutation.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <RotateCcw className="h-4 w-4" aria-hidden />
+                        )}
+                        Reactivate Code
+                      </Button>
+                    ) : null}
+
                     {selectedIsTerminal && !selectedIsArchived ? (
                       <Button
                         type="button"
@@ -2943,6 +3006,46 @@ export default function AccessCodesPage({
                 </>
               ) : (
                 'Archive'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={reactivateOpen}
+        onOpenChange={(open) => {
+          setReactivateOpen(open)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reactivate Access Code</DialogTitle>
+            <DialogDescription>
+              Reactivating this code will make it redeemable again. Generate a new access code
+              instead if you prefer cleaner audit history and distribution.
+            </DialogDescription>
+          </DialogHeader>
+          <Separator />
+          <DialogFooter className="gap-2 sm:gap-3">
+            <Button type="button" variant="outline" onClick={() => setReactivateOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="outline" onClick={continueWithNewCodeGeneration}>
+              Generate New Code
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void submitReactivate()}
+              disabled={reactivateMutation.isPending}
+            >
+              {reactivateMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                  Reactivating
+                </>
+              ) : (
+                'Continue Reactivation'
               )}
             </Button>
           </DialogFooter>

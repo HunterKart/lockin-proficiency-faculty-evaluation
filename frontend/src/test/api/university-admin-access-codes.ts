@@ -277,6 +277,8 @@ export function getUniversityAdminAccessCodeHandlers(): HttpHandler[] {
           : requestedTab === 'terminal'
             ? 'closed'
             : requestedTab
+      const includeArchived =
+        (url.searchParams.get('includeArchived') ?? '').toLowerCase() === 'true'
       const role = (url.searchParams.get('role') ?? 'all').toLowerCase()
       const status = (url.searchParams.get('status') ?? 'all').toLowerCase()
       const q = url.searchParams.get('q') ?? ''
@@ -284,11 +286,16 @@ export function getUniversityAdminAccessCodeHandlers(): HttpHandler[] {
       const pageSize = Math.min(100, Math.max(5, Number(url.searchParams.get('pageSize') ?? '25')))
 
       const nonArchivedCodes = mockCodes.filter((item) => item.archivedAt == null)
-      const summary = listSummary(nonArchivedCodes)
+      const summary =
+        tab === 'operational' && includeArchived && status === 'all'
+          ? listSummary(mockCodes)
+          : listSummary(nonArchivedCodes)
 
       let filtered = [...mockCodes]
       if (tab === 'operational') {
-        filtered = filtered.filter((item) => item.archivedAt == null)
+        if (!includeArchived) {
+          filtered = filtered.filter((item) => item.archivedAt == null)
+        }
       }
       if (tab === 'active') {
         filtered = filtered.filter((item) => item.archivedAt == null && item.status === 'active')
@@ -839,6 +846,75 @@ export function getUniversityAdminAccessCodeHandlers(): HttpHandler[] {
         'ACCESS_CODE_RESTORED',
         'Access code restored',
         'The archived access code was restored.',
+        'admin',
+        { id: 12, fullName: 'Noah Admin' },
+      )
+      return HttpResponse.json(code, { status: 200 })
+    }),
+    http.post(`${API_BASE_URL}/:accessCodeId/reactivate`, async ({ params, request }) => {
+      const id = Number(params.accessCodeId)
+      const payload = (await request.json()) as { version?: number }
+      const code = findCode(id)
+      if (!code) {
+        return HttpResponse.json(
+          {
+            error: { code: 'ACCESS_CODE_NOT_FOUND', message: 'Access code not found.' },
+            requestId: 'req-test',
+          },
+          { status: 404 },
+        )
+      }
+      if (code.version !== payload.version) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ACCESS_CODE_VERSION_CONFLICT',
+              message:
+                'This access code was updated by another admin. Please refresh and try again.',
+            },
+            requestId: 'req-test',
+          },
+          { status: 409 },
+        )
+      }
+      const expired = code.expiresAt != null && !isFutureIso(code.expiresAt)
+      const exhausted = code.usesLimit != null && code.usesCurrent >= code.usesLimit
+      if (expired || exhausted) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ACCESS_CODE_REACTIVATE_NOT_ELIGIBLE',
+              message:
+                'This access code cannot be reactivated because it is already expired or has reached its usage limit. Generate a new access code instead.',
+            },
+            requestId: 'req-test',
+          },
+          { status: 409 },
+        )
+      }
+      if (code.status !== 'revoked' && code.archivedAt == null) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ACCESS_CODE_NOT_REACTIVATABLE',
+              message: 'Only revoked or archived access codes can be reactivated.',
+            },
+            requestId: 'req-test',
+          },
+          { status: 409 },
+        )
+      }
+      code.status = 'active'
+      code.archivedAt = null
+      code.restoreUntil = null
+      code.updatedAt = nowIso()
+      code.updatedBy = { id: 12, fullName: 'Noah Admin' }
+      code.version += 1
+      pushAudit(
+        code.id,
+        'ACCESS_CODE_REACTIVATED',
+        'Access code reactivated',
+        'The access code was reactivated and is redeemable again.',
         'admin',
         { id: 12, fullName: 'Noah Admin' },
       )

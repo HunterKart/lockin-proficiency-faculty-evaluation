@@ -18,6 +18,7 @@ from app.schemas.access_codes import (
     AccessCodeListResponse,
     AccessCodePreviewRequest,
     AccessCodePreviewResponse,
+    AccessCodeReactivateRequest,
     AccessCodeRestoreRequest,
     AccessCodeRevokeRequest,
     AccessCodeTab,
@@ -91,6 +92,7 @@ async def list_access_codes(
     tab: Annotated[str, Query()] = 'operational',
     role: Annotated[str, Query()] = 'all',
     status_filter: Annotated[str, Query(alias='status')] = 'all',
+    include_archived: Annotated[bool, Query(alias='includeArchived')] = False,
     q: Annotated[str | None, Query(max_length=120)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(alias='pageSize', ge=5, le=100)] = 25,
@@ -126,6 +128,7 @@ async def list_access_codes(
                 tab=normalized_tab,
                 role=normalized_role,
                 status=status_filter,
+                include_archived=include_archived,
                 q=q,
                 page=page,
                 page_size=page_size,
@@ -358,6 +361,31 @@ async def restore_access_code(
     service = AccessCodesService(session)
     try:
         return await service.restore_access_code(
+            university_id=user.university_id,
+            access_code_id=access_code_id,
+            actor_user=user,
+            version=payload.version,
+            client_ip=_client_ip(request),
+        )
+    except AccessCodeServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/{access_code_id}/reactivate', response_model=AccessCodeDetail)
+async def reactivate_access_code(
+    access_code_id: int,
+    request: Request,
+    user: SessionUser,
+    payload: AccessCodeReactivateRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> AccessCodeDetail | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+
+    service = AccessCodesService(session)
+    try:
+        return await service.reactivate_access_code(
             university_id=user.university_id,
             access_code_id=access_code_id,
             actor_user=user,

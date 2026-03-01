@@ -30,6 +30,14 @@ function dateMatcher(value: Date): RegExp {
   return new RegExp(`\\b${escapedMonth}\\s+${day}(?:st|nd|rd|th)?,\\s+${year}\\b`, 'i')
 }
 
+async function chooseStatusFilter(
+  user: ReturnType<typeof userEvent.setup>,
+  label: string,
+): Promise<void> {
+  await user.click(screen.getByRole('button', { name: /filter by status/i }))
+  await user.click(await screen.findByRole('menuitem', { name: new RegExp(`^${label}$`, 'i') }))
+}
+
 describe('AccessCodesPage', { timeout: 45000 }, () => {
   it('keeps dropdown filters consistent by closing after selection', async () => {
     const user = userEvent.setup()
@@ -144,7 +152,7 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     renderWithQueryClient(<AccessCodesPage />)
 
     await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Archived' }))
+    await chooseStatusFilter(user, 'Archived')
 
     await waitFor(() => {
       expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
@@ -215,15 +223,16 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     expect(screen.getByRole('button', { name: /hide kpis/i })).toBeInTheDocument()
   })
 
-  it('applies all-tab status filtering when a KPI card is clicked', async () => {
+  it('applies status filtering when a KPI card is clicked', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
     await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Closed' }))
+    await chooseStatusFilter(user, 'Used')
     await waitFor(() => {
+      const table = screen.getByRole('table')
       expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
-      expect(screen.getByText('Used')).toBeInTheDocument()
+      expect(within(table).getByText('Used')).toBeInTheDocument()
     })
 
     await user.click(screen.getByRole('button', { name: 'Filter by active codes' }))
@@ -690,7 +699,7 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     renderWithQueryClient(<AccessCodesPage />)
 
     await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Closed' }))
+    await chooseStatusFilter(user, 'Used')
     await waitFor(() => {
       expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
     })
@@ -724,20 +733,67 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     })
   })
 
-  it('defaults to the all tab and supports bulk revoke for eligible active selections', async () => {
+  it('opens reactivation confirmation and can switch to generate-new flow', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await waitFor(() => {
+      expect(screen.getByText('Page 1 of 1 (3 total)')).toBeInTheDocument()
+    })
+    const table = screen.getByRole('table')
+    await user.click(within(table).getByText('Archived'))
+    await screen.findByText('Access Code Details')
+
+    await user.click(screen.getByRole('button', { name: 'Reactivate Code' }))
+    expect(
+      await screen.findByRole('dialog', { name: 'Reactivate Access Code' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Generate New Code' }))
+    await waitFor(() => {
+      expect(screen.getByText('Configuration Details')).toBeInTheDocument()
+    })
+  })
+
+  it('reactivates archived codes after confirmation', async () => {
     const user = userEvent.setup()
     toastSuccess.mockReset()
     renderWithQueryClient(<AccessCodesPage />)
 
     await screen.findByRole('button', { name: 'Generate Access Code' })
-    expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByText('Page 1 of 1 (3 total)')).toBeInTheDocument()
+    })
+    const table = screen.getByRole('table')
+    await user.click(within(table).getByText('Archived'))
+    await screen.findByText('Access Code Details')
+
+    await user.click(screen.getByRole('button', { name: 'Reactivate Code' }))
+    expect(
+      await screen.findByRole('dialog', { name: 'Reactivate Access Code' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Continue Reactivation' }))
+    await waitFor(() => {
+      expect(toastSuccess).toHaveBeenCalledWith('Access code reactivated.')
+    })
+  })
+
+  it('defaults to all statuses and supports bulk revoke for eligible active selections', async () => {
+    const user = userEvent.setup()
+    toastSuccess.mockReset()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    expect(screen.getByRole('button', { name: /filter by status/i })).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(screen.getByText('Page 1 of 1 (2 total)')).toBeInTheDocument()
+      expect(screen.getByText('Page 1 of 1 (3 total)')).toBeInTheDocument()
     })
 
     await user.click(screen.getByLabelText('Select all visible access codes'))
-    expect(screen.getByText(/selected 2 access codes/i)).toBeInTheDocument()
+    expect(screen.getByText(/selected 3 access codes/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Bulk revoke' }))
 
     expect(
@@ -752,7 +808,7 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     await user.click(revokeSelectedButton)
 
     await waitFor(() => {
-      expect(toastSuccess).toHaveBeenCalledWith('Revoked 1 access code (1 skipped: not eligible).')
+      expect(toastSuccess).toHaveBeenCalledWith('Revoked 1 access code (2 skipped: not eligible).')
     })
   })
 
@@ -763,7 +819,7 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     await screen.findByRole('button', { name: 'Generate Access Code' })
     await waitFor(() => {
-      expect(screen.getByText('Page 1 of 1 (2 total)')).toBeInTheDocument()
+      expect(screen.getByText('Page 1 of 1 (3 total)')).toBeInTheDocument()
     })
 
     await user.click(screen.getByLabelText('Select all visible access codes'))
@@ -773,7 +829,7 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
       await screen.findByRole('dialog', { name: 'Bulk Archive Access Codes' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/1 selected access code is not eligible and will be skipped/i),
+      screen.getByText(/2 selected access codes are not eligible and will be skipped/i),
     ).toBeInTheDocument()
 
     const bulkArchiveInput = screen.getByLabelText('Bulk archive confirmation phrase')
@@ -781,17 +837,17 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Archive selected' }))
 
     await waitFor(() => {
-      expect(toastSuccess).toHaveBeenCalledWith('Archived 1 access code (1 skipped: not eligible).')
+      expect(toastSuccess).toHaveBeenCalledWith('Archived 1 access code (2 skipped: not eligible).')
     })
   })
 
-  it('supports selecting all visible closed codes for bulk archive', async () => {
+  it('supports selecting filtered used codes for bulk archive', async () => {
     const user = userEvent.setup()
     toastSuccess.mockReset()
     renderWithQueryClient(<AccessCodesPage />)
 
     await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Closed' }))
+    await chooseStatusFilter(user, 'Used')
     await waitFor(() => {
       expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
     })
@@ -822,7 +878,7 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     renderWithQueryClient(<AccessCodesPage />)
 
     await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Archived' }))
+    await chooseStatusFilter(user, 'Archived')
     await waitFor(() => {
       expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
     })

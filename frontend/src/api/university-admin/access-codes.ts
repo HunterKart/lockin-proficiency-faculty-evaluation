@@ -57,6 +57,7 @@ export type AccessCodeAuditAction =
   | 'ACCESS_CODE_REVOKED'
   | 'ACCESS_CODE_ARCHIVED'
   | 'ACCESS_CODE_RESTORED'
+  | 'ACCESS_CODE_REACTIVATED'
   | 'ACCESS_CODE_DELETED'
   | 'ACCESS_CODE_REDEEMED'
   | 'ACCESS_CODE_MAX_USAGE_REACHED'
@@ -81,6 +82,7 @@ export type AccessCodeListParams = {
   tab?: AccessCodeTab
   role?: 'all' | AccessCodeRole
   status?: 'all' | AccessCodeStatus
+  includeArchived?: boolean
   q?: string
   page?: number
   pageSize?: number
@@ -141,6 +143,7 @@ export async function listAccessCodes(
         tab: params.tab ?? 'operational',
         role: params.role ?? 'all',
         status: params.status ?? 'all',
+        includeArchived: params.includeArchived ? 'true' : undefined,
         q: params.q || undefined,
         page: params.page ?? 1,
         pageSize: params.pageSize ?? 25,
@@ -231,6 +234,17 @@ export async function restoreAccessCode(
 ): Promise<AccessCodeDetail> {
   const response = await apiClient.post<AccessCodeDetail>(
     `/api/v1/university-admin/registration/access-codes/${accessCodeId}/restore`,
+    payload,
+  )
+  return response.data
+}
+
+export async function reactivateAccessCode(
+  accessCodeId: number,
+  payload: AccessCodeVersionPayload,
+): Promise<AccessCodeDetail> {
+  const response = await apiClient.post<AccessCodeDetail>(
+    `/api/v1/university-admin/registration/access-codes/${accessCodeId}/reactivate`,
     payload,
   )
   return response.data

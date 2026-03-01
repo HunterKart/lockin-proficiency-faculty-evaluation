@@ -17,6 +17,7 @@ AccessCodeAuditAction = Literal[
     'ACCESS_CODE_REVOKED',
     'ACCESS_CODE_ARCHIVED',
     'ACCESS_CODE_RESTORED',
+    'ACCESS_CODE_REACTIVATED',
     'ACCESS_CODE_DELETED',
     'ACCESS_CODE_REDEEMED',
     'ACCESS_CODE_MAX_USAGE_REACHED',
@@ -130,6 +131,12 @@ class AccessCodeArchiveRequest(CamelCaseModel):
 
 
 class AccessCodeRestoreRequest(CamelCaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    version: int = Field(..., ge=1)
+
+
+class AccessCodeReactivateRequest(CamelCaseModel):
     model_config = ConfigDict(extra='forbid')
 
     version: int = Field(..., ge=1)

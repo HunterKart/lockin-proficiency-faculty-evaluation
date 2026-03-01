@@ -72,6 +72,7 @@ _AUDIT_ACTIONS: set[str] = {
     'ACCESS_CODE_REVOKED',
     'ACCESS_CODE_ARCHIVED',
     'ACCESS_CODE_RESTORED',
+    'ACCESS_CODE_REACTIVATED',
     'ACCESS_CODE_DELETED',
     'ACCESS_CODE_REDEEMED',
     'ACCESS_CODE_MAX_USAGE_REACHED',
@@ -109,6 +110,7 @@ class AccessCodeListFilters:
     tab: AccessCodeTab
     role: str
     status: str
+    include_archived: bool
     q: str | None
     page: int
     page_size: int
@@ -288,6 +290,10 @@ def _default_audit_copy(action: str) -> tuple[str, str]:
         'ACCESS_CODE_RESTORED': (
             'Access code restored',
             'The archived access code was restored.',
+        ),
+        'ACCESS_CODE_REACTIVATED': (
+            'Access code reactivated',
+            'The access code was reactivated and is redeemable again.',
         ),
         'ACCESS_CODE_DELETED': (
             'Access code permanently deleted',
@@ -688,6 +694,7 @@ class AccessCodesService:
 
         derived_status = _status_sql(current)
         status_rank = _status_rank_sql(derived_status)
+        normalized_status = (filters.status or 'all').strip().lower()
 
         where_clauses = [
             RegistrationCode.university_id == university_id,
@@ -702,13 +709,13 @@ class AccessCodesService:
             where_clauses.append(RegistrationCode.archived_at.is_(None))
             where_clauses.append(derived_status == literal('active'))
         else:
-            where_clauses.append(RegistrationCode.archived_at.is_(None))
+            if not (filters.include_archived and normalized_status == 'all'):
+                where_clauses.append(RegistrationCode.archived_at.is_(None))
 
         normalized_role = (filters.role or 'all').strip().lower()
         if normalized_role != 'all':
             where_clauses.append(Role.name == normalized_role)
 
-        normalized_status = (filters.status or 'all').strip().lower()
         if normalized_status != 'all':
             maybe_status = _STATUS_SYNONYMS.get(normalized_status)
             if maybe_status is None:
@@ -1317,6 +1324,80 @@ class AccessCodesService:
             self.session,
             code=code,
             action='ACCESS_CODE_RESTORED',
+            actor_type='admin',
+            actor_user=actor_user,
+            ip_address=client_ip,
+        )
+        await self.session.commit()
+
+        return await self.get_access_code_detail(
+            university_id=university_id,
+            access_code_id=access_code_id,
+            run_purge=False,
+        )
+
+    async def reactivate_access_code(
+        self,
+        *,
+        university_id: int,
+        access_code_id: int,
+        actor_user: User,
+        version: int,
+        client_ip: str | None,
+    ) -> AccessCodeDetail:
+        timestamp = now()
+        await self.purge_expired_archived_codes(university_id=university_id)
+        code = await self._load_code_for_write(
+            university_id=university_id, access_code_id=access_code_id
+        )
+        if code.version != version:
+            raise AccessCodeConflictError()
+
+        archived = code.archived_at is not None
+        if archived:
+            if (
+                code.soft_delete_expires_at is None
+                or ensure_timezone(code.soft_delete_expires_at) < timestamp
+            ):
+                await self._purge_code_if_expired(code)
+                await self.session.commit()
+                raise AccessCodeNotFoundError()
+        elif code.status != RegistrationCodeStatus.INACTIVE.value:
+            raise AccessCodeValidationError(
+                code='ACCESS_CODE_NOT_REACTIVATABLE',
+                message='Only revoked or archived access codes can be reactivated.',
+                status_code=409,
+            )
+
+        expires_at = ensure_timezone(code.expires_at) if code.expires_at is not None else None
+        exhausted = code.max_uses < MAX_USES_UNLIMITED and code.current_uses >= code.max_uses
+        expired = expires_at is not None and expires_at <= timestamp
+        if exhausted or expired:
+            raise AccessCodeValidationError(
+                code='ACCESS_CODE_REACTIVATE_NOT_ELIGIBLE',
+                message=(
+                    'This access code cannot be reactivated because it is already expired or has '
+                    'reached its usage limit. Generate a new access code instead.'
+                ),
+                status_code=409,
+                meta={
+                    'reason': 'expired' if expired else 'used',
+                },
+            )
+
+        code.status = RegistrationCodeStatus.ACTIVE.value
+        if archived:
+            code.archived_at = None
+            code.archived_by_user_id = None
+            code.soft_delete_expires_at = None
+        code.updated_by_user_id = actor_user.id
+        code.updated_at = timestamp
+        code.version += 1
+
+        await emit_access_code_audit_event(
+            self.session,
+            code=code,
+            action='ACCESS_CODE_REACTIVATED',
             actor_type='admin',
             actor_user=actor_user,
             ip_address=client_ip,

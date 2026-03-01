@@ -320,6 +320,26 @@ async def test_list_access_codes_accepts_operational_active_closed_and_legacy_ta
     assert operational_codes == {'TU-STU-ACTIVE01', 'TU-STU-CLOSED01'}
     assert operational_data[0]['status'] == 'active'
 
+    operational_include_archived_response = await api_client.get(
+        '/api/v1/university-admin/registration/access-codes',
+        params={
+            'tab': 'operational',
+            'status': 'all',
+            'includeArchived': 'true',
+            'page': 1,
+            'pageSize': 5,
+        },
+    )
+    assert operational_include_archived_response.status_code == status.HTTP_200_OK
+    operational_include_archived_codes = {
+        item['code'] for item in operational_include_archived_response.json()['data']
+    }
+    assert operational_include_archived_codes == {
+        'TU-STU-ACTIVE01',
+        'TU-STU-CLOSED01',
+        'TU-STU-ARCH01',
+    }
+
     all_tab_response = await api_client.get(
         '/api/v1/university-admin/registration/access-codes',
         params={'tab': 'all', 'page': 1, 'pageSize': 5},
@@ -609,6 +629,93 @@ async def test_archive_restore_and_audit_log(
     actions = {entry['action'] for entry in audit_response.json()['data']}
     assert 'ACCESS_CODE_ARCHIVED' in actions
     assert 'ACCESS_CODE_RESTORED' in actions
+
+
+@pytest.mark.asyncio
+async def test_reactivate_revoked_and_archived_codes(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles: dict[RoleName, object],
+    university_admin_user: tuple[User, str, str],
+) -> None:
+    student_role = roles[RoleName.STUDENT]
+    code = await _create_code(
+        db_session,
+        university_id=university.id,
+        role_id=student_role.id,
+        code_value='TU-STU-REACT01',
+        status_value=RegistrationCodeStatus.ACTIVE.value,
+        uses_limit=4,
+        uses_current=1,
+    )
+    await db_session.commit()
+
+    user, password, pin = university_admin_user
+    await _login_university_admin(
+        api_client, identifier=user.email or user.username, password=password, pin=pin
+    )
+
+    revoke_response = await api_client.post(
+        f'/api/v1/university-admin/registration/access-codes/{code.id}/revoke',
+        json={'version': code.version, 'confirmationPhrase': 'Revoke Access Code'},
+    )
+    assert revoke_response.status_code == status.HTTP_200_OK
+    revoked = revoke_response.json()
+    assert revoked['status'] == 'revoked'
+    assert revoked['archivedAt'] is None
+
+    reactivate_revoked = await api_client.post(
+        f'/api/v1/university-admin/registration/access-codes/{code.id}/reactivate',
+        json={'version': revoked['version']},
+    )
+    assert reactivate_revoked.status_code == status.HTTP_200_OK
+    reactivated_from_revoked = reactivate_revoked.json()
+    assert reactivated_from_revoked['status'] == 'active'
+    assert reactivated_from_revoked['archivedAt'] is None
+
+    revoke_again = await api_client.post(
+        f'/api/v1/university-admin/registration/access-codes/{code.id}/revoke',
+        json={
+            'version': reactivated_from_revoked['version'],
+            'confirmationPhrase': 'Revoke Access Code',
+        },
+    )
+    assert revoke_again.status_code == status.HTTP_200_OK
+    revoked_again = revoke_again.json()
+
+    archive_response = await api_client.post(
+        f'/api/v1/university-admin/registration/access-codes/{code.id}/archive',
+        json={
+            'version': revoked_again['version'],
+            'confirmationPhrase': 'Archive Access Code',
+        },
+    )
+    assert archive_response.status_code == status.HTTP_204_NO_CONTENT
+
+    archived_detail = await api_client.get(
+        f'/api/v1/university-admin/registration/access-codes/{code.id}',
+    )
+    assert archived_detail.status_code == status.HTTP_200_OK
+    archived_payload = archived_detail.json()
+    assert archived_payload['status'] == 'revoked'
+    assert archived_payload['archivedAt'] is not None
+
+    reactivate_archived = await api_client.post(
+        f'/api/v1/university-admin/registration/access-codes/{code.id}/reactivate',
+        json={'version': archived_payload['version']},
+    )
+    assert reactivate_archived.status_code == status.HTTP_200_OK
+    reactivated_from_archived = reactivate_archived.json()
+    assert reactivated_from_archived['status'] == 'active'
+    assert reactivated_from_archived['archivedAt'] is None
+
+    audit_response = await api_client.get(
+        f'/api/v1/university-admin/registration/access-codes/{code.id}/audit-log',
+    )
+    assert audit_response.status_code == status.HTTP_200_OK
+    actions = {entry['action'] for entry in audit_response.json()['data']}
+    assert 'ACCESS_CODE_REACTIVATED' in actions
 
 
 @pytest.mark.asyncio
