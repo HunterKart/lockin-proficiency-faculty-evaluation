@@ -46,8 +46,8 @@ describe('AssignmentPage (read-only backend mode)', () => {
       expect(screen.getByText(/no assignments found/i)).toBeInTheDocument()
     })
 
-    await user.click(screen.getByRole('button', { name: /active/i }))
-    await user.click(await screen.findByRole('menuitem', { name: /clear status filter/i }))
+    await user.click(screen.getByRole('button', { name: /filter by status/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /all statuses/i }))
 
     await waitFor(() => {
       expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
@@ -70,6 +70,131 @@ describe('AssignmentPage (read-only backend mode)', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
+    })
+  })
+
+  it('supports role and school year filters and allows reset', async () => {
+    const user = userEvent.setup()
+    const requestedRoles: Array<string | null> = []
+    const requestedSchoolYears: Array<string | null> = []
+    const periods = [
+      {
+        id: 201,
+        term_id: 1,
+        term_label: 'AY 2024 - 2025 · 1st Semester',
+        modality_id: 2,
+        modality_label: 'Face-to-Face',
+        assessment_period: 'midterm',
+        state: 'scheduled',
+        start_at: new Date(Date.now() + 86400000).toISOString(),
+        end_at: new Date(Date.now() + 86400000 * 3).toISOString(),
+        template_assignments: [
+          {
+            role: 'student',
+            template_id: 1,
+            template_name: 'Student Template',
+            intended_evaluator: 'student',
+            state: 'scheduled',
+          },
+        ],
+        summary_snapshot: null,
+      },
+      {
+        id: 202,
+        term_id: 4,
+        term_label: 'AY 2025 - 2026 · 1st Semester',
+        modality_id: 2,
+        modality_label: 'Face-to-Face',
+        assessment_period: 'final',
+        state: 'active',
+        start_at: new Date(Date.now() + 86400000 * 2).toISOString(),
+        end_at: new Date(Date.now() + 86400000 * 6).toISOString(),
+        template_assignments: [
+          {
+            role: 'department_head',
+            template_id: 2,
+            template_name: 'Department Head Template',
+            intended_evaluator: 'department_head',
+            state: 'active',
+          },
+        ],
+        summary_snapshot: null,
+      },
+    ]
+    const termToSchoolYear = new Map<number, number>([
+      [1, 1],
+      [4, 2],
+    ])
+
+    server.use(
+      http.get(`${API_BASE_URL}/evaluations/periods`, ({ request }) => {
+        const url = new URL(request.url)
+        const role = url.searchParams.get('role')
+        const schoolYear = url.searchParams.get('school_year_id')
+        requestedRoles.push(role)
+        requestedSchoolYears.push(schoolYear)
+
+        let filtered = [...periods]
+        if (role && role !== 'all') {
+          filtered = filtered.filter((period) =>
+            period.template_assignments.some((assignment) => assignment.role === role),
+          )
+        }
+        if (schoolYear) {
+          const schoolYearId = Number(schoolYear)
+          filtered = filtered.filter(
+            (period) => termToSchoolYear.get(period.term_id) === schoolYearId,
+          )
+        }
+
+        return HttpResponse.json({
+          data: filtered,
+          pagination: {
+            page: 1,
+            page_size: 5,
+            total_items: filtered.length,
+            total_pages: filtered.length > 0 ? 1 : 0,
+          },
+        })
+      }),
+    )
+
+    renderWithQueryClient(<AssignmentPage />)
+
+    await screen.findByRole('heading', { name: /evaluation assignment/i })
+
+    const resetButton = screen.getByRole('button', { name: /reset/i })
+    expect(resetButton).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: /filter by role/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /department head/i }))
+
+    await waitFor(() => {
+      expect(requestedRoles).toContain('department_head')
+      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
+      expect(screen.queryByText(/ay 2024 - 2025 · 1st semester/i)).not.toBeInTheDocument()
+      expect(resetButton).toBeEnabled()
+    })
+
+    await user.click(screen.getByRole('button', { name: /filter by school year/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /ay 2024 - 2025/i }))
+
+    await waitFor(() => {
+      expect(requestedSchoolYears).toContain('1')
+      expect(screen.getByText(/no assignments found/i)).toBeInTheDocument()
+    })
+
+    await user.click(resetButton)
+
+    await waitFor(() => {
+      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
+      expect(screen.getByText(/ay 2024 - 2025 · 1st semester/i)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /filter by role/i })).toHaveTextContent(
+        /filter by role/i,
+      )
+      expect(screen.getByRole('button', { name: /filter by school year/i })).toHaveTextContent(
+        /filter by school year/i,
+      )
     })
   })
 

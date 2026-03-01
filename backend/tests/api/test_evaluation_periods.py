@@ -180,6 +180,21 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     assert by_search_body['pagination']['total_items'] == 1
     assert by_search_body['data'][0]['state'] == 'ended'
 
+    by_role = await api_client.get('/api/v1/evaluations/periods', params={'role': 'student'})
+    assert by_role.status_code == status.HTTP_200_OK
+    by_role_body = by_role.json()
+    assert by_role_body['pagination']['total_items'] == 2
+    assert {row['state'] for row in by_role_body['data']} == {'scheduled', 'ended'}
+
+    by_school_year = await api_client.get(
+        '/api/v1/evaluations/periods',
+        params={'school_year_id': 1},
+    )
+    assert by_school_year.status_code == status.HTTP_200_OK
+    by_school_year_body = by_school_year.json()
+    assert by_school_year_body['pagination']['total_items'] == 2
+    assert {row['term_id'] for row in by_school_year_body['data']} == {1, 2}
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(

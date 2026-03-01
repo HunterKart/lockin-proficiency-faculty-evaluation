@@ -13,7 +13,12 @@ from app.api.responses import error_response
 from app.core.config import get_settings
 from app.db.session import get_session
 from app.models.academic import SchoolTerm
-from app.models.evaluations import EvaluationPeriod, EvaluationPeriodTemplate, PeriodState
+from app.models.evaluations import (
+    EvaluationPeriod,
+    EvaluationPeriodTemplate,
+    IntendedEvaluator,
+    PeriodState,
+)
 from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.evaluations.assignments import (
@@ -217,6 +222,11 @@ async def list_periods(
         str,
         Query(pattern='^(scheduled|active|ended|archived|all)$'),
     ] = 'all',
+    role: Annotated[
+        str,
+        Query(pattern='^(student|department_head|all)$'),
+    ] = 'all',
+    school_year_id: Annotated[int | None, Query(ge=1)] = None,
     term_id: Annotated[int | None, Query(ge=1)] = None,
     q: Annotated[str | None, Query(max_length=120)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
@@ -241,6 +251,14 @@ async def list_periods(
     )
     if state != 'all':
         stmt = stmt.where(EvaluationPeriod.state == PeriodState(state))
+    if role != 'all':
+        stmt = stmt.where(
+            EvaluationPeriod.assignments.any(
+                EvaluationPeriodTemplate.evaluator_role == IntendedEvaluator(role)
+            )
+        )
+    if school_year_id is not None:
+        stmt = stmt.join(EvaluationPeriod.term).where(SchoolTerm.school_year_id == school_year_id)
     if term_id is not None:
         stmt = stmt.where(EvaluationPeriod.term_id == term_id)
 

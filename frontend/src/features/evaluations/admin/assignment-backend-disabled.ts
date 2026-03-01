@@ -33,6 +33,8 @@ export type TemplateAssignmentInput = {
 
 type ListParams = {
   state?: PeriodState | 'all'
+  role?: EvaluatorRole | 'all'
+  schoolYearId?: number
   page?: number
   pageSize?: number
   termId?: number
@@ -51,14 +53,27 @@ export function useEvaluationAssignments(params?: ListParams) {
   const page = params?.page ?? 1
   const pageSize = Math.max(1, params?.pageSize ?? 20)
   const state = params?.state ?? 'all'
+  const role = params?.role ?? 'all'
+  const schoolYearId = params?.schoolYearId
   const termId = params?.termId
   const q = params?.q?.trim() || undefined
 
   const periodsQuery = useQuery({
-    queryKey: ['evaluation-periods', state, termId ?? null, q ?? '', page, pageSize],
+    queryKey: [
+      'evaluation-periods',
+      state,
+      role,
+      schoolYearId ?? null,
+      termId ?? null,
+      q ?? '',
+      page,
+      pageSize,
+    ],
     queryFn: () =>
       listEvaluationPeriods({
         state,
+        role,
+        school_year_id: schoolYearId,
         term_id: termId,
         q,
         page,

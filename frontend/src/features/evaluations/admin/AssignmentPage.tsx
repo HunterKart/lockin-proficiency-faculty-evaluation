@@ -8,7 +8,6 @@ import {
   Check,
   CheckCircle2,
   CircleDot,
-  ChevronDown,
   ChevronRight,
   ClipboardList,
   Clock3,
@@ -27,6 +26,7 @@ import { toast } from 'sonner'
 
 import type { TemplateSummary } from '@/api/evaluations/templates'
 import type { SchoolYearRecord } from '@/api/academic'
+import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
@@ -51,13 +51,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import {
   useAcademicModalities,
   useAcademicTerms,
@@ -96,6 +89,8 @@ const ASSIGNMENT_TABLE_ROW_SKELETON_COUNT = 5
 const ASSIGNMENT_READ_ONLY_MODE = true
 
 type PeriodStatusFilter = 'all' | PeriodSummary['state']
+type PeriodRoleFilter = 'all' | EvaluatorRole
+type PeriodSchoolYearFilter = 'all' | `${number}`
 
 const PERIOD_STATUS_OPTIONS: Array<{ value: PeriodStatusFilter; label: string }> = [
   { value: 'all', label: 'All' },
@@ -103,6 +98,12 @@ const PERIOD_STATUS_OPTIONS: Array<{ value: PeriodStatusFilter; label: string }>
   { value: 'active', label: 'Active' },
   { value: 'ended', label: 'Closed' },
   { value: 'archived', label: 'Archived' },
+]
+
+const PERIOD_ROLE_OPTIONS: Array<{ value: PeriodRoleFilter; label: string }> = [
+  { value: 'all', label: 'All roles' },
+  { value: 'student', label: 'Student' },
+  { value: 'department_head', label: 'Department Head' },
 ]
 
 type AssessmentOption = (typeof ASSESSMENT_PERIOD_OPTIONS)[number]['value']
@@ -505,6 +506,9 @@ export default function AssignmentPage() {
   const [usageTemplateId, setUsageTemplateId] = useState<number | null>(null)
   const [notifyParticipants, setNotifyParticipants] = useState(true)
   const [periodStatusFilter, setPeriodStatusFilter] = useState<PeriodStatusFilter>('all')
+  const [periodRoleFilter, setPeriodRoleFilter] = useState<PeriodRoleFilter>('all')
+  const [periodSchoolYearFilter, setPeriodSchoolYearFilter] =
+    useState<PeriodSchoolYearFilter>('all')
   const [periodSearchInput, setPeriodSearchInput] = useState('')
   const [periodSearchTerm, setPeriodSearchTerm] = useState('')
   const [selectedPeriodIds, setSelectedPeriodIds] = useState<number[]>([])
@@ -545,9 +549,14 @@ export default function AssignmentPage() {
     setPeriodSearchTerm(debouncedPeriodSearchInput.trim())
   }, [debouncedPeriodSearchInput])
 
+  const selectedPeriodSchoolYearId =
+    periodSchoolYearFilter === 'all' ? undefined : Number(periodSchoolYearFilter)
+
   const { periodsQuery, periodMetaQuery, createPeriod, cancelPeriod, isSaving, isCancelling } =
     useEvaluationAssignments({
       state: periodStatusFilter === 'all' ? 'all' : periodStatusFilter,
+      role: periodRoleFilter,
+      schoolYearId: selectedPeriodSchoolYearId,
       q: periodSearchTerm || undefined,
       page: periodPage,
       pageSize: periodPageSize,
@@ -564,11 +573,17 @@ export default function AssignmentPage() {
 
   useEffect(() => {
     setPeriodPage(1)
-  }, [periodStatusFilter, periodSearchTerm])
+  }, [periodRoleFilter, periodSchoolYearFilter, periodStatusFilter, periodSearchTerm])
 
   useEffect(() => {
     setSelectedPeriodIds([])
-  }, [periodStatusFilter, periodSearchTerm, periodPageSize])
+  }, [
+    periodRoleFilter,
+    periodSchoolYearFilter,
+    periodStatusFilter,
+    periodSearchTerm,
+    periodPageSize,
+  ])
 
   useEffect(() => {
     if (periodPage !== safePeriodPage) {
@@ -600,7 +615,16 @@ export default function AssignmentPage() {
     [activeTemplatesQuery.data],
   )
 
-  const schoolYears = termsQuery.data ?? []
+  const schoolYears = useMemo(() => termsQuery.data ?? [], [termsQuery.data])
+  const periodSchoolYearFilterOptions = useMemo<
+    Array<{ value: PeriodSchoolYearFilter; label: string }>
+  >(
+    () => [
+      { value: 'all', label: 'All school years' },
+      ...schoolYears.map((year) => ({ value: String(year.id) as `${number}`, label: year.label })),
+    ],
+    [schoolYears],
+  )
   const selectedYear = schoolYears.find((year) => String(year.id) === formState.schoolYearId)
   const termOptions = selectedYear?.terms ?? []
   const selectedTerm = termOptions.find((term) => String(term.id) === formState.termId)
@@ -686,6 +710,8 @@ export default function AssignmentPage() {
     setPeriodSearchInput('')
     setPeriodSearchTerm('')
     setPeriodStatusFilter('all')
+    setPeriodRoleFilter('all')
+    setPeriodSchoolYearFilter('all')
     setPeriodPage(1)
   }
 
@@ -927,10 +953,17 @@ export default function AssignmentPage() {
     }
   }
 
-  const selectedStatusLabel =
-    PERIOD_STATUS_OPTIONS.find((option) => option.value === periodStatusFilter)?.label ??
-    'Filter by Status'
-  const hasActiveTableFilters = periodStatusFilter !== 'all' || periodSearchTerm.length > 0
+  const hasActiveTableFilters =
+    periodStatusFilter !== 'all' ||
+    periodRoleFilter !== 'all' ||
+    periodSchoolYearFilter !== 'all' ||
+    periodSearchInput.trim().length > 0
+  const showAssignmentResetButton =
+    [
+      PERIOD_STATUS_OPTIONS.length > 0,
+      PERIOD_ROLE_OPTIONS.length > 0,
+      periodSchoolYearFilterOptions.length > 0,
+    ].filter(Boolean).length > 1
   const startInputParts = splitDateTimeInput(formState.startAt)
   const endInputParts = splitDateTimeInput(formState.endAt)
   const minStartDate = minStartInputValue.slice(0, 10)
@@ -999,8 +1032,8 @@ export default function AssignmentPage() {
         </div>
 
         <div className="rounded-xl border border-border bg-muted/20 p-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <form onSubmit={handlePeriodSearchSubmit} className="relative w-full sm:max-w-xl">
+          <div className="grid gap-3 md:grid-cols-12 md:items-end">
+            <form onSubmit={handlePeriodSearchSubmit} className="relative w-full md:col-span-4">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={periodSearchInput}
@@ -1024,39 +1057,55 @@ export default function AssignmentPage() {
                 </Button>
               ) : null}
             </form>
-            <div className="flex w-full justify-end sm:w-auto">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    className="h-11 w-full justify-between gap-2 rounded-lg bg-background px-4 sm:w-52"
-                  >
-                    <span>
-                      {periodStatusFilter === 'all' ? 'Filter by Status' : selectedStatusLabel}
-                    </span>
-                    <ChevronDown className="size-4 text-muted-foreground" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" sideOffset={8}>
-                  {PERIOD_STATUS_OPTIONS.map((option) => (
-                    <DropdownMenuItem
-                      key={option.value}
-                      onClick={() => setPeriodStatusFilter(option.value)}
-                    >
-                      {option.label}
-                    </DropdownMenuItem>
-                  ))}
-                  {periodStatusFilter !== 'all' ? (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={() => setPeriodStatusFilter('all')}>
-                        Clear status filter
-                      </DropdownMenuItem>
-                    </>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
+            <div className="md:col-span-2">
+              <StatusFilterDropdown
+                value={periodStatusFilter}
+                options={PERIOD_STATUS_OPTIONS}
+                allValue="all"
+                onValueChange={setPeriodStatusFilter}
+                triggerClassName="h-11 w-full rounded-lg bg-background px-4"
+                matchTriggerWidth
+              />
             </div>
+            <div className="md:col-span-2">
+              <StatusFilterDropdown
+                value={periodRoleFilter}
+                options={PERIOD_ROLE_OPTIONS}
+                allValue="all"
+                onValueChange={setPeriodRoleFilter}
+                triggerPlaceholder="Filter by Role"
+                allOptionLabel="All roles"
+                ariaLabel="Filter by Role"
+                triggerClassName="h-11 w-full rounded-lg bg-background px-4"
+                matchTriggerWidth
+              />
+            </div>
+            <div className="md:col-span-3">
+              <StatusFilterDropdown
+                value={periodSchoolYearFilter}
+                options={periodSchoolYearFilterOptions}
+                allValue="all"
+                onValueChange={setPeriodSchoolYearFilter}
+                triggerPlaceholder="Filter by School Year"
+                allOptionLabel="All school years"
+                ariaLabel="Filter by School Year"
+                triggerClassName="h-11 w-full rounded-lg bg-background px-4"
+                matchTriggerWidth
+              />
+            </div>
+            {showAssignmentResetButton ? (
+              <div className="md:col-span-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 w-full"
+                  onClick={clearPeriodFilters}
+                  disabled={!hasActiveTableFilters}
+                >
+                  Reset
+                </Button>
+              </div>
+            ) : null}
           </div>
         </div>
 

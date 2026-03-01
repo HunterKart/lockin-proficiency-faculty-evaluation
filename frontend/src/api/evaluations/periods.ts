@@ -65,6 +65,8 @@ export type EvaluationTemplateUsage = {
 
 export type ListEvaluationPeriodsParams = {
   state?: 'scheduled' | 'active' | 'ended' | 'archived' | 'all'
+  role?: 'student' | 'department_head' | 'all'
+  school_year_id?: number
   term_id?: number
   q?: string
   page?: number
@@ -82,6 +84,12 @@ export async function listEvaluationPeriods(
   const query: Record<string, string> = {}
   if (params.state && params.state !== 'all') {
     query.state = params.state
+  }
+  if (params.role && params.role !== 'all') {
+    query.role = params.role
+  }
+  if (typeof params.school_year_id === 'number') {
+    query.school_year_id = String(params.school_year_id)
   }
   if (typeof params.term_id === 'number') {
     query.term_id = String(params.term_id)

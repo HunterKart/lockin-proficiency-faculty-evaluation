@@ -180,8 +180,103 @@ describe('TemplatesPage KPI preferences', () => {
 
     await waitFor(() => {
       expect(requestedStatuses).toContain('active')
-      expect(screen.getByRole('button', { name: /^active$/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /filter by status/i })).toHaveTextContent(
+        /^active$/i,
+      )
       expect(screen.queryByText('Template Two')).not.toBeInTheDocument()
+    })
+  })
+
+  it('supports role filtering and reset behavior', async () => {
+    mockUniversityAdminSession()
+    const user = userEvent.setup()
+    const requestedIntendedEvaluators: Array<string | null> = []
+    const templates = [
+      {
+        id: 1,
+        code: 'TMP-001',
+        name: 'Student Template',
+        intended_evaluator: 'student',
+        status: 'active',
+        likert_scale: '5_point',
+        version: 1,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        assigned_counts: { active: 1, scheduled: 0 },
+      },
+      {
+        id: 2,
+        code: 'TMP-002',
+        name: 'Department Head Template',
+        intended_evaluator: 'department_head',
+        status: 'active',
+        likert_scale: '5_point',
+        version: 1,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        assigned_counts: { active: 1, scheduled: 0 },
+      },
+    ]
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, ({ request }) => {
+        const url = new URL(request.url)
+        const intendedEvaluator = url.searchParams.get('intended_evaluator')
+        requestedIntendedEvaluators.push(intendedEvaluator)
+        const filtered =
+          intendedEvaluator == null || intendedEvaluator === 'all'
+            ? templates
+            : templates.filter((template) => template.intended_evaluator === intendedEvaluator)
+
+        return HttpResponse.json(
+          {
+            data: filtered,
+            pagination: {
+              page: 1,
+              page_size: 5,
+              total_items: filtered.length,
+              total_pages: 1,
+            },
+            summary: {
+              total: templates.length,
+              draft: 0,
+              active: templates.length,
+              assigned: 0,
+              archived: 0,
+            },
+          },
+          { status: 200 },
+        )
+      }),
+    )
+
+    createRouterRender()
+    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await waitFor(() => expect(requestedIntendedEvaluators.length).toBeGreaterThan(0))
+
+    const resetButton = screen.getByRole('button', { name: /reset/i })
+    expect(resetButton).toBeInTheDocument()
+    expect(resetButton).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: /filter by role/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /department head/i }))
+
+    await waitFor(() => {
+      expect(requestedIntendedEvaluators).toContain('department_head')
+      expect(screen.queryAllByText(/department head template/i).length).toBeGreaterThan(0)
+      expect(screen.queryAllByText(/student template/i)).toHaveLength(0)
+      expect(resetButton).toBeEnabled()
+    })
+
+    await user.click(resetButton)
+
+    await waitFor(() => {
+      expect(screen.queryAllByText(/student template/i).length).toBeGreaterThan(0)
+      expect(screen.queryAllByText(/department head template/i).length).toBeGreaterThan(0)
+      expect(screen.getByRole('button', { name: /filter by role/i })).toHaveTextContent(
+        /filter by role/i,
+      )
+      expect(resetButton).toBeDisabled()
     })
   })
 

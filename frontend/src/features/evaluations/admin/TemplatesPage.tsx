@@ -1,20 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  Archive,
-  ChevronDown,
-  Eye,
-  FileText,
-  MoreVertical,
-  Pencil,
-  RotateCcw,
-  Search,
-} from 'lucide-react'
+import { Archive, Eye, FileText, MoreVertical, Pencil, RotateCcw, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
   fetchBatchArchivePhrase,
+  type IntendedEvaluator,
   type TemplateListResponse,
   type TemplateStatusFilter,
   type TemplateSummary,
@@ -26,6 +18,7 @@ import {
   KpiHiddenInlineNotice,
   KpiVisibilityToggleButton,
 } from '@/components/common/KpiVisibilityControls'
+import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -78,6 +71,14 @@ const STATUS_TABS: { label: string; value: TemplateStatusFilter }[] = [
   { label: 'Active', value: 'active' },
   { label: 'Assigned', value: 'assigned' },
   { label: 'Archived', value: 'archived' },
+]
+type TemplateRoleFilter = 'all' | IntendedEvaluator
+
+const ROLE_FILTER_OPTIONS: { label: string; value: TemplateRoleFilter }[] = [
+  { label: 'All roles', value: 'all' },
+  { label: 'Student', value: 'student' },
+  { label: 'Department Head', value: 'department_head' },
+  { label: 'Shared', value: 'shared' },
 ]
 const EXPORT_FORMATS: readonly TemplateExportFormat[] = ['xlsx', 'csv', 'docx', 'pdf']
 const TEMPLATE_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
@@ -257,6 +258,7 @@ export default function TemplatesPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [uiPageSize, setUiPageSize] = useState(5)
   const [statusFilter, setStatusFilter] = useState<TemplateStatusFilter>(legacyStatusFilter)
+  const [roleFilter, setRoleFilter] = useState<TemplateRoleFilter>('all')
   const [searchInput, setSearchInput] = useState(legacySearchTerm)
   const [selectedTemplateMeta, setSelectedTemplateMeta] = useState<
     Record<number, { name: string; code: string; status: TemplateSummary['status'] }>
@@ -300,11 +302,12 @@ export default function TemplatesPage() {
   const queryParams = useMemo(
     () => ({
       status: statusFilter,
+      intended_evaluator: roleFilter === 'all' ? undefined : roleFilter,
       search: searchTerm.trim() || undefined,
       page: currentPage,
       page_size: uiPageSize,
     }),
-    [currentPage, searchTerm, statusFilter, uiPageSize],
+    [currentPage, roleFilter, searchTerm, statusFilter, uiPageSize],
   )
 
   const {
@@ -368,7 +371,7 @@ export default function TemplatesPage() {
     setCurrentPage(1)
     setSelectedTemplateIds([])
     setSelectedTemplateMeta({})
-  }, [statusFilter, searchTerm])
+  }, [roleFilter, statusFilter, searchTerm])
 
   useEffect(() => {
     setSelectedTemplateMeta((prev) => {
@@ -524,6 +527,23 @@ export default function TemplatesPage() {
     setCurrentPage(1)
     setStatusFilter(nextStatus)
   }
+
+  function handleRoleChange(nextRole: TemplateRoleFilter) {
+    setCurrentPage(1)
+    setRoleFilter(nextRole)
+  }
+
+  function resetTemplateFilters() {
+    setCurrentPage(1)
+    setSearchInput('')
+    setStatusFilter('all')
+    setRoleFilter('all')
+  }
+
+  const hasActiveTemplateFilters =
+    statusFilter !== 'all' || roleFilter !== 'all' || searchInput.trim().length > 0
+  const showTemplateResetButton =
+    [STATUS_TABS.length > 0, ROLE_FILTER_OPTIONS.length > 0].filter(Boolean).length > 1
 
   const handleKpiVisibilityChange = useCallback(
     (hidden: boolean) => {
@@ -822,45 +842,52 @@ export default function TemplatesPage() {
       )}
 
       <div className="rounded-xl border border-border bg-muted/20 p-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full sm:max-w-xl">
+        <div className="grid gap-3 md:grid-cols-12 md:items-end">
+          <div className="relative w-full md:col-span-5">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
               placeholder="Search by name or code"
-              className="pl-10"
+              className="h-11 bg-background pl-10"
             />
           </div>
-          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  className="h-11 w-full justify-between gap-2 rounded-lg bg-muted/30 px-4 shadow-sm hover:bg-muted/40 sm:w-56"
-                >
-                  <span>
-                    {statusFilter === 'all'
-                      ? 'Filter by Status'
-                      : (STATUS_TABS.find((tab) => tab.value === statusFilter)?.label ??
-                        'Filter by Status')}
-                  </span>
-                  <ChevronDown className="size-4 text-muted-foreground" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => handleStatusChange('all')}>
-                  All statuses
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                {STATUS_TABS.filter((tab) => tab.value !== 'all').map((tab) => (
-                  <DropdownMenuItem key={tab.value} onClick={() => handleStatusChange(tab.value)}>
-                    {tab.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+          <div className="md:col-span-3">
+            <StatusFilterDropdown
+              value={statusFilter}
+              options={STATUS_TABS}
+              allValue="all"
+              onValueChange={handleStatusChange}
+              triggerClassName="h-11 w-full rounded-lg bg-background px-4"
+              matchTriggerWidth
+            />
           </div>
+          <div className="md:col-span-3">
+            <StatusFilterDropdown
+              value={roleFilter}
+              options={ROLE_FILTER_OPTIONS}
+              allValue="all"
+              onValueChange={handleRoleChange}
+              triggerPlaceholder="Filter by Role"
+              allOptionLabel="All roles"
+              ariaLabel="Filter by Role"
+              triggerClassName="h-11 w-full rounded-lg bg-background px-4"
+              matchTriggerWidth
+            />
+          </div>
+          {showTemplateResetButton ? (
+            <div className="md:col-span-1">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full"
+                onClick={resetTemplateFilters}
+                disabled={!hasActiveTemplateFilters}
+              >
+                Reset
+              </Button>
+            </div>
+          ) : null}
         </div>
       </div>
 

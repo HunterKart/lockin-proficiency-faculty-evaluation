@@ -786,6 +786,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
     http.get(`${API_BASE_URL}/evaluations/templates`, ({ request }) => {
       const url = new URL(request.url)
       const statusFilter = url.searchParams.get('status')
+      const intendedEvaluatorFilter = url.searchParams.get('intended_evaluator')
       const searchFilter = url.searchParams.get('q')?.toLowerCase() ?? ''
       const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
       const pageSize = Math.max(1, Number(url.searchParams.get('page_size') ?? '25') || 25)
@@ -793,6 +794,9 @@ export function getEvaluationHandlers(): HttpHandler[] {
       let data = evaluationState.templates
       if (statusFilter && statusFilter !== 'all') {
         data = data.filter((template) => template.status === statusFilter)
+      }
+      if (intendedEvaluatorFilter && intendedEvaluatorFilter !== 'all') {
+        data = data.filter((template) => template.intended_evaluator === intendedEvaluatorFilter)
       }
       if (searchFilter) {
         data = data.filter(
@@ -965,6 +969,9 @@ export function getEvaluationHandlers(): HttpHandler[] {
       const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
       const pageSize = Math.max(1, Number(url.searchParams.get('page_size') ?? '20') || 20)
       const state = url.searchParams.get('state')
+      const role = url.searchParams.get('role')
+      const schoolYearIdParam = url.searchParams.get('school_year_id')
+      const schoolYearId = schoolYearIdParam == null ? null : Number(schoolYearIdParam)
       const termIdParam = url.searchParams.get('term_id')
       const termId = termIdParam == null ? null : Number(termIdParam)
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
@@ -983,6 +990,20 @@ export function getEvaluationHandlers(): HttpHandler[] {
 
       const filtered = evaluationState.periods.map(serializePeriod).filter((period) => {
         if (state && state !== 'all' && period.state !== state) return false
+        if (role && role !== 'all') {
+          const hasRoleAssignment = period.template_assignments.some(
+            (assignment) => assignment.role === role,
+          )
+          if (!hasRoleAssignment) {
+            return false
+          }
+        }
+        if (schoolYearId != null && Number.isFinite(schoolYearId)) {
+          const periodSchoolYearId = resolveSchoolYearIdForTerm(period.term_id)
+          if (periodSchoolYearId !== schoolYearId) {
+            return false
+          }
+        }
         if (termId != null && Number.isFinite(termId) && period.term_id !== termId) {
           return false
         }
@@ -1298,6 +1319,15 @@ function resolveTermLabel(termId: number): string {
     }
   }
   return `Term ${termId}`
+}
+
+function resolveSchoolYearIdForTerm(termId: number): number | null {
+  for (const year of schoolYearState) {
+    if (year.terms.some((item) => item.id === termId)) {
+      return year.id
+    }
+  }
+  return null
 }
 
 function resolveModalityLabel(modalityId: number): string {
