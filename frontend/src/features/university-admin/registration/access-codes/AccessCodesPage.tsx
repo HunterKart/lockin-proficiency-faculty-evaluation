@@ -49,6 +49,7 @@ import {
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -111,6 +112,7 @@ const STATUS_FILTER_OPTIONS: Array<{ value: 'all' | AccessCodeStatus; label: str
   { value: 'revoked', label: 'Revoked' },
 ]
 const TAB_OPTIONS: Array<{ value: AccessCodeTab; label: string }> = [
+  { value: 'operational', label: 'All' },
   { value: 'active', label: 'Active' },
   { value: 'closed', label: 'Closed' },
   { value: 'archived', label: 'Archived' },
@@ -118,6 +120,13 @@ const TAB_OPTIONS: Array<{ value: AccessCodeTab; label: string }> = [
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 type AccessCodeDisplayStatus = AccessCodeStatus | 'archived'
 export type AccessCodesPageMode = 'list' | 'generate'
+
+type SelectedAccessCodeMeta = {
+  version: number
+  status: AccessCodeStatus
+  archived: boolean
+  code: string
+}
 
 type AccessCodesPageProps = {
   mode?: AccessCodesPageMode
@@ -400,15 +409,19 @@ function SummaryCard({
   icon,
   accentClass,
   iconClass,
+  onClick,
+  ariaLabel,
 }: {
   label: string
   value: string
   icon: JSX.Element
   accentClass: string
   iconClass: string
+  onClick?: () => void
+  ariaLabel?: string
 }): JSX.Element {
-  return (
-    <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+  const cardContent = (
+    <>
       <div className={cn('h-1 w-full', accentClass)} />
       <div className="p-4">
         <div className="flex items-start justify-between gap-3">
@@ -423,7 +436,26 @@ function SummaryCard({
         </div>
         <p className="mt-2 text-2xl font-semibold text-foreground">{value}</p>
       </div>
-    </div>
+    </>
+  )
+
+  if (onClick == null) {
+    return (
+      <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+        {cardContent}
+      </div>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={ariaLabel ?? label}
+      onClick={onClick}
+      className="w-full cursor-pointer overflow-hidden rounded-xl border border-border bg-background text-left shadow-sm transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {cardContent}
+    </button>
   )
 }
 
@@ -514,7 +546,7 @@ export default function AccessCodesPage({
   const [generateExpiryPickerOpen, setGenerateExpiryPickerOpen] = useState(false)
   const generateExpiryRef = useRef<HTMLButtonElement | null>(null)
 
-  const [tab, setTab] = useState<AccessCodeTab>('active')
+  const [tab, setTab] = useState<AccessCodeTab>('operational')
   const [roleFilter, setRoleFilter] = useState<'all' | AccessCodeRole>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | AccessCodeStatus>('all')
   const [listPage, setListPage] = useState(1)
@@ -524,6 +556,15 @@ export default function AccessCodesPage({
   const debouncedSearchInput = useDebouncedValue(searchInput, 280)
 
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [selectedAccessCodeIds, setSelectedAccessCodeIds] = useState<number[]>([])
+  const [selectedAccessCodeMeta, setSelectedAccessCodeMeta] = useState<
+    Record<number, SelectedAccessCodeMeta>
+  >({})
+  const [bulkArchiveOpen, setBulkArchiveOpen] = useState(false)
+  const [bulkArchiveInput, setBulkArchiveInput] = useState('')
+  const [bulkRevokeOpen, setBulkRevokeOpen] = useState(false)
+  const [bulkRevokeInput, setBulkRevokeInput] = useState('')
+  const [bulkActionInProgress, setBulkActionInProgress] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [auditOpen, setAuditOpen] = useState(false)
   const [revealedCodes, setRevealedCodes] = useState<Record<number, boolean>>({})
@@ -650,6 +691,42 @@ export default function AccessCodesPage({
   }, [listQuery.data?.data, selectedId])
 
   useEffect(() => {
+    setSelectedAccessCodeIds([])
+    setSelectedAccessCodeMeta({})
+  }, [tab, roleFilter, statusFilter, searchQuery, listPageSize])
+
+  const visibleAccessCodes = useMemo(() => listQuery.data?.data ?? [], [listQuery.data?.data])
+  const visibleAccessCodeIds = useMemo(
+    () => visibleAccessCodes.map((record) => record.id),
+    [visibleAccessCodes],
+  )
+  const allVisibleSelected =
+    visibleAccessCodeIds.length > 0 &&
+    visibleAccessCodeIds.every((id) => selectedAccessCodeIds.includes(id))
+  const someVisibleSelected =
+    visibleAccessCodeIds.some((id) => selectedAccessCodeIds.includes(id)) && !allVisibleSelected
+
+  useEffect(() => {
+    if (visibleAccessCodes.length === 0 || selectedAccessCodeIds.length === 0) {
+      return
+    }
+    setSelectedAccessCodeMeta((prev) => {
+      const next = { ...prev }
+      for (const record of visibleAccessCodes) {
+        if (selectedAccessCodeIds.includes(record.id)) {
+          next[record.id] = {
+            version: record.version,
+            status: record.status,
+            archived: record.archivedAt != null,
+            code: record.code,
+          }
+        }
+      }
+      return next
+    })
+  }, [selectedAccessCodeIds, visibleAccessCodes])
+
+  useEffect(() => {
     const pagination = listQuery.data?.pagination
     if (!pagination) return
     if (pagination.totalPages <= 0 && listPage !== 1) {
@@ -679,6 +756,50 @@ export default function AccessCodesPage({
   const selectedCreatedByLabel = isAccessCodeDetail(selectedDetail)
     ? (selectedDetail.createdBy?.fullName ?? 'System (Legacy)')
     : 'System (Legacy)'
+
+  const selectedAccessCodes = useMemo(
+    () =>
+      selectedAccessCodeIds
+        .map((id) => {
+          const meta = selectedAccessCodeMeta[id]
+          if (!meta) return null
+          return { id, ...meta }
+        })
+        .filter((record): record is { id: number } & SelectedAccessCodeMeta => record != null),
+    [selectedAccessCodeIds, selectedAccessCodeMeta],
+  )
+  const selectedActiveAccessCodes = useMemo(
+    () => selectedAccessCodes.filter((record) => !record.archived && record.status === 'active'),
+    [selectedAccessCodes],
+  )
+  const selectedArchivableAccessCodes = useMemo(
+    () =>
+      selectedAccessCodes.filter(
+        (record) =>
+          !record.archived &&
+          (record.status === 'revoked' || record.status === 'used' || record.status === 'expired'),
+      ),
+    [selectedAccessCodes],
+  )
+  const selectedArchivedAccessCodes = useMemo(
+    () => selectedAccessCodes.filter((record) => record.archived),
+    [selectedAccessCodes],
+  )
+  const selectedRevokeSkippedCount = selectedAccessCodes.length - selectedActiveAccessCodes.length
+  const selectedArchiveSkippedCount =
+    selectedAccessCodes.length - selectedArchivableAccessCodes.length
+  const hasSelection = selectedAccessCodeIds.length > 0
+  const canBulkRevoke = selectedActiveAccessCodes.length > 0
+  const canBulkArchive = selectedArchivableAccessCodes.length > 0
+  const canBulkRestore = selectedArchivedAccessCodes.length > 0
+
+  useEffect(() => {
+    if (hasSelection) return
+    setBulkArchiveOpen(false)
+    setBulkArchiveInput('')
+    setBulkRevokeOpen(false)
+    setBulkRevokeInput('')
+  }, [hasSelection])
 
   const generateUsesLimit = useMemo(() => {
     const parsed = parseUsageLimitInput(generateUsesInput)
@@ -939,7 +1060,7 @@ export default function AccessCodesPage({
   const resetFilters = () => {
     setRoleFilter('all')
     setStatusFilter('all')
-    setTab('active')
+    setTab('operational')
     setListPage(1)
     setListPageSize(5)
     setSearchInput('')
@@ -953,6 +1074,11 @@ export default function AccessCodesPage({
     },
     [saveKpiVisibilityPreference],
   )
+
+  const applySummaryStatusFilter = useCallback((nextStatus: 'all' | AccessCodeStatus) => {
+    setTab('operational')
+    setStatusFilter(nextStatus)
+  }, [])
 
   const openEditLimits = () => {
     if (!selectedDetail) return
@@ -1121,6 +1247,216 @@ export default function AccessCodesPage({
       })
     } catch (error) {
       void error
+    }
+  }
+
+  const clearBulkSelection = useCallback(() => {
+    setSelectedAccessCodeIds([])
+    setSelectedAccessCodeMeta({})
+  }, [])
+
+  const toggleSelectAccessCode = (record: AccessCodeListItem, checked: boolean) => {
+    if (checked) {
+      setSelectedAccessCodeIds((prev) => (prev.includes(record.id) ? prev : [...prev, record.id]))
+      setSelectedAccessCodeMeta((prev) => ({
+        ...prev,
+        [record.id]: {
+          version: record.version,
+          status: record.status,
+          archived: record.archivedAt != null,
+          code: record.code,
+        },
+      }))
+      return
+    }
+    setSelectedAccessCodeIds((prev) => prev.filter((id) => id !== record.id))
+    setSelectedAccessCodeMeta((prev) => {
+      const next = { ...prev }
+      delete next[record.id]
+      return next
+    })
+  }
+
+  const toggleSelectAllVisible = (checked: boolean) => {
+    if (checked) {
+      setSelectedAccessCodeIds((prev) => Array.from(new Set([...prev, ...visibleAccessCodeIds])))
+      setSelectedAccessCodeMeta((prev) => {
+        const next = { ...prev }
+        for (const record of visibleAccessCodes) {
+          next[record.id] = {
+            version: record.version,
+            status: record.status,
+            archived: record.archivedAt != null,
+            code: record.code,
+          }
+        }
+        return next
+      })
+      return
+    }
+    setSelectedAccessCodeIds((prev) => prev.filter((id) => !visibleAccessCodeIds.includes(id)))
+    setSelectedAccessCodeMeta((prev) => {
+      const next = { ...prev }
+      for (const id of visibleAccessCodeIds) {
+        delete next[id]
+      }
+      return next
+    })
+  }
+
+  const handleBulkRevoke = async () => {
+    if (!canBulkRevoke || bulkActionInProgress) return
+    if (bulkRevokeInput.trim() !== REVOKE_CONFIRMATION_PHRASE) {
+      toast.error('Confirmation phrase is invalid.')
+      return
+    }
+
+    const targets = selectedActiveAccessCodes
+    const skipped = selectedAccessCodes.length - targets.length
+    if (targets.length === 0) {
+      toast.error('No eligible access codes selected for revoke.')
+      return
+    }
+
+    setBulkActionInProgress(true)
+    try {
+      const results = await Promise.allSettled(
+        targets.map((record) =>
+          revokeAccessCode(record.id, {
+            version: record.version,
+            confirmationPhrase: REVOKE_CONFIRMATION_PHRASE,
+          }),
+        ),
+      )
+      const succeeded = results.filter((result) => result.status === 'fulfilled').length
+      const failed = results.length - succeeded
+      const details: string[] = []
+      if (failed > 0) details.push(`${failed} failed`)
+      if (skipped > 0) details.push(`${skipped} skipped: not eligible`)
+
+      await invalidateAccessCodes()
+      if (selectedId != null) {
+        await invalidateSelected(selectedId)
+      }
+      clearBulkSelection()
+      setBulkRevokeOpen(false)
+      setBulkRevokeInput('')
+
+      if (succeeded > 0) {
+        toast.success(
+          `Revoked ${succeeded} access code${succeeded === 1 ? '' : 's'}${
+            details.length > 0 ? ` (${details.join(', ')}).` : '.'
+          }`,
+        )
+      }
+      if (failed > 0 && succeeded === 0) {
+        toast.error('Unable to revoke selected access codes.')
+      }
+    } catch (error) {
+      void error
+      toast.error('Unable to revoke selected access codes.')
+    } finally {
+      setBulkActionInProgress(false)
+    }
+  }
+
+  const handleBulkArchive = async () => {
+    if (!canBulkArchive || bulkActionInProgress) return
+    if (bulkArchiveInput.trim() !== ARCHIVE_CONFIRMATION_PHRASE) {
+      toast.error('Confirmation phrase is invalid.')
+      return
+    }
+
+    const targets = selectedArchivableAccessCodes
+    const skipped = selectedAccessCodes.length - targets.length
+    if (targets.length === 0) {
+      toast.error('No eligible access codes selected for archiving.')
+      return
+    }
+
+    setBulkActionInProgress(true)
+    try {
+      const results = await Promise.allSettled(
+        targets.map((record) =>
+          archiveAccessCode(record.id, {
+            version: record.version,
+            confirmationPhrase: ARCHIVE_CONFIRMATION_PHRASE,
+          }),
+        ),
+      )
+      const succeeded = results.filter((result) => result.status === 'fulfilled').length
+      const failed = results.length - succeeded
+      const details: string[] = []
+      if (failed > 0) details.push(`${failed} failed`)
+      if (skipped > 0) details.push(`${skipped} skipped: not eligible`)
+
+      await invalidateAccessCodes()
+      if (selectedId != null) {
+        await invalidateSelected(selectedId)
+      }
+      clearBulkSelection()
+      setBulkArchiveOpen(false)
+      setBulkArchiveInput('')
+
+      if (succeeded > 0) {
+        toast.success(
+          `Archived ${succeeded} access code${succeeded === 1 ? '' : 's'}${
+            details.length > 0 ? ` (${details.join(', ')}).` : '.'
+          }`,
+        )
+      }
+      if (failed > 0 && succeeded === 0) {
+        toast.error('Unable to archive selected access codes.')
+      }
+    } catch (error) {
+      void error
+      toast.error('Unable to archive selected access codes.')
+    } finally {
+      setBulkActionInProgress(false)
+    }
+  }
+
+  const handleBulkRestore = async () => {
+    if (!canBulkRestore || bulkActionInProgress) return
+    const targets = selectedArchivedAccessCodes
+    if (targets.length === 0) {
+      toast.error('No eligible access codes selected for restore.')
+      return
+    }
+
+    setBulkActionInProgress(true)
+    try {
+      const results = await Promise.allSettled(
+        targets.map((record) =>
+          restoreAccessCode(record.id, {
+            version: record.version,
+          }),
+        ),
+      )
+      const succeeded = results.filter((result) => result.status === 'fulfilled').length
+      const failed = results.length - succeeded
+
+      await invalidateAccessCodes()
+      if (selectedId != null) {
+        await invalidateSelected(selectedId)
+      }
+      clearBulkSelection()
+
+      if (succeeded > 0) {
+        toast.success(
+          `Restored ${succeeded} access code${succeeded === 1 ? '' : 's'}${
+            failed > 0 ? ` (${failed} failed).` : '.'
+          }`,
+        )
+      }
+      if (failed > 0 && succeeded === 0) {
+        toast.error('Unable to restore selected access codes.')
+      }
+    } catch (error) {
+      void error
+      toast.error('Unable to restore selected access codes.')
+    } finally {
+      setBulkActionInProgress(false)
     }
   }
 
@@ -1650,6 +1986,8 @@ export default function AccessCodesPage({
               icon={<Check className="h-4 w-4" aria-hidden />}
               accentClass="bg-emerald-500/50"
               iconClass="bg-emerald-500/15 text-emerald-700"
+              onClick={() => applySummaryStatusFilter('active')}
+              ariaLabel="Filter by active codes"
             />
             <SummaryCard
               label="Used Codes"
@@ -1657,6 +1995,8 @@ export default function AccessCodesPage({
               icon={<RotateCcw className="h-4 w-4" aria-hidden />}
               accentClass="bg-blue-500/45"
               iconClass="bg-blue-500/15 text-blue-700"
+              onClick={() => applySummaryStatusFilter('used')}
+              ariaLabel="Filter by used codes"
             />
             <SummaryCard
               label="Expired Codes"
@@ -1664,6 +2004,8 @@ export default function AccessCodesPage({
               icon={<CalendarDays className="h-4 w-4" aria-hidden />}
               accentClass="bg-amber-500/50"
               iconClass="bg-amber-500/15 text-amber-700"
+              onClick={() => applySummaryStatusFilter('expired')}
+              ariaLabel="Filter by expired codes"
             />
             <SummaryCard
               label="Revoked Codes"
@@ -1671,6 +2013,8 @@ export default function AccessCodesPage({
               icon={<X className="h-4 w-4" aria-hidden />}
               accentClass="bg-red-500/50"
               iconClass="bg-red-500/15 text-red-700"
+              onClick={() => applySummaryStatusFilter('revoked')}
+              ariaLabel="Filter by revoked codes"
             />
             <SummaryCard
               label="Total Generated"
@@ -1678,6 +2022,8 @@ export default function AccessCodesPage({
               icon={<Plus className="h-4 w-4" aria-hidden />}
               accentClass="bg-violet-500/45"
               iconClass="bg-violet-500/15 text-violet-700"
+              onClick={() => applySummaryStatusFilter('all')}
+              ariaLabel="Show all statuses"
             />
           </div>
         )}
@@ -1765,6 +2111,58 @@ export default function AccessCodesPage({
           </div>
         </div>
 
+        {hasSelection ? (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/50 px-4 py-3">
+            <div>
+              <p className="text-sm font-medium">
+                Selected {selectedAccessCodeIds.length} access code
+                {selectedAccessCodeIds.length === 1 ? '' : 's'}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {selectedActiveAccessCodes.length} active (revoke),{' '}
+                {selectedArchivableAccessCodes.length} terminal (archive),{' '}
+                {selectedArchivedAccessCodes.length} archived (restore). Ineligible rows are skipped
+                for each bulk action.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {canBulkRevoke ? (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={bulkActionInProgress}
+                  onClick={() => setBulkRevokeOpen(true)}
+                >
+                  {bulkActionInProgress ? 'Processing...' : 'Bulk revoke'}
+                </Button>
+              ) : null}
+              {canBulkArchive ? (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={bulkActionInProgress}
+                  onClick={() => setBulkArchiveOpen(true)}
+                >
+                  {bulkActionInProgress ? 'Processing...' : 'Bulk archive'}
+                </Button>
+              ) : null}
+              {canBulkRestore ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={bulkActionInProgress}
+                  onClick={() => void handleBulkRestore()}
+                >
+                  {bulkActionInProgress ? 'Processing...' : 'Bulk restore'}
+                </Button>
+              ) : null}
+              <Button variant="outline" size="sm" onClick={clearBulkSelection}>
+                Clear selection
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         {showInitialListLoading ? (
           <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4">
             <div className="space-y-3" aria-hidden="true">
@@ -1801,11 +2199,24 @@ export default function AccessCodesPage({
             <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[34%]">Access Code</TableHead>
+                  <TableHead className="w-[5%] px-4 py-3 text-center">
+                    <Checkbox
+                      aria-label="Select all visible access codes"
+                      checked={allVisibleSelected}
+                      ref={(input) => {
+                        if (input) {
+                          input.indeterminate = someVisibleSelected
+                        }
+                      }}
+                      onChange={(event) => toggleSelectAllVisible(event.target.checked)}
+                      disabled={visibleAccessCodes.length === 0}
+                    />
+                  </TableHead>
+                  <TableHead className="w-[31%]">Access Code</TableHead>
                   <TableHead className="w-[16%]">Role</TableHead>
                   <TableHead className="w-[16%]">Status</TableHead>
                   <TableHead className="w-[14%]">Usage</TableHead>
-                  <TableHead className="w-[18%]">Expiration</TableHead>
+                  <TableHead className="w-[16%]">Expiration</TableHead>
                   <TableHead className="w-[2%]" />
                 </TableRow>
               </TableHeader>
@@ -1815,17 +2226,44 @@ export default function AccessCodesPage({
                   return (
                     <TableRow
                       key={record.id}
+                      data-state={
+                        selectedAccessCodeIds.includes(record.id) ? 'selected' : undefined
+                      }
                       role="button"
                       tabIndex={0}
-                      className="cursor-pointer transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={() => openDetails(record.id)}
+                      className="cursor-pointer transition-colors hover:bg-muted/30 data-[state=selected]:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={(event) => {
+                        const target = event.target as HTMLElement
+                        const currentTarget = event.currentTarget as HTMLElement
+                        const interactiveTarget = target.closest(
+                          'input,button,a,[role="button"],label',
+                        )
+                        if (interactiveTarget != null && interactiveTarget !== currentTarget) {
+                          return
+                        }
+                        openDetails(record.id)
+                      }}
                       onKeyDown={(event) => {
-                        if (event.currentTarget !== event.target) return
+                        const target = event.target as HTMLElement
+                        const currentTarget = event.currentTarget as HTMLElement
+                        const interactiveTarget = target.closest(
+                          'input,button,a,[role="button"],label',
+                        )
+                        if (interactiveTarget != null && interactiveTarget !== currentTarget) {
+                          return
+                        }
                         if (event.key !== 'Enter' && event.key !== ' ') return
                         event.preventDefault()
                         openDetails(record.id)
                       }}
                     >
+                      <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
+                        <Checkbox
+                          aria-label={`Select ${record.code}`}
+                          checked={selectedAccessCodeIds.includes(record.id)}
+                          onChange={(event) => toggleSelectAccessCode(record, event.target.checked)}
+                        />
+                      </TableCell>
                       <TableCell>
                         <div className="flex min-w-0 items-center gap-2">
                           <span className="truncate font-mono text-sm font-semibold tracking-wide text-foreground">
@@ -2505,6 +2943,112 @@ export default function AccessCodesPage({
                 </>
               ) : (
                 'Archive'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={bulkRevokeOpen}
+        onOpenChange={(open) => {
+          setBulkRevokeOpen(open)
+          if (!open) setBulkRevokeInput('')
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Bulk Revoke Access Codes</DialogTitle>
+            <DialogDescription>
+              Type <span className="font-semibold">{REVOKE_CONFIRMATION_PHRASE}</span> to revoke{' '}
+              {selectedActiveAccessCodes.length} selected active access code
+              {selectedActiveAccessCodes.length === 1 ? '' : 's'}.
+              {selectedRevokeSkippedCount > 0
+                ? ` ${selectedRevokeSkippedCount} selected access code${
+                    selectedRevokeSkippedCount === 1 ? ' is' : 's are'
+                  } not eligible and will be skipped.`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            value={bulkRevokeInput}
+            onChange={(event) => setBulkRevokeInput(event.target.value)}
+            aria-label="Bulk revoke confirmation phrase"
+            placeholder={REVOKE_CONFIRMATION_PHRASE}
+          />
+          <Separator />
+          <DialogFooter className="gap-2 sm:gap-3">
+            <Button type="button" variant="outline" onClick={() => setBulkRevokeOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handleBulkRevoke()}
+              disabled={
+                bulkActionInProgress || bulkRevokeInput.trim() !== REVOKE_CONFIRMATION_PHRASE
+              }
+            >
+              {bulkActionInProgress ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                  Revoking
+                </>
+              ) : (
+                'Revoke selected'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={bulkArchiveOpen}
+        onOpenChange={(open) => {
+          setBulkArchiveOpen(open)
+          if (!open) setBulkArchiveInput('')
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Bulk Archive Access Codes</DialogTitle>
+            <DialogDescription>
+              Type <span className="font-semibold">{ARCHIVE_CONFIRMATION_PHRASE}</span> to archive{' '}
+              {selectedArchivableAccessCodes.length} selected terminal access code
+              {selectedArchivableAccessCodes.length === 1 ? '' : 's'}.
+              {selectedArchiveSkippedCount > 0
+                ? ` ${selectedArchiveSkippedCount} selected access code${
+                    selectedArchiveSkippedCount === 1 ? ' is' : 's are'
+                  } not eligible and will be skipped.`
+                : ''}{' '}
+              Archived codes are not deleted immediately; they are permanently deleted after 7 days
+              and can be restored before then.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            value={bulkArchiveInput}
+            onChange={(event) => setBulkArchiveInput(event.target.value)}
+            aria-label="Bulk archive confirmation phrase"
+            placeholder={ARCHIVE_CONFIRMATION_PHRASE}
+          />
+          <Separator />
+          <DialogFooter className="gap-2 sm:gap-3">
+            <Button type="button" variant="outline" onClick={() => setBulkArchiveOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handleBulkArchive()}
+              disabled={
+                bulkActionInProgress || bulkArchiveInput.trim() !== ARCHIVE_CONFIRMATION_PHRASE
+              }
+            >
+              {bulkActionInProgress ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                  Archiving
+                </>
+              ) : (
+                'Archive selected'
               )}
             </Button>
           </DialogFooter>

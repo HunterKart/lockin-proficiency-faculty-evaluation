@@ -695,12 +695,14 @@ class AccessCodesService:
         ]
         if filters.tab == 'archived':
             where_clauses.append(RegistrationCode.archived_at.is_not(None))
+        elif filters.tab == 'closed':
+            where_clauses.append(RegistrationCode.archived_at.is_(None))
+            where_clauses.append(derived_status != literal('active'))
+        elif filters.tab == 'active':
+            where_clauses.append(RegistrationCode.archived_at.is_(None))
+            where_clauses.append(derived_status == literal('active'))
         else:
             where_clauses.append(RegistrationCode.archived_at.is_(None))
-            if filters.tab == 'closed':
-                where_clauses.append(derived_status != literal('active'))
-            else:
-                where_clauses.append(derived_status == literal('active'))
 
         normalized_role = (filters.role or 'all').strip().lower()
         if normalized_role != 'all':

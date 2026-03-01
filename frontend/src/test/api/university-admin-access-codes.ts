@@ -270,10 +270,10 @@ export function getUniversityAdminAccessCodeHandlers(): HttpHandler[] {
   return [
     http.get(API_BASE_URL, ({ request }) => {
       const url = new URL(request.url)
-      const requestedTab = (url.searchParams.get('tab') ?? 'active').toLowerCase()
+      const requestedTab = (url.searchParams.get('tab') ?? 'operational').toLowerCase()
       const tab =
-        requestedTab === 'operational'
-          ? 'active'
+        requestedTab === 'all'
+          ? 'operational'
           : requestedTab === 'terminal'
             ? 'closed'
             : requestedTab
@@ -287,6 +287,9 @@ export function getUniversityAdminAccessCodeHandlers(): HttpHandler[] {
       const summary = listSummary(nonArchivedCodes)
 
       let filtered = [...mockCodes]
+      if (tab === 'operational') {
+        filtered = filtered.filter((item) => item.archivedAt == null)
+      }
       if (tab === 'active') {
         filtered = filtered.filter((item) => item.archivedAt == null && item.status === 'active')
       }

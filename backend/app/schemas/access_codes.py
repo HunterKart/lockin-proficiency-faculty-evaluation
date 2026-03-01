@@ -9,7 +9,7 @@ from app.schemas.common import CamelCaseModel
 
 RoleName = Literal['student', 'faculty', 'department_head']
 AccessCodeStatus = Literal['active', 'used', 'expired', 'revoked']
-AccessCodeTab = Literal['active', 'closed', 'archived']
+AccessCodeTab = Literal['operational', 'active', 'closed', 'archived']
 AccessCodeAuditActorType = Literal['system', 'admin', 'user']
 AccessCodeAuditAction = Literal[
     'ACCESS_CODE_CREATED',

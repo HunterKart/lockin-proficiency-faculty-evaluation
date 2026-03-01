@@ -40,10 +40,11 @@ router = APIRouter(
 
 SessionUser = Annotated[User, Depends(require_session_user)]
 _TAB_ALIASES: dict[str, AccessCodeTab] = {
+    'all': 'operational',
+    'operational': 'operational',
     'active': 'active',
     'closed': 'closed',
     'archived': 'archived',
-    'operational': 'active',
     'terminal': 'closed',
 }
 
@@ -87,7 +88,7 @@ def _normalize_tab(tab: str) -> AccessCodeTab | None:
 async def list_access_codes(
     request: Request,
     user: SessionUser,
-    tab: Annotated[str, Query()] = 'active',
+    tab: Annotated[str, Query()] = 'operational',
     role: Annotated[str, Query()] = 'all',
     status_filter: Annotated[str, Query(alias='status')] = 'all',
     q: Annotated[str | None, Query(max_length=120)] = None,

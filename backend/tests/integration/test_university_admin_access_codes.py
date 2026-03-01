@@ -191,7 +191,7 @@ async def test_list_access_codes_is_tenant_scoped(
     body = response.json()
     codes = {entry['code'] for entry in body['data']}
     assert 'TU-STU-LIST01' in codes
-    assert 'TU-FAC-LIST02' not in codes
+    assert 'TU-FAC-LIST02' in codes
     assert 'OU-STU-HIDDEN' not in codes
 
     closed_response = await api_client.get(
@@ -243,7 +243,7 @@ async def test_list_access_codes_accepts_page_size_five_and_rejects_four(
 
 
 @pytest.mark.asyncio
-async def test_list_access_codes_accepts_active_closed_and_legacy_tab_aliases(
+async def test_list_access_codes_accepts_operational_active_closed_and_legacy_tab_aliases(
     api_client: AsyncClient,
     db_session: AsyncSession,
     university: University,
@@ -315,8 +315,18 @@ async def test_list_access_codes_accepts_active_closed_and_legacy_tab_aliases(
         params={'tab': 'operational', 'page': 1, 'pageSize': 5},
     )
     assert operational_response.status_code == status.HTTP_200_OK
-    operational_codes = {item['code'] for item in operational_response.json()['data']}
-    assert operational_codes == active_codes
+    operational_data = operational_response.json()['data']
+    operational_codes = {item['code'] for item in operational_data}
+    assert operational_codes == {'TU-STU-ACTIVE01', 'TU-STU-CLOSED01'}
+    assert operational_data[0]['status'] == 'active'
+
+    all_tab_response = await api_client.get(
+        '/api/v1/university-admin/registration/access-codes',
+        params={'tab': 'all', 'page': 1, 'pageSize': 5},
+    )
+    assert all_tab_response.status_code == status.HTTP_200_OK
+    all_tab_codes = {item['code'] for item in all_tab_response.json()['data']}
+    assert all_tab_codes == operational_codes
 
     terminal_response = await api_client.get(
         '/api/v1/university-admin/registration/access-codes',

@@ -2,7 +2,7 @@ import { apiClient } from '@/api/client'
 
 export type AccessCodeRole = 'student' | 'faculty' | 'department_head'
 export type AccessCodeStatus = 'active' | 'used' | 'expired' | 'revoked'
-export type AccessCodeTab = 'active' | 'closed' | 'archived'
+export type AccessCodeTab = 'operational' | 'active' | 'closed' | 'archived'
 
 export type AccessCodeUserSummary = {
   id: number
@@ -138,7 +138,7 @@ export async function listAccessCodes(
     '/api/v1/university-admin/registration/access-codes',
     {
       params: {
-        tab: params.tab ?? 'active',
+        tab: params.tab ?? 'operational',
         role: params.role ?? 'all',
         status: params.status ?? 'all',
         q: params.q || undefined,
