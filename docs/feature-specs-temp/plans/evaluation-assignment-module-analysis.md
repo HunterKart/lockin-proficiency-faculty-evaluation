@@ -488,71 +488,58 @@ The following docs are repeatedly referenced in planning and require nuance:
 
 ---
 
-## 5) What Must Be Built to Restore Full Functionality (Implementation-Ready Inventory)
+## 5) Delta Inventory (Current `HEAD` vs Prior Write-Enabled State)
 
-This is not a plan; it is an inventory grounded in what is missing vs what already exists.
+This section is a **non-prescriptive** inventory of gaps and drift: what is currently missing/disabled at `HEAD`, what existed at `1ddad50^`, and what tends to surface as soon as write paths are reintroduced.
 
-### 5.1 Restore/adapt previously-implemented backend logic
+### 5.1 Backend: capabilities present vs disabled/missing (Verified)
 
-Backend work required to move from “read-only listing” to functional CRUD:
+Present at `HEAD`:
 
-- Reintroduce an `AssignmentsService` (or equivalent) and re-enable:
-  - `POST/PATCH/DELETE /api/v1/evaluations/periods`
-  - `GET /api/v1/evaluations/periods/{id}`
-  - `GET /api/v1/evaluations/templates/{id}/usage`
-- Reintroduce typed request schemas for create/update and align them with:
-  - settings allow-list (`evaluation_allowed_assessment_periods`)
-  - `SchoolTerm` ownership/active constraints
-  - modality existence
-  - overlap rules
-  - template mismatch confirmation flags (`allow_cross_role_templates`, `force_mismatch`)
+- `GET /api/v1/evaluations/periods`
+- `GET /api/v1/evaluations/periods/meta`
 
-Historical code that can be used as the baseline:
+Disabled at `HEAD` (hard-coded 501):
 
-- `1ddad50^:backend/app/services/evaluations/assignments.py`
-- `1ddad50^:backend/app/services/evaluations/template_usage.py`
-- `1ddad50^:backend/app/schemas/evaluations/assignments.py`
+- `POST/PATCH/DELETE /api/v1/evaluations/periods`
+- `GET /api/v1/evaluations/periods/{period_id}`
+- `GET /api/v1/evaluations/templates/{template_id}/usage`
 
-### 5.2 Rewire the frontend write path intentionally
+Previously implemented at `1ddad50^` (now deleted):
 
-Frontend work required:
+- Service layer: `backend/app/services/evaluations/assignments.py`, `backend/app/services/evaluations/template_usage.py`
+- Typed schemas: `backend/app/schemas/evaluations/assignments.py` (create/update DTOs + usage responses)
 
-- Replace `assignment-backend-disabled.ts` with real mutations (restore/adapt the deleted `useEvaluationAssignments` hook).
-- Decide the intended behavior of the current edit modal:
-  - wire to backend `PATCH /periods/{id}`, or
-  - remove/replace it (it is currently a non-persisting placeholder).
-- Decide what “Archive Assignment” means at the API/data layer:
-  - if it maps to `period.state = archived`, implement that and the endpoint
-  - or remove the UI action
+### 5.2 Frontend: read-only enforcement + placeholders (Verified)
 
-### 5.3 Resolve template eligibility drift before enabling scheduling
+Observed at `HEAD`:
 
-To prevent immediate regressions:
+- Read-only mode is hard-coded (`ASSIGNMENT_READ_ONLY_MODE = true`) and mutations throw (`assignment-backend-disabled.ts`).
+- “Edit” and “Archive” actions are UI-only placeholders (toasts / simulated save) with no persistence.
+- The UI references template usage (`/api/v1/evaluations/templates/{id}/usage`), but the backend endpoint is currently 501-disabled.
 
-- Do not keep template selection as “active-only” if the system intends to reuse assigned templates.
-- Options include:
-  - a dedicated “eligible templates” endpoint driven by overlap/domain rules, or
-  - fetching `status=all` and filtering client-side based on server-provided eligibility metadata
+### 5.3 Drift points likely to matter once writes exist again (Verified + Inference)
 
-### 5.4 Cluster-4 net-new work (still missing)
+Tracked inconsistencies:
 
-If the project intends to implement the cluster-4 plans:
+- Assessment period values drift (`summer` in UI; backend allow-list is `('midterm','final')`; history had `prelim|midterm|final|custom`).
+- Template eligibility drift (history allowed selecting `active` or `assigned` templates; current selector fetches `active` only).
+- Current list endpoint applies `q` filtering + pagination in Python (after DB filters), which can become a scale concern at larger tenant sizes.
 
-- Batch create endpoint (multi-window) + UI (“windows table”).
-- Domain-aware rule around multiple windows per assessment period per term with override confirmation.
-- Assessment period model expansion (and contracts/spec alignment).
-- Lifecycle automation (period state transitions; assignment state transitions).
-- Evaluator task generation.
+### 5.4 “Cluster-4” items referenced by plan docs (not implemented) (Verified)
 
-### 5.5 Additional hardening likely needed once writes return (Inference)
+Not present at `HEAD` and not present in the prior write-enabled snapshot (`1ddad50^`):
 
-Not strictly required to “turn writes back on”, but likely required to avoid near-term rework:
+- Batch create / multi-window scheduling flows.
+- Domain-aware overrides for multiple windows per assessment-period slice.
+- Assessment period expansion beyond the current/legacy sets.
+- Lifecycle automation (time-based state transitions).
+- Evaluator task generation via `evaluation_tasks`.
 
-- Move list search/pagination into SQL where possible (avoid loading all periods for large tenants on every keystroke).
-- Decide whether to add DB indexes for usage-heavy queries:
-  - especially `evaluation_period_templates.template_id` for `/templates/{id}/usage`.
-- Ensure template status (`evaluation_templates.status`) and derived assignment counts remain consistent.
-  - Counts are derived from `evaluation_period_templates`, but status is persisted separately and is only changed by assignment lifecycle logic.
+### 5.5 Performance/indexing notes (context only) (Inference)
+
+- There is no explicit index on `evaluation_period_templates.template_id`; this is relevant if template-usage style queries become frequent.
+- Template status is persisted (`evaluation_templates.status`) while “assignment counts” are derived (from `evaluation_period_templates`); the prior implementation handled synchronization in assignment lifecycle logic, but that logic is absent at `HEAD`.
 
 ---
 
