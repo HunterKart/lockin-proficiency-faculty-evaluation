@@ -1,10 +1,12 @@
-# Evaluation Assignment Module Analysis (Repository-Validated, Second Pass)
+# Evaluation Assignment Module Analysis (Repository-Validated, Third Pass — Context/State)
 
 **Date:** 2026-03-01  
 **Branch:** `eval-assignment-ui-cleanup`  
 **HEAD:** `6f9437cce8fa`
 
 This document supersedes the earlier, first-pass analysis of the Evaluation Assignment module. It is based on **direct repository evidence** (code, tests, migrations, and git history), and uses earlier docs/plans only as secondary context.
+
+**Intent:** this is a **context + state tracking** document. It records what exists at `HEAD`, where it diverges from docs/history, and what is known to be missing. It intentionally avoids prescribing implementation sequencing or suggesting a “next plan”; those belong in separate planning/spec documents.
 
 ---
 
@@ -80,7 +82,7 @@ Repository evidence:
 - View renderer: `frontend/src/features/evaluations/index.tsx` returns `<AssignmentPage />` for `evaluation_assignment`.
 - Page component: `frontend/src/features/evaluations/admin/AssignmentPage.tsx`.
 
-This means later backend work should not invent a new route; it should preserve this `view=` integration to avoid frontend drift.
+Current wiring uses the `view=evaluation_assignment` entrypoint; any alternative route structure would require changing this integration (menu + view renderer) accordingly.
 
 #### 2.1.2 Backend-driven list/search/pagination is real (Verified)
 
@@ -128,7 +130,7 @@ Even in read-only mode, `AssignmentPage.tsx` includes:
 - An assignment details dialog with edit/archive/delete actions (disabled in read-only mode)
 - An edit dialog with “Save Changes” that simulates persistence (timeout + toast), no API calls
 
-Key risk: these UI flows encode requirements and UX decisions; future backend work should reuse them rather than rewriting from scratch. But they must be rewired deliberately.
+These UI flows encode intended UX and implied requirements, but several are currently disconnected from persistence (UI-only behaviors, disabled endpoints). This is a key source of drift to track over time.
 
 #### 2.1.5 Frontend tests that define current behavior (Verified)
 
@@ -154,7 +156,7 @@ Explicitly not reachable / non-functional today:
 
 - “New Assignment” (composer) is disabled by `ASSIGNMENT_READ_ONLY_MODE`.
 - Create/update/cancel period mutations are not possible (frontend rejects writes, backend returns 501).
-- Template usage endpoint is disabled (backend 501), so any future UI that depends on it must be rewired before enabling.
+- Template usage endpoint is disabled (backend 501), so any UI that depends on it will remain non-functional until that endpoint is enabled.
 - Edit modal “Save Changes” is a UI-only simulation (no persistence).
 - “Archive Assignment” is UI-only (toast) and has no backend meaning today.
 
@@ -265,7 +267,7 @@ Evaluation periods:
 
 #### 2.3.3 Persisted constraints and missing constraints (Verified)
 
-Constraints that exist (and must be respected by any rewrite):
+Constraints enforced at the DB level (relevant for any write-enabled implementation):
 
 - One template per evaluator role per period:
   - enforced by PK `(period_id, evaluator_role)` on `evaluation_period_templates`
@@ -274,11 +276,11 @@ Constraints that exist (and must be respected by any rewrite):
 - Templates cannot be deleted if referenced by assignments:
   - `evaluation_period_templates.template_id` FK uses `ondelete='RESTRICT'`
 
-Constraints that do *not* exist at DB level (and therefore must be enforced in service logic):
+Constraints not enforced at the DB level (historically enforced in service logic):
 
 - No DB constraint ensures `assessment_period` belongs to an allow-list (it is stored as `VARCHAR(32)`/`String(32)`).
-- No DB-level overlap prevention or uniqueness for “one window per slice”; overlap protection must be in application logic.
-- No explicit index on `evaluation_period_templates.template_id` (important for usage queries); future usage endpoints may need to add one for scale.
+- No DB-level overlap prevention or uniqueness for “one window per slice”; overlap protection is an application-level responsibility.
+- No explicit index on `evaluation_period_templates.template_id` (relevant for template-usage style queries).
 
 #### 2.3.4 “Lifecycle tables exist but lifecycle logic does not” (Verified)
 
@@ -299,8 +301,8 @@ Even though the assignment backend is disabled, evaluation templates are already
 
 Implication (Inference strongly motivated by code design):
 
-- Restoring assignment CRUD must restore the invariant “assigned templates are locked” by setting and refreshing:
-  - `evaluation_templates.status` and `evaluation_templates.locked_at`
+- Template locking is modeled via `evaluation_templates.status` and `evaluation_templates.locked_at`, and template edits/archival already depend on “assigned” semantics.
+  - In the prior write-enabled implementation (`1ddad50^`), the assignments service updated these fields as part of assignment lifecycle logic.
 
 #### 2.4.2 Academic references coupling (Verified)
 
@@ -321,7 +323,8 @@ Evidence: `1ddad50^:backend/app/services/evaluations/assignments.py` (`_get_term
 
 Implication (Inference):
 
-- Any restored create/update endpoint should continue to normalize timestamps via the existing `app.core.timezone` helpers and keep frontend serialization aligned.
+- Create/update flows historically normalized timestamps via the existing `app.core.timezone` helpers, while the frontend currently applies a fixed `+08:00` conversion for `datetime-local`.
+  - This mismatch risk is worth tracking if/when write paths return.
 
 ---
 
@@ -346,7 +349,7 @@ At `1ddad50^`:
   - modality existence validation
   - window validation:
     - min duration, max duration, max lead time
-    - `start_at` must be in the future
+    - `start_at` validated to be in the future
   - overlap prevention on `(university, term, modality, assessment_period)` with `FOR UPDATE`
   - template locking/unlocking:
     - setting template status to `assigned`
@@ -456,7 +459,7 @@ This repo contains several documents that look “authoritative”, but diverge 
 
 ### 4.5 Required doc cross-check (what is safe to trust) (Verified)
 
-The following docs are repeatedly referenced in planning and should be treated with nuance:
+The following docs are repeatedly referenced in planning and require nuance:
 
 - `specs/006-faculty-evaluation-flow/spec.md`
   - Still useful for high-level intent (admins schedule periods; templates lock while assigned; mismatch warnings; summary confirmation UX).
