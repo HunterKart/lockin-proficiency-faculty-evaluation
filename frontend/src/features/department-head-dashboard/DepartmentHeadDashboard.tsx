@@ -295,11 +295,16 @@ export default function DepartmentHeadDashboard() {
                                 {getInitials(item.faculty_name)}
                               </AvatarFallback>
                             </Avatar>
-                            <span className="font-semibold text-foreground">{item.faculty_name}</span>
+                            <span className="font-semibold text-foreground">
+                              {item.faculty_name}
+                            </span>
                           </div>
                         </TableCell>
                         <TableCell className="py-4 text-center">
-                          <EvaluationStatusPill status={item.status} className="min-w-[104px] justify-center" />
+                          <EvaluationStatusPill
+                            status={item.status}
+                            className="min-w-[104px] justify-center"
+                          />
                         </TableCell>
                         <TableCell className="py-4 text-center">
                           <EvaluationAction
@@ -326,7 +331,11 @@ export default function DepartmentHeadDashboard() {
                 </Table>
               </div>
 
-              <EvaluationResultsFooter from={resultsFrom} to={resultsTo} total={evaluation_list.length} />
+              <EvaluationResultsFooter
+                from={resultsFrom}
+                to={resultsTo}
+                total={evaluation_list.length}
+              />
             </>
           ) : (
             <div className="space-y-8">
@@ -395,7 +404,10 @@ export default function DepartmentHeadDashboard() {
                     </h4>
                     <div className="grid grid-cols-1 gap-4">
                       {completedEvaluations.map((item) => (
-                        <Card key={item.id} className="overflow-hidden border-border/60 bg-background py-0 shadow-sm">
+                        <Card
+                          key={item.id}
+                          className="overflow-hidden border-border/60 bg-background py-0 shadow-sm"
+                        >
                           <div className="flex h-full">
                             <div className="w-2 shrink-0 bg-green-500" />
                             <div className="flex flex-1 items-center justify-between p-4 pl-3">

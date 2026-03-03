@@ -51,7 +51,8 @@ export function EvaluationPageHeader({
   completedCount,
   totalRequired,
 }: EvaluationPageHeaderProps) {
-  const progressPercentage = totalRequired > 0 ? Math.round((completedCount / totalRequired) * 100) : 0
+  const progressPercentage =
+    totalRequired > 0 ? Math.round((completedCount / totalRequired) * 100) : 0
 
   return (
     <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
@@ -100,8 +101,8 @@ export function ActiveEvaluationPeriodBanner({
               Active Evaluation Period
             </h2>
             <p className="text-[13px] text-blue-800/80 dark:text-blue-300">
-              Faculty evaluation for {semester} {academicYear} is now open. All evaluations must
-              be submitted by {endDate}. {scope}
+              Faculty evaluation for {semester} {academicYear} is now open. All evaluations must be
+              submitted by {endDate}. {scope}
             </p>
           </div>
         </div>
@@ -270,7 +271,12 @@ export function EvaluationAction({
   if (status === 'Pending') {
     if (canEvaluate) {
       return (
-        <Button size="sm" className="h-8 min-w-[88px] font-medium" onClick={onEvaluate} aria-label="Evaluate">
+        <Button
+          size="sm"
+          className="h-8 min-w-[88px] font-medium"
+          onClick={onEvaluate}
+          aria-label="Evaluate"
+        >
           Evaluate
         </Button>
       )
@@ -334,7 +340,10 @@ export function EvaluationResultsFooter({
   onPreviousPage,
   onNextPage,
 }: EvaluationResultsFooterProps) {
-  const pageTokens = Array.from({ length: Math.min(Math.max(totalPages, 1), 3) }, (_, index) => index + 1)
+  const pageTokens = Array.from(
+    { length: Math.min(Math.max(totalPages, 1), 3) },
+    (_, index) => index + 1,
+  )
 
   return (
     <div className="flex items-center justify-between border-t border-border/50 px-2 py-4">

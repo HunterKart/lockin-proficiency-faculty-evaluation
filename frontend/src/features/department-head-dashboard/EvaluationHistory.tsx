@@ -97,7 +97,8 @@ export default function EvaluationHistory() {
     return evaluations.filter((item) => {
       const query = searchQuery.toLowerCase()
       const matchSearch =
-        item.faculty_name.toLowerCase().includes(query) || item.edp_code?.toLowerCase().includes(query)
+        item.faculty_name.toLowerCase().includes(query) ||
+        item.edp_code?.toLowerCase().includes(query)
 
       const matchYear = yearFilter === 'All' || item.academic_year === yearFilter
       const matchSemester = semesterFilter === 'All' || item.semester === semesterFilter
