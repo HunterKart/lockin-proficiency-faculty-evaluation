@@ -18,10 +18,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { Checkbox } from '@/components/ui/checkbox'
 import DHViewEvaluationModal from './DHViewEvaluationModal'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import type { DH_Teacher } from './TeacherDetailsModal'
 
 type DHEvaluationHistoryItem = DH_Teacher & {
@@ -96,7 +95,9 @@ export default function EvaluationHistory() {
 
   const filteredEvaluations = useMemo(() => {
     return evaluations.filter((item) => {
-      const matchSearch = item.faculty_name.toLowerCase().includes(searchQuery.toLowerCase())
+      const query = searchQuery.toLowerCase()
+      const matchSearch =
+        item.faculty_name.toLowerCase().includes(query) || item.edp_code?.toLowerCase().includes(query)
 
       const matchYear = yearFilter === 'All' || item.academic_year === yearFilter
       const matchSemester = semesterFilter === 'All' || item.semester === semesterFilter
@@ -126,21 +127,11 @@ export default function EvaluationHistory() {
     filteredEvaluations.length > 0 && selectedIds.length === filteredEvaluations.length
   const isSomeSelected = selectedIds.length > 0 && selectedIds.length < filteredEvaluations.length
 
-  const getInitials = (name: string) => {
-    const parts = name.replace(/Dr\.\s*|Prof\.\s*|Mr\.\s*|Ms\.\s*/g, '').split(' ')
-    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
-    if (parts.length === 1) return parts[0][0].toUpperCase()
-    return 'D'
-  }
-
   return (
     <div className="space-y-6">
       {/* Header Section */}
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-            EVALUATE FACULTY
-          </div>
           <h2 className="text-2xl font-bold tracking-tight text-foreground">
             Faculty Evaluation History
           </h2>
@@ -151,13 +142,13 @@ export default function EvaluationHistory() {
       </div>
 
       {/* Filter Bar */}
-      <div className="flex flex-col gap-4 rounded-lg border p-2 bg-background/40 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full sm:max-w-[480px]">
+      <div className="flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative grow max-w-full sm:max-w-[480px]">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
-            placeholder="Search teacher's name..."
-            className="pl-9 bg-background h-10 w-full"
+            placeholder="Search teacher, EDP Code, or Course Code..."
+            className="h-10 w-full border-muted bg-background pl-9"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -167,8 +158,8 @@ export default function EvaluationHistory() {
             value={yearFilter}
             onValueChange={(val) => setYearFilter(val as AcademicYearFilter)}
           >
-            <SelectTrigger className="h-10 w-auto min-w-[140px] bg-background border-border transition-colors outline-none focus:ring-1">
-              <SelectValue placeholder="All Years" />
+            <SelectTrigger className="h-10 w-auto min-w-[160px] bg-background">
+              <SelectValue placeholder="Academic Year" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="All">All Years</SelectItem>
@@ -181,7 +172,7 @@ export default function EvaluationHistory() {
             value={semesterFilter}
             onValueChange={(val) => setSemesterFilter(val as SemesterFilter)}
           >
-            <SelectTrigger className="h-10 w-auto min-w-[140px] bg-background border-border transition-colors outline-none focus:ring-1">
+            <SelectTrigger className="h-10 w-auto min-w-[140px] bg-background">
               <SelectValue placeholder="All Semesters" />
             </SelectTrigger>
             <SelectContent>
@@ -191,7 +182,7 @@ export default function EvaluationHistory() {
             </SelectContent>
           </Select>
           <Select value={termFilter} onValueChange={(val) => setTermFilter(val as TermFilter)}>
-            <SelectTrigger className="h-10 w-auto min-w-[120px] bg-background border-border transition-colors outline-none focus:ring-1">
+            <SelectTrigger className="h-10 w-auto min-w-[120px] bg-background">
               <SelectValue placeholder="All Terms" />
             </SelectTrigger>
             <SelectContent>
@@ -206,12 +197,12 @@ export default function EvaluationHistory() {
       {/* Main Content Area */}
       <div className="w-full">
         <TooltipProvider>
-          <div className="rounded-md border shadow-sm bg-background">
+          <div className="rounded-md border">
             <div className="overflow-x-auto">
-              <Table className="min-w-[1050px]">
+              <Table className="min-w-[900px]">
                 <TableHeader>
-                  <TableRow className="bg-muted/30 hover:bg-muted/30">
-                    <TableHead className="w-[48px] text-center px-0">
+                  <TableRow className="bg-muted/50">
+                    <TableHead className="w-[40px] text-center">
                       <Checkbox
                         checked={isAllSelected}
                         ref={(input) => {
@@ -219,54 +210,30 @@ export default function EvaluationHistory() {
                         }}
                         onChange={(e) => handleSelectAll(e.target.checked)}
                         aria-label="Select all"
-                        className="ml-4"
                       />
                     </TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[30%]">
-                      FACULTY MEMBER
-                    </TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[15%]">
-                      ACADEMIC YEAR
-                    </TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[15%]">
-                      SEMESTER
-                    </TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[15%]">
-                      TERM
-                    </TableHead>
-                    <TableHead className="font-bold text-primary tracking-wide text-[13px] w-[15%]">
-                      DATE SUBMITTED
-                    </TableHead>
-                    <TableHead className="text-center font-bold text-primary tracking-wide text-[13px] w-[10%]">
+                    <TableHead className="font-semibold text-primary">FACULTY MEMBER</TableHead>
+                    <TableHead className="font-semibold text-primary">ACADEMIC YEAR</TableHead>
+                    <TableHead className="font-semibold text-primary">SEMESTER</TableHead>
+                    <TableHead className="font-semibold text-primary">TERM</TableHead>
+                    <TableHead className="font-semibold text-primary">DATE SUBMITTED</TableHead>
+                    <TableHead className="text-center font-semibold text-primary w-[120px]">
                       ACTION
                     </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filteredEvaluations.map((item) => (
-                    <TableRow
-                      key={item.id}
-                      className="cursor-pointer hover:bg-muted/50 transition-colors"
-                      onClick={() => setViewingEvaluation(item)}
-                    >
-                      <TableCell className="text-center px-0" onClick={(e) => e.stopPropagation()}>
+                    <TableRow key={item.id}>
+                      <TableCell className="text-center">
                         <Checkbox
                           checked={selectedIds.includes(item.id)}
                           onChange={(e) => handleSelectRow(e.target.checked, item.id)}
                           aria-label={`Select row ${item.id}`}
-                          className="ml-4"
                         />
                       </TableCell>
-                      <TableCell className="font-semibold text-foreground py-4">
-                        <div className="flex items-center gap-3">
-                          <Avatar className="h-8 w-8 rounded-full border border-border/50">
-                            <AvatarImage src={item.faculty_avatar} />
-                            <AvatarFallback className="text-[11px] bg-muted text-muted-foreground font-medium">
-                              {getInitials(item.faculty_name)}
-                            </AvatarFallback>
-                          </Avatar>
-                          {item.faculty_name}
-                        </div>
+                      <TableCell className="font-semibold text-foreground">
+                        {item.faculty_name}
                       </TableCell>
                       <TableCell className="font-medium text-muted-foreground">
                         {item.academic_year}
@@ -277,26 +244,17 @@ export default function EvaluationHistory() {
                       <TableCell className="font-medium text-muted-foreground">
                         {item.term}
                       </TableCell>
-                      <TableCell className="font-medium text-foreground">
-                        {item.date_submitted}
-                      </TableCell>
-                      <TableCell className="text-center py-4" onClick={(e) => e.stopPropagation()}>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-muted/80 rounded-full"
-                              onClick={() => setViewingEvaluation(item)}
-                            >
-                              <Eye className="h-4 w-4" />
-                              <span className="sr-only">View Submission</span>
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p>View Submission</p>
-                          </TooltipContent>
-                        </Tooltip>
+                      <TableCell className="text-muted-foreground">{item.date_submitted}</TableCell>
+                      <TableCell className="text-center">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                          onClick={() => setViewingEvaluation(item)}
+                        >
+                          <Eye className="h-5 w-5" />
+                          <span className="sr-only">View Submission</span>
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -312,41 +270,27 @@ export default function EvaluationHistory() {
             </div>
 
             {/* Pagination */}
-            <div className="flex items-center justify-between border-t border-border/50 px-2 py-4">
+            <div className="flex items-center justify-between border-t px-2 py-4">
               <div className="text-sm text-muted-foreground">
-                Showing <span className="font-medium text-foreground">1</span> to{' '}
-                <span className="font-medium text-foreground">{filteredEvaluations.length}</span> of{' '}
-                <span className="font-medium text-foreground">{evaluations.length}</span> results
+                Showing <span className="font-medium">1</span> to{' '}
+                <span className="font-medium">{filteredEvaluations.length}</span> of{' '}
+                <span className="font-medium">{evaluations.length}</span> results
               </div>
               <div className="flex items-center gap-1">
                 <Button variant="outline" size="icon" className="h-8 w-8 hidden sm:flex" disabled>
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
-                <Button
-                  variant="default"
-                  size="sm"
-                  className="h-8 w-8 p-0 bg-primary text-primary-foreground"
-                >
+                <Button variant="default" size="sm" className="h-8 w-8 p-0">
                   1
-                </Button>
-                <Button variant="outline" size="sm" className="h-8 w-8 p-0 text-muted-foreground">
-                  2
-                </Button>
-                <Button variant="outline" size="sm" className="h-8 w-8 p-0 text-muted-foreground">
-                  3
                 </Button>
                 <Button
                   variant="outline"
                   size="icon"
-                  className="h-8 w-8 hidden sm:flex pointer-events-none text-muted-foreground"
+                  className="h-8 w-8 hidden sm:flex pointer-events-none"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8 hidden sm:flex text-muted-foreground"
-                >
+                <Button variant="outline" size="icon" className="h-8 w-8 hidden sm:flex">
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
