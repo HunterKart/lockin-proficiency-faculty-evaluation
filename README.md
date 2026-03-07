@@ -14,7 +14,8 @@
 - `.specify/memory/constitution.md` — non-negotiable principles and stack rules.
 - `AGENTS.md` — repo workflow and guardrails (AI agents + developers).
 - `helpful-standards/` — coding/testing/UX/error-handling standards.
-- `infra/README.md` — deployment and VPS hardening notes.
+- `infra/README.md` — current infra guide for Docker dev and Dokploy deployment.
+- `docs/runbooks/hostinger-vps-baseline.md` — VPS hardening and maintenance runbook.
 - `specs/` — feature specs/design notes (may include planned work; confirm against code).
 
 ## Quickstart (local dev)
@@ -58,6 +59,7 @@ Run `make help` for the full list.
 | `npm --prefix apps/frontend run test:unit` / `npm --prefix apps/frontend run test:integration` | Run the frontend unit tier or frontend integration tier directly. |
 | `make alembic-check` | Ensure the Alembic graph has a single head revision. |
 | `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services. |
+| `make infra-check` | Validate the supported infra env examples, Dokploy service mappings, and compose files. |
 | `make db-tz-load` / `make db-tz-check` | Load/verify MySQL timezone tables in Docker. |
 | `make geo-import` / `make geo-verify` | Geo reference helpers (SQL import hints + sanity checks). |
 
@@ -67,6 +69,7 @@ Run `make help` for the full list.
   - Backend: `apps/backend/.env.example` and `apps/backend/app/core/config.py`
   - Frontend: `apps/frontend/.env.example`
   - Infra: `infra/.env.example`
+  - Dokploy deployment: `infra/dokploy-env-strat/project.env.example`, `infra/dokploy-env-strat/environment.production.env.example`, `infra/dokploy-env-strat/environment.staging.env.example`, and `infra/dokploy-env-strat/service-vars.env.example`
 - `VITE_API_BASE_URL` should be the backend origin (example: `http://localhost:8000`). The frontend calls routes like `/api/v1/...` on that origin.
 
 ## Quality gate (what “ready” means)

@@ -572,8 +572,10 @@ Relevant files:
 
 - `infra/.env.example`
 - `infra/.env`
-- `infra/.env.staging.template`
-- `infra/.env.production.template`
+- `infra/dokploy-env-strat/project.env.example`
+- `infra/dokploy-env-strat/environment.staging.env.example`
+- `infra/dokploy-env-strat/environment.production.env.example`
+- `infra/dokploy-env-strat/service-vars.env.example`
 
 Steps:
 
@@ -582,9 +584,11 @@ Steps:
    cd lockin-proficiency-faculty-evaluation
    [ -f infra/.env ] || cp infra/.env.example infra/.env
    ```
-2. The staging/production templates (`infra/.env.staging.template` and `infra/.env.production.template`) are starting points for non‑local environments. When preparing those environments:
-   - Copy the appropriate template to a real `.env` file.
-   - Fill in actual secrets (passwords, tokens, keys) outside of version control.
+2. For Dokploy deployments, use:
+   - `infra/dokploy-env-strat/project.env.example` for Dokploy Project variables.
+   - `infra/dokploy-env-strat/environment.production.env.example` or `infra/dokploy-env-strat/environment.staging.env.example` for the matching Environment variables.
+   - `infra/dokploy-env-strat/service-vars.env.example` for the Dokploy service/app variable mappings that reference `${{project.KEY}}` and `${{environment.KEY}}`.
+   - Fill in actual secrets only inside Dokploy or another private secret store.
 
 Again, treat any `.env` files with real secrets as **private** and never commit them to a shared/public repository.
 

@@ -2,7 +2,6 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 COMPOSE_DEV := infra/docker-compose.dev.yml
-COMPOSE_PROD := infra/docker-compose.yml
 BACKEND_VENV_BIN := apps/backend/.venv/bin
 BACKEND_PYTHON := $(BACKEND_VENV_BIN)/python
 FRONTEND_DIR := apps/frontend
@@ -13,7 +12,7 @@ GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 USE_LOCAL_ALEMBIC ?= 0
 
-.PHONY: help setup env-bootstrap bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker prod-build prod-up prod-down db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
+.PHONY: help setup env-bootstrap bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -141,14 +140,8 @@ logs-worker: ## Tail RQ worker logs from Docker dev stack
 migrate-dc: ## Run Alembic migrations inside Docker dev backend
 	docker compose -f $(COMPOSE_DEV) exec backend /opt/venv/bin/alembic -c alembic.ini upgrade head
 
-prod-build: ## Build/update Docker prod images
-	docker compose -f $(COMPOSE_PROD) build
-
-prod-up: ## Start production compose stack (detached; assumes images are built)
-	docker compose -f $(COMPOSE_PROD) up -d --no-build
-
-prod-down: ## Stop production compose stack
-	docker compose -f $(COMPOSE_PROD) down
+infra-check: ## Validate Dokploy env examples, service mappings, and supported compose files
+	python3 scripts/infra_check.py
 
 db-tz-load: ## Load timezone data into the Docker MySQL instance
 	docker compose -f $(COMPOSE_DEV) exec db bash -lc "mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql -uroot -p'$(MYSQL_ROOT_PASSWORD)' mysql"

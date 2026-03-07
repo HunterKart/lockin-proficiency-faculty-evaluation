@@ -137,6 +137,8 @@ celerybeat.pid
 .env
 .env.docker
 .envrc
+infra/env-dokploy-project.txt
+infra/env-dokploy-environment.txt
 .venv
 env/
 venv/
