@@ -28,7 +28,9 @@ def test_evaluation_migration_creates_and_removes_tables(tmp_path) -> None:
     db_url = f'sqlite:///{tmp_path / "eval_migration.db"}'
 
     engine = sa.create_engine(db_url)
-    migration = import_module('backend.alembic.versions.1583140889df_0022_evaluation_lifecycle')
+    migration = import_module(
+        'apps.backend.alembic.versions.1583140889df_0022_evaluation_lifecycle'
+    )
 
     # Create prerequisite tables (universities, users) referenced by evaluation schema.
     University.__table__.create(bind=engine)
@@ -61,6 +63,6 @@ def test_evaluation_migration_creates_and_removes_tables(tmp_path) -> None:
         assert not inspector.has_table(table), f'{table} table not dropped on downgrade'
 
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))

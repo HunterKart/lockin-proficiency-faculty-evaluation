@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-MODULE_PATH = Path(__file__).resolve().parents[3] / 'scripts' / 'bootstrap_env.py'
+MODULE_PATH = Path(__file__).resolve().parents[4] / 'scripts' / 'bootstrap_env.py'
 MODULE_SPEC = importlib.util.spec_from_file_location('bootstrap_env', MODULE_PATH)
 assert MODULE_SPEC is not None
 assert MODULE_SPEC.loader is not None

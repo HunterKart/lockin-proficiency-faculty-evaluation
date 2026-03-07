@@ -3,11 +3,12 @@ SHELL := /bin/bash
 
 COMPOSE_DEV := infra/docker-compose.dev.yml
 COMPOSE_PROD := infra/docker-compose.yml
-BACKEND_VENV_BIN := backend/.venv/bin
-FRONTEND_DIR := frontend
+BACKEND_VENV_BIN := apps/backend/.venv/bin
+BACKEND_PYTHON := $(BACKEND_VENV_BIN)/python
+FRONTEND_DIR := apps/frontend
 DEV_BACKEND_PORT ?= 8000
 MYSQL_ROOT_PASSWORD ?= root
-GEO_SQL_SOURCE ?= backend/geo_sql
+GEO_SQL_SOURCE ?= apps/backend/geo_sql
 GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 USE_LOCAL_ALEMBIC ?= 0
@@ -19,24 +20,24 @@ help: ## Show common commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*?##' $(MAKEFILE_LIST) | sort | awk -F':|##' '{printf "  \033[1m%-15s\033[0m %s\n", $$1, $$3}'
 
 setup: ## Install backend and frontend dependencies
-	python -m venv backend/.venv
+	python -m venv apps/backend/.venv
 	# Keep pip-tools compatible with pip internals used by pip-compile.
-	$(BACKEND_VENV_BIN)/python -m pip install pip==25.0.1 pip-tools==7.5.1
-	$(BACKEND_VENV_BIN)/pip-sync backend/requirements-dev.txt
+	$(BACKEND_PYTHON) -m pip install pip==25.0.1 pip-tools==7.5.1
+	$(BACKEND_PYTHON) -m piptools sync apps/backend/requirements-dev.txt
 	npm --prefix $(FRONTEND_DIR) ci
 
 env-bootstrap: ## Create/sync env files (.env / .env.docker) and backfill missing keys
 	python3 scripts/bootstrap_env.py
 
 bootstrap-backend: ## Create backend venv and install/sync Python dev dependencies
-	@if [ -d backend/.venv ]; then \
-		echo "backend/.venv exists; skipping venv creation"; \
+	@if [ -d apps/backend/.venv ]; then \
+		echo "apps/backend/.venv exists; skipping venv creation"; \
 	else \
-		python -m venv backend/.venv; \
+		python -m venv apps/backend/.venv; \
 	fi
-	$(BACKEND_VENV_BIN)/python -m pip install pip==25.0.1 pip-tools==7.5.1
-	cd backend && .venv/bin/pip install -r requirements-dev.txt
-	cd backend && .venv/bin/pip-sync requirements-dev.txt
+	$(BACKEND_PYTHON) -m pip install pip==25.0.1 pip-tools==7.5.1
+	cd apps/backend && .venv/bin/python -m pip install -r requirements-dev.txt
+	cd apps/backend && .venv/bin/python -m piptools sync requirements-dev.txt
 
 bootstrap-frontend: ## Install frontend dependencies (npm ci + npm install)
 	rm -rf $(FRONTEND_DIR)/node_modules
@@ -55,36 +56,36 @@ dc-start: ## Build, start Docker dev stack, and run migrations (ensures env file
 	$(MAKE) migrate-dc
 
 compile-reqs: ## Regenerate requirements*.txt inside pinned toolchain container
-	docker run --rm -v "$(PWD)/backend:/app" -w /app python:3.12.10-slim bash -lc "python -m pip install pip==25.0.1 pip-tools==7.5.1 && pip-compile --output-file=requirements.txt requirements-prod.in && pip-compile --output-file=requirements-dev.txt requirements-dev.in"
+	docker run --rm -v "$(PWD)/apps/backend:/app" -w /app python:3.12.10-slim bash -lc "python -m pip install pip==25.0.1 pip-tools==7.5.1 && pip-compile --output-file=requirements.txt requirements-prod.in && pip-compile --output-file=requirements-dev.txt requirements-dev.in"
 
 dev-backend: ## Start FastAPI dev server (requires make setup)
-	cd backend && source .venv/bin/activate && uvicorn app.main:app --reload --port $(DEV_BACKEND_PORT)
+	cd apps/backend && .venv/bin/python -m uvicorn app.main:app --reload --port $(DEV_BACKEND_PORT)
 
 dev-frontend: ## Start Vite dev server
 	npm --prefix $(FRONTEND_DIR) run dev
 
 lint: ## Run Ruff and ESLint
-	$(BACKEND_VENV_BIN)/ruff check backend
+	$(BACKEND_PYTHON) -m ruff check apps/backend
 	npm --prefix $(FRONTEND_DIR) run lint
 
 typecheck: ## Type-check frontend
 	npm --prefix $(FRONTEND_DIR) run typecheck
 
 test: ## Run backend pytest and frontend Vitest unit+integration suites
-	REDIS_URL=memory:// $(BACKEND_VENV_BIN)/pytest -q backend/tests
+	REDIS_URL=memory:// $(BACKEND_PYTHON) -m pytest -q apps/backend/tests
 	npm --prefix $(FRONTEND_DIR) run test:unit -- --run
 	npm --prefix $(FRONTEND_DIR) run test:integration -- --run
 
 fmt: ## Apply formatters (Ruff + Prettier write mode)
-	$(BACKEND_VENV_BIN)/ruff format backend
+	$(BACKEND_PYTHON) -m ruff format apps/backend
 	npm --prefix $(FRONTEND_DIR) run format:write
 
 fmt-check: ## Check formatting without modifying files
-	$(BACKEND_VENV_BIN)/ruff format --check backend
+	$(BACKEND_PYTHON) -m ruff format --check apps/backend
 	npm --prefix $(FRONTEND_DIR) run format
 
 alembic-check: ## Ensure the Alembic graph has a single head revision
-	@output="$$( cd backend && source .venv/bin/activate && alembic -c alembic.ini heads )"; \
+	@output="$$( cd apps/backend && .venv/bin/python -m alembic -c alembic.ini heads )"; \
 	count="$$(printf '%s\n' "$$output" | sed '/^\s*$$/d' | wc -l)"; \
 	if [ "$$count" -ne 1 ]; then \
 	  echo 'Alembic head check failed. Expected exactly one head, found' "$$count"; \
@@ -101,15 +102,15 @@ ifneq ($(USE_LOCAL_ALEMBIC),1)
 	docker compose -f $(COMPOSE_DEV) exec backend /opt/venv/bin/alembic -c alembic.ini current
 	docker compose -f $(COMPOSE_DEV) exec backend /opt/venv/bin/alembic -c alembic.ini heads
 else
-	cd backend && source .venv/bin/activate && alembic -c alembic.ini current
-	cd backend && source .venv/bin/activate && alembic -c alembic.ini heads
+	cd apps/backend && .venv/bin/python -m alembic -c alembic.ini current
+	cd apps/backend && .venv/bin/python -m alembic -c alembic.ini heads
 endif
 
 alembic-upgrade-debug: ## Run Alembic upgrade head with error raising enabled
-	cd backend && source .venv/bin/activate && alembic -c alembic.ini -x raiseerr=true upgrade head
+	cd apps/backend && .venv/bin/python -m alembic -c alembic.ini -x raiseerr=true upgrade head
 
 migrate: ## Run Alembic migrations locally
-	cd backend && source .venv/bin/activate && alembic upgrade head
+	cd apps/backend && .venv/bin/python -m alembic upgrade head
 
 ci: fmt-check lint typecheck test alembic-check ## Run the CI suite locally
 
@@ -170,4 +171,4 @@ geo-import: ## Show helper commands for importing the CSC SQL dump via mysql CLI
 	@echo "\nTip: override MYSQL_IMPORT_CMD=\"mysql -h 127.0.0.1 -u root -p\" or point it at a remote DB."
 
 geo-verify: ## Verify geo reference tables contain rows (uses ALEMBIC_DATABASE_URL/DATABASE_URL)
-	cd backend && source .venv/bin/activate && python scripts/geo_verify.py
+	cd apps/backend && .venv/bin/python scripts/geo_verify.py

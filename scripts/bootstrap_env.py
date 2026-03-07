@@ -7,14 +7,14 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 
-BACKEND_ENV_EXAMPLE = ROOT / "backend/.env.example"
-FRONTEND_ENV_EXAMPLE = ROOT / "frontend/.env.example"
+BACKEND_ENV_EXAMPLE = ROOT / "apps/backend/.env.example"
+FRONTEND_ENV_EXAMPLE = ROOT / "apps/frontend/.env.example"
 INFRA_ENV_EXAMPLE = ROOT / "infra/.env.example"
 
-BACKEND_ENV = ROOT / "backend/.env"
-BACKEND_ENV_DOCKER = ROOT / "backend/.env.docker"
-FRONTEND_ENV = ROOT / "frontend/.env"
-FRONTEND_ENV_DOCKER = ROOT / "frontend/.env.docker"
+BACKEND_ENV = ROOT / "apps/backend/.env"
+BACKEND_ENV_DOCKER = ROOT / "apps/backend/.env.docker"
+FRONTEND_ENV = ROOT / "apps/frontend/.env"
+FRONTEND_ENV_DOCKER = ROOT / "apps/frontend/.env.docker"
 INFRA_ENV = ROOT / "infra/.env"
 
 FIXED_REDIS_PASSWORD = "proficiency_redis"
@@ -286,7 +286,7 @@ def ensure_frontend_envs() -> None:
             print(f"Initialized {FRONTEND_ENV.relative_to(ROOT)}")
 
     if not FRONTEND_ENV.exists():
-        raise FileNotFoundError("frontend/.env is required to create frontend/.env.docker")
+        raise FileNotFoundError("apps/frontend/.env is required to create apps/frontend/.env.docker")
 
     if FRONTEND_ENV_DOCKER.exists():
         sync_missing_env_keys(FRONTEND_ENV_DOCKER, FRONTEND_ENV_EXAMPLE)

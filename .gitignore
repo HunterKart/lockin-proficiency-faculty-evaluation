@@ -155,7 +155,7 @@ build/
 **/.vite/
 .turbo/
 # Local uploads (dev/test artifacts)
-backend/app/static/uploads/**
+apps/backend/app/static/uploads/**
 coverage/
 **/coverage/
 *.log
