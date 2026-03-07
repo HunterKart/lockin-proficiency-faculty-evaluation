@@ -1,2 +1,0 @@
-docs/geo/countries-states-cities-database-3.0/** filter=lfs diff=lfs merge=lfs -text
-docs/for_imports/* filter=lfs diff=lfs merge=lfs -text
