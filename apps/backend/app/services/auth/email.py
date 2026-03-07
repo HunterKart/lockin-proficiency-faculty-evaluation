@@ -49,8 +49,8 @@ def get_mail_config() -> ConnectionConfig:
         MAIL_PORT=settings.mail_port,
         MAIL_STARTTLS=use_starttls,
         MAIL_SSL_TLS=use_ssl,
-        USE_CREDENTIALS=bool(settings.mail_username),
-        VALIDATE_CERTS=True,
+        USE_CREDENTIALS=settings.use_credentials,
+        VALIDATE_CERTS=settings.validate_certs,
         TIMEOUT=settings.mail_timeout,
         LOCAL_HOSTNAME=settings.mail_local_hostname,
     )

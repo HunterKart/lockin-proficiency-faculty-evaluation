@@ -4,7 +4,7 @@ import json
 from functools import lru_cache
 from typing import Annotated, Any
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -149,6 +149,8 @@ class Settings(BaseSettings):
     mail_tls: bool | None = True
     mail_timeout: int = 30
     mail_local_hostname: str | None = None
+    use_credentials: bool = True
+    validate_certs: bool = True
 
     email_queue_name: str = 'email'
     email_queue_job_timeout_seconds: int = 120
@@ -184,7 +186,10 @@ class Settings(BaseSettings):
     registration_rejection_subject: str = 'Update on your university registration'
     registration_activation_subject: str = 'Activate your Proficiency university account'
 
-    google_genai_api_key: str | None = None
+    gemini_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices('GEMINI_API_KEY', 'GOOGLE_GENAI_API_KEY'),
+    )
     gemini_default_model: str | None = 'gemini-2.5-flash-lite'
     environment: str = 'development'
     turnstile_enabled: bool = False
