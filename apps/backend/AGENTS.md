@@ -1,0 +1,50 @@
+# AGENTS.md — Backend Guide
+
+This file applies to work inside `apps/backend`. Read the root `AGENTS.md` first.
+
+## Stack and entrypoints
+
+- Stack: FastAPI (async), SQLAlchemy asyncio, MySQL 8, Alembic, Redis, RQ, slowapi, fastapi-users, fastapi-mail, Pydantic v2, pydantic-settings
+- App entrypoint: `app/main.py`
+- Settings: `app/core/config.py`
+- API router: `app/api/v1/router.py`
+- Endpoints: `app/api/v1/endpoints/`
+- Services: `app/services/`
+- Schemas: `app/schemas/`
+- DB session and metadata: `app/db/session.py`, `app/db/base.py`
+- Migrations: `alembic/`
+- Tests: `tests/`
+
+## Backend commands
+
+- Dev server: `make dev-backend`
+- Local migrations: `make migrate`
+- Alembic graph check: `make alembic-check`
+- Full backend tests: `REDIS_URL=memory:// apps/backend/.venv/bin/python -m pytest -q apps/backend/tests`
+
+## Working rules
+
+- Keep route handlers async and thin; move domain logic into services.
+- Add endpoints under `app/api/v1/endpoints/` and mount them in `app/api/v1/router.py`.
+- Use `app.core.timezone` helpers for application timestamps; avoid ad hoc `datetime.now()`.
+- Do not bypass the MySQL `SET time_zone = '+08:00'` hook in `app/db/session.py`.
+- Prefer `DateTime(timezone=True)` over `TIMESTAMP` unless a feature explicitly needs MySQL timestamp behavior.
+- Public endpoints must preserve rate limiting and user-safe error responses with `requestId`.
+- Prefer SQLAlchemy ORM and parameterized access over raw SQL.
+- Use RQ for long-running or heavy jobs; keep payloads small and serializable.
+
+## Migrations
+
+- Treat migrations as append-only history. Do not edit or rename existing revisions.
+- Keep revision identifiers at or below 32 characters for MySQL compatibility.
+- Every `down_revision` must point to a real revision on disk.
+- The MySQL Alembic environment uses autocommit; do not wrap MySQL migrations in explicit transactions.
+- Seed data inside migrations must be deterministic, self-contained, and idempotent.
+
+## Tests
+
+- Primary stack: `pytest`, `pytest-asyncio`, `httpx.ASGITransport`, `respx`
+- Keep backend tests under `apps/backend/tests`.
+- Use `REDIS_URL=memory://` for isolated test runs unless a live Redis dependency is intentional.
+- Add regression coverage for fixes and keep tests deterministic.
+- Evaluation-template regression fixtures live under `tests/fixtures/evaluations/templates/uclm/`.

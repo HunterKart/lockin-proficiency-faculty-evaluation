@@ -16,9 +16,9 @@ description: Project-specific testing guidelines for Proficiency across backend 
 
 ## Backend (pytest)
 
-- Tooling: `pytest`, `pytest-asyncio`, `pytest-cov`, `httpx`, `respx`, `factory_boy` (see `backend/requirements-dev.txt`).
-- Structure: tests live under `backend/tests`. Async tests use `@pytest.mark.asyncio`.
-- HTTP: use `httpx.ASGITransport` as in `backend/tests/conftest.py` to exercise FastAPI routes.
+- Tooling: `pytest`, `pytest-asyncio`, `pytest-cov`, `httpx`, `respx`, `factory_boy` (see `apps/backend/requirements-dev.txt`).
+- Structure: tests live under `apps/backend/tests`. Async tests use `@pytest.mark.asyncio`.
+- HTTP: use `httpx.ASGITransport` as in `apps/backend/tests/conftest.py` to exercise FastAPI routes.
 - Fixtures:
   - Add factories with `factory_boy` and `faker` for data generation.
   - For DB integration tests, use a separate test database and transaction rollbacks; do not reuse prod data.
@@ -32,17 +32,17 @@ description: Project-specific testing guidelines for Proficiency across backend 
 
 ## Frontend (Vitest + Testing Library)
 
-- Tooling: Vitest, @testing-library/*, jsdom, MSW (see `frontend/package.json`).
+- Tooling: Vitest, @testing-library/*, jsdom, MSW (see `apps/frontend/package.json`).
 - Config:
-  - `frontend/vitest.unit.config.ts` runs the fast unit tier (colocated tests outside `frontend/src/test/**`) using `frontend/src/test/setup.unit.ts`.
-  - `frontend/vitest.integration.config.ts` runs the integration tier (`frontend/src/test/**/*.test.*`) using `frontend/src/test/setup.integration.ts`.
-  - `frontend/vitest.config.ts` remains the default local Vitest config and mirrors the integration-style environment for ad hoc runs.
+  - `apps/frontend/vitest.unit.config.ts` runs the fast unit tier (colocated tests outside `apps/frontend/src/test/**`) using `apps/frontend/src/test/setup.unit.ts`.
+  - `apps/frontend/vitest.integration.config.ts` runs the integration tier (`apps/frontend/src/test/**/*.test.*`) using `apps/frontend/src/test/setup.integration.ts`.
+  - `apps/frontend/vitest.config.ts` remains the default local Vitest config and mirrors the integration-style environment for ad hoc runs.
 - Patterns:
   - Prefer role/name queries for accessibility.
   - Components are built on shadcn/ui: test behavior and accessible output; avoid snapshotting library internals or relying on implementation markup.
   - Mock API calls with MSW for integration tests; do not hit real backend in unit tests.
   - Unit tests: keep them small, fast, and local to the module/component/hook under test. Avoid rendering full route/app-shell flows unless the route boundary is the subject.
-  - Integration tests: use `frontend/src/test/**` for router/query/MSW-heavy flows that validate behavior across boundaries.
+  - Integration tests: use `apps/frontend/src/test/**` for router/query/MSW-heavy flows that validate behavior across boundaries.
   - Prefer explicit state-based waits (`findBy*`, `waitFor` on real readiness signals) over arbitrary sleeps.
   - Do not simulate network slowness with real `setTimeout` delays inside MSW handlers when a controllable deferred response can express the same intermediate-state assertion.
 - Coverage: focus on core UI flows (submission, dashboards, admin actions) and error states.
@@ -71,8 +71,8 @@ description: Project-specific testing guidelines for Proficiency across backend 
 
 ## References
 
-- Backend dev deps: `backend/requirements-dev.txt`
-- Frontend test configs: `frontend/vitest.config.ts`, `frontend/vitest.unit.config.ts`, `frontend/vitest.integration.config.ts`
-- Frontend setup: `frontend/src/test/setup.shared.ts`, `frontend/src/test/setup.unit.ts`, `frontend/src/test/setup.integration.ts`
-- Backend rate limiting tests run with `REDIS_URL=memory://` (see `backend/tests/conftest.py` and CI); do not depend on a live Redis service.
+- Backend dev deps: `apps/backend/requirements-dev.txt`
+- Frontend test configs: `apps/frontend/vitest.config.ts`, `apps/frontend/vitest.unit.config.ts`, `apps/frontend/vitest.integration.config.ts`
+- Frontend setup: `apps/frontend/src/test/setup.shared.ts`, `apps/frontend/src/test/setup.unit.ts`, `apps/frontend/src/test/setup.integration.ts`
+- Backend rate limiting tests run with `REDIS_URL=memory://` (see `apps/backend/tests/conftest.py` and CI); do not depend on a live Redis service.
 ---

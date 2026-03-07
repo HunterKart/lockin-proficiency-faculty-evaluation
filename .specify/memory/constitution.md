@@ -17,11 +17,11 @@ Sync Impact Report:
 
 ### I. Simplicity and Maintainability
 
-Every feature and implementation must prioritize simplicity and maintainability. We favor lean, clear, and direct solutions over complex or over-engineered alternatives. Adherence to existing patterns, as found in `backend/app/*` and `frontend/src/*`, is mandatory to ensure consistency.
+Every feature and implementation must prioritize simplicity and maintainability. We favor lean, clear, and direct solutions over complex or over-engineered alternatives. Adherence to existing patterns, as found in `apps/backend/app/*` and `apps/frontend/src/*`, is mandatory to ensure consistency.
 
 ### II. Consistent and High-Quality User Experience
 
-The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. Motion and transitions must be intentional, lightweight, and respectful of `prefers-reduced-motion`, avoiding patterns that trigger layout thrash or perceptible jank. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
+The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `apps/frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. Motion and transitions must be intentional, lightweight, and respectful of `prefers-reduced-motion`, avoiding patterns that trigger layout thrash or perceptible jank. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
 
 ### III. Rigorous Testing and Quality Assurance
 
@@ -66,7 +66,7 @@ Development must follow the established workflows to ensure consistency and qual
 
 -   **Commands:** Use `Makefile` targets (`make setup`, `make dev-backend`, `make ci`, etc.) for all common development tasks.
 -   **Frontend Components:** Use the `shadcn/ui` CLI to add new UI components. Do not manually copy or fork components.
--   **API Development:** Backend endpoints are added under `backend/app/api/v1/endpoints/` and mounted in the main router. The frontend interacts with the API via the pre-configured Axios client in `frontend/src/api/client.ts`.
+-   **API Development:** Backend endpoints are added under `apps/backend/app/api/v1/endpoints/` and mounted in the main router. The frontend interacts with the API via the pre-configured Axios client in `apps/frontend/src/api/client.ts`.
 -   **Database Migrations:** All schema changes must be managed through Alembic migrations.
 -   **Environment and Docs:** Configure `VITE_API_BASE_URL` as the backend origin (example: `http://localhost:8000`, not `.../api`). Fetch dependency docs via Context7 and align with pinned versions.
 -   **Linting:** Maintain Ruff’s import grouping (`stdlib → third-party → first-party`) so `ruff check --select I` and `make lint` stay clean.

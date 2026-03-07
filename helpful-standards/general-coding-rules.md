@@ -11,7 +11,7 @@ description: Applies general coding rules across all file types to maintain qual
   - Prefer small, testable steps; add or update tests alongside fixes.
 - Style & readability
   - Favor descriptive names over abbreviations. Keep functions cohesive and modules focused.
-  - Follow existing style: Ruff for Python, ESLint/Prettier for frontend (configs in `pyproject.toml` and `frontend/eslint.config.js`).
+  - Follow existing style: Ruff for Python, ESLint/Prettier for frontend (configs in `pyproject.toml` and `apps/frontend/eslint.config.js`).
   - Avoid purely cosmetic changes (e.g., whitespace-only).
 - Modularity & reuse
   - Design features as role-agnostic building blocks and reuse them across Students, Faculty, Department Heads, Admins, and Super Admins.
@@ -36,7 +36,7 @@ description: Applies general coding rules across all file types to maintain qual
   - Avoid network and external services in unit tests; mock them.
 - Configuration & dependencies
   - Respect toolchain versions (Python 3.12, Node >= 24.12.0). Use `Makefile` tasks for setup and checks.
-  - Pin and sync backend deps via `backend/requirements-*.txt`; manage frontend deps via `npm ci`.
+  - Pin and sync backend deps via `apps/backend/requirements-*.txt`; manage frontend deps via `npm ci`.
 - UX & accessibility
   - Favor clarity and consistency in UI; follow `helpful-standards/ui-ux-principles.md`.
   - Ensure accessible labels, roles, and keyboard navigation.

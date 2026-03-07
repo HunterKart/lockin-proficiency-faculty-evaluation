@@ -9,8 +9,8 @@ description: Project-specific development guidelines for Proficiency covering ba
 
 ## Toolchain & Commands
 
-- Python: 3.12.x (image `python:3.12.10-slim`, see `backend/Dockerfile`).
-- Node: `>=24.12.0` (see `frontend/package.json` engines).
+- Python: 3.12.x (image `python:3.12.10-slim`, see `apps/backend/Dockerfile`).
+- Node: `>=24.12.0` (see `apps/frontend/package.json` engines).
 - Prefer `Makefile` tasks:
   - Format/lint/test/typecheck: `make fmt-check`, `make lint`, `make test`, `make typecheck`, or `make ci`.
   - Dev servers: `make dev-backend`, `make dev-frontend`.
@@ -21,16 +21,16 @@ description: Project-specific development guidelines for Proficiency covering ba
 - .env files are mandatory; never commit secrets.
 - Backend env keys align with `app/core/config.py` (e.g., `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `REDIS_*`, `CORS_ORIGINS`, `FRONTEND_BASE_URL`).
 - Frontend reads `VITE_API_BASE_URL` (defaults to `http://localhost:8000`).
-- Keep `REDIS_PASSWORD` consistent across `infra/.env`, `backend/.env(.docker)`, and Compose files; Compose derives `REDIS_URL`.
+- Keep `REDIS_PASSWORD` consistent across `infra/.env`, `apps/backend/.env(.docker)`, and Compose files; Compose derives `REDIS_URL`.
 - CORS: define explicit origins in `CORS_ORIGINS` (JSON list or comma-separated) for non-local hosts.
 
 ## Backend (FastAPI, SQLAlchemy, Redis/RQ)
 
 - API structure
-  - Entrypoint: `backend/app/main.py`; versioned router prefix from `settings.api_v1_prefix` (default `/api/v1`).
-  - Add routes under `backend/app/api/v1/endpoints/` and mount in `backend/app/api/v1/router.py`.
+  - Entrypoint: `apps/backend/app/main.py`; versioned router prefix from `settings.api_v1_prefix` (default `/api/v1`).
+  - Add routes under `apps/backend/app/api/v1/endpoints/` and mount in `apps/backend/app/api/v1/router.py`.
 - Database & Migrations
-  - Async SQLAlchemy engine/session in `backend/app/db/session.py`. Inject sessions via dependency (`get_session`).
+  - Async SQLAlchemy engine/session in `apps/backend/app/db/session.py`. Inject sessions via dependency (`get_session`).
   - Use Alembic with `settings.alembic_database_url`. Generate revisions with descriptive names; run `make migrate` locally or `make migrate-dc` in Docker.
   - Prefer migrations over ad-hoc DDL; never modify live schemas without Alembic.
 - Timezone & DateTime handling
@@ -46,7 +46,7 @@ description: Project-specific development guidelines for Proficiency covering ba
   - Map common errors to consistent HTTP codes (validation 422, auth 401/403, not found 404, server 500).
 - Performance & Limits
   - Apply `slowapi` rate limits to public endpoints.
-  - For AI/ML (`transformers`, `sentence-transformers`, `onnxruntime`, etc. present in `backend/requirements-dev.txt`), default to CPU-friendly models; lazy-load and cache.
+  - For AI/ML (`transformers`, `sentence-transformers`, `onnxruntime`, etc. present in `apps/backend/requirements-dev.txt`), default to CPU-friendly models; lazy-load and cache.
   - Use pagination and selective fields for list endpoints.
 
 ## Modularity & Reuse
@@ -72,9 +72,9 @@ description: Project-specific development guidelines for Proficiency covering ba
     - Initialize if needed: `npx shadcn@latest init`
     - Add components: `npx shadcn@latest add button input dialog ...`
     - Docs: https://ui.shadcn.com/docs/cli
-    - The CLI reads `frontend/components.json`; keep aliases/paths accurate.
-  - Reuse tokens and variables defined in `frontend/src/styles/globals.css`.
-  - Imports: use the `@` path alias configured in `frontend/vite.config.ts`.
+    - The CLI reads `apps/frontend/components.json`; keep aliases/paths accurate.
+  - Reuse tokens and variables defined in `apps/frontend/src/styles/globals.css`.
+  - Imports: use the `@` path alias configured in `apps/frontend/vite.config.ts`.
 - Data & Routing
   - Use `src/api/client.ts` (Axios) for requests; avoid direct `fetch`.
   - Centralize base URL via `VITE_API_BASE_URL`; do not hardcode hostnames.
@@ -95,11 +95,11 @@ description: Project-specific development guidelines for Proficiency covering ba
 
 - Keep PRs focused and small. Include tests and docs updates when adding features.
 - Run `make ci` before pushing. Fix formatting with `make fmt` where needed.
-- Prefer clear names, explicit types, and async correctness. Follow Ruff and ESLint rules (configs in `pyproject.toml` and `frontend/eslint.config.js`).
+- Prefer clear names, explicit types, and async correctness. Follow Ruff and ESLint rules (configs in `pyproject.toml` and `apps/frontend/eslint.config.js`).
 
 ## References
 
-- Backend deps (dev): `backend/requirements-dev.txt`
-- Frontend scripts & engines: `frontend/package.json`
+- Backend deps (dev): `apps/backend/requirements-dev.txt`
+- Frontend scripts & engines: `apps/frontend/package.json`
 - Make targets: `Makefile`
 ---

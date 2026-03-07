@@ -7,6 +7,7 @@ This repository has a few “core” docs that define how the project is built a
 - **New developer setup:** `DEVELOPER-SETUP.md`
 - **Non-negotiable project rules (principles, stack, workflow):** `.specify/memory/constitution.md`
 - **AI agent + repo workflow guide:** `AGENTS.md`
+- **Scoped app guides:** `apps/backend/AGENTS.md`, `apps/frontend/AGENTS.md`
 - **Day-to-day standards (coding, testing, UX, errors):** `helpful-standards/`
 - **Project overview + quick commands:** `README.md`
 - **Infrastructure / deployment notes:** `infra/README.md`
@@ -16,11 +17,12 @@ This repository has a few “core” docs that define how the project is built a
 If two documents conflict, the earlier item in this list wins:
 
 1. `.specify/memory/constitution.md` — the rules and principles we do not break.
-2. `AGENTS.md` — how to work in this repo (commands, guardrails, patterns).
-3. `helpful-standards/*` — practical standards for writing and testing code.
-4. `README.md` + `DEVELOPER-SETUP.md` — onboarding and “how to run it”.
-5. `docs/*` — reference notes and runbooks (helpful, but not authoritative).
-6. `specs/*` — feature specs/design notes. These may include planned work; treat them as “direction” unless you confirm the code already matches.
+2. Root `AGENTS.md` — repo-wide workflow, commands, validation gates, and cross-cutting guardrails.
+3. The nearest scoped `AGENTS.md` — backend or frontend rules that apply within that app.
+4. `helpful-standards/*` — practical standards for writing and testing code.
+5. `README.md` + `DEVELOPER-SETUP.md` — onboarding and “how to run it”.
+6. `docs/*` — reference notes and runbooks (helpful, but not authoritative).
+7. `specs/*` — feature specs/design notes. These may include planned work; treat them as “direction” unless you confirm the code already matches.
 
 When describing something that is *not* current behavior yet, label it clearly as **Planned** or **Direction**.
 

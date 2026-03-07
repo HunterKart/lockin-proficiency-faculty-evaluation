@@ -69,14 +69,14 @@ tests/
 └── unit/
 
 # [REMOVE IF UNUSED] Option 2: Web application (when "frontend" + "backend" detected)
-backend/
+apps/backend/
 ├── src/
 │   ├── models/
 │   ├── services/
 │   └── api/
 └── tests/
 
-frontend/
+apps/frontend/
 ├── src/
 │   ├── components/
 │   ├── pages/
