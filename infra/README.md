@@ -246,7 +246,7 @@ docker compose -f infra/docker-compose.dev.yml exec redis \
   redis-cli -a "$REDIS_PASSWORD"
 ```
 
-Keep the same `REDIS_PASSWORD` in `backend/.env` / `.env.docker`. Docker Compose now derives a full `REDIS_URL` for the backend and worker services (`redis://:password@redis:6379/db`); if you run either service outside Compose, set the matching DSN manually.
+Keep the same `REDIS_PASSWORD` in `apps/backend/.env` / `.env.docker`. Docker Compose now derives a full `REDIS_URL` for the backend and worker services (`redis://:password@redis:6379/db`); if you run either service outside Compose, set the matching DSN manually.
 
 ## Workers
 

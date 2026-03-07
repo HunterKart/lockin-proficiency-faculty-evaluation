@@ -44,6 +44,6 @@ The limiter reads these keys lazily, so no additional cache invalidation is requ
 
 ## References
 
-- Backend config: `backend/app/core/config.py`
-- Policy service: `backend/app/services/auth/forgot_policy.py`
-- Turnstile verification: `backend/app/services/security/verification_provider.py`
+- Backend config: `apps/backend/app/core/config.py`
+- Policy service: `apps/backend/app/services/auth/forgot_policy.py`
+- Turnstile verification: `apps/backend/app/services/security/verification_provider.py`

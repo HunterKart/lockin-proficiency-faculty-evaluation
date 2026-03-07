@@ -63,7 +63,7 @@ specs/[###-feature]/
 -->
 
 ```text
-backend/
+apps/backend/
 ├── app/
 │   ├── api/v1/endpoints/
 │   ├── api/v1/dependencies/
@@ -78,7 +78,7 @@ backend/
     ├── integration/
     └── unit/
 
-frontend/
+apps/frontend/
 ├── src/
 │   ├── api/
 │   ├── components/
@@ -98,7 +98,7 @@ infra/
 └── db/
 ```
 
-**Structure Decision**: Full-stack web monorepo—feature work touches both `backend/app/...` (async FastAPI services, routers, Alembic migrations, tests) and `frontend/src/...` (React 19 SPA). Supporting infra files live under `infra/`.
+**Structure Decision**: Full-stack web monorepo—feature work touches both `apps/backend/app/...` (async FastAPI services, routers, Alembic migrations, tests) and `apps/frontend/src/...` (React 19 SPA). Supporting infra files live under `infra/`.
 
 ## Complexity Tracking
 

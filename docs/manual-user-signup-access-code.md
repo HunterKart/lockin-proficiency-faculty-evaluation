@@ -23,12 +23,12 @@ Implement a **frontend-only** manual user registration flow where a user:
 
 ## Current Entry Point (Already Exists)
 - **Route:** `/signup`
-- **File:** `frontend/src/routes/public/signup.tsx`
+- **File:** `apps/frontend/src/routes/public/signup.tsx`
 - This is the onboarding hub screen ("Welcome to the Proficiency onboarding hub") with CTAs.
 
 ## Additional Entry Point (Login)
 - **Route:** `/login`
-- **File:** `frontend/src/routes/public/login.tsx`
+- **File:** `apps/frontend/src/routes/public/login.tsx`
 - The "Sign up" CTA now redirects directly to **Step 1**:
   - `/signup/university/verify-invitation`
 
@@ -42,8 +42,8 @@ Add a dedicated route per step for refresh/back safety:
 - **Success:** `/signup/university/success`
 
 Update:
-- `frontend/src/routes/paths.ts`
-- `frontend/src/routes/router.tsx`
+- `apps/frontend/src/routes/paths.ts`
+- `apps/frontend/src/routes/router.tsx`
 
 Removed:
 - `/signup/university` (route + page removed)
@@ -61,7 +61,7 @@ Create a shared shell to match the provided designs:
     - Child content (form)
 
 Implemented:
-- `frontend/src/components/layout/UniversitySignupShell.tsx`
+- `apps/frontend/src/components/layout/UniversitySignupShell.tsx`
 
 ## Screen Specs
 
@@ -75,7 +75,7 @@ Implemented:
   - On submit: proceeds to Step 2 (UI-only)
 
 Implemented:
-- `frontend/src/routes/public/signup/verify-invitation.tsx`
+- `apps/frontend/src/routes/public/signup/verify-invitation.tsx`
 
 ### Step 2 — Account Details
 - **Header:** Account Details
@@ -90,7 +90,7 @@ Implemented:
   - On submit: proceeds to Step 3 (UI-only)
 
 Implemented:
-- `frontend/src/routes/public/signup/account-details.tsx`
+- `apps/frontend/src/routes/public/signup/account-details.tsx`
 
 ### Step 3 — Set Password
 - **Header:** Set Password
@@ -104,7 +104,7 @@ Implemented:
   - On submit: proceeds to Step 4 (UI-only)
 
 Implemented:
-- `frontend/src/routes/public/signup/set-password.tsx`
+- `apps/frontend/src/routes/public/signup/set-password.tsx`
 
 ### Step 4 — Email Verification (OTP)
 - **Step label:** `STEP 4 OF 4`
@@ -132,8 +132,8 @@ UI notes implemented:
 - Change Email becomes a full-width muted/gray pill on hover while remaining a plain row at rest.
 
 Implemented:
-- `frontend/src/routes/public/signup/email-verification.tsx`
-- `frontend/src/components/verification/OtpInput.tsx`
+- `apps/frontend/src/routes/public/signup/email-verification.tsx`
+- `apps/frontend/src/components/verification/OtpInput.tsx`
 
 ### Success — Account Created
 - **UI**
@@ -146,7 +146,7 @@ Implemented:
   - Optional: auto-redirect countdown (button stays interactive)
 
 Implemented:
-- `frontend/src/routes/public/signup/success.tsx`
+- `apps/frontend/src/routes/public/signup/success.tsx`
 
 ## State Handling Between Steps
 Persist minimal state so refresh/back works:
@@ -171,7 +171,7 @@ Current status:
 
 ### Routing
 - [x] Add new `publicPaths` entries for the manual signup steps
-- [x] Register routes in `frontend/src/routes/router.tsx`
+- [x] Register routes in `apps/frontend/src/routes/router.tsx`
 
 ### Layout
 - [x] Implement `UniversitySignupShell` to match the provided designs

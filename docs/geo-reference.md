@@ -4,8 +4,8 @@ This repo ships a built-in geographic reference dataset (CountryStateCity) used 
 
 ## How the data is seeded
 
-- Alembic migration `0018_seed_geo_reference` imports CSV files from `backend/geo_data/`.
-- Migration `0019_geo_reference_staging` can load trimmed SQL inserts from `backend/geo_sql/` into staging tables, then sync canonical tables.
+- Alembic migration `0018_seed_geo_reference` imports CSV files from `apps/backend/geo_data/`.
+- Migration `0019_geo_reference_staging` can load trimmed SQL inserts from `apps/backend/geo_sql/` into staging tables, then sync canonical tables.
 
 Supported environment variables:
 
@@ -19,22 +19,22 @@ Supported environment variables:
 2. Start the stack: `make up`
 3. Apply migrations + seed data: `make migrate-dc`
 
-`infra/docker-compose.dev.yml` mounts `../backend` into the backend container, so `backend/geo_data` and `backend/geo_sql` are available at `/app/geo_data` and `/app/geo_sql`.
+`infra/docker-compose.dev.yml` mounts `../backend` into the backend container, so `apps/backend/geo_data` and `apps/backend/geo_sql` are available at `/app/geo_data` and `/app/geo_sql`.
 
 ## Outside Docker
 
 Point Alembic at your CSV folder before upgrading:
 
 ```bash
-export GEO_DATA_DIR=/abs/path/to/backend/geo_data
-alembic -c backend/alembic.ini upgrade head
+export GEO_DATA_DIR=/abs/path/to/apps/backend/geo_data
+alembic -c apps/backend/alembic.ini upgrade head
 ```
 
 To skip seeding:
 
 ```bash
 export GEO_SEED=false
-alembic -c backend/alembic.ini upgrade head
+alembic -c apps/backend/alembic.ini upgrade head
 ```
 
 ## Populating shared databases (SQL import)
@@ -42,9 +42,9 @@ alembic -c backend/alembic.ini upgrade head
 If you maintain a shared MySQL instance outside Compose, you can import the trimmed SQL once:
 
 ```bash
-mysql < backend/geo_sql/countries.sql
-mysql < backend/geo_sql/states.sql
-mysql < backend/geo_sql/cities.sql
+mysql < apps/backend/geo_sql/countries.sql
+mysql < apps/backend/geo_sql/states.sql
+mysql < apps/backend/geo_sql/cities.sql
 ```
 
 Helpful commands:

@@ -15,10 +15,10 @@
 
 **Purpose**: Establish auth module structure, env/config hooks, and documentation pointers.
 
-- [X] T001 Create backend auth service package structure in `backend/app/services/auth/` (create `__init__.py`, `email.py`, `throttling.py`, `user_manager.py`)
-- [X] T002 [P] Create backend auth endpoints package in `backend/app/api/v1/endpoints/auth/` (create `__init__.py`)
-- [X] T003 [P] Add contracts pointer comment to `backend/app/api/v1/endpoints/auth/__init__.py` referencing `specs/003-tenant-auth-rbac/contracts/openapi.yaml`
-- [X] T004 Ensure mail config keys in `backend/app/core/config.py` are documented in `README.md: Configuration (Environment)` (MAIL_* entries already present; confirm and adjust wording)
+- [X] T001 Create backend auth service package structure in `apps/backend/app/services/auth/` (create `__init__.py`, `email.py`, `throttling.py`, `user_manager.py`)
+- [X] T002 [P] Create backend auth endpoints package in `apps/backend/app/api/v1/endpoints/auth/` (create `__init__.py`)
+- [X] T003 [P] Add contracts pointer comment to `apps/backend/app/api/v1/endpoints/auth/__init__.py` referencing `specs/003-tenant-auth-rbac/contracts/openapi.yaml`
+- [X] T004 Ensure mail config keys in `apps/backend/app/core/config.py` are documented in `README.md: Configuration (Environment)` (MAIL_* entries already present; confirm and adjust wording)
 - [X] T005 Link feature quickstart in repo docs: add a short note in `specs/003-tenant-auth-rbac/quickstart.md` to run `make migrate` / `make migrate-dc` before testing flows
 
 ---
@@ -27,32 +27,32 @@
 
 **Purpose**: Core infrastructure for auth, RBAC, email verification, and throttling.
 
-- [X] T006 Implement `verification_tokens` SQLAlchemy model in `backend/app/models/verification_token.py` per `docs/database-schema.md`
-- [X] T007 Create Alembic revision to add `verification_tokens` table in `backend/alembic/versions/<timestamp>_add_verification_tokens.py`
-- [X] T008 Implement base `roles` and `user_roles` models in `backend/app/models/role.py` and `backend/app/models/user_role.py` aligned to `docs/database-schema.md`
-- [X] T009 Create Alembic revision to add `roles` and `user_roles` in `backend/alembic/versions/<timestamp>_add_roles_user_roles.py`
-- [X] T010 Implement `universities` and `university_registration_requests` models in `backend/app/models/university.py`
-- [X] T011 Create Alembic revision to add universities tables in `backend/alembic/versions/<timestamp>_add_universities_and_registration.py`
-- [X] T012 Implement `users` model (with `pin_hash`, `token_version`) in `backend/app/models/user.py` (support email/username fields and tenant FK)
-- [X] T013 Create Alembic revision to add `users` table in `backend/alembic/versions/<timestamp>_add_users_table.py`
-- [X] T014 Implement minimal `audit_logs` model for security events in `backend/app/models/audit_log.py`
-- [X] T015 Create Alembic revision to add `audit_logs` table in `backend/alembic/versions/<timestamp>_add_audit_logs.py`
-- [X] T016 Wire SQLAlchemy Base imports in `backend/app/db/base.py` to include new models (users, roles, user_roles, verification_tokens, universities, audit_logs)
-- [X] T017 Implement FastAPI Users DB adapter and schemas in `backend/app/schemas/user.py` and `backend/app/services/auth/user_manager.py` (username-or-email authentication support)
-- [X] T018 Configure CookieTransport + JWTStrategy in `backend/app/services/auth/user_manager.py` (remember-me honored via cookie max-age)
-- [X] T019 Initialize FastAPI Users instance and routers in `backend/app/api/v1/endpoints/auth/__init__.py` (expose verify and reset routers under `/auth` prefix)
-- [X] T020 Implement mail dependency + send helpers in `backend/app/services/auth/email.py` using fastapi-mail (templated reset email)
-- [X] T021 Implement Redis throttling service in `backend/app/services/auth/throttling.py` (60-minute rolling window + 24-hour ceiling; separate login vs PIN ladders)
-- [X] T022 Add neutral error helper in `backend/app/api/responses.py` to standardize messages for auth errors and throttling
-- [X] T023 Mount auth routers in `backend/app/api/v1/router.py` (include `auth` endpoints package)
-- [X] T024 Ensure `backend/app/main.py` imports router with prefix from settings and includes CORS/SlowAPI if required
+- [X] T006 Implement `verification_tokens` SQLAlchemy model in `apps/backend/app/models/verification_token.py` per `docs/database-schema.md`
+- [X] T007 Create Alembic revision to add `verification_tokens` table in `apps/backend/alembic/versions/<timestamp>_add_verification_tokens.py`
+- [X] T008 Implement base `roles` and `user_roles` models in `apps/backend/app/models/role.py` and `apps/backend/app/models/user_role.py` aligned to `docs/database-schema.md`
+- [X] T009 Create Alembic revision to add `roles` and `user_roles` in `apps/backend/alembic/versions/<timestamp>_add_roles_user_roles.py`
+- [X] T010 Implement `universities` and `university_registration_requests` models in `apps/backend/app/models/university.py`
+- [X] T011 Create Alembic revision to add universities tables in `apps/backend/alembic/versions/<timestamp>_add_universities_and_registration.py`
+- [X] T012 Implement `users` model (with `pin_hash`, `token_version`) in `apps/backend/app/models/user.py` (support email/username fields and tenant FK)
+- [X] T013 Create Alembic revision to add `users` table in `apps/backend/alembic/versions/<timestamp>_add_users_table.py`
+- [X] T014 Implement minimal `audit_logs` model for security events in `apps/backend/app/models/audit_log.py`
+- [X] T015 Create Alembic revision to add `audit_logs` table in `apps/backend/alembic/versions/<timestamp>_add_audit_logs.py`
+- [X] T016 Wire SQLAlchemy Base imports in `apps/backend/app/db/base.py` to include new models (users, roles, user_roles, verification_tokens, universities, audit_logs)
+- [X] T017 Implement FastAPI Users DB adapter and schemas in `apps/backend/app/schemas/user.py` and `apps/backend/app/services/auth/user_manager.py` (username-or-email authentication support)
+- [X] T018 Configure CookieTransport + JWTStrategy in `apps/backend/app/services/auth/user_manager.py` (remember-me honored via cookie max-age)
+- [X] T019 Initialize FastAPI Users instance and routers in `apps/backend/app/api/v1/endpoints/auth/__init__.py` (expose verify and reset routers under `/auth` prefix)
+- [X] T020 Implement mail dependency + send helpers in `apps/backend/app/services/auth/email.py` using fastapi-mail (templated reset email)
+- [X] T021 Implement Redis throttling service in `apps/backend/app/services/auth/throttling.py` (60-minute rolling window + 24-hour ceiling; separate login vs PIN ladders)
+- [X] T022 Add neutral error helper in `apps/backend/app/api/responses.py` to standardize messages for auth errors and throttling
+- [X] T023 Mount auth routers in `apps/backend/app/api/v1/router.py` (include `auth` endpoints package)
+- [X] T024 Ensure `apps/backend/app/main.py` imports router with prefix from settings and includes CORS/SlowAPI if required
 
-- [X] T061 Configure slowapi limiter in `backend/app/main.py` and `backend/app/core/config.py` (initialize limiter, attach middleware)
+- [X] T061 Configure slowapi limiter in `apps/backend/app/main.py` and `apps/backend/app/core/config.py` (initialize limiter, attach middleware)
 - [X] T062 [P] Apply slowapi rate limits to public auth endpoints (`/auth/login`, `/auth/forgot-password`, `/auth/pin/verify`) in their modules
-- [X] T063 Implement RequestID middleware in `backend/app/main.py` (set `X-Request-ID` if absent; include in error responses/logs)
-- [X] T064 [P] Add audit logging helper in `backend/app/services/auth/audit.py` to record events with time, user, IP, tenant
-- [X] T065 Implement `GET /me` in `backend/app/api/v1/endpoints/auth/me.py` and mount in router
-- [X] T066 [P] Add minimal RBAC helper in `backend/app/services/auth/rbac.py` (role/tenant checks for future guarded routes)
+- [X] T063 Implement RequestID middleware in `apps/backend/app/main.py` (set `X-Request-ID` if absent; include in error responses/logs)
+- [X] T064 [P] Add audit logging helper in `apps/backend/app/services/auth/audit.py` to record events with time, user, IP, tenant
+- [X] T065 Implement `GET /me` in `apps/backend/app/api/v1/endpoints/auth/me.py` and mount in router
+- [X] T066 [P] Add minimal RBAC helper in `apps/backend/app/services/auth/rbac.py` (role/tenant checks for future guarded routes)
 
 **Checkpoint**: Foundation ready — user story implementation can begin in parallel.
 
@@ -66,20 +66,20 @@
 
 ### Implementation (US1)
 
-- [X] T025 [P] [US1] Implement POST `/auth/login` in `backend/app/api/v1/endpoints/auth/login.py` (email-or-username, neutral errors, remember-me persistence for standard roles)
-- [X] T026 [US1] Implement GET `/auth/session` in `backend/app/api/v1/endpoints/auth/session.py` (returns userId, role, tenantId)
-- [X] T027 [US1] Implement POST `/auth/logout` in `backend/app/api/v1/endpoints/auth/session.py` (clear cookie)
-- [X] T028 [P] [US1] Update `backend/app/api/v1/router.py` to include login/session routes (import and include)
-- [X] T029 [P] [US1] Add role→route mapping util in `frontend/src/routes/public/login.tsx` to navigate to placeholder dashboards
-- [X] T030 [US1] Wire login form to call `/auth/login` in `frontend/src/routes/public/login.tsx` using `apiClient` and handle 200 success path
-- [X] T031 [US1] Implement neutral error handling UI in `frontend/src/routes/public/login.tsx` (no field-specific leaks)
-- [X] T032 [US1] Implement remember-me checkbox behavior in `frontend/src/routes/public/login.tsx` (send flag; persist only for standard roles)
+- [X] T025 [P] [US1] Implement POST `/auth/login` in `apps/backend/app/api/v1/endpoints/auth/login.py` (email-or-username, neutral errors, remember-me persistence for standard roles)
+- [X] T026 [US1] Implement GET `/auth/session` in `apps/backend/app/api/v1/endpoints/auth/session.py` (returns userId, role, tenantId)
+- [X] T027 [US1] Implement POST `/auth/logout` in `apps/backend/app/api/v1/endpoints/auth/session.py` (clear cookie)
+- [X] T028 [P] [US1] Update `apps/backend/app/api/v1/router.py` to include login/session routes (import and include)
+- [X] T029 [P] [US1] Add role→route mapping util in `apps/frontend/src/routes/public/login.tsx` to navigate to placeholder dashboards
+- [X] T030 [US1] Wire login form to call `/auth/login` in `apps/frontend/src/routes/public/login.tsx` using `apiClient` and handle 200 success path
+- [X] T031 [US1] Implement neutral error handling UI in `apps/frontend/src/routes/public/login.tsx` (no field-specific leaks)
+- [X] T032 [US1] Implement remember-me checkbox behavior in `apps/frontend/src/routes/public/login.tsx` (send flag; persist only for standard roles)
 
 ### Tests (US1)
 
-- [X] T067 [US1] Record `AUTH_LOGIN_SUCCESS/FAILURE` events with IP and tenant in `backend/app/api/v1/endpoints/auth/login.py`
-- [X] T068 [US1] Backend tests in `backend/tests/integration/auth/test_login.py` (neutral error on invalid; success returns role+tenant; remember-me cookie for standard roles)
-- [X] T069 [P] [US1] Frontend tests in `frontend/src/test/auth-login.integration.test.tsx` using MSW (neutral error UI; success routing by role)
+- [X] T067 [US1] Record `AUTH_LOGIN_SUCCESS/FAILURE` events with IP and tenant in `apps/backend/app/api/v1/endpoints/auth/login.py`
+- [X] T068 [US1] Backend tests in `apps/backend/tests/integration/auth/test_login.py` (neutral error on invalid; success returns role+tenant; remember-me cookie for standard roles)
+- [X] T069 [P] [US1] Frontend tests in `apps/frontend/src/test/auth-login.integration.test.tsx` using MSW (neutral error UI; success routing by role)
 
 **Checkpoint**: US1 completes a working MVP: standard roles can authenticate and route by role.
 
@@ -93,18 +93,18 @@
 
 ### Implementation (US2)
 
-- [X] T033 [P] [US2] Enhance POST `/auth/login` in `backend/app/api/v1/endpoints/auth/login.py` to return `202 { pin_required, pin_challenge_id }` for elevated roles; no session cookie yet
-- [X] T034 [US2] Implement POST `/auth/pin/verify` in `backend/app/api/v1/endpoints/auth/pin_verify.py` (verify challenge + PIN; throttle; issue session cookie)
-- [X] T035 [P] [US2] Integrate throttling service for PIN failures in `backend/app/services/auth/throttling.py` (separate namespace)
-- [X] T036 [P] [US2] In `frontend/src/routes/public/login.tsx`, handle `202` PIN-required response: open modal, collect PIN, call `/auth/pin/verify`
-- [X] T037 [US2] Show gentle notice when elevated role checks “Remember me” in `frontend/src/routes/public/login.tsx`; ensure persistence is blocked
+- [X] T033 [P] [US2] Enhance POST `/auth/login` in `apps/backend/app/api/v1/endpoints/auth/login.py` to return `202 { pin_required, pin_challenge_id }` for elevated roles; no session cookie yet
+- [X] T034 [US2] Implement POST `/auth/pin/verify` in `apps/backend/app/api/v1/endpoints/auth/pin_verify.py` (verify challenge + PIN; throttle; issue session cookie)
+- [X] T035 [P] [US2] Integrate throttling service for PIN failures in `apps/backend/app/services/auth/throttling.py` (separate namespace)
+- [X] T036 [P] [US2] In `apps/frontend/src/routes/public/login.tsx`, handle `202` PIN-required response: open modal, collect PIN, call `/auth/pin/verify`
+- [X] T037 [US2] Show gentle notice when elevated role checks “Remember me” in `apps/frontend/src/routes/public/login.tsx`; ensure persistence is blocked
 
 ### Tests (US2) and Enforcement
 
-- [X] T070 [US2] Force non-persistent cookie for elevated roles in `backend/app/api/v1/endpoints/auth/pin_verify.py` (ignore `rememberMe`)
-- [X] T071 [US2] Record `PIN_SUCCESS/FAILURE` events with IP and tenant in `backend/app/api/v1/endpoints/auth/pin_verify.py`
-- [X] T072 [US2] Backend tests in `backend/tests/integration/auth/test_pin.py` (login returns 202; correct PIN → 200 + session; wrong PIN → neutral + throttling)
-- [X] T073 [P] [US2] Frontend tests in `frontend/src/test/auth-pin.integration.test.tsx` (modal opens on 202; verifies flow and blocked persistence)
+- [X] T070 [US2] Force non-persistent cookie for elevated roles in `apps/backend/app/api/v1/endpoints/auth/pin_verify.py` (ignore `rememberMe`)
+- [X] T071 [US2] Record `PIN_SUCCESS/FAILURE` events with IP and tenant in `apps/backend/app/api/v1/endpoints/auth/pin_verify.py`
+- [X] T072 [US2] Backend tests in `apps/backend/tests/integration/auth/test_pin.py` (login returns 202; correct PIN → 200 + session; wrong PIN → neutral + throttling)
+- [X] T073 [P] [US2] Frontend tests in `apps/frontend/src/test/auth-pin.integration.test.tsx` (modal opens on 202; verifies flow and blocked persistence)
 
 **Checkpoint**: Elevated users can authenticate with two steps; sessions finalized only after PIN.
 
@@ -118,17 +118,17 @@
 
 ### Implementation (US3)
 
-- [X] T038 [P] [US3] Expose POST `/auth/forgot-password` via FastAPI Users router in `backend/app/api/v1/endpoints/auth/__init__.py`
-- [X] T039 [US3] Implement `on_after_forgot_password` in `backend/app/services/auth/user_manager.py` to send email via `fastapi-mail`
-- [X] T040 [P] [US3] Add Redis rate limits for reset emails in `backend/app/services/auth/throttling.py` (3/hour, 10/day per user)
-- [X] T041 [US3] Record `FORGOT_PASSWORD_SENT` events in `backend/app/models/audit_log.py` usage (persist from endpoint)
-- [X] T042 [US3] Wire front-end forgot-password form to call `/auth/forgot-password` in `frontend/src/routes/public/forgot-password.tsx`; keep neutral confirmation copy
+- [X] T038 [P] [US3] Expose POST `/auth/forgot-password` via FastAPI Users router in `apps/backend/app/api/v1/endpoints/auth/__init__.py`
+- [X] T039 [US3] Implement `on_after_forgot_password` in `apps/backend/app/services/auth/user_manager.py` to send email via `fastapi-mail`
+- [X] T040 [P] [US3] Add Redis rate limits for reset emails in `apps/backend/app/services/auth/throttling.py` (3/hour, 10/day per user)
+- [X] T041 [US3] Record `FORGOT_PASSWORD_SENT` events in `apps/backend/app/models/audit_log.py` usage (persist from endpoint)
+- [X] T042 [US3] Wire front-end forgot-password form to call `/auth/forgot-password` in `apps/frontend/src/routes/public/forgot-password.tsx`; keep neutral confirmation copy
 
 ### Tests (US3) and UX Clarifications
 
-- [X] T074 [US3] Update label to "Email" and validate with `email-validator` server-side (frontend copy in `frontend/src/routes/public/forgot-password.tsx`)
-- [X] T075 [US3] Backend tests in `backend/tests/integration/auth/test_forgot_password.py` (always 202; triggers send for existing; respects rate limits)
-- [X] T076 [P] [US3] Frontend tests in `frontend/src/test/forgot-password.integration.test.tsx` (neutral confirmation regardless of email)
+- [X] T074 [US3] Update label to "Email" and validate with `email-validator` server-side (frontend copy in `apps/frontend/src/routes/public/forgot-password.tsx`)
+- [X] T075 [US3] Backend tests in `apps/backend/tests/integration/auth/test_forgot_password.py` (always 202; triggers send for existing; respects rate limits)
+- [X] T076 [P] [US3] Frontend tests in `apps/frontend/src/test/forgot-password.integration.test.tsx` (neutral confirmation regardless of email)
 
 **Checkpoint**: Forgot password operates neutrally with rate limits and email send.
 
@@ -142,18 +142,18 @@
 
 ### Implementation (US4)
 
-- [X] T043 [P] [US4] Implement POST `/auth/reset-password` handler in `backend/app/api/v1/endpoints/auth/password.py` using FastAPI Users reset, plus `verification_tokens` single-use enforcement
-- [X] T044 [US4] On success, bump `users.token_version` and clear Redis session mappings in `backend/app/services/auth/user_manager.py`
+- [X] T043 [P] [US4] Implement POST `/auth/reset-password` handler in `apps/backend/app/api/v1/endpoints/auth/password.py` using FastAPI Users reset, plus `verification_tokens` single-use enforcement
+- [X] T044 [US4] On success, bump `users.token_version` and clear Redis session mappings in `apps/backend/app/services/auth/user_manager.py`
 - [X] T045 [US4] Record `RESET_SUCCESS` and `RESET_TOKEN_USED`/`RESET_TOKEN_EXPIRED` events via `audit_logs`
-- [X] T046 [P] [US4] Add new route `frontend/src/routes/public/reset-password.tsx` to accept `token` from URL, call `/auth/reset-password`, and redirect to `/login` with success message
-- [X] T047 [US4] Implement password policy UI and inline validation in `frontend/src/routes/public/reset-password.tsx` (8–16 chars; letter, number, symbol)
+- [X] T046 [P] [US4] Add new route `apps/frontend/src/routes/public/reset-password.tsx` to accept `token` from URL, call `/auth/reset-password`, and redirect to `/login` with success message
+- [X] T047 [US4] Implement password policy UI and inline validation in `apps/frontend/src/routes/public/reset-password.tsx` (8–16 chars; letter, number, symbol)
 
 ### Tests (US4) and Policy Enforcement
 
-- [X] T077 [US4] Enforce server-side check that new password differs from current in `backend/app/api/v1/endpoints/auth/password.py` (neutral error on violation)
-- [X] T078 [US4] Set reset token TTL to 60 minutes and validate expiry in `backend/app/services/auth/user_manager.py` or token service
-- [X] T079 [US4] Backend tests in `backend/tests/integration/auth/test_reset_password.py` (success rotates and invalidates sessions; expired token; reused token; policy failure)
-- [X] T080 [P] [US4] Frontend tests in `frontend/src/test/reset-password.integration.test.tsx` (policy UI; success redirect)
+- [X] T077 [US4] Enforce server-side check that new password differs from current in `apps/backend/app/api/v1/endpoints/auth/password.py` (neutral error on violation)
+- [X] T078 [US4] Set reset token TTL to 60 minutes and validate expiry in `apps/backend/app/services/auth/user_manager.py` or token service
+- [X] T079 [US4] Backend tests in `apps/backend/tests/integration/auth/test_reset_password.py` (success rotates and invalidates sessions; expired token; reused token; policy failure)
+- [X] T080 [P] [US4] Frontend tests in `apps/frontend/src/test/reset-password.integration.test.tsx` (policy UI; success redirect)
 
 **Checkpoint**: Reset flow enforces policy and session hygiene; UX explains expired/used links.
 
@@ -167,14 +167,14 @@
 
 ### Implementation (US5)
 
-- [X] T048 [P] [US5] Integrate throttling checks into `/auth/login` in `backend/app/api/v1/endpoints/auth/login.py` with neutral wait messaging
-- [X] T049 [P] [US5] Integrate throttling checks into `/auth/pin/verify` in `backend/app/api/v1/endpoints/auth/pin_verify.py`
+- [X] T048 [P] [US5] Integrate throttling checks into `/auth/login` in `apps/backend/app/api/v1/endpoints/auth/login.py` with neutral wait messaging
+- [X] T049 [P] [US5] Integrate throttling checks into `/auth/pin/verify` in `apps/backend/app/api/v1/endpoints/auth/pin_verify.py`
 - [X] T050 [US5] Implement account hard-lock state transition (set `users.status='locked'`) with audit log in backend handlers
-- [X] T051 [US5] Surface neutral “try again later” messages on the frontend for both primary login and PIN modal paths in `frontend/src/routes/public/login.tsx`
+- [X] T051 [US5] Surface neutral “try again later” messages on the frontend for both primary login and PIN modal paths in `apps/frontend/src/routes/public/login.tsx`
 
 ### Tests (US5)
 
-- [X] T081 [US5] Unit tests in `backend/tests/unit/auth/test_throttling.py` (ladder 15s→30s→3m→30m; reset after 60m quiet; 24h hard-lock ceiling)
+- [X] T081 [US5] Unit tests in `apps/backend/tests/unit/auth/test_throttling.py` (ladder 15s→30s→3m→30m; reset after 60m quiet; 24h hard-lock ceiling)
 
 **Checkpoint**: Throttling and lock protections are enforced and observable.
 
@@ -188,14 +188,14 @@
 
 ### Implementation (US6)
 
-- [X] T052 [P] [US6] Create Alembic seed revision `backend/alembic/versions/<timestamp>_seed_uclm_and_users.py` inserting UCLM with address and registration request
+- [X] T052 [P] [US6] Create Alembic seed revision `apps/backend/alembic/versions/<timestamp>_seed_uclm_and_users.py` inserting UCLM with address and registration request
 - [X] T053 [US6] Insert `roles` rows (student, faculty, department_head, university_admin, super_admin) in the same seed revision
 - [X] T054 [US6] Insert 11 users with unique username/email and salted password hashes; set PIN hashes for admin and super admin
 - [X] T055 [US6] Insert `user_roles` assignments for each user and link to UCLM tenant
 
 ### Tests (US6)
 
-- [X] T082 [US6] Backend tests in `backend/tests/integration/auth/test_seed_data.py` (UCLM exists; 11 users; roles and PINs present)
+- [X] T082 [US6] Backend tests in `apps/backend/tests/integration/auth/test_seed_data.py` (UCLM exists; 11 users; roles and PINs present)
 
 **Checkpoint**: Development environment contains realistic tenant and user set.
 

@@ -33,7 +33,7 @@ This document consolidates decisions for unknowns and best practices referenced 
 - Alternatives considered: Separate page (more navigation friction); custom modal (risks accessibility regressions).
 
 ## Decorative image cards
-- Decision: Use static assets under `frontend/public/landing/` with `aria-hidden="true"` and empty alt text to avoid noise for screen readers.
+- Decision: Use static assets under `apps/frontend/public/landing/` with `aria-hidden="true"` and empty alt text to avoid noise for screen readers.
 - Rationale: Decorative content should not be announced; static assets are simple to manage.
 - Alternatives considered: Remote images (network variability); CSS-only shapes (less faithful to mockups if images are provided).
 

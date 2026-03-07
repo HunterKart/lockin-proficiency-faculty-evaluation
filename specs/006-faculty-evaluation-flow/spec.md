@@ -3,7 +3,7 @@
 **Feature Branch**: `006-faculty-evaluation-flow`  
 **Created**: 2025-11-14  
 **Status**: Draft  
-**Input**: User description: "Read and open what is inside docs/feature-specs-temp/prompts/evaluation-flow-prompt.md as this contains my full prompt or of feature set that I want to develop. In which it properly describes the expected feature or of features and their associated pages, flows, processes, and so on. Treat this file as the core prompt or argument."
+**Input**: User description: "Read and use the original evaluation-flow prompt from the planning session as the core prompt or argument; that source prompt is not retained in this repository. It properly describes the expected feature set and the associated pages, flows, and processes."
 
 Full supporting material (verbatim):
 

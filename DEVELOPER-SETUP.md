@@ -230,7 +230,7 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
    ```
    - This will:
      - Create missing `.env` / `.env.docker` files for backend, frontend, and infra.
-     - Create a Python virtualenv in `backend/.venv`.
+     - Create a Python virtualenv in `apps/backend/.venv`.
      - Install backend dependencies.
      - Install frontend dependencies with `npm ci` + `npm install`.
 
@@ -251,7 +251,7 @@ This path is primarily for:
 - **Frontend development**, and
 - Running the **backend in Docker containers**.
 
-Running the backend Python toolchain **directly** on Windows (outside of Docker) is **not** recommended for this project due to Linux‑only packages in `backend/requirements-dev.txt`.
+Running the backend Python toolchain **directly** on Windows (outside of Docker) is **not** recommended for this project due to Linux‑only packages in `apps/backend/requirements-dev.txt`.
 
 ### 4.1 Install Git for Windows
 
@@ -517,7 +517,7 @@ cd lockin-proficiency-faculty-evaluation
 make env-bootstrap
 ```
 
-This creates missing backend/frontend/infra `.env` files (including `.env.docker` variants) and also backfills any missing keys from the current `.env.example` files without overwriting existing values.
+This creates missing `apps/backend`, `apps/frontend`, and `infra` `.env` files (including `.env.docker` variants) and also backfills any missing keys from the current `.env.example` files without overwriting existing values.
 
 > Important: Never commit `.env` files containing real passwords, API keys, or tokens to a public repository.
 
@@ -525,19 +525,19 @@ This creates missing backend/frontend/infra `.env` files (including `.env.docker
 
 Relevant files:
 
-- `backend/.env.example`
-- `backend/.env`
-- `backend/.env.docker`
+- `apps/backend/.env.example`
+- `apps/backend/.env`
+- `apps/backend/.env.docker`
 
 Steps:
 
 1. From the project root, ensure backend env files exist (or use `make env-bootstrap` above):
    ```bash
    cd lockin-proficiency-faculty-evaluation
-   [ -f backend/.env ] || cp backend/.env.example backend/.env
-   [ -f backend/.env.docker ] || cp backend/.env.example backend/.env.docker
+   [ -f apps/backend/.env ] || cp apps/backend/.env.example apps/backend/.env
+   [ -f apps/backend/.env.docker ] || cp apps/backend/.env.example apps/backend/.env.docker
    ```
-2. Open `backend/.env` in your editor and review values such as:
+2. Open `apps/backend/.env` in your editor and review values such as:
    - `DATABASE_URL`
    - `ALEMBIC_DATABASE_URL`
    - `REDIS_*`
@@ -550,19 +550,19 @@ Steps:
 
 Relevant files:
 
-- `frontend/.env.example`
-- `frontend/.env`
-- `frontend/.env.docker`
+- `apps/frontend/.env.example`
+- `apps/frontend/.env`
+- `apps/frontend/.env.docker`
 
 Steps:
 
 1. Ensure frontend env files exist (or use `make env-bootstrap` above):
    ```bash
    cd lockin-proficiency-faculty-evaluation
-   [ -f frontend/.env ] || cp frontend/.env.example frontend/.env
-   [ -f frontend/.env.docker ] || cp frontend/.env.example frontend/.env.docker
+   [ -f apps/frontend/.env ] || cp apps/frontend/.env.example apps/frontend/.env
+   [ -f apps/frontend/.env.docker ] || cp apps/frontend/.env.example apps/frontend/.env.docker
    ```
-2. Open `frontend/.env` and confirm:
+2. Open `apps/frontend/.env` and confirm:
    - `VITE_API_BASE_URL` points to your backend (for example, `http://localhost:8000` for local dev).
    - Any other variables (such as `VITE_APP_NAME`, `VITE_TURNSTILE_SITE_KEY`) are set appropriately for your environment.
 
@@ -669,12 +669,12 @@ From the project root:
 
 - **Frontend unit tests only (fast tier):**
   ```bash
-  npm --prefix frontend run test:unit -- --run
+  npm --prefix apps/frontend run test:unit -- --run
   ```
 
 - **Frontend integration tests only (route/app-shell/MSW tier):**
   ```bash
-  npm --prefix frontend run test:integration -- --run
+  npm --prefix apps/frontend run test:integration -- --run
   ```
 
 - **Full CI suite locally:**

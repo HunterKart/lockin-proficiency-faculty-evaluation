@@ -22,7 +22,7 @@ make dev-backend
 make dev-frontend
 ```
 
-Ensure `VITE_API_BASE_URL` points to the backend (see `frontend/src/api/client.ts`; defaults to `http://localhost:8000` in dev).
+Ensure `VITE_API_BASE_URL` points to the backend (see `apps/frontend/src/api/client.ts`; defaults to `http://localhost:8000` in dev).
 
 ## Smoke-test via curl (requires an authenticated admin session cookie)
 

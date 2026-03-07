@@ -45,8 +45,8 @@ Run `make help` for the full list.
 
 | Command | Purpose |
 | --- | --- |
-| `make bootstrap` | First-time clone setup: create/sync env files (including missing-key backfill), create backend virtualenv, install backend/frontend dependencies. |
-| `make env-bootstrap` | Create or sync `backend/.env`, `backend/.env.docker`, `frontend/.env`, `frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
+| `make bootstrap` | First-time clone setup: create/sync env files (including missing-key backfill), create backend virtualenv, install apps/backend/frontend dependencies. |
+| `make env-bootstrap` | Create or sync `apps/backend/.env`, `apps/backend/.env.docker`, `apps/frontend/.env`, `apps/frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
 | `make setup` | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
 | `make dev-backend` / `make dev-frontend` | Start FastAPI and Vite dev servers for local development. |
 | `make dc-start` | Run `make build`, `make up`, and `make migrate-dc` in sequence (after ensuring env files exist). |
@@ -55,7 +55,7 @@ Run `make help` for the full list.
 | `make migrate` / `make migrate-dc` | Apply Alembic migrations locally or inside the Docker backend. |
 | `make fmt` / `make fmt-check` | Apply or check formatting (Ruff + Prettier). |
 | `make lint`, `make typecheck`, `make test`, `make ci` | Run quality gates individually or together (`make test` runs backend pytest + frontend unit/integration Vitest suites). |
-| `npm --prefix frontend run test:unit` / `npm --prefix frontend run test:integration` | Run the frontend unit tier or frontend integration tier directly. |
+| `npm --prefix apps/frontend run test:unit` / `npm --prefix apps/frontend run test:integration` | Run the frontend unit tier or frontend integration tier directly. |
 | `make alembic-check` | Ensure the Alembic graph has a single head revision. |
 | `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services. |
 | `make db-tz-load` / `make db-tz-check` | Load/verify MySQL timezone tables in Docker. |
@@ -64,8 +64,8 @@ Run `make help` for the full list.
 ## Configuration (minimal)
 
 - Source of truth for supported keys:
-  - Backend: `backend/.env.example` and `backend/app/core/config.py`
-  - Frontend: `frontend/.env.example`
+  - Backend: `apps/backend/.env.example` and `apps/backend/app/core/config.py`
+  - Frontend: `apps/frontend/.env.example`
   - Infra: `infra/.env.example`
 - `VITE_API_BASE_URL` should be the backend origin (example: `http://localhost:8000`). The frontend calls routes like `/api/v1/...` on that origin.
 
@@ -73,7 +73,7 @@ Run `make help` for the full list.
 
 - Run formatting + checks: `make fmt` then `make ci`
 - If a frontend test fails on timeout, identify the timeout source first (Vitest test timeout vs Testing Library async wait) and fix synchronization/races before widening timeouts.
-- If you need an extra confidence pass: `cd frontend && npm run build`
+- If you need an extra confidence pass: `cd apps/frontend && npm run build`
 
 ## Where to find feature details
 

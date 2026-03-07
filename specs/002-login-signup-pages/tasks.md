@@ -17,10 +17,10 @@
 
 **Purpose**: Ensure base folders and utilities exist
 
-- [X] T001 [P] Create route folder structure in frontend/src/routes/public/signup/
-- [X] T002 [P] Create common BackButton component in frontend/src/components/navigation/BackButton.tsx
-- [X] T003 [P] Create ComingSoon helper in frontend/src/components/common/ComingSoon.tsx
-- [X] T004 [P] Create route path constants in frontend/src/routes/paths.ts
+- [X] T001 [P] Create route folder structure in apps/frontend/src/routes/public/signup/
+- [X] T002 [P] Create common BackButton component in apps/frontend/src/components/navigation/BackButton.tsx
+- [X] T003 [P] Create ComingSoon helper in apps/frontend/src/components/common/ComingSoon.tsx
+- [X] T004 [P] Create route path constants in apps/frontend/src/routes/paths.ts
 
 ---
 
@@ -28,11 +28,11 @@
 
 **Purpose**: Router wiring and shared behaviors used by all stories
 
-- [X] T005 Update router to register new public routes in frontend/src/routes/router.tsx
-- [X] T006 Verify AppShell renders header/footer consistently across new routes in frontend/src/App.tsx
-- [X] T007 [P] Ensure /proficiency-logo.svg available and referenced for Sign‑Up layout in frontend/public/proficiency-logo.svg
-- [X] T008 Add history-first Back behavior with Home fallback in frontend/src/components/navigation/BackButton.tsx
-- [X] T040 Implement `returnTo` support in Contact route to return to Step 1 in frontend/src/routes/public/contact.tsx
+- [X] T005 Update router to register new public routes in apps/frontend/src/routes/router.tsx
+- [X] T006 Verify AppShell renders header/footer consistently across new routes in apps/frontend/src/App.tsx
+- [X] T007 [P] Ensure /proficiency-logo.svg available and referenced for Sign‑Up layout in apps/frontend/public/proficiency-logo.svg
+- [X] T008 Add history-first Back behavior with Home fallback in apps/frontend/src/components/navigation/BackButton.tsx
+- [X] T040 Implement `returnTo` support in Contact route to return to Step 1 in apps/frontend/src/routes/public/contact.tsx
 
 **Checkpoint**: Foundation ready — user story implementation can now begin in parallel
 
@@ -46,13 +46,13 @@
 
 ### Tests for User Story 1
 
-- [X] T009 [P] [US1] Add routing test for navbar CTAs in frontend/src/test/nav-cta-routing.test.tsx
-- [X] T010 [P] [US1] Add routing test for hero CTAs in frontend/src/test/hero-cta-routing.test.tsx
+- [X] T009 [P] [US1] Add routing test for navbar CTAs in apps/frontend/src/test/nav-cta-routing.test.tsx
+- [X] T010 [P] [US1] Add routing test for hero CTAs in apps/frontend/src/test/hero-cta-routing.test.tsx
 
 ### Implementation for User Story 1
 
-- [X] T011 [US1] Ensure PublicHeader CTA links point to `/login` and `/signup` in frontend/src/components/layout/PublicHeader.tsx
-- [X] T012 [US1] Ensure home hero CTA links point to `/signup` and `/login` in frontend/src/routes/public/home.tsx
+- [X] T011 [US1] Ensure PublicHeader CTA links point to `/login` and `/signup` in apps/frontend/src/components/layout/PublicHeader.tsx
+- [X] T012 [US1] Ensure home hero CTA links point to `/signup` and `/login` in apps/frontend/src/routes/public/home.tsx
 
 **Checkpoint**: User Story 1 independently testable via routing tests.
 
@@ -66,15 +66,15 @@
 
 ### Tests for User Story 2
 
-- [X] T013 [P] [US2] Add sign‑up page render test for content and order in frontend/src/test/signup-page.test.tsx
+- [X] T013 [P] [US2] Add sign‑up page render test for content and order in apps/frontend/src/test/signup-page.test.tsx
 
 ### Implementation for User Story 2
 
-- [X] T014 [P] [US2] Create Sign‑Up route component in frontend/src/routes/public/signup.tsx
-- [X] T015 [US2] Add right‑aligned logo within the card (responsive fallback) in frontend/src/routes/public/signup.tsx
-- [X] T016 [US2] Add actions with helper lines + “Already have an account?” link to `/login` in frontend/src/routes/public/signup.tsx
-- [X] T041 [US2] Add BackButton to Sign‑Up page in frontend/src/routes/public/signup.tsx
-- [X] T052 [US2] Implement two‑column layout per temp/sign-up-page-mockup-1.PNG (stack on small screens) in frontend/src/routes/public/signup.tsx
+- [X] T014 [P] [US2] Create Sign‑Up route component in apps/frontend/src/routes/public/signup.tsx
+- [X] T015 [US2] Add right‑aligned logo within the card (responsive fallback) in apps/frontend/src/routes/public/signup.tsx
+- [X] T016 [US2] Add actions with helper lines + “Already have an account?” link to `/login` in apps/frontend/src/routes/public/signup.tsx
+- [X] T041 [US2] Add BackButton to Sign‑Up page in apps/frontend/src/routes/public/signup.tsx
+- [X] T052 [US2] Implement the two-column sign-up layout from the approved planning mockup (stack on small screens) in apps/frontend/src/routes/public/signup.tsx
 
 **Checkpoint**: User Story 2 independently testable via render test.
 
@@ -88,13 +88,13 @@
 
 ### Tests for User Story 3
 
-- [X] T017 [P] [US3] Add placeholder render test with expected copy in frontend/src/test/register-university.test.tsx
+- [X] T017 [P] [US3] Add placeholder render test with expected copy in apps/frontend/src/test/register-university.test.tsx
 
 ### Implementation for User Story 3
 
-- [X] T018 [P] [US3] Create route component in frontend/src/routes/public/signup/register-university.tsx
-- [X] T019 [US3] Add link to Contact (`/contact`) with `returnTo=/signup/university` query in frontend/src/routes/public/signup/register-university.tsx
-- [X] T042 [US3] Add BackButton to Register a University page in frontend/src/routes/public/signup/register-university.tsx
+- [X] T018 [P] [US3] Create route component in apps/frontend/src/routes/public/signup/register-university.tsx
+- [X] T019 [US3] Add link to Contact (`/contact`) with `returnTo=/signup/university` query in apps/frontend/src/routes/public/signup/register-university.tsx
+- [X] T042 [US3] Add BackButton to Register a University page in apps/frontend/src/routes/public/signup/register-university.tsx
 
 **Checkpoint**: User Story 3 independently testable via placeholder test.
 
@@ -108,17 +108,17 @@
 
 ### Tests for User Story 4
 
-- [X] T020 [P] [US4] Add step navigation test (Step 1 → Step 2) in frontend/src/test/signup-university-flow.test.tsx
-- [X] T021 [P] [US4] Add explanation page copy test in frontend/src/test/university-missing.test.tsx
+- [X] T020 [P] [US4] Add step navigation test (Step 1 → Step 2) in apps/frontend/src/test/signup-university-flow.test.tsx
+- [X] T021 [P] [US4] Add explanation page copy test in apps/frontend/src/test/university-missing.test.tsx
 
 ### Implementation for User Story 4
 
-- [X] T022 [P] [US4] Create Step 1 route (illustrative selection + missing link) in frontend/src/routes/public/signup/university.tsx
-- [X] T023 [P] [US4] Create explanation route with required copy and actions in frontend/src/routes/public/signup/university-missing.tsx
-- [X] T024 [P] [US4] Create Step 2 route (form shell + ComingSoon) in frontend/src/routes/public/signup/university-register.tsx
-- [X] T025 [US4] Wire BackButton to return to Step 1 with history fallback in frontend/src/routes/public/signup/university-register.tsx
-- [X] T043 [US4] Add BackButton to Step 1 page in frontend/src/routes/public/signup/university.tsx
-- [X] T044 [US4] Add BackButton to explanation page in frontend/src/routes/public/signup/university-missing.tsx
+- [X] T022 [P] [US4] Create Step 1 route (illustrative selection + missing link) in apps/frontend/src/routes/public/signup/university.tsx
+- [X] T023 [P] [US4] Create explanation route with required copy and actions in apps/frontend/src/routes/public/signup/university-missing.tsx
+- [X] T024 [P] [US4] Create Step 2 route (form shell + ComingSoon) in apps/frontend/src/routes/public/signup/university-register.tsx
+- [X] T025 [US4] Wire BackButton to return to Step 1 with history fallback in apps/frontend/src/routes/public/signup/university-register.tsx
+- [X] T043 [US4] Add BackButton to Step 1 page in apps/frontend/src/routes/public/signup/university.tsx
+- [X] T044 [US4] Add BackButton to explanation page in apps/frontend/src/routes/public/signup/university-missing.tsx
 
 **Checkpoint**: User Story 4 independently testable via flow and copy tests.
 
@@ -132,24 +132,24 @@
 
 ### Tests for User Story 5
 
-- [X] T026 [P] [US5] Add login page render test for fields/checkbox/links in frontend/src/test/login-page.test.tsx
-- [X] T027 [P] [US5] Add forgot password submit feedback test in frontend/src/test/forgot-password.test.tsx
+- [X] T026 [P] [US5] Add login page render test for fields/checkbox/links in apps/frontend/src/test/login-page.test.tsx
+- [X] T027 [P] [US5] Add forgot password submit feedback test in apps/frontend/src/test/forgot-password.test.tsx
 
 ### Implementation for User Story 5
 
-- [X] T028 [P] [US5] Create Login route component in frontend/src/routes/public/login.tsx
-- [X] T029 [US5] Add “Forgot Password?” link to `/forgot-password` in frontend/src/routes/public/login.tsx
-- [X] T030 [US5] Create Forgot Password route component in frontend/src/routes/public/forgot-password.tsx
-- [X] T031 [US5] Implement benign submit feedback “Check your inbox soon” in frontend/src/routes/public/forgot-password.tsx
-- [X] T032 [US5] Add “Back to Log in” link to `/login` in frontend/src/routes/public/forgot-password.tsx
-- [X] T045 [US5] Add BackButton to Login page in frontend/src/routes/public/login.tsx
-- [X] T046 [US5] Add BackButton to Forgot Password page in frontend/src/routes/public/forgot-password.tsx
-- [X] T047 [US5] Implement Login primary button benign “Coming soon” action in frontend/src/routes/public/login.tsx
-- [X] T053 [US5] Align Login layout to temp/login-page-mockup-1.PNG using shadcn/ui primitives; use temp/login2.tsx as structural reference in frontend/src/routes/public/login.tsx
+- [X] T028 [P] [US5] Create Login route component in apps/frontend/src/routes/public/login.tsx
+- [X] T029 [US5] Add “Forgot Password?” link to `/forgot-password` in apps/frontend/src/routes/public/login.tsx
+- [X] T030 [US5] Create Forgot Password route component in apps/frontend/src/routes/public/forgot-password.tsx
+- [X] T031 [US5] Implement benign submit feedback “Check your inbox soon” in apps/frontend/src/routes/public/forgot-password.tsx
+- [X] T032 [US5] Add “Back to Log in” link to `/login` in apps/frontend/src/routes/public/forgot-password.tsx
+- [X] T045 [US5] Add BackButton to Login page in apps/frontend/src/routes/public/login.tsx
+- [X] T046 [US5] Add BackButton to Forgot Password page in apps/frontend/src/routes/public/forgot-password.tsx
+- [X] T047 [US5] Implement Login primary button benign “Coming soon” action in apps/frontend/src/routes/public/login.tsx
+- [X] T053 [US5] Align the Login layout to the approved planning mockup using shadcn/ui primitives; use the paired login reference component from that design pass as structural guidance in apps/frontend/src/routes/public/login.tsx
 
 ### Additional Tests for User Story 5
 
-- [X] T048 [US5] Assert “Need an account? Sign up” link is outside the `<form>` in frontend/src/test/login-page.test.tsx
+- [X] T048 [US5] Assert “Need an account? Sign up” link is outside the `<form>` in apps/frontend/src/test/login-page.test.tsx
 
 **Checkpoint**: User Story 5 independently testable via page-specific tests.
 
@@ -163,12 +163,12 @@
 
 ### Tests for User Story 6
 
-- [X] T033 [P] [US6] Add modal accessibility + routing test in frontend/src/test/login-signup-modal.test.tsx
+- [X] T033 [P] [US6] Add modal accessibility + routing test in apps/frontend/src/test/login-signup-modal.test.tsx
 
 ### Implementation for User Story 6
 
-- [X] T034 [P] [US6] Add non‑blocking eligibility Dialog to login in frontend/src/routes/public/login.tsx
-- [X] T035 [US6] Wire dismiss handlers to route to `/signup/university` in frontend/src/routes/public/login.tsx
+- [X] T034 [P] [US6] Add non‑blocking eligibility Dialog to login in apps/frontend/src/routes/public/login.tsx
+- [X] T035 [US6] Wire dismiss handlers to route to `/signup/university` in apps/frontend/src/routes/public/login.tsx
 
 **Checkpoint**: User Story 6 independently testable via modal test.
 
@@ -178,14 +178,14 @@
 
 **Purpose**: Accessibility, responsiveness, and consistency polish
 
-- [X] T036 [P] Verify focus order and visible focus states across new routes in frontend/src/routes/public/
-- [X] T037 [P] Verify responsive behavior on small screens across new routes in frontend/src/routes/public/
+- [X] T036 [P] Verify focus order and visible focus states across new routes in apps/frontend/src/routes/public/
+- [X] T037 [P] Verify responsive behavior on small screens across new routes in apps/frontend/src/routes/public/
 - [X] T038 Update quickstart usage steps based on implemented routes in specs/002-login-signup-pages/quickstart.md
 - [X] T039 Run `make ci` and address lint/type/test issues at repo root
-- [X] T049 Add non-destructive placeholder interactions test across new routes in frontend/src/test/placeholder-nondestructive.test.tsx
-- [X] T050 Add reload-stability test to ensure route remains after remount in frontend/src/test/reload-stability.test.tsx
+- [X] T049 Add non-destructive placeholder interactions test across new routes in apps/frontend/src/test/placeholder-nondestructive.test.tsx
+- [X] T050 Add reload-stability test to ensure route remains after remount in apps/frontend/src/test/reload-stability.test.tsx
 - [X] T051 Document route constants usage in plan.md under Project Structure in specs/002-login-signup-pages/plan.md
-- [X] T054 Visual parity check: compare `/signup` to temp/sign-up-page-mockup-1.PNG and `/login` to temp/login-page-mockup-1.PNG and adjust spacing/typography within Tailwind tokens
+- [X] T054 Visual parity check: compare `/signup` and `/login` to the approved planning mockups and adjust spacing/typography within Tailwind tokens
 
 ---
 

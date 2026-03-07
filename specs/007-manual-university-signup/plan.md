@@ -19,7 +19,7 @@ This phase defines the technical design, data model, and API contracts needed to
 **Storage**: MySQL 8 (core data), Redis (SlowAPI rate limiting storage; existing auth throttling)  
 **Testing**: Backend pytest + pytest-asyncio + httpx.ASGITransport; Frontend Vitest + Testing Library + MSW  
 **Target Platform**: Linux server runtime (Docker Compose dev stack)  
-**Project Type**: Web application (separate `backend/` + `frontend/`)  
+**Project Type**: Web application (separate `apps/backend/` + `apps/frontend/`)
 **Performance Goals**: Signup endpoints feel “instant” in normal conditions; countdowns and local typing remain responsive (no UI “blink” loops).  
 **Constraints**: Async-only I/O in FastAPI; never leak tenant details on public failures; include `requestId` in error responses; config-driven verification/rate limits; Philippine Standard Time (Asia/Manila, UTC+08:00) timestamps via `app.core.timezone`.  
 **Scale/Scope**: Low-to-moderate signup volume, but public endpoints must be hardened against brute-force and spam (access code probing, OTP resend floods).
@@ -56,7 +56,7 @@ specs/007-manual-university-signup/
 ### Source Code (repository root)
 
 ```text
-backend/app/
+apps/backend/app/
 ├── api/v1/endpoints/
 │   └── public_manual_signup.py          # New public endpoints for manual signup
 ├── models/
@@ -72,13 +72,13 @@ backend/app/
     └── security/
         └── verification_provider.py     # Existing Turnstile validator (reused)
 
-backend/alembic/versions/
+apps/backend/alembic/versions/
 └── 00xx_manual_signup_*.py              # New migrations for required tables/constraints
 
-backend/tests/
+apps/backend/tests/
 └── test_public_manual_signup_*.py       # Integration tests for new endpoints
 
-frontend/src/
+apps/frontend/src/
 ├── api/
 │   └── manual-signup.ts                 # New API client wrappers + DTOs
 ├── routes/public/signup/                # Existing UI screens (wired to real endpoints)
@@ -89,7 +89,7 @@ frontend/src/
 
 **Note**: This tree is illustrative, not exhaustive. The implementation may add small helper modules (e.g., token helpers, OTP helpers, draft-store utilities) while keeping the overall structure and boundaries.
 
-**Structure Decision**: Use the existing `backend/app/*` and `frontend/src/*` layout and add the feature as a thin public API layer over a dedicated backend domain service, plus a small frontend API client wrapper consumed by the existing signup routes.
+**Structure Decision**: Use the existing `apps/backend/app/*` and `apps/frontend/src/*` layout and add the feature as a thin public API layer over a dedicated backend domain service, plus a small frontend API client wrapper consumed by the existing signup routes.
 
 ## Key Design Updates (based on review)
 
@@ -97,7 +97,7 @@ frontend/src/
 - **Username support**: Add a username field in Step 2 that is auto-filled from `{university_acronym}-{school_id}` (editable) and enforce uniqueness within the university tenant.
 - **Username rules (final)**: 3–50 chars; lowercase letters (`a–z`), numbers (`0–9`), dots (`.`), hyphens (`-`) only; cannot begin or end with dot/hyphen. Normalize by lowercasing, trimming, turning spaces into hyphens, and removing unsupported characters.
 - **Frontend Step 2 username UX (reuse proven rules)**: Use the same username sanitizing + validation approach already used in `/signup/register-university`:
-  - Suggestion + normalization helpers: `generateUsernameSuggestion()` and `sanitizeUsernameInput()` from `frontend/src/lib/strings/acronym.ts`.
+  - Suggestion + normalization helpers: `generateUsernameSuggestion()` and `sanitizeUsernameInput()` from `apps/frontend/src/lib/strings/acronym.ts`.
   - Validation pattern: the same rule as university registration (3–50, lowercase letters/numbers/dot/hyphen only, no dot/hyphen at the ends).
 - **Department storage**: Add `users.department_id` as a “home department” field (simple and broadly useful), while still validating student `program_id` belongs to that department and university.
 - **Programs loading**: Do not return all programs on Step 1; load programs for the selected department via a small endpoint/query to avoid large payloads as universities grow.

@@ -31,8 +31,8 @@ Access Codes are stored in the `registration_codes` table (model: `RegistrationC
 
 Primary file references:
 
-- Model: `backend/app/models/registration_code.py`
-- Migration (table creation): `backend/alembic/versions/0026_manual_signup_tables.py`
+- Model: `apps/backend/app/models/registration_code.py`
+- Migration (table creation): `apps/backend/alembic/versions/0026_manual_signup_tables.py`
 
 Key fields:
 
@@ -67,8 +67,8 @@ Why this matters:
 
 Primary file references:
 
-- API/service normalization: `backend/app/services/auth/manual_signup.py`
-- Seed normalization: `backend/alembic/versions/0027_manual_signup_seed.py` (`normalized = code_value.strip().upper()`)
+- API/service normalization: `apps/backend/app/services/auth/manual_signup.py`
+- Seed normalization: `apps/backend/alembic/versions/0027_manual_signup_seed.py` (`normalized = code_value.strip().upper()`)
 
 ---
 
@@ -91,7 +91,7 @@ So we seed:
 
 The seed migration is:
 
-- `backend/alembic/versions/0027_manual_signup_seed.py`
+- `apps/backend/alembic/versions/0027_manual_signup_seed.py`
 
 What it does (high level):
 
@@ -141,8 +141,8 @@ Endpoint:
 
 Primary file references:
 
-- Router: `backend/app/api/v1/endpoints/public_manual_signup.py`
-- Service: `backend/app/services/auth/manual_signup.py`
+- Router: `apps/backend/app/api/v1/endpoints/public_manual_signup.py`
+- Service: `apps/backend/app/services/auth/manual_signup.py`
 
 ### 5.2 What the verification does
 
@@ -176,7 +176,7 @@ The **ticket** acts as proof that the user passed Step 1, without creating durab
 
 Primary file references:
 
-- Ticket issuance/verification helpers: `backend/app/services/auth/manual_signup_tokens.py`
+- Ticket issuance/verification helpers: `apps/backend/app/services/auth/manual_signup_tokens.py`
 
 ---
 
@@ -204,7 +204,7 @@ Concurrency detail (important for future admin issuance):
 
 Primary file references:
 
-- Consumption logic: `backend/app/services/auth/manual_signup.py` (`create_account`)
+- Consumption logic: `apps/backend/app/services/auth/manual_signup.py` (`create_account`)
 
 ---
 
@@ -214,7 +214,7 @@ Integration tests seed minimal data independently from Alembic seed migrations.
 
 Primary file references:
 
-- `backend/tests/integration/conftest.py` (`manual_signup_seed` fixture)
+- `apps/backend/tests/integration/conftest.py` (`manual_signup_seed` fixture)
 
 This fixture:
 
