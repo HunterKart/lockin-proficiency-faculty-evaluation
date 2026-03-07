@@ -11,6 +11,7 @@ This repository has a few “core” docs that define how the project is built a
 - **Day-to-day standards (coding, testing, UX, errors):** `helpful-standards/`
 - **Project overview + quick commands:** `README.md`
 - **Infrastructure / deployment notes:** `infra/README.md`
+- **VPS hardening / maintenance runbook:** `docs/runbooks/hostinger-vps-baseline.md`
 
 ## Authority & intent (to prevent drift)
 
