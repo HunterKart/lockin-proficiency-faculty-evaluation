@@ -1,18 +1,20 @@
 # Gemini Workspace Context: Proficiency
 
-Use this file as a short index only. Source-of-truth documents, in order:
+Use this file as a short index only. Use `docs/README.md` as the map for supporting docs. Source-of-truth documents, in order:
 
-1. `docs/README.md`
-2. `.specify/memory/constitution.md`
-3. `AGENTS.md`
-4. The nearest scoped `AGENTS.md` under `apps/backend` or `apps/frontend`
-5. `helpful-standards/`
-6. `README.md`, `DEVELOPER-SETUP.md`, and `infra/README.md`
+1. `.specify/memory/constitution.md`
+2. `AGENTS.md`
+3. The nearest scoped `AGENTS.md` under `apps/backend` or `apps/frontend`
+4. `helpful-standards/`
+5. `README.md`, `DEVELOPER-SETUP.md`, and `infra/README.md`
+6. `docs/README.md` and the rest of `docs/`
 
 Scoped AGENTS policy:
 - For backend work, load `apps/backend/AGENTS.md` after the root `AGENTS.md`.
 - For frontend work, load `apps/frontend/AGENTS.md` after the root `AGENTS.md`.
 - For cross-app work, use the root file plus both scoped files.
+- Root `AGENTS.md` owns repo-wide rules and cross-app sharp edges. Scoped guides own app-local APIs, tests, tooling quirks, and file maps.
+- No rule required for repo-root or cross-app work should live only in a scoped guide.
 - Current Gemini CLI memory checks surface this root file from each app directory, so load the scoped app guide manually when you need backend- or frontend-specific rules.
 
 Project snapshot:

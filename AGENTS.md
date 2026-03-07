@@ -1,11 +1,11 @@
 # AGENTS.md — Proficiency Repository Guide
 
-This file contains repo-wide instructions for contributors and coding agents.
+This file is the repo-wide guide for contributors and coding agents. It should be sufficient for repo-root and cross-app work. When a task stays inside one app, use this file plus the nearest scoped `AGENTS.md`.
 
 Scope policy:
 - This root file applies everywhere in the repository.
 - If you are working inside `apps/backend` or `apps/frontend`, read this file first and then the nearest scoped `AGENTS.md`.
-- App-specific guidance lives in `apps/backend/AGENTS.md` and `apps/frontend/AGENTS.md`.
+- For cross-app work, use this file plus both scoped guides.
 
 ## Authority order
 
@@ -21,16 +21,96 @@ If guidance conflicts, follow this order:
 
 Use `docs/README.md` as the quick map for where those documents live.
 
+## Key references
+
+- Governance and workflow: `.specify/memory/constitution.md`, `docs/README.md`, `README.md`, `DEVELOPER-SETUP.md`, `GEMINI.md`
+- Helpful standards: `helpful-standards/general-coding-rules.md`, `helpful-standards/development-guidelines.md`, `helpful-standards/testing-guidelines.md`, `helpful-standards/error-handling-guidelines.md`, `helpful-standards/ui-ux-principles.md`
+- Backend entrypoints: `apps/backend/app/main.py`, `apps/backend/app/core/config.py`, `apps/backend/app/api/v1/router.py`, `apps/backend/app/db/session.py`, `apps/backend/alembic/`
+- Frontend entrypoints: `apps/frontend/src/api/client.ts`, `apps/frontend/src/api/auth.ts`, `apps/frontend/src/lib/auth-cache.ts`, `apps/frontend/src/routes/router.tsx`, `apps/frontend/src/styles/globals.css`
+- Tooling and infra: `Makefile`, `pyproject.toml`, `apps/frontend/package.json`, `apps/frontend/vite.config.ts`, `apps/frontend/vitest.config.ts`, `.github/workflows/ci.yml`, `infra/docker-compose.dev.yml`, `infra/docker-compose.yml`
+
+## Task routing
+
+Read the scoped guides as soon as the task shape is clear:
+
+- Migrations, persistence, FastAPI endpoints, SQLAlchemy, MySQL, timezone handling, or background jobs: open `apps/backend/AGENTS.md` immediately.
+- React routes, auth UI, API client behavior, shadcn/ui work, Vitest, or MSW: open `apps/frontend/AGENTS.md` immediately.
+- Auth or account flows, session and navigation behavior, shared API contracts, or repo-root changes that touch both apps: read both scoped guides before editing.
+
 ## Stable commands
 
 - Setup: `make bootstrap`, `make setup`, `make env-bootstrap`
 - Dev servers: `make dev-backend`, `make dev-frontend`
 - Docker dev stack: `make dc-start`, `make build`, `make up`, `make down`, `make clean`, `make migrate-dc`
 - Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, `make ci`
-- Alembic graph: `make alembic-check`
+- Frontend test tiers: `npm --prefix apps/frontend run test:unit`, `npm --prefix apps/frontend run test:integration`
 - Frontend build: `npm --prefix apps/frontend run build`
+- Alembic graph: `make alembic-check`
+- DB timezone tables: `make db-tz-load`, `make db-tz-check`
+- Geo helpers: `make geo-import`, `make geo-verify`
 
-## Validation gate
+## Use Context7 when dependency behavior matters
+
+When library or framework behavior matters and local code is not enough, use Context7 before falling back to general web search.
+
+Procedure:
+
+1. Resolve the library ID with the package name.
+2. Query focused docs for the exact topic you are changing.
+3. Apply guidance that matches the pinned versions and patterns already used in this repository.
+
+Notes:
+
+- Prefer Context7 over general web search when possible.
+- Cross-check docs against repository code and the helpful standards.
+- For shadcn/ui CLI usage, use the official docs: `https://ui.shadcn.com/docs/cli`
+
+## Repo snapshot
+
+- Backend: FastAPI (async), SQLAlchemy asyncio, MySQL 8, Alembic, Redis, RQ, slowapi, fastapi-users, fastapi-mail, Pydantic v2, pydantic-settings
+- Frontend: React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, Axios, Zod, TanStack Router, TanStack Query, ECharts
+- Infra: Docker Compose, Nginx, Caddy, custom MySQL image with timezone tables
+- Version truth lives in `apps/backend/requirements-*.txt`, `apps/backend/requirements-prod.in`, `apps/frontend/package.json`, `apps/frontend/package-lock.json`, and `.github/workflows/ci.yml`
+
+## High-value rules
+
+Do:
+
+- Follow `helpful-standards/*` for behavior, style, testing, UX, and error handling.
+- Read the relevant code before editing; do not rely on guesses.
+- Prefer existing repo patterns over introducing new abstractions.
+- Design shared behavior to be reusable across roles; put policy differences in configuration and permissions rather than duplicated code.
+- Keep errors user-safe and traceable with a `requestId`.
+- Use environment variables and `.env` files; update the relevant `.env.example` file when settings change.
+- Use RQ for long-running or heavy work rather than blocking request handlers or ad hoc background work.
+- Keep active "how to run it" docs current when commands, paths, CI behavior, environment variables, or runtime behavior change.
+- Label future-only behavior in `docs/` and `specs/` as `Planned` or `Direction`.
+
+Do not:
+
+- Commit real secrets or real `.env` files.
+- Leak stack traces or secrets in user-facing responses or logs.
+- Introduce a second charting library.
+
+## Cross-app sharp edges
+
+These rules stay in the root file because repo-root and cross-app tasks need them without extra lookup:
+
+- Auth and session flows must use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession` as appropriate. Clear or reset the `["auth","session"]` query, refetch session state, then navigate.
+- `/api/v1/auth/me` and `/api/v1/users/me` may return `email: null` for username-only accounts. Keep read models and UI resilient to missing email values.
+- `/api/v1/users/me/email/change-confirm` promotes `status` from `unverified` to `active` once the new email is confirmed. Locked and inactive users remain in their existing state.
+- Use `app.core.timezone` helpers for persisted timestamps, keep the MySQL `SET time_zone = '+08:00'` hook intact, and prefer `DateTime(timezone=True)` unless MySQL `TIMESTAMP` behavior is explicitly required.
+- Public endpoints must preserve `slowapi` rate limiting and user-safe errors with a `requestId`.
+- Long-running or heavy work belongs in RQ rather than ad hoc in-process background execution.
+
+## Testing and validation
+
+- Backend tests use `pytest`, `pytest-asyncio`, `httpx.ASGITransport`, and `respx`.
+- Frontend tests use Vitest, Testing Library, and MSW.
+- Frontend unit tests live in `apps/frontend/src/**/*.test.*` outside `apps/frontend/src/test/**`.
+- Frontend integration tests live in `apps/frontend/src/test/**/*.test.*`.
+- Keep tests deterministic and fast; prefer explicit state-based waits over sleeps and add regression coverage for fixes.
+- MSW uses `onUnhandledRequest: 'error'`; tests must register handlers for every network call they trigger.
 
 Treat this as the local ready-to-merge routine:
 
@@ -44,25 +124,39 @@ Run the full gate before handing work off or marking it ready when you change:
 - database schema, Alembic config, or migration history
 - broad cross-repo refactors like layout or path changes
 
-If you skip a gate step, say what you skipped and why.
+If `make ci` fails, fix the cause and then run the focused follow-up checks you actually need; do not loop-run commands as a substitute for investigation. If you skip a gate step, say what you skipped and why.
 
-## Research and change discipline
+When failures appear, triage before changing code:
 
-- Read the relevant code before editing; do not rely on guesses.
-- Use Context7 when library or framework behavior matters and the local code is not enough.
-- Prefer existing repo patterns over introducing new abstractions.
-- Triage failures before changing code: capture the exact error, reproduce the smallest case, and decide whether it is a regression or local WIP.
-- Keep active "how to run it" docs current. Put future ideas in `specs/` or planning docs and label them clearly as `Planned` or `Direction`.
+- Capture the exact output and reproduce the smallest failing case.
+- Decide whether the failure is a regression or expected local WIP.
+- For timeouts, identify which timeout fired before changing limits; fix race conditions and synchronization first.
+- Expected failures are local-only. Do not leave known failing checks on reviewable branches unless the repo owner explicitly accepts them as a documented blocker.
 
-## Cross-cutting rules
+## Documentation maintenance
 
-- Never commit real secrets or real `.env` files. Update the relevant `.env.example` files when settings change.
-- Errors must stay user-safe and traceable with a `requestId`.
-- Long-running or heavy work should go through RQ rather than blocking request handlers or ad hoc background work.
-- Keep tests deterministic and fast; add regression coverage for bug fixes.
-- Update documentation when commands, paths, CI behavior, environment variables, or runtime behavior change.
+When behavior changes, update the docs that describe current behavior so humans and agents do not drift:
+
+- Make targets and dev workflow: update `README.md`, this file, and `DEVELOPER-SETUP.md` when setup steps change.
+- CI pins or commands: treat `.github/workflows/ci.yml` as the source of truth.
+- Environment variables and settings: update the relevant `.env.example` files and any quickstart docs that repeat the keys.
+- Auth, session, and navigation flows: update this file, the relevant scoped `AGENTS.md`, and `helpful-standards/testing-guidelines.md` when new guardrails emerge.
+
+## Tooling and infra notes
+
+- `make fmt` uses Ruff format for the backend and Prettier for the frontend in write mode. `make fmt-check` performs the corresponding checks without modifying files.
+- The main CI pipeline is `.github/workflows/ci.yml` and mirrors `make ci` plus Alembic migrations against a temporary MySQL instance.
+- Keep `pip==25.0.1` and `pip-tools==7.5.1` together for local setup and CI until they are intentionally upgraded together. Changing only one side breaks `pip-sync`.
 
 ## Scoped guides
 
-- `apps/backend/AGENTS.md` covers FastAPI, SQLAlchemy, Alembic, backend tests, and backend file locations.
-- `apps/frontend/AGENTS.md` covers React, TanStack Router/Query, shadcn/ui, frontend tests, auth-cache rules, and UI guardrails.
+- `apps/backend/AGENTS.md` covers FastAPI, SQLAlchemy, Alembic, backend tests, migration rules, timezone handling, and backend file locations.
+- `apps/frontend/AGENTS.md` covers React, TanStack Router and Query, shadcn/ui, frontend tests, auth-cache rules, UI guardrails, and frontend file locations.
+- For backend-only or frontend-only work, use this root file plus the nearest scoped guide. For cross-app work, use this file plus both scoped guides.
+- Root owns repo-wide rules and cross-app sharp edges. Scoped guides own app-local APIs, tests, tooling quirks, and file maps.
+- No rule required for repo-root or cross-app work should live only in a scoped guide.
+
+## Skills and recovery
+
+- Use repo skills when they fit the task, especially `frontend-design` for UI and visual work and `create-plan` when the user explicitly asks for a plan.
+- If you get stuck, simplify the failing step, verify assumptions with smaller reads or commands, broaden discovery, and only then ask the user for help.

@@ -1,6 +1,6 @@
 # AGENTS.md — Frontend Guide
 
-This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` first.
+This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` first. The root file owns repo-wide rules and cross-app sharp edges; this file adds frontend-local details only.
 
 ## Stack and entrypoints
 
@@ -26,23 +26,31 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 
 ## Working rules
 
-- Use shadcn/ui through the CLI and compose from existing components; do not fork component source.
+- Use shadcn/ui through the CLI, keep `components.json` accurate, and compose from existing components instead of forking generated source.
 - Use `src/api/client.ts` for HTTP and keep `VITE_API_BASE_URL` environment-driven.
 - Use TanStack Query for server state and TanStack Router for navigation.
 - When touching auth flows, use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession`; refetch session state before navigation.
 - Use the headless logger in `src/lib/logger.ts`; do not call `console.*` directly in app code.
 - Use the tokens in `src/styles/globals.css`; keep placeholder text on the muted-foreground token.
 - Charts must use ECharts. Do not add a second charting library.
+- Respect `prefers-reduced-motion` and avoid layout-janky transitions when adding motion.
 - Search inputs should debounce updates and keep a local input state.
 - Reuse shared UI patterns when they fit, especially `src/components/common/StatusFilterDropdown.tsx` and `src/components/common/TablePagination.tsx`.
 - Provide loading, empty, error, and success states, plus accessible labels, roles, and keyboard support.
 - Interactive controls should show pointer cursors; disabled states should stay visually consistent.
+- `/api/v1/auth/me` and `/api/v1/users/me` may return `email: null` for username-only accounts; keep read models and UI resilient to missing email values.
+
+## Tooling notes
+
+- ESLint uses the flat `eslint.config.js`; maintain ignores with `globalIgnores` there because `.eslintignore` is not used.
+- When mocking `@tanstack/react-router` in Vitest, expose both `useNavigate` and `useRouterState`.
 
 ## Tests
 
 - Unit tier: colocated `src/**/*.test.*` outside `src/test/**`
 - Integration tier: `src/test/**/*.test.*`
 - Shared setup lives in `src/test/setup.shared.ts`, `src/test/setup.unit.ts`, and `src/test/setup.integration.ts`
+- Reuse the shared setup files instead of re-implementing jsdom polyfills or cleanup in individual tests.
 - MSW runs with `onUnhandledRequest: 'error'`; every network call in a test needs a handler or explicit mock.
 - Derive handler URLs from `getTestApiBase()` in `src/test/api.ts`.
 - Do not use real `setTimeout` sleeps for async timing; use controlled deferred responses instead.

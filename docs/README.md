@@ -26,6 +26,12 @@ If two documents conflict, the earlier item in this list wins:
 
 When describing something that is *not* current behavior yet, label it clearly as **Planned** or **Direction**.
 
+Guide ownership rule:
+
+- Root `AGENTS.md` owns repo-wide workflow, validation, and cross-app sharp edges.
+- Scoped app guides own app-local APIs, tests, tooling quirks, and file maps.
+- If a rule matters for repo-root or cross-app work, it must not live only in a scoped guide.
+
 ## Key reference docs
 
 - **Evaluations:** `docs/evaluations/README.md`
