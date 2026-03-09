@@ -39,6 +39,21 @@ async function chooseStatusFilter(
 }
 
 describe('AccessCodesPage', { timeout: 45000 }, () => {
+  it('keeps the page title, primary action, and visible KPI toggle in the same header band', async () => {
+    renderWithQueryClient(<AccessCodesPage />)
+
+    const heading = await screen.findByRole('heading', { name: /access codes/i }, { timeout: 5000 })
+    const header = heading.closest('header')
+
+    expect(header).not.toBeNull()
+    expect(
+      within(header as HTMLElement).getByRole('button', { name: 'Generate Access Code' }),
+    ).toBeInTheDocument()
+    expect(
+      within(header as HTMLElement).getByRole('button', { name: /hide kpis/i }),
+    ).toBeInTheDocument()
+  })
+
   it('keeps dropdown filters consistent by closing after selection', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)

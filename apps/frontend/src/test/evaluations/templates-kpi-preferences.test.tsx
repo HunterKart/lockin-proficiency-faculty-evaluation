@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, beforeEach } from 'vitest'
 import { HttpResponse, http } from 'msw'
@@ -53,6 +53,29 @@ function mockUniversityAdminSession() {
 describe('TemplatesPage KPI preferences', () => {
   beforeEach(() => {
     resetServerState()
+  })
+
+  it('keeps the top actions and visible KPI toggle in the same header band', async () => {
+    mockUniversityAdminSession()
+
+    createRouterRender()
+    const heading = await screen.findByRole(
+      'heading',
+      { name: /evaluation templates/i },
+      { timeout: 5000 },
+    )
+    const header = heading.closest('header')
+
+    expect(header).not.toBeNull()
+    expect(
+      within(header as HTMLElement).getByRole('button', { name: /import form/i }),
+    ).toBeInTheDocument()
+    expect(
+      within(header as HTMLElement).getByRole('button', { name: /create template/i }),
+    ).toBeInTheDocument()
+    expect(
+      within(header as HTMLElement).getByRole('button', { name: /hide kpis/i }),
+    ).toBeInTheDocument()
   })
 
   it('renders lifecycle KPI cards from summary data', async () => {

@@ -28,6 +28,7 @@ import { toast } from 'sonner'
 import type { TemplateSummary } from '@/api/evaluations/templates'
 import type { SchoolYearRecord } from '@/api/academic'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
@@ -987,37 +988,33 @@ export default function AssignmentPage() {
   return (
     <>
       <section className="space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-sm uppercase tracking-wide text-muted-foreground">
-              Evaluations Management
-            </p>
-            <h2 className="text-2xl font-semibold text-foreground">Evaluation Assignment</h2>
-            <p className="text-sm text-muted-foreground">
-              Create reusable forms, keep assignments in sync, and archive templates safely.
-            </p>
-          </div>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <Button
-              variant="outline"
-              onClick={() => setShowSchoolYearManager(true)}
-              disabled={showSchoolYearManager}
-            >
-              Manage School Year
-            </Button>
-            <Button
-              onClick={() => {
-                if (ASSIGNMENT_READ_ONLY_MODE) return
-                resetForm()
-                setShowAssignmentComposer(true)
-              }}
-              disabled={ASSIGNMENT_READ_ONLY_MODE}
-            >
-              <Plus className="mr-2 size-4" aria-hidden="true" />
-              New Assignment
-            </Button>
-          </div>
-        </div>
+        <PageSectionIntro
+          eyebrow="Evaluations Management"
+          title="Evaluation Assignment"
+          description="Create reusable forms, keep assignments in sync, and archive templates safely."
+          actions={
+            <>
+              <Button
+                variant="outline"
+                onClick={() => setShowSchoolYearManager(true)}
+                disabled={showSchoolYearManager}
+              >
+                Manage School Year
+              </Button>
+              <Button
+                onClick={() => {
+                  if (ASSIGNMENT_READ_ONLY_MODE) return
+                  resetForm()
+                  setShowAssignmentComposer(true)
+                }}
+                disabled={ASSIGNMENT_READ_ONLY_MODE}
+              >
+                <Plus className="mr-2 size-4" aria-hidden="true" />
+                New Assignment
+              </Button>
+            </>
+          }
+        />
 
         <div
           role="status"

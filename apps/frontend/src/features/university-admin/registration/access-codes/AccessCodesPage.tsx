@@ -48,6 +48,7 @@ import {
   KpiHiddenInlineNotice,
   KpiVisibilityToggleButton,
 } from '@/components/common/KpiVisibilityControls'
+import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
@@ -1949,35 +1950,32 @@ export default function AccessCodesPage({
 
   return (
     <section aria-label="Access Codes" className="space-y-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Registration Management
-          </p>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Access Codes</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Manage and track secure entry tokens for faculty and students.
-          </p>
-        </div>
-        <Button type="button" className="gap-2" onClick={openGenerate}>
-          <Plus className="h-4 w-4" aria-hidden />
-          Generate Access Code
-        </Button>
-      </header>
-
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {!registrationKpisHidden ? (
-          <KpiVisibilityToggleButton
-            hidden={registrationKpisHidden}
-            isPending={saveKpiVisibilityPreference.isPending}
-            onToggle={handleKpiVisibilityChange}
-            className="h-8 px-3 text-xs"
-            variant="ghost"
-          />
-        ) : null}
-      </div>
-
-      <div className="space-y-4">
+      <PageSectionIntro
+        eyebrow="Registration Management"
+        title="Access Codes"
+        description="Manage and track secure entry tokens for faculty and students."
+        eyebrowClassName="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+        titleClassName="tracking-tight"
+        contentClassName="space-y-0"
+        descriptionClassName="mt-1"
+        actions={
+          <>
+            <Button type="button" className="gap-2" onClick={openGenerate}>
+              <Plus className="h-4 w-4" aria-hidden />
+              Generate Access Code
+            </Button>
+            {!registrationKpisHidden ? (
+              <KpiVisibilityToggleButton
+                hidden={registrationKpisHidden}
+                isPending={saveKpiVisibilityPreference.isPending}
+                onToggle={handleKpiVisibilityChange}
+                className="h-8 px-3 text-xs"
+                variant="ghost"
+              />
+            ) : null}
+          </>
+        }
+      >
         {registrationKpisHidden ? (
           <KpiHiddenInlineNotice
             onShow={() => handleKpiVisibilityChange(false)}
@@ -2032,7 +2030,9 @@ export default function AccessCodesPage({
             />
           </div>
         )}
+      </PageSectionIntro>
 
+      <div className="space-y-4">
         <FiltersToolbar
           search={
             <div className="relative w-full">

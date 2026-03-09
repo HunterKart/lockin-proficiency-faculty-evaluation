@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -23,6 +23,21 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
 
 describe('AssignmentPage (read-only backend mode)', () => {
+  it('keeps the page title and top actions in the same header band', async () => {
+    renderWithQueryClient(<AssignmentPage />)
+
+    const heading = await screen.findByRole('heading', { name: /evaluation assignment/i })
+    const header = heading.closest('header')
+
+    expect(header).not.toBeNull()
+    expect(
+      within(header as HTMLElement).getByRole('button', { name: /manage school year/i }),
+    ).toBeInTheDocument()
+    expect(
+      within(header as HTMLElement).getByRole('button', { name: /new assignment/i }),
+    ).toBeInTheDocument()
+  })
+
   it('shows read-only messaging and disables write actions', async () => {
     renderWithQueryClient(<AssignmentPage />)
 

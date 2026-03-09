@@ -19,6 +19,7 @@ import {
   KpiVisibilityToggleButton,
 } from '@/components/common/KpiVisibilityControls'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
@@ -762,85 +763,83 @@ export default function TemplatesPage() {
 
   return (
     <section className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-sm uppercase tracking-wide text-muted-foreground">Evaluations</p>
-          <h2 className="text-2xl font-semibold">Evaluation Templates</h2>
-          <p className="text-sm text-muted-foreground">
-            Create reusable forms, keep assignments in sync, and archive templates safely.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={openImportWizard}>
-            Import form
-          </Button>
-          <Button onClick={openCreateWizard}>Create template</Button>
-          {!templatesKpisHidden ? (
-            <KpiVisibilityToggleButton
-              hidden={templatesKpisHidden}
-              isPending={saveKpiVisibilityPreference.isPending}
-              onToggle={handleKpiVisibilityChange}
-              className="h-8 px-3 text-xs"
-              variant="ghost"
+      <PageSectionIntro
+        eyebrow="Evaluations"
+        title="Evaluation Templates"
+        description="Create reusable forms, keep assignments in sync, and archive templates safely."
+        actions={
+          <>
+            <Button variant="outline" onClick={openImportWizard}>
+              Import form
+            </Button>
+            <Button onClick={openCreateWizard}>Create template</Button>
+            {!templatesKpisHidden ? (
+              <KpiVisibilityToggleButton
+                hidden={templatesKpisHidden}
+                isPending={saveKpiVisibilityPreference.isPending}
+                onToggle={handleKpiVisibilityChange}
+                className="h-8 px-3 text-xs"
+                variant="ghost"
+              />
+            ) : null}
+          </>
+        }
+      >
+        {templatesKpisHidden ? (
+          <KpiHiddenInlineNotice
+            onShow={() => handleKpiVisibilityChange(false)}
+            isPending={saveKpiVisibilityPreference.isPending}
+          />
+        ) : (
+          <div className="grid gap-4 md:grid-cols-5">
+            <KpiCard
+              label="Total Templates"
+              value={templateSummary.total}
+              icon={<FileText className="h-4 w-4" aria-hidden />}
+              accentClass="bg-violet-500/45"
+              iconClass="bg-violet-500/15 text-violet-700"
+              onClick={() => handleStatusChange('all')}
+              ariaLabel="Filter templates by all statuses"
             />
-          ) : null}
-        </div>
-      </div>
-
-      {templatesKpisHidden ? (
-        <KpiHiddenInlineNotice
-          onShow={() => handleKpiVisibilityChange(false)}
-          isPending={saveKpiVisibilityPreference.isPending}
-        />
-      ) : (
-        <div className="grid gap-4 md:grid-cols-5">
-          <KpiCard
-            label="Total Templates"
-            value={templateSummary.total}
-            icon={<FileText className="h-4 w-4" aria-hidden />}
-            accentClass="bg-violet-500/45"
-            iconClass="bg-violet-500/15 text-violet-700"
-            onClick={() => handleStatusChange('all')}
-            ariaLabel="Filter templates by all statuses"
-          />
-          <KpiCard
-            label="Draft"
-            value={templateSummary.draft}
-            icon={<Pencil className="h-4 w-4" aria-hidden />}
-            accentClass="bg-amber-500/50"
-            iconClass="bg-amber-500/15 text-amber-700"
-            onClick={() => handleStatusChange('draft')}
-            ariaLabel="Filter templates by draft status"
-          />
-          <KpiCard
-            label="Active"
-            value={templateSummary.active}
-            icon={<Eye className="h-4 w-4" aria-hidden />}
-            accentClass="bg-emerald-500/50"
-            iconClass="bg-emerald-500/15 text-emerald-700"
-            onClick={() => handleStatusChange('active')}
-            ariaLabel="Filter templates by active status"
-          />
-          <KpiCard
-            label="Assigned"
-            value={templateSummary.assigned}
-            icon={<RotateCcw className="h-4 w-4" aria-hidden />}
-            accentClass="bg-blue-500/45"
-            iconClass="bg-blue-500/15 text-blue-700"
-            onClick={() => handleStatusChange('assigned')}
-            ariaLabel="Filter templates by assigned status"
-          />
-          <KpiCard
-            label="Archived"
-            value={templateSummary.archived}
-            icon={<Archive className="h-4 w-4" aria-hidden />}
-            accentClass="bg-slate-500/50"
-            iconClass="bg-slate-500/15 text-slate-700"
-            onClick={() => handleStatusChange('archived')}
-            ariaLabel="Filter templates by archived status"
-          />
-        </div>
-      )}
+            <KpiCard
+              label="Draft"
+              value={templateSummary.draft}
+              icon={<Pencil className="h-4 w-4" aria-hidden />}
+              accentClass="bg-amber-500/50"
+              iconClass="bg-amber-500/15 text-amber-700"
+              onClick={() => handleStatusChange('draft')}
+              ariaLabel="Filter templates by draft status"
+            />
+            <KpiCard
+              label="Active"
+              value={templateSummary.active}
+              icon={<Eye className="h-4 w-4" aria-hidden />}
+              accentClass="bg-emerald-500/50"
+              iconClass="bg-emerald-500/15 text-emerald-700"
+              onClick={() => handleStatusChange('active')}
+              ariaLabel="Filter templates by active status"
+            />
+            <KpiCard
+              label="Assigned"
+              value={templateSummary.assigned}
+              icon={<RotateCcw className="h-4 w-4" aria-hidden />}
+              accentClass="bg-blue-500/45"
+              iconClass="bg-blue-500/15 text-blue-700"
+              onClick={() => handleStatusChange('assigned')}
+              ariaLabel="Filter templates by assigned status"
+            />
+            <KpiCard
+              label="Archived"
+              value={templateSummary.archived}
+              icon={<Archive className="h-4 w-4" aria-hidden />}
+              accentClass="bg-slate-500/50"
+              iconClass="bg-slate-500/15 text-slate-700"
+              onClick={() => handleStatusChange('archived')}
+              ariaLabel="Filter templates by archived status"
+            />
+          </div>
+        )}
+      </PageSectionIntro>
 
       <FiltersToolbar
         search={
