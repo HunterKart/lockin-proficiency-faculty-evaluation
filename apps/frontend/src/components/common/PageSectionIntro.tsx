@@ -33,7 +33,7 @@ export function PageSectionIntro({
 }: PageSectionIntroProps) {
   return (
     <div className={cn('space-y-6', className)}>
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className={cn('space-y-1', contentClassName)}>
           {eyebrow ? (
             <p

@@ -20,6 +20,8 @@ describe('PageSectionIntro', () => {
     const header = heading.closest('header')
 
     expect(header).not.toBeNull()
+    expect(header).toHaveClass('sm:items-end')
+    expect(header).not.toHaveClass('sm:items-start')
     expect(within(header as HTMLElement).getByText('Evaluations')).toBeInTheDocument()
     expect(
       within(header as HTMLElement).getByRole('button', { name: 'Primary action' }),
