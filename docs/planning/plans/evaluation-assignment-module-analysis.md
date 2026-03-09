@@ -1,12 +1,21 @@
-# Evaluation Assignment Module Analysis (Repository-Validated, Third Pass — Context/State)
+# Evaluation Assignment Module Analysis (Repository-Validated, Fourth Pass — Context/State)
 
-**Date:** 2026-03-01  
+**Date:** 2026-03-09  
 **Branch:** `eval-assignment-ui-cleanup`  
-**HEAD:** `6f9437cce8fa`
+**HEAD:** `813820c9b22e`
 
-This document supersedes the earlier, first-pass analysis of the Evaluation Assignment module. It is based on **direct repository evidence** (code, tests, migrations, and git history), and uses earlier docs/plans only as secondary context.
+This document supersedes the earlier passes of the Evaluation Assignment module analysis. It is based on **direct repository evidence** (code, tests, migrations, focused test runs, and git history), and uses earlier docs/plans only as secondary context.
 
-**Intent:** this is a **context + state tracking** document. It records what exists at `HEAD`, where it diverges from docs/history, and what is known to be missing. It intentionally avoids prescribing implementation sequencing or suggesting a “next plan”; those belong in separate planning/spec documents.
+**Intent:** this is a **context + state tracking** document. It records what exists at current `HEAD`, where it diverges from docs/history, and what is known to be missing. It intentionally avoids prescribing implementation sequencing or suggesting a “next plan”; those belong in separate planning/spec documents.
+
+**Lineage:** the March 1, 2026 analysis work on this branch was built through these commits:
+
+- `6f9437cce8fa936e00f1ff560d0d35a5f1189b27`
+- `6939c9de19447938c154657d877e39fcbe3a920b`
+- `e15d2c53fc75da9f4b5205d0790d92c16cd742a3`
+- `2de843a5f27d0cb51373dc08e56563a5d6bcc37e`
+
+This fourth pass revalidates that work after the repository reorganization and later documentation changes.
 
 ---
 
@@ -28,6 +37,11 @@ This document supersedes the earlier, first-pass analysis of the Evaluation Assi
 - **Verified (history):** supported by inspecting files at historical commits (primarily `1ddad50^`).
 - **Inference:** likely conclusion supported by evidence, but not enforced/implemented in current code.
 - **Unknown:** not determinable from the repo alone.
+
+**Focused verification used in this pass:**
+
+- `REDIS_URL=memory:// apps/backend/.venv/bin/python -m pytest -q apps/backend/tests/api/test_evaluation_periods.py` → `8 passed`
+- `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/assignment-page.test.tsx src/test/evaluations/assignment-page-guard.test.tsx` → `7 passed`
 
 ---
 
@@ -406,12 +420,27 @@ Key commits on this branch that materially affect the module:
   - UI consistency work: shared toolbar/filters applied; improved list UX.
 - `6f9437c` “Preparatory phase: Codebase analysis of Evaluation Assignment Module”
   - Added the earlier analysis doc that this document supersedes.
+- `3567aa2` “Move planning, QA, and sample files into permanent folders”
+  - Moved the analysis doc from `docs/feature-specs-temp/plans/` to `docs/planning/plans/` during the repository reorganization.
 
 ---
 
-## 4) Drift/Conflict Matrix (Docs vs Code vs History)
+## 4) Source-of-Truth Matrix (Docs vs Code vs History)
 
-### 4.1 Endpoint status on this branch (Verified)
+### 4.1 How to read related documents (Verified)
+
+For this module, related documents fall into four different categories:
+
+- **Current-state truth:** safe to read as a present-tense description of what this branch does now.
+- **Current-state conflict:** still valuable, but not safe to read literally as current behavior because it now contradicts live code/tests.
+- **Historical implementation record:** useful for reconstructing what existed before, especially around `1ddad50^`, but not current wiring.
+- **Abandoned planning reference:** not an active implementation plan or committed roadmap, yet still important because it preserves prior analysis depth, explored constraints, and ideas that may overlap with later full-integration planning.
+
+“Abandoned” here does **not** mean “irrelevant”. It means the document should be mined for context and depth, not treated as instructions that are still meant to be implemented as written.
+
+### 4.2 Current-state conflicts (Verified)
+
+#### 4.2.1 Endpoint status on this branch
 
 Contrary to `docs/evaluations/README.md`, the current branch intends:
 
@@ -420,7 +449,14 @@ Contrary to `docs/evaluations/README.md`, the current branch intends:
 
 Evidence: `apps/backend/app/api/v1/endpoints/evaluations_periods.py` + `apps/backend/tests/api/test_evaluation_periods.py`.
 
-### 4.2 Assessment period values (Verified + Inference)
+Classification:
+
+- `docs/evaluations/README.md` is a **current-state conflict**
+  - It still says `GET /api/v1/evaluations/periods` and `GET /api/v1/evaluations/periods/meta` return `501`, while current code/tests show `200`.
+- `docs/planning/plans/plan-system-navigation-guards-and-routing-consistency.md` is a **current-state conflict**
+  - It says the Assignment page has no guards, but `AssignmentPage.tsx` now uses `useNavigationGuard`.
+
+### 4.3 Assessment period values (Verified + Inference)
 
 Current inconsistencies:
 
@@ -431,60 +467,78 @@ Current inconsistencies:
 
 **Inference:** `summer` is a frontend drift that will break as soon as the prior backend service logic is restored unless the allow-list and contracts are reconciled.
 
-### 4.3 Template reuse eligibility (Verified + Inference)
+### 4.4 Template reuse eligibility (Verified + Inference)
 
 The historical backend service allowed assigning templates in status `active` or `assigned`. The current frontend template selector fetches only `status=active` templates.
 
 **Inference:** re-enabling writes without changing template selection will reintroduce “used once ⇒ hidden” behavior, because assignment marks templates as `assigned`.
 
-### 4.4 Specs/contracts/plans vs repository reality (Verified)
+### 4.5 Historical implementation records and abandoned planning references (Verified)
 
-This repo contains several documents that look “authoritative”, but diverge from `HEAD` in important ways:
+This repo contains several Evaluation Assignment documents that remain useful, but they are not all the same kind of source:
 
-- Contracts (OpenAPI):
-  - `specs/006-faculty-evaluation-flow/contracts/assignments.yaml` does not document:
-    - `GET /api/v1/evaluations/periods/meta`
-    - current list filters (`role`, `school_year_id`, `q`)
-  - It assumes mutation endpoints are functional, while this branch intentionally disables them.
-- Spec vs UI:
-  - `specs/006-faculty-evaluation-flow/spec.md` describes the 006 Assignment UI as Midterms+Finals only, but the current `AssignmentPage.tsx` includes `summer`.
-- Planning docs reference deleted files:
-  - `docs/planning/plans/plan-evaluation-assignment-window-and-term-metadata.md` and
-    `docs/planning/plans/plan-evaluation-cluster-4-assignment-reuse-scheduling-and-versioning.md`
-    still reference files deleted in `1ddad50` (for example, `apps/backend/app/services/evaluations/assignments.py`,
-    `apps/frontend/src/api/evaluations/assignments.ts`, `apps/frontend/src/hooks/useEvaluationAssignments.ts`).
-  - Treat these plans as historical intent/requirements, not as a description of current wiring.
-- Navigation-guard plan doc is now stale:
-  - `docs/planning/plans/plan-system-navigation-guards-and-routing-consistency.md` states the Assignment page has no guards, but `AssignmentPage.tsx` now uses `useNavigationGuard`.
+- `specs/006-faculty-evaluation-flow/contracts/assignments.yaml` is a **historical implementation record**
+  - Useful as an earlier contract baseline, but it does not describe the current branch accurately:
+    - missing `/periods/meta`
+    - missing current list filters (`role`, `school_year_id`, `q`)
+    - assumes mutation endpoints are functional
+- `specs/006-faculty-evaluation-flow/spec.md` is a **historical implementation record** with partial conceptual relevance
+  - Still useful for module intent (assignment summary UX, mismatch warnings, template locking concepts), but not a literal description of current branch behavior.
+- `specs/006-faculty-evaluation-flow/tasks.md` is a **historical implementation record**
+  - Useful for tracing what was implemented at one point, but some checked tasks point to files that no longer exist at current `HEAD` (for example, `apps/backend/app/services/evaluations/assignments.py`, `apps/frontend/src/hooks/useEvaluationAssignments.ts`).
+- `docs/planning/prompts/bug-report-system-navigation-guards.md` is a **historical implementation record**
+  - Useful as original bug evidence, but not accurate as a current-state statement because the Assignment page now has guard wiring.
+- `docs/planning/plans/plan-evaluation-assignment-window-and-term-metadata.md` is an **abandoned planning reference**
+  - It is no longer an active plan to implement as written, but it remains useful for prior reasoning and integration depth.
+- `docs/planning/plans/plan-evaluation-cluster-4-assignment-reuse-scheduling-and-versioning.md` is an **abandoned planning reference**
+  - It preserves deeper design exploration, but it is not a committed future roadmap for this branch.
+- `docs/planning/plans/plan-evaluation-template-imports.md` is an **abandoned planning reference** for assignment-related material
+  - It still assumes deleted assignment hooks/services and even treats `GET /api/v1/evaluations/periods/meta` as future/additive work.
 
-### 4.5 Required doc cross-check (what is safe to trust) (Verified)
+Most, and likely all, of the remaining Evaluation Assignment integration plans on this branch should now be read in this “abandoned planning reference” sense unless later work explicitly revives them.
+
+These abandoned planning references are still crucial for later full integration because they capture earlier solution space, constraints, and edge cases. They should be read as deep reference material, not as present-tense execution instructions.
+
+### 4.6 Required doc cross-check (what is safe to trust, and how) (Verified)
 
 The following docs are repeatedly referenced in planning and require nuance:
 
 - `specs/006-faculty-evaluation-flow/spec.md`
-  - Still useful for high-level intent (admins schedule periods; templates lock while assigned; mismatch warnings; summary confirmation UX).
-  - However, it describes lifecycle behaviors that are not implemented at `HEAD` (no period-state transition runner, no task generation).
+  - Classification: **historical implementation record**
+  - Safe use: high-level intent (admins schedule periods; templates lock while assigned; mismatch warnings; summary confirmation UX).
+  - Not safe to assume: lifecycle behaviors that are not implemented at `HEAD` (no period-state transition runner, no task generation).
 - `specs/006-faculty-evaluation-flow/data-model.md`
+  - Classification: **historical implementation record**
   - Matches many implemented tables and fields, but it contains drift:
     - It frames school years/terms as “global” for this phase; the code/migrations already support tenant-owned years (`university_id`, `is_active`).
     - It describes `assessment_period` as an enum; the implemented DB column is a string.
 - `specs/006-faculty-evaluation-flow/contracts/assignments.yaml`
-  - Useful as a historical API contract baseline, but it is not aligned with the current branch:
+  - Classification: **historical implementation record**
+  - Safe use: earlier API contract baseline.
+  - Not safe to assume as current branch behavior:
     - missing `/periods/meta`
     - missing list filters now implemented on backend (`role`, `school_year_id`, `q`)
     - assumes mutations are enabled (they are 501-disabled on this branch)
 - `specs/006-faculty-evaluation-flow/tasks.md`
-  - Provides a useful narrative of what was built for 006, but several items reference files that were later deleted in `1ddad50`.
-  - Treat checked tasks as “was implemented at some point”, not necessarily “is present at HEAD”.
+  - Classification: **historical implementation record**
+  - Safe use: narrative of what existed earlier on the branch.
+  - Treat checked tasks as “was implemented at some point”, not necessarily “is present at current `HEAD`”.
 - `docs/evaluations/README.md`
-  - The “Current Branch Status” section is stale (claims list/meta are 501-disabled).
-  - The lower “historical reference” notes reflect the pre-`1ddad50` implementation (window rules, overlap locking, assessment allow-list) but are not active today.
+  - Classification: **current-state conflict**
+  - The “Current Branch Status” section is not safe to read literally (claims list/meta are 501-disabled).
+  - The lower “historical reference” notes still help reconstruct the pre-`1ddad50` implementation (window rules, overlap locking, assessment allow-list).
 - `docs/planning/plans/plan-evaluation-assignment-window-and-term-metadata.md`
-  - Captures the motivations and the pre-`1ddad50` wiring (which files existed, which validations were expected).
-  - Its file references to `assignments.py` and the old frontend API/hook are now outdated on this branch.
+  - Classification: **abandoned planning reference**
+  - Safe use: motivations, previous wiring assumptions, and problem framing.
+  - Not safe to assume: that its file references (`assignments.py`, old frontend API/hook) describe current branch structure.
 - `docs/planning/plans/plan-evaluation-cluster-4-assignment-reuse-scheduling-and-versioning.md`
-  - Describes desired future behavior (template reuse rules, batch scheduling, assessment-period expansion, versioning/edit rules).
-  - These features are not implemented today; treat as future spec inputs.
+  - Classification: **abandoned planning reference**
+  - Safe use: deep reference for reuse rules, scheduling concepts, and versioning discussion.
+  - Not safe to assume: that it is still an active plan or committed future implementation path.
+- `docs/planning/plans/plan-evaluation-template-imports.md`
+  - Classification: **abandoned planning reference** for assignment-related portions
+  - Safe use: broader evaluation context and previous cross-module thinking.
+  - Not safe to assume: that its assignment references (`assignments.py`, `useEvaluationAssignments`, `/periods/meta` as planned work) reflect current state.
 
 ---
 
@@ -526,7 +580,7 @@ Tracked inconsistencies:
 - Template eligibility drift (history allowed selecting `active` or `assigned` templates; current selector fetches `active` only).
 - Current list endpoint applies `q` filtering + pagination in Python (after DB filters), which can become a scale concern at larger tenant sizes.
 
-### 5.4 “Cluster-4” items referenced by plan docs (not implemented) (Verified)
+### 5.4 Items explored in abandoned planning references (not implemented) (Verified)
 
 Not present at `HEAD` and not present in the prior write-enabled snapshot (`1ddad50^`):
 
@@ -591,7 +645,7 @@ Database:
 ### Inferences
 
 - The “template disappears after being used once” risk is driven primarily by frontend template selection fetching only `active` templates while backend historically allowed `assigned` templates to be used again.
-- Lifecycle automation and evaluator-task generation are intended but not yet implemented.
+- Lifecycle automation and evaluator-task generation were explored in older specs/plans, but are not implemented today and should not be treated as active branch commitments.
 
 ### Unknowns
 
