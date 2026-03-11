@@ -20,9 +20,14 @@ description: "Task list template for feature implementation"
 ## Path Conventions
 
 - **Single project**: `src/`, `tests/` at repository root
-- **Web app**: `apps/backend/src/`, `apps/frontend/src/`
+- **Web app (apps layout)**: `apps/backend/`, `apps/frontend/`
+- **Web app (top-level layout)**: `backend/`, `frontend/`
+- **Web app (src layout)**: `src/backend/`, `src/frontend/`
 - **Mobile**: `api/src/`, `ios/src/` or `android/src/`
 - Paths shown below assume single project - adjust based on plan.md structure
+- For web apps, every generated task path must use the exact layout selected in
+  `plan.md` under `Structure Decision`; do not mix `apps/*`, top-level, and
+  `src/*` backend/frontend conventions in one task list.
 
 <!--
   ============================================================================

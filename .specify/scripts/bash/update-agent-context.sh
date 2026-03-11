@@ -87,6 +87,7 @@ NEW_LANG=""
 NEW_FRAMEWORK=""
 NEW_DB=""
 NEW_PROJECT_TYPE=""
+NEW_STRUCTURE_DECISION=""
 
 #==============================================================================
 # Utility Functions
@@ -168,6 +169,16 @@ extract_plan_field() {
         grep -v "^N/A$" || echo ""
 }
 
+extract_structure_decision() {
+    local plan_file="$1"
+
+    grep "^\*\*Structure Decision\*\*: " "$plan_file" 2>/dev/null | \
+        head -1 | \
+        sed "s|^\*\*Structure Decision\*\*: ||" | \
+        sed 's/^[ \t]*//;s/[ \t]*$//' | \
+        grep -v '^\[Document the selected structure' || echo ""
+}
+
 parse_plan_data() {
     local plan_file="$1"
     
@@ -187,6 +198,7 @@ parse_plan_data() {
     NEW_FRAMEWORK=$(extract_plan_field "Primary Dependencies" "$plan_file")
     NEW_DB=$(extract_plan_field "Storage" "$plan_file")
     NEW_PROJECT_TYPE=$(extract_plan_field "Project Type" "$plan_file")
+    NEW_STRUCTURE_DECISION=$(extract_structure_decision "$plan_file")
     
     # Log what we found
     if [[ -n "$NEW_LANG" ]]; then
@@ -205,6 +217,10 @@ parse_plan_data() {
     
     if [[ -n "$NEW_PROJECT_TYPE" ]]; then
         log_info "Found project type: $NEW_PROJECT_TYPE"
+    fi
+
+    if [[ -n "$NEW_STRUCTURE_DECISION" ]]; then
+        log_info "Found structure decision: $NEW_STRUCTURE_DECISION"
     fi
 }
 
@@ -238,12 +254,113 @@ format_technology_stack() {
 
 get_project_structure() {
     local project_type="$1"
-    
+
     if [[ "$project_type" == *"web"* ]]; then
-        echo "apps/backend/\\napps/frontend/\\ntests/"
+        local plan_file="${2:-$NEW_PLAN}"
+        local repo_root="${3:-$REPO_ROOT}"
+        local layout
+
+        layout=$(resolve_web_project_layout "$plan_file" "$repo_root")
+        if [[ -n "$layout" ]]; then
+            get_web_project_structure "$layout"
+        else
+            get_generic_web_project_structure
+        fi
     else
         echo "src/\\ntests/"
     fi
+}
+
+identify_web_project_layout() {
+    local structure_text="${1,,}"
+    local normalized_text="$structure_text"
+    local matches=0
+    local detected_layout=""
+
+    if [[ "$structure_text" == *"apps/backend"* && "$structure_text" == *"apps/frontend"* ]]; then
+        matches=$((matches + 1))
+        detected_layout="apps"
+    fi
+
+    if [[ "$structure_text" == *"src/backend"* && "$structure_text" == *"src/frontend"* ]]; then
+        matches=$((matches + 1))
+        detected_layout="src"
+    fi
+
+    normalized_text="${normalized_text//apps\/backend/__appsbe__}"
+    normalized_text="${normalized_text//apps\/frontend/__appsfe__}"
+    normalized_text="${normalized_text//src\/backend/__srcbe__}"
+    normalized_text="${normalized_text//src\/frontend/__srcfe__}"
+    if [[ "$normalized_text" == *"backend"* && "$normalized_text" == *"frontend"* ]]; then
+        matches=$((matches + 1))
+        detected_layout="root"
+    fi
+
+    if [[ "$matches" -eq 1 ]]; then
+        echo "$detected_layout"
+    else
+        echo ""
+    fi
+}
+
+detect_web_project_layout_from_repo() {
+    local repo_root="$1"
+
+    if [[ -d "$repo_root/apps/backend" ]] && [[ -d "$repo_root/apps/frontend" ]]; then
+        echo "apps"
+    elif [[ -d "$repo_root/backend" ]] && [[ -d "$repo_root/frontend" ]]; then
+        echo "root"
+    elif [[ -d "$repo_root/src/backend" ]] && [[ -d "$repo_root/src/frontend" ]]; then
+        echo "src"
+    else
+        echo ""
+    fi
+}
+
+resolve_web_project_layout() {
+    local plan_file="$1"
+    local repo_root="$2"
+    local structure_decision=""
+    local layout=""
+
+    if [[ -n "$NEW_STRUCTURE_DECISION" ]]; then
+        structure_decision="$NEW_STRUCTURE_DECISION"
+    elif [[ -f "$plan_file" ]]; then
+        structure_decision=$(extract_structure_decision "$plan_file")
+    fi
+
+    if [[ -n "$structure_decision" ]]; then
+        layout=$(identify_web_project_layout "$structure_decision")
+        if [[ -n "$layout" ]]; then
+            echo "$layout"
+            return
+        fi
+    fi
+
+    detect_web_project_layout_from_repo "$repo_root"
+}
+
+get_web_project_structure() {
+    local layout="$1"
+
+    case "$layout" in
+        apps)
+            echo "apps/backend/\\napps/frontend/\\ntests/"
+            ;;
+        root)
+            echo "backend/\\nfrontend/\\ntests/"
+            ;;
+        src)
+            echo "src/backend/\\nsrc/frontend/\\ntests/"
+            ;;
+        *)
+            get_generic_web_project_structure
+            ;;
+    esac
+}
+
+get_generic_web_project_structure() {
+    echo "# Supported web layouts (choose one)\\napps/backend/\\napps/frontend/\\n\\nbackend/\\nfrontend/\\n\\nsrc/backend/\\nsrc/frontend/\\n\\ntests/"
 }
 
 get_commands_for_language() {

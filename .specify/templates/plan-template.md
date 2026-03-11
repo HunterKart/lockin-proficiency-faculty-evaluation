@@ -69,7 +69,7 @@ tests/
 ├── integration/
 └── unit/
 
-# [REMOVE IF UNUSED] Option 2: Web application (when "frontend" + "backend" detected)
+# [REMOVE IF UNUSED] Option 2A: Web application with apps/ layout
 apps/backend/
 ├── src/
 │   ├── models/
@@ -84,6 +84,32 @@ apps/frontend/
 │   └── services/
 └── tests/
 
+# [REMOVE IF UNUSED] Option 2B: Web application with top-level backend/frontend layout
+backend/
+├── src/
+│   ├── models/
+│   ├── services/
+│   └── api/
+└── tests/
+
+frontend/
+├── src/
+│   ├── components/
+│   ├── pages/
+│   └── services/
+└── tests/
+
+# [REMOVE IF UNUSED] Option 2C: Web application with src/backend + src/frontend layout
+src/backend/
+├── models/
+├── services/
+└── api/
+
+src/frontend/
+├── components/
+├── pages/
+└── services/
+
 # [REMOVE IF UNUSED] Option 3: Mobile + API (when "iOS/Android" detected)
 api/
 └── [same as backend above]
@@ -93,7 +119,9 @@ ios/ or android/
 ```
 
 **Structure Decision**: [Document the selected structure and reference the real
-directories captured above]
+directories captured above. For web apps, name exactly one layout using the real
+directory pair: `apps/backend` + `apps/frontend`, `backend` + `frontend`, or
+`src/backend` + `src/frontend`.]
 
 ## Complexity Tracking
 
