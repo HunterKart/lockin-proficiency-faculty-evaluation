@@ -53,7 +53,10 @@ jobs:
               run: npm run format
 
             - name: Unit tests
-              run: npm run test -- --run
+              run: npm run test:unit -- --run
+
+            - name: Integration tests
+              run: npm run test:integration -- --run
 
             - name: Build
               run: npm run build

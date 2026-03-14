@@ -90,4 +90,4 @@ Run `make help` for the full list.
 
 ## CI
 
-- CI is defined in `.github/workflows/ci.yml` and is intended to mirror `make ci`.
+- CI is defined in `.github/workflows/ci.yml` and runs the same lint, typecheck, and test surface as `make ci`, with frontend unit and integration tiers executed separately plus extra CI-only build and migration checks.

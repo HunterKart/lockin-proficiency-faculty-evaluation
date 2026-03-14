@@ -27,7 +27,7 @@ Use `docs/README.md` as the quick map for where those documents live.
 - Helpful standards: `helpful-standards/general-coding-rules.md`, `helpful-standards/development-guidelines.md`, `helpful-standards/testing-guidelines.md`, `helpful-standards/error-handling-guidelines.md`, `helpful-standards/ui-ux-principles.md`
 - Backend entrypoints: `apps/backend/app/main.py`, `apps/backend/app/core/config.py`, `apps/backend/app/api/v1/router.py`, `apps/backend/app/db/session.py`, `apps/backend/alembic/`
 - Frontend entrypoints: `apps/frontend/src/api/client.ts`, `apps/frontend/src/api/auth.ts`, `apps/frontend/src/lib/auth-cache.ts`, `apps/frontend/src/routes/router.tsx`, `apps/frontend/src/styles/globals.css`
-- Tooling and infra: `Makefile`, `pyproject.toml`, `apps/frontend/package.json`, `apps/frontend/vite.config.ts`, `apps/frontend/vitest.config.ts`, `.github/workflows/ci.yml`, `infra/docker-compose.dev.yml`, `infra/docker-compose.yml`
+- Tooling and infra: `Makefile`, `pyproject.toml`, `apps/frontend/package.json`, `apps/frontend/vite.config.ts`, `apps/frontend/vitest.config.ts`, `.github/workflows/ci.yml`, `infra/docker-compose.dev.yml`, `infra/docker-compose.dokploy.yml`
 
 ## Task routing
 
@@ -162,7 +162,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 ## Tooling and infra notes
 
 - `make fmt` uses Ruff format for the backend and Prettier for the frontend in write mode. `make fmt-check` performs the corresponding checks without modifying files.
-- The main CI pipeline is `.github/workflows/ci.yml` and mirrors `make ci` plus Alembic migrations against a temporary MySQL instance.
+- The main CI pipeline is `.github/workflows/ci.yml` and runs the same lint, typecheck, and test surface as `make ci`, with extra CI-only checks such as the frontend build, Alembic migrations against a temporary MySQL instance, and backend byte-compilation.
 - Keep `pip==25.0.1` and `pip-tools==7.5.1` together for local setup and CI until they are intentionally upgraded together. Changing only one side breaks `pip-sync`.
 
 ## Scoped guides

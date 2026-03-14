@@ -9,7 +9,7 @@ description: Project-specific testing guidelines for Proficiency across backend 
 
 ## Minimums & Gates
 
-- Run `make ci` locally before pushing; CI runs formatting, lint, typecheck (frontend), and tests.
+- Run `make ci` locally before pushing; GitHub CI in `.github/workflows/ci.yml` should cover the same lint, typecheck, and test surface, with frontend unit and integration tiers run explicitly and any extra build or migration checks treated as CI-only additions.
 - `make test` is the local combined test command: backend pytest + frontend `test:unit` + frontend `test:integration`.
 - Aim for meaningful coverage; prioritize core modules and new code. Add regression tests for all bug fixes.
 - For shared features used across roles, prefer testing the shared module once with role-variant scenarios over duplicating near-identical tests per role.

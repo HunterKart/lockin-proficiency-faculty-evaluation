@@ -97,7 +97,7 @@ description: Project-specific development guidelines for Proficiency covering ba
 
 - Start dev stack with `make up` (run `make build` first when Dockerfiles/requirements change); run `make migrate-dc` after backend reports ready.
 - Tail logs with `make logs-*` targets. Scale workers via Compose when needed.
-- Use `infra/docker-compose.yml` for production-like composition; configure Caddy and Nginx appropriately.
+- Use `infra/docker-compose.dev.yml` for local Docker development and `infra/docker-compose.dokploy.yml` for Dokploy deployment; treat `infra/README.md` as the supported infra map.
 - MySQL timezone tables: populate once with `make db-tz-load` and verify with `make db-tz-check`.
 
 ## Contribution Workflow
