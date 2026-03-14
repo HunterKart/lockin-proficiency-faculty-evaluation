@@ -17,6 +17,10 @@ Scoped AGENTS policy:
 - No rule required for repo-root or cross-app work should live only in a scoped guide.
 - Current Gemini CLI memory checks surface this root file from each app directory, so load the scoped app guide manually when you need backend- or frontend-specific rules.
 
+Codex skill note:
+- `AGENTS.md` may require Codex-only skills such as `uncodixfy` for UI/UX work when those skills are available in the active Codex environment.
+- Gemini should follow the same written UI/UX rules from `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md`, but should not assume Codex skill availability.
+
 Project snapshot:
 - Backend: FastAPI + SQLAlchemy asyncio + MySQL + Alembic + Redis/RQ
 - Frontend: React + Vite + TypeScript + Tailwind + shadcn/ui + TanStack Router/Query

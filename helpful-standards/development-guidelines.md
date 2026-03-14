@@ -74,6 +74,7 @@ description: Project-specific development guidelines for Proficiency covering ba
     - Docs: https://ui.shadcn.com/docs/cli
     - The CLI reads `apps/frontend/components.json`; keep aliases/paths accurate.
   - Reuse tokens and variables defined in `apps/frontend/src/styles/globals.css`.
+  - For Codex sessions, use `uncodixfy` for UI/UX-facing work when it is available. If it is unavailable, follow `helpful-standards/ui-ux-principles.md` as the required fallback instead of inventing a new visual style.
   - Imports: use the `@` path alias configured in `apps/frontend/vite.config.ts`.
 - Data & Routing
   - Use `src/api/client.ts` (Axios) for requests; avoid direct `fetch`.

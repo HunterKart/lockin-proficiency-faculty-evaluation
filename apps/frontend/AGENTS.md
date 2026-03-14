@@ -26,12 +26,15 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 
 ## Working rules
 
+- For any Codex task involving frontend UI/UX planning, visual refinement, mockup-following, or frontend UI code, use `uncodixfy` when it is available in the current Codex environment.
+- Treat `uncodixfy` as a companion rule set: pair it with `frontend-design` for UI build/design work and with `create-plan` for UI/UX planning tasks. If `uncodixfy` is unavailable, follow `helpful-standards/ui-ux-principles.md` as the mandatory fallback instead of inventing a new aesthetic.
+- Match provided mockups and established product patterns before inventing layouts. Do not default to floating shells, glass panels, oversized radii, gradient-heavy dashboards, decorative eyebrow labels, filler copy, gratuitous badges, or similar AI-default UI patterns unless the product already uses them or the prompt explicitly asks for them.
 - Use shadcn/ui through the CLI, keep `components.json` accurate, and compose from existing components instead of forking generated source.
 - Use `src/api/client.ts` for HTTP and keep `VITE_API_BASE_URL` environment-driven.
 - Use TanStack Query for server state and TanStack Router for navigation.
 - When touching auth flows, use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession`; refetch session state before navigation.
 - Use the headless logger in `src/lib/logger.ts`; do not call `console.*` directly in app code.
-- Use the tokens in `src/styles/globals.css`; keep placeholder text on the muted-foreground token.
+- Use the tokens in `src/styles/globals.css`; keep placeholder text on the muted-foreground token. Project-defined tokens, typography, and visual language outrank generic skill defaults.
 - Charts must use ECharts. Do not add a second charting library.
 - Respect `prefers-reduced-motion` and avoid layout-janky transitions when adding motion.
 - Search inputs should debounce updates and keep a local input state.

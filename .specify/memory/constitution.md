@@ -1,7 +1,7 @@
 <!--
 Sync Impact Report:
-- Version change: 1.1.3 → 1.2.0 (minor: expanded test governance and frontend test-tier workflow)
-- Modified principles: Rigorous Testing and Quality Assurance; Development Workflow
+- Version change: 1.2.0 → 1.3.0 (minor: expanded UI/UX governance and agent fallback guidance)
+- Modified principles: Consistent and High-Quality User Experience; Development Workflow
 - Added sections: N/A
 - Removed sections: N/A
 - Templates requiring updates:
@@ -21,7 +21,7 @@ Every feature and implementation must prioritize simplicity and maintainability.
 
 ### II. Consistent and High-Quality User Experience
 
-The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `apps/frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. Motion and transitions must be intentional, lightweight, and respectful of `prefers-reduced-motion`, avoiding patterns that trigger layout thrash or perceptible jank. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
+The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `apps/frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. Motion and transitions must be intentional, lightweight, and respectful of `prefers-reduced-motion`, avoiding patterns that trigger layout thrash or perceptible jank. UI work must also avoid ornamental or generic AI-style treatments that weaken hierarchy, readability, or fidelity to the product's existing visual language. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
 
 ### III. Rigorous Testing and Quality Assurance
 
@@ -73,7 +73,7 @@ Development must follow the established workflows to ensure consistency and qual
 -   **Frontend Tests:** Keep Vitest mocks aligned with runtime hooks—`@tanstack/react-router` mocks must expose `useNavigate` and `useRouterState` for login/signup flows.
 -   **Frontend Test Workflow:** Maintain the unit/integration split in Vitest configs and scripts. `make test`/`make ci` are the canonical gates and must run both frontend tiers. Prefer explicit, state-based waits and controlled async gates in tests; do not simulate network slowness with real `setTimeout` sleeps when a deterministic deferred response can express the same behavior.
 -   **Timezone Handling:** Persist and compare datetimes using the project helpers in `app.core.timezone`, which enforce Philippine Standard Time (Asia/Manila, UTC+08:00); never rely on naive `datetime.now()`.
--   **Documentation:** Keep core docs aligned with the repo and CI. See `docs/README.md` for which docs are authoritative and how to label planned vs current behavior.
+-   **Documentation:** Keep core docs aligned with the repo and CI. See `docs/README.md` for which docs are authoritative and how to label planned vs current behavior. Agent-facing workflow docs must also keep frontend UI/UX guardrails and fallback behavior current when tool-specific skills or instructions change.
 
 ## Governance
 
@@ -83,4 +83,4 @@ This Constitution is the authoritative guide for the project. All development, r
 -   **Amendments:** Changes to this constitution require a pull request, discussion, and approval. Approved changes must be reflected in a version bump.
 -   **Versioning:** MAJOR for incompatible governance/principle removals or redefinitions; MINOR for new sections or materially expanded guidance; PATCH for clarifications, wording, and non-semantic refinements.
 
-**Version**: 1.2.0 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-02-26
+**Version**: 1.3.0 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-03-14

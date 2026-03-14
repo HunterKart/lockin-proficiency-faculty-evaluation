@@ -39,6 +39,7 @@ description: Applies general coding rules across all file types to maintain qual
   - Pin and sync backend deps via `apps/backend/requirements-*.txt`; manage frontend deps via `npm ci`.
 - UX & accessibility
   - Favor clarity and consistency in UI; follow `helpful-standards/ui-ux-principles.md`.
+  - For Codex-generated UI/UX work, use `uncodixfy` when it is available and otherwise treat the written UI/UX standards as the mandatory fallback.
   - Ensure accessible labels, roles, and keyboard navigation.
 
 For stack-specific practices, see `helpful-standards/development-guidelines.md` and `helpful-standards/testing-guidelines.md`.

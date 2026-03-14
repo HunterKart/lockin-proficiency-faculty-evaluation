@@ -34,8 +34,16 @@ Use `docs/README.md` as the quick map for where those documents live.
 Read the scoped guides as soon as the task shape is clear:
 
 - Migrations, persistence, FastAPI endpoints, SQLAlchemy, MySQL, timezone handling, or background jobs: open `apps/backend/AGENTS.md` immediately.
-- React routes, auth UI, API client behavior, shadcn/ui work, Vitest, or MSW: open `apps/frontend/AGENTS.md` immediately.
+- React routes, auth UI, API client behavior, shadcn/ui work, Vitest, or MSW: open `apps/frontend/AGENTS.md` immediately. If the task also includes UI/UX planning, visual design, or frontend UI code, follow the Codex UI/UX skill policy below.
 - Auth or account flows, session and navigation behavior, shared API contracts, or repo-root changes that touch both apps: read both scoped guides before editing.
+
+## Codex UI/UX skill policy
+
+- For any Codex task involving UI/UX planning, mockup interpretation, visual design, frontend layout/styling, or frontend UI code, use `uncodixfy` when it is available in the current Codex environment.
+- Treat `uncodixfy` as a companion skill, not a replacement: pair it with `frontend-design` for UI build/design work and with `create-plan` when the user asks for a UI/UX plan.
+- The same rule applies during Plan Mode or any planning-only task about UI/UX. Planning UI work without the skill is only acceptable when `uncodixfy` is unavailable in that Codex session.
+- If `uncodixfy` is unavailable on the current device or session, explicitly fall back to `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md`. Missing availability is not permission to revert to generic AI UI patterns.
+- When a mockup, existing screen, or design system is provided, prioritize fidelity over invention. Do not introduce floating shells, glass panels, oversized radii, gradient-heavy dashboards, decorative labels/copy, or similar AI-default patterns unless the product already uses them or the user explicitly requests them.
 
 ## Stable commands
 
@@ -141,6 +149,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 - CI pins or commands: treat `.github/workflows/ci.yml` as the source of truth.
 - Environment variables and settings: update the relevant `.env.example` files and any quickstart docs that repeat the keys.
 - Auth, session, and navigation flows: update this file, the relevant scoped `AGENTS.md`, and `helpful-standards/testing-guidelines.md` when new guardrails emerge.
+- Codex UI/UX guardrails: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and the doc-index files when the frontend skill policy or fallback rules change.
 
 ## Tooling and infra notes
 
@@ -158,5 +167,5 @@ When behavior changes, update the docs that describe current behavior so humans 
 
 ## Skills and recovery
 
-- Use repo skills when they fit the task, especially `frontend-design` for UI and visual work and `create-plan` when the user explicitly asks for a plan.
+- Use repo skills when they fit the task, especially `uncodixfy` for UI/UX or frontend UI work when it is available, `frontend-design` for UI and visual work, and `create-plan` when the user explicitly asks for a plan.
 - If you get stuck, simplify the failing step, verify assumptions with smaller reads or commands, broaden discovery, and only then ask the user for help.

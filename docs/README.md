@@ -13,6 +13,8 @@ This repository has a few “core” docs that define how the project is built a
 - **Infrastructure / deployment notes:** `infra/README.md`
 - **VPS hardening / maintenance runbook:** `docs/runbooks/hostinger-vps-baseline.md`
 
+For Codex UI/UX work, `AGENTS.md` and `apps/frontend/AGENTS.md` define when `uncodixfy` must be used, while `helpful-standards/ui-ux-principles.md` is the written fallback when that skill is unavailable in the current environment.
+
 ## Authority & intent (to prevent drift)
 
 If two documents conflict, the earlier item in this list wins:

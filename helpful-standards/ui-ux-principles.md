@@ -30,6 +30,30 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
     5.  **Reusable via Composition:** Favor role-agnostic primitives that can be composed into role-specific experiences without duplication.
         -   **_Developer Note:_** _Extract headless hooks and composition-friendly components (CVA/variants) and pass role capabilities/config via props. Avoid separate Student/Head/Admin versions of the same component when the underlying concept is identical._
 
+## Agent-facing UI guardrails
+
+- For Codex sessions, use `uncodixfy` for UI/UX planning, mockup-following, visual design, and frontend UI code whenever the skill is available in that environment.
+- If `uncodixfy` is unavailable in the current Codex environment, this document is the mandatory fallback specification for avoiding generic AI UI output.
+- Existing project rules outrank generic skill defaults. The tokens, typography, component primitives, and visual patterns already established in this repository are authoritative.
+
+### Preferred baseline
+
+- Match provided mockups and established product patterns before inventing new visual language.
+- Use straightforward page structure, modest radii, subtle borders/shadows, and functional hierarchy. Panels, cards, and nav should look grounded rather than floating.
+- Keep copy direct and product-relevant. Headings should explain the page or task, not sell the interface.
+- Use charts, badges, tabs, right rails, hero sections, and progress visuals only when they carry product meaning for that screen.
+- Prefer calm, repo-defined colors from `apps/frontend/src/styles/globals.css` over ad hoc gradients, glows, or accent-heavy themes.
+
+### Patterns to avoid by default
+
+- Floating detached shells, glassmorphism, blur haze, decorative background blobs, or other panel treatments that make layouts feel ornamental instead of functional.
+- Oversized rounded corners, pill overload, or repeating the same rounded rectangle treatment across every surface and control.
+- Gradient-heavy dashboards, glow-driven hierarchy, fake premium dark SaaS styling, or accent colors that fight the rest of the palette.
+- Eyebrow labels, decorative microcopy, mini-notes, filler headers, or ornamental status captions that do not add task-critical information.
+- KPI card grids, fake charts, donut summaries, right-rail schedule panels, progress bars, or other dashboard filler added only to make a page feel “designed.”
+- Gratuitous badges, tags, status dots, trend labels, or chips when plain text or simpler hierarchy would communicate the state more clearly.
+- Hover transforms, dramatic shadows, or animation used as decoration rather than feedback.
+
 ## Design tokens & theming
 
 - Use the tokens defined in `apps/frontend/src/styles/globals.css` for colors, radii, and shadows.
@@ -40,6 +64,7 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 
 - Primary navigation is sidebar-based; prioritize dashboards as the first view per role.
 - Use card-based layouts with clear headings and primary actions.
+- Keep cards, panels, and nav treatments visually grounded. Avoid floating sidebars, decorative shell wrappers, or detached “control center” compositions unless the product genuinely requires them.
 - Keep responsive behavior predictable across common breakpoints; avoid horizontal scrolling.
 
 ## Mobile-first & responsiveness

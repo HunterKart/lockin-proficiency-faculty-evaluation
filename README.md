@@ -12,8 +12,8 @@
 - `docs/README.md` — documentation index + which doc wins if they conflict.
 - `DEVELOPER-SETUP.md` — step-by-step setup (Windows/WSL2, macOS).
 - `.specify/memory/constitution.md` — non-negotiable principles and stack rules.
-- `AGENTS.md` — repo workflow and guardrails (AI agents + developers).
-- `helpful-standards/` — coding/testing/UX/error-handling standards.
+- `AGENTS.md` — repo workflow and guardrails (AI agents + developers, including Codex skill usage rules).
+- `helpful-standards/` — coding/testing/UX/error-handling standards, including the written fallback UI/UX constraints used when a Codex-only skill is unavailable.
 - `infra/README.md` — current infra guide for Docker dev and Dokploy deployment.
 - `docs/runbooks/hostinger-vps-baseline.md` — VPS hardening and maintenance runbook.
 - `specs/` — feature specs/design notes (may include planned work; confirm against code).
@@ -23,6 +23,8 @@
 1. First-time clone setup (env files + dependencies): `make bootstrap`
 2. Run backend: `make dev-backend` (default: http://localhost:8000)
 3. Run frontend: `make dev-frontend` (default: http://localhost:5173)
+
+For Codex UI/UX work, `AGENTS.md` defines when to use `uncodixfy`; `helpful-standards/ui-ux-principles.md` defines the fallback design constraints when that skill is not available in the current environment.
 
 ## Quickstart (Docker dev stack)
 
