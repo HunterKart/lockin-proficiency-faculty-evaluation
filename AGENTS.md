@@ -40,10 +40,17 @@ Read the scoped guides as soon as the task shape is clear:
 ## Codex UI/UX skill policy
 
 - For any Codex task involving UI/UX planning, mockup interpretation, visual design, frontend layout/styling, or frontend UI code, use `uncodixfy` when it is available in the current Codex environment.
-- Treat `uncodixfy` as a companion skill, not a replacement: pair it with `frontend-design` for UI build/design work and with `create-plan` when the user asks for a UI/UX plan.
-- The same rule applies during Plan Mode or any planning-only task about UI/UX. Planning UI work without the skill is only acceptable when `uncodixfy` is unavailable in that Codex session.
+- Treat user instructions, provided mockups/reference screens, committed frontend patterns, and repo-defined tokens as the primary design authority before any skill guidance.
+- Treat `uncodixfy` as a companion guardrail, not a replacement for repo truth. Pair it with `frontend-design` for UI build/design work when that skill is available and the task needs it.
+- Prefer Codex Plan Mode for planning. Contributors who still have `create-plan` installed may use it as a legacy helper, but repository workflow must not depend on it.
 - If `uncodixfy` is unavailable on the current device or session, explicitly fall back to `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md`. Missing availability is not permission to revert to generic AI UI patterns.
 - When a mockup, existing screen, or design system is provided, prioritize fidelity over invention. Do not introduce floating shells, glass panels, oversized radii, gradient-heavy dashboards, decorative labels/copy, or similar AI-default patterns unless the product already uses them or the user explicitly requests them.
+
+## Planning workflow
+
+- Treat the user's prompt, constraints, referenced files, screenshots/mockups, and any other supplied artifacts as first-class inputs.
+- Before planning or implementation, inspect the relevant code, configuration, interfaces, and docs, then research and cross-verify any external behavior that could affect the decision.
+- Prefer Codex Plan Mode for planning. If a contributor still has `create-plan` installed locally, treat it as an optional legacy helper rather than a required workflow dependency.
 
 ## Stable commands
 
@@ -85,6 +92,7 @@ Notes:
 Do:
 
 - Follow `helpful-standards/*` for behavior, style, testing, UX, and error handling.
+- Treat user instructions and provided artifacts as part of the source of truth for the task, then verify them against the committed repo state before deciding on changes.
 - Read the relevant code before editing; do not rely on guesses.
 - Prefer existing repo patterns over introducing new abstractions.
 - Design shared behavior to be reusable across roles; put policy differences in configuration and permissions rather than duplicated code.
@@ -167,5 +175,5 @@ When behavior changes, update the docs that describe current behavior so humans 
 
 ## Skills and recovery
 
-- Use repo skills when they fit the task, especially `uncodixfy` for UI/UX or frontend UI work when it is available, `frontend-design` for UI and visual work, and `create-plan` when the user explicitly asks for a plan.
+- Use repo skills when they fit the task, especially `uncodixfy` for UI/UX or frontend UI work when it is available and `frontend-design` for UI and visual work. Prefer Plan Mode for planning; if `create-plan` is still installed locally, treat it as an optional legacy helper.
 - If you get stuck, simplify the failing step, verify assumptions with smaller reads or commands, broaden discovery, and only then ask the user for help.

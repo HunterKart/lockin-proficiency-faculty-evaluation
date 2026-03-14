@@ -27,7 +27,9 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 ## Working rules
 
 - For any Codex task involving frontend UI/UX planning, visual refinement, mockup-following, or frontend UI code, use `uncodixfy` when it is available in the current Codex environment.
-- Treat `uncodixfy` as a companion rule set: pair it with `frontend-design` for UI build/design work and with `create-plan` for UI/UX planning tasks. If `uncodixfy` is unavailable, follow `helpful-standards/ui-ux-principles.md` as the mandatory fallback instead of inventing a new aesthetic.
+- Treat user instructions, provided mockups/reference screens, committed repo patterns, and tokens in `src/styles/globals.css` as the primary design authority before any skill guidance.
+- Treat `uncodixfy` as a companion guardrail and pair it with `frontend-design` for UI build/design work when that skill is available and relevant. Prefer Plan Mode for planning; if a contributor still has `create-plan` installed, treat it as an optional legacy helper.
+- If `uncodixfy` is unavailable, follow `helpful-standards/ui-ux-principles.md` as the mandatory fallback instead of inventing a new aesthetic.
 - Match provided mockups and established product patterns before inventing layouts. Do not default to floating shells, glass panels, oversized radii, gradient-heavy dashboards, decorative eyebrow labels, filler copy, gratuitous badges, or similar AI-default UI patterns unless the product already uses them or the prompt explicitly asks for them.
 - Use shadcn/ui through the CLI, keep `components.json` accurate, and compose from existing components instead of forking generated source.
 - Use `src/api/client.ts` for HTTP and keep `VITE_API_BASE_URL` environment-driven.

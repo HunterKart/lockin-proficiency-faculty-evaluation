@@ -1,7 +1,8 @@
 <!--
 Sync Impact Report:
-- Version change: 1.2.0 → 1.3.0 (minor: expanded UI/UX governance and agent fallback guidance)
+- Version change: 1.3.0 → 1.4.0 (minor: added prompt-aware, evidence-based planning guidance and clarified UI skill authority order)
 - Modified principles: Consistent and High-Quality User Experience; Development Workflow
+- Added principles: Prompt-Aware and Evidence-Based Planning
 - Added sections: N/A
 - Removed sections: N/A
 - Templates requiring updates:
@@ -21,7 +22,7 @@ Every feature and implementation must prioritize simplicity and maintainability.
 
 ### II. Consistent and High-Quality User Experience
 
-The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `apps/frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. Motion and transitions must be intentional, lightweight, and respectful of `prefers-reduced-motion`, avoiding patterns that trigger layout thrash or perceptible jank. UI work must also avoid ornamental or generic AI-style treatments that weaken hierarchy, readability, or fidelity to the product's existing visual language. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
+The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `apps/frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. Motion and transitions must be intentional, lightweight, and respectful of `prefers-reduced-motion`, avoiding patterns that trigger layout thrash or perceptible jank. UI work must also avoid ornamental or generic AI-style treatments that weaken hierarchy, readability, or fidelity to the product's existing visual language. User instructions, supplied mockups/reference screens, committed frontend patterns, and repo-defined tokens outrank skill defaults or improvised aesthetics. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
 
 ### III. Rigorous Testing and Quality Assurance
 
@@ -51,6 +52,10 @@ Features must be designed as modular, role-agnostic building blocks to maximize 
 -   Frontend: favor headless hooks and composition-friendly components (CVA/variants) derived from shadcn/ui primitives. Pass role capabilities and display rules via props/config rather than duplicating screens.
 -   Cross-cutting features (e.g., evaluation forms, submissions, analytics): maintain a single canonical flow with role gates and presentation differences layered on top.
 -   Testing: cover shared modules with role-variant scenarios to prevent drift while avoiding copy-pasted tests per role.
+
+### VII. Prompt-Aware and Evidence-Based Planning
+
+Plans and implementation decisions must start from the user's actual instructions, provided artifacts, and verified repository truth. Before building, fixing, adjusting, or polishing anything, contributors must inspect the relevant code, config, docs, and interfaces; research external behavior when needed; analyze likely causes and solution paths; and cross-verify findings before committing to a plan. Codex Plan Mode is the preferred planning path. If a contributor still has `create-plan` installed locally, it may be used as a legacy helper, but repository workflow must not depend on it.
 
 ## Technology Stack
 
@@ -83,4 +88,4 @@ This Constitution is the authoritative guide for the project. All development, r
 -   **Amendments:** Changes to this constitution require a pull request, discussion, and approval. Approved changes must be reflected in a version bump.
 -   **Versioning:** MAJOR for incompatible governance/principle removals or redefinitions; MINOR for new sections or materially expanded guidance; PATCH for clarifications, wording, and non-semantic refinements.
 
-**Version**: 1.3.0 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-03-14
+**Version**: 1.4.0 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-03-14

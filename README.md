@@ -24,7 +24,7 @@
 2. Run backend: `make dev-backend` (default: http://localhost:8000)
 3. Run frontend: `make dev-frontend` (default: http://localhost:5173)
 
-For Codex UI/UX work, `AGENTS.md` defines when to use `uncodixfy`; `helpful-standards/ui-ux-principles.md` defines the fallback design constraints when that skill is not available in the current environment.
+For Codex planning work, prefer Plan Mode after inspecting the repo and verifying the relevant context. Contributors who still have `create-plan` installed can use it as a legacy helper, but repository guidance does not depend on it. For Codex UI/UX work, `AGENTS.md` defines when to use `uncodixfy`; `helpful-standards/ui-ux-principles.md` defines the fallback design constraints when that skill is not available in the current environment.
 
 ## Quickstart (Docker dev stack)
 

@@ -16,6 +16,14 @@ description: Project-specific development guidelines for Proficiency covering ba
   - Dev servers: `make dev-backend`, `make dev-frontend`.
   - Docker dev stack: `make build` (after Dockerfile/requirements changes), then `make up` / `make down` / `make clean`; then `make migrate-dc`.
 
+## Planning and Investigation
+
+- Treat the user's prompt, constraints, referenced files, and supplied artifacts as first-class inputs, then verify them against the committed repository state.
+- Before planning or implementing, inspect the relevant code, config, interfaces, and docs to build a factual baseline.
+- Research external libraries, framework behavior, or platform details with Context7 or primary docs when repo evidence alone is not enough.
+- Analyze likely causes, solution paths, and tradeoffs, then cross-verify the result before committing to implementation.
+- Prefer Codex Plan Mode for planning. If a contributor still has `create-plan` installed locally, treat it as an optional legacy helper rather than a required workflow dependency.
+
 ## Configuration & Environments
 
 - .env files are mandatory; never commit secrets.
@@ -74,7 +82,7 @@ description: Project-specific development guidelines for Proficiency covering ba
     - Docs: https://ui.shadcn.com/docs/cli
     - The CLI reads `apps/frontend/components.json`; keep aliases/paths accurate.
   - Reuse tokens and variables defined in `apps/frontend/src/styles/globals.css`.
-  - For Codex sessions, use `uncodixfy` for UI/UX-facing work when it is available. If it is unavailable, follow `helpful-standards/ui-ux-principles.md` as the required fallback instead of inventing a new visual style.
+  - For Codex sessions, treat user instructions, supplied mockups/reference screens, committed repo patterns, and shared tokens as the primary design authority. Use `uncodixfy` for UI/UX-facing work when it is available, pair it with `frontend-design` when the task genuinely needs UI build/design support, and if `uncodixfy` is unavailable follow `helpful-standards/ui-ux-principles.md` as the required fallback instead of inventing a new visual style.
   - Imports: use the `@` path alias configured in `apps/frontend/vite.config.ts`.
 - Data & Routing
   - Use `src/api/client.ts` (Axios) for requests; avoid direct `fetch`.
