@@ -22,7 +22,7 @@ description: Project-specific development guidelines for Proficiency covering ba
 - Before planning or implementing, inspect the relevant code, config, interfaces, and docs to build a factual baseline.
 - Research external libraries, framework behavior, or platform details with Context7 or primary docs when repo evidence alone is not enough.
 - Analyze likely causes, solution paths, and tradeoffs, then cross-verify the result before committing to implementation.
-- Prefer Codex Plan Mode for planning. If a contributor still has `create-plan` installed locally, treat it as an optional legacy helper rather than a required workflow dependency.
+- Use the planning workflow required by the active environment and higher-priority contributor guide. Treat legacy helpers such as `create-plan` as optional rather than required workflow dependencies.
 
 ## Configuration & Environments
 

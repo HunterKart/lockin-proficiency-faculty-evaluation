@@ -19,7 +19,7 @@ Scoped AGENTS policy:
 
 Codex skill note:
 - `AGENTS.md` may require Codex-only skills such as `uncodixfy` for UI/UX work when those skills are available in the active Codex environment.
-- Gemini should follow the same written UI/UX rules from `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md`, but should not assume Codex skill availability.
+- Gemini should use the same written workflow and UI/UX rules from `AGENTS.md`, `apps/frontend/AGENTS.md`, and `helpful-standards/ui-ux-principles.md`, but should not assume Codex skill availability.
 
 Project snapshot:
 - Backend: FastAPI + SQLAlchemy asyncio + MySQL + Alembic + Redis/RQ

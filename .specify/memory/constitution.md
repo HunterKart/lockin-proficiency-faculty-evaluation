@@ -1,8 +1,8 @@
 <!--
 Sync Impact Report:
-- Version change: 1.3.0 → 1.4.0 (minor: added prompt-aware, evidence-based planning guidance and clarified UI skill authority order)
-- Modified principles: Consistent and High-Quality User Experience; Development Workflow
-- Added principles: Prompt-Aware and Evidence-Based Planning
+- Version change: 1.4.1 → 1.4.2 (patch: clarified constitution scope vs. tool-specific planning workflows)
+- Modified principles: Prompt-Aware and Evidence-Based Planning; Development Workflow
+- Added principles: N/A
 - Added sections: N/A
 - Removed sections: N/A
 - Templates requiring updates:
@@ -26,7 +26,7 @@ The user interface must be clean, intuitive, and consistent. This is enforced th
 
 ### III. Rigorous Testing and Quality Assurance
 
-All new code and bug fixes must be accompanied by tests. The project enforces a strict quality gate through `make ci`, which includes formatting, linting, type-checking, and running the test suites for both frontend and backend. Backend testing uses `pytest` with `pytest-asyncio`, and frontend testing uses `Vitest` with `Testing Library`.
+All new code and bug fixes must be accompanied by tests. The project enforces a strict quality gate through `make ci`, which includes formatting, linting, type-checking, and running the test suites for both frontend and backend. Backend testing uses `pytest` with `pytest-asyncio`, and frontend testing uses `Vitest` with `Testing Library`. The GitHub workflow in `.github/workflows/ci.yml` must stay aligned with the same lint, typecheck, and test surface even when CI adds environment-specific checks such as builds or migrations.
 
 Frontend tests must be intentionally classified and written accordingly:
 
@@ -55,7 +55,7 @@ Features must be designed as modular, role-agnostic building blocks to maximize 
 
 ### VII. Prompt-Aware and Evidence-Based Planning
 
-Plans and implementation decisions must start from the user's actual instructions, provided artifacts, and verified repository truth. Before building, fixing, adjusting, or polishing anything, contributors must inspect the relevant code, config, docs, and interfaces; research external behavior when needed; analyze likely causes and solution paths; and cross-verify findings before committing to a plan. Codex Plan Mode is the preferred planning path. If a contributor still has `create-plan` installed locally, it may be used as a legacy helper, but repository workflow must not depend on it.
+Plans and implementation decisions must start from the user's actual instructions, provided artifacts, and verified repository truth. Before building, fixing, adjusting, or polishing anything, human and AI contributors must inspect the relevant code, config, docs, and interfaces; research external behavior when needed; analyze likely causes and solution paths; and cross-verify findings before committing to a plan. Contributors should use the planning workflow appropriate to their active environment, but repository workflow must not depend on any single planning tool or assistant mode.
 
 ## Technology Stack
 
@@ -78,6 +78,7 @@ Development must follow the established workflows to ensure consistency and qual
 -   **Frontend Tests:** Keep Vitest mocks aligned with runtime hooks—`@tanstack/react-router` mocks must expose `useNavigate` and `useRouterState` for login/signup flows.
 -   **Frontend Test Workflow:** Maintain the unit/integration split in Vitest configs and scripts. `make test`/`make ci` are the canonical gates and must run both frontend tiers. Prefer explicit, state-based waits and controlled async gates in tests; do not simulate network slowness with real `setTimeout` sleeps when a deterministic deferred response can express the same behavior.
 -   **Timezone Handling:** Persist and compare datetimes using the project helpers in `app.core.timezone`, which enforce Philippine Standard Time (Asia/Manila, UTC+08:00); never rely on naive `datetime.now()`.
+-   **Planning Workflow Ownership:** This Constitution defines non-negotiable planning principles, not tool-specific command flow. Contributor workflow details live in `AGENTS.md`, while Speckit artifact generation and command sequencing live under `.specify/templates/` and `.specify/scripts/`.
 -   **Documentation:** Keep core docs aligned with the repo and CI. See `docs/README.md` for which docs are authoritative and how to label planned vs current behavior. Agent-facing workflow docs must also keep frontend UI/UX guardrails and fallback behavior current when tool-specific skills or instructions change.
 
 ## Governance
@@ -88,4 +89,4 @@ This Constitution is the authoritative guide for the project. All development, r
 -   **Amendments:** Changes to this constitution require a pull request, discussion, and approval. Approved changes must be reflected in a version bump.
 -   **Versioning:** MAJOR for incompatible governance/principle removals or redefinitions; MINOR for new sections or materially expanded guidance; PATCH for clarifications, wording, and non-semantic refinements.
 
-**Version**: 1.4.0 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-03-14
+**Version**: 1.4.2 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-03-14

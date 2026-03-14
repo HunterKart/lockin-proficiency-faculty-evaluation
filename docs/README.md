@@ -13,7 +13,7 @@ This repository has a few “core” docs that define how the project is built a
 - **Infrastructure / deployment notes:** `infra/README.md`
 - **VPS hardening / maintenance runbook:** `docs/runbooks/hostinger-vps-baseline.md`
 
-For Codex planning work, prefer Plan Mode after inspecting the repo and verifying the relevant context. Contributors who still have `create-plan` installed can use it as a legacy helper, but repository guidance does not depend on it. For Codex UI/UX work, `AGENTS.md` and `apps/frontend/AGENTS.md` define when `uncodixfy` must be used, while `helpful-standards/ui-ux-principles.md` is the written fallback when that skill is unavailable in the current environment.
+For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Speckit command flow and artifact scaffolding live under `.specify/templates/` and `.specify/scripts/`.
 
 ## Authority & intent (to prevent drift)
 
@@ -33,6 +33,7 @@ Guide ownership rule:
 
 - Root `AGENTS.md` owns repo-wide workflow, validation, and cross-app sharp edges.
 - Scoped app guides own app-local APIs, tests, tooling quirks, and file maps.
+- `.specify/*` owns Speckit template and command-flow details; it should complement repo workflow docs rather than compete with them.
 - If a rule matters for repo-root or cross-app work, it must not live only in a scoped guide.
 
 ## Key reference docs

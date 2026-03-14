@@ -35,7 +35,7 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 - Treat user instructions, supplied mockups/reference screens, committed frontend patterns, and tokens in `apps/frontend/src/styles/globals.css` as the primary design authority.
 - For Codex sessions, use `uncodixfy` for UI/UX planning, mockup-following, visual design, and frontend UI code whenever the skill is available in that environment.
 - Use `frontend-design` as a companion for UI build/design work when that skill is available and the task genuinely needs it.
-- Prefer Codex Plan Mode for planning. If a contributor still has `create-plan` installed locally, treat it as an optional legacy helper rather than a required repo dependency.
+- Follow the planning workflow required by the active environment and higher-priority contributor guide. Treat legacy helpers such as `create-plan` as optional rather than required repo dependencies.
 - If `uncodixfy` is unavailable in the current Codex environment, this document is the mandatory fallback specification for avoiding generic AI UI output.
 - Existing project rules outrank generic skill defaults. The tokens, typography, component primitives, and visual patterns already established in this repository are authoritative.
 

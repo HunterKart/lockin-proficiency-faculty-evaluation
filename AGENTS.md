@@ -50,6 +50,7 @@ Read the scoped guides as soon as the task shape is clear:
 
 - Treat the user's prompt, constraints, referenced files, screenshots/mockups, and any other supplied artifacts as first-class inputs.
 - Before planning or implementation, inspect the relevant code, configuration, interfaces, and docs, then research and cross-verify any external behavior that could affect the decision.
+- If you are using Speckit, follow the `.specify` workflow for artifact generation: `/speckit.specify` to create the feature structure, `/speckit.plan` to produce `plan.md`, then `/speckit.tasks` to produce `tasks.md`. This guide adds repo-specific investigation, validation, and documentation rules around that flow; it does not replace the `.specify` scripts or templates.
 - Prefer Codex Plan Mode for planning. If a contributor still has `create-plan` installed locally, treat it as an optional legacy helper rather than a required workflow dependency.
 
 ## Stable commands
