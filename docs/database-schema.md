@@ -1,12 +1,20 @@
-## **Database Schema**
+## Database Schema Reference
 
-This section provides the complete and definitive SQL Data Definition Language (DDL) for creating the MySQL database schema. The schema is organized into logical groups, ensuring a clear and traceable path from conceptual design to physical implementation. However, although this already specifies all of the tables required for the entirety of the project or system, **this is still expected to undergo several changes** if highly necessary to properly fit the core features (and even sub or miniscule features/functionalities) of the system. Therefore, this should not be treated 100% as the source of truth, but it is a helpful document as most, if not all, of the tables defined here are already complete and finalized, but again there may be changes and we want to account and consider that.
+This document is a historical/planning/reference DDL snapshot for design context. It is **not** the authoritative source for the current schema.
+
+For current implementation truth, use:
+
+- SQLAlchemy models under `apps/backend/app/models/`
+- Alembic migrations under `apps/backend/alembic/versions/`
+- The authority order in `docs/README.md` and `AGENTS.md`
+
+The DDL below is preserved because it still has reference value when reading older design decisions, table intent, and past or potential schema directions across the broader system. It can still help guide future table design and database-related operations, but it may lag the live schema, so treat it as directional unless a migration or model confirms the same shape.
 
 All tables use the `InnoDB` storage engine to support transactions and foreign key constraints. Character sets are defined as `utf8mb4` with `utf8mb4_unicode_ci` collation to provide full Unicode support.
 
 ---
 
-### Auth & Verification Extension (New)
+### Auth & Verification Extension
 
 To support signed, expiring, single-use email verification tokens that are reusable across flows (reset-password, verify-email, future high-risk approvals) with durable auditability, we add a minimal `verification_tokens` table. Sessions remain cookie-transported JWTs with global invalidation via `users.token_version`; no dedicated `sessions` table is introduced.
 
@@ -120,9 +128,6 @@ CREATE TABLE `university_registration_requests` (
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX `idx_requests_status` (`status`),
     INDEX `idx_requests_claim_status` (`claim_status`),
-    INDEX `idx_requests_country_iso2` (`country_iso2`),
-    INDEX `idx_requests_state_id` (`state_id`),
-    INDEX `idx_requests_city_id` (`city_id`),
     CONSTRAINT `fk_requests_claimed_by` FOREIGN KEY (`claimed_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
     CONSTRAINT `fk_requests_decision_by` FOREIGN KEY (`decision_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
     CONSTRAINT `fk_requests_resub_parent` FOREIGN KEY (`resubmission_of_request_id`) REFERENCES `university_registration_requests` (`id`) ON DELETE SET NULL,
