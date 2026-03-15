@@ -177,4 +177,20 @@ When behavior changes, update the docs that describe current behavior so humans 
 ## Skills and recovery
 
 - Use repo skills when they fit the task, especially `uncodixfy` for UI/UX or frontend UI work when it is available and `frontend-design` for UI and visual work. Prefer Plan Mode for planning; if `create-plan` is still installed locally, treat it as an optional legacy helper.
+- Use `intent-guard` only for scoped, evidence-based evaluation of a concrete target such as a skill, prompt, spec, plan, task list, contract, implementation, or review artifact. Invoke it when the task is to inspect what already exists, judge gaps or contradictions, and report only grounded findings or a clean `No material issues found` outcome.
+- Do not use `intent-guard` for vague repo-wide criticism, generic brainstorming, forced issue-finding, solutioning before analysis, repair/redesign tasks that are not asking for review, or requests without a bounded artifact or inspectable evidence. If the fit is poor, narrow the scope first, identify or ask for the target artifact when needed, and say that a grounded `intent-guard` review is not appropriate yet rather than inventing issues.
+- Before invoking `intent-guard`, confirm three things: there is a concrete bounded target, the task is evaluative rather than generative redesign, and the scope is narrow enough to support evidence-based review. Correct use: “Review this skill file and its tests for false-positive risk.” Incorrect use: “Use `intent-guard` to criticize the repo and find anything wrong.”
 - If you get stuck, simplify the failing step, verify assumptions with smaller reads or commands, broaden discovery, and only then ask the user for help.
+
+## `intent-guard` Invocation Boundaries
+
+- Purpose: use `intent-guard` for artifact-focused analysis that checks gaps, contradictions, hidden assumptions, hallucination risk, repo-rule drift, or rerun state handling in something concrete that already exists.
+- Use it when: the request is a review or evaluation task with a bounded target such as a skill, spec, plan, tasks file, contract, prompt, implementation slice, or findings file.
+- Do not use it when: the request is broad critique with no target, open-ended brainstorming, premature solutioning, generic redesign, or speculative quality commentary with no grounded basis.
+- Common misuse:
+  - “Use `intent-guard` as a generic critic and find problems anywhere.”
+  - “Run `intent-guard` so we have at least one finding.”
+  - “Use `intent-guard` to design the solution before reviewing the current artifact.”
+  - “Run `intent-guard` on the whole repo” without a bounded surface.
+- Poor-fit behavior: narrow the scope, identify the artifact to inspect, avoid invoking `intent-guard` on vague requests, and state plainly when a grounded `intent-guard` review is not appropriate yet.
+- Maintenance note: keep misuse prevention mainly in agent guidance and eval coverage. Do not keep bloating the core `intent-guard` skill to compensate for poor routing.

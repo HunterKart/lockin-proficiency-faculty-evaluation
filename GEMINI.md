@@ -20,6 +20,7 @@ Scoped AGENTS policy:
 Codex skill note:
 - `AGENTS.md` may require Codex-only skills such as `uncodixfy` for UI/UX work when those skills are available in the active Codex environment.
 - Gemini should use the same written workflow and UI/UX rules from `AGENTS.md`, `apps/frontend/AGENTS.md`, and `helpful-standards/ui-ux-principles.md`, but should not assume Codex skill availability.
+- For `intent-guard`, follow the routing rules from `AGENTS.md`: use it only for bounded evaluative review of a concrete artifact or implementation surface, not for vague criticism, brainstorming, forced issue-finding, or redesign-first work. If there is no clear target artifact or inspectable evidence yet, narrow the scope first and avoid invoking `intent-guard` until the review can be grounded.
 
 Project snapshot:
 - Backend: FastAPI + SQLAlchemy asyncio + MySQL + Alembic + Redis/RQ

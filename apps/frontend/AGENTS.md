@@ -26,6 +26,7 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 
 ## Working rules
 
+- For `intent-guard`, follow the root `AGENTS.md` rule and narrow scope to a concrete frontend artifact first: route, feature, component, auth/session flow, test, or mockup/planning artifact. Do not use it for broad visual critique, UI brainstorming, or design invention; use the existing UI/UX skill guidance instead when the task is generative rather than evaluative.
 - For any Codex task involving frontend UI/UX planning, visual refinement, mockup-following, or frontend UI code, use `uncodixfy` when it is available in the current Codex environment.
 - Treat user instructions, provided mockups/reference screens, committed repo patterns, and tokens in `src/styles/globals.css` as the primary design authority before any skill guidance.
 - Treat `uncodixfy` as a companion guardrail and pair it with `frontend-design` for UI build/design work when that skill is available and relevant. Prefer Plan Mode for planning; if a contributor still has `create-plan` installed, treat it as an optional legacy helper.
