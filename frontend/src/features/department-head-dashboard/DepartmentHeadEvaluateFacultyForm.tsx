@@ -7,15 +7,13 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Progress } from '@/components/ui/progress'
 import { Textarea } from '@/components/ui/textarea'
 import { AutosaveStatus } from '@/features/evaluations/components/AutosaveStatus'
-import { EvaluationQuickWarningBanner } from '@/features/evaluations/components/EvaluationQuickWarningBanner'
-import { EvaluationIntegritySummaryBanner } from '@/features/evaluations/components/EvaluationIntegritySummaryBanner'
+import { EvaluationReviewSummaryBar } from '@/features/evaluations/components/EvaluationReviewSummaryBar'
 import { EvaluationIntegrityWarningDialog } from '@/features/evaluations/components/EvaluationIntegrityWarningDialog'
 import {
   detectEvaluationIntegrityIssues,
   type EvaluationIntegrityIssue,
   type EvaluationIntegrityIssueCode,
   type EvaluationIntegrityTarget,
-  getPrimaryIntegrityTarget,
 } from '@/features/evaluations/components/evaluation-integrity'
 import { useAutosaveStatus } from '@/features/evaluations/components/useAutosaveStatus'
 import { cn } from '@/lib/utils'
@@ -53,9 +51,8 @@ export default function DepartmentHeadEvaluateFacultyForm({
   const [step, setStep] = useState(1)
   const [showSuccessModal, setShowSuccessModal] = useState(false)
   const [showIntegrityWarning, setShowIntegrityWarning] = useState(false)
-  const [showQuickWarning, setShowQuickWarning] = useState(false)
-  const [hasAcknowledgedQuickWarning, setHasAcknowledgedQuickWarning] = useState(false)
-  const [showIntegritySummary, setShowIntegritySummary] = useState(false)
+  const [showReviewSummary, setShowReviewSummary] = useState(false)
+  const [hasEditedSinceOpen, setHasEditedSinceOpen] = useState(false)
   const [integrityIssues, setIntegrityIssues] = useState<EvaluationIntegrityIssue[]>([])
   const [reviewIssueCodes, setReviewIssueCodes] = useState<EvaluationIntegrityIssueCode[]>([])
   const [isSubmitted, setIsSubmitted] = useState(false)
@@ -70,7 +67,7 @@ export default function DepartmentHeadEvaluateFacultyForm({
     debounceMs: 850,
     saveDelayMs: 650,
   })
-  const hasPendingChanges = !isSubmitted && (phase === 'unsaved' || phase === 'saving' || phase === 'error')
+  const hasPendingChanges = !isSubmitted && hasEditedSinceOpen
 
   useEffect(() => {
     onPendingChangesChange?.(hasPendingChanges)
@@ -109,6 +106,15 @@ export default function DepartmentHeadEvaluateFacultyForm({
   const hasFastCompletionReview = reviewIssueCodes.includes('fast_completion')
   const hasIdenticalRatingsReview = reviewIssueCodes.includes('identical_ratings')
   const hasRatingCommentMismatchReview = reviewIssueCodes.includes('rating_comment_mismatch')
+  const shouldShowReviewSummary = showReviewSummary && reviewIssueCodes.length > 0
+
+  const primaryReviewTarget: EvaluationIntegrityTarget = hasIdenticalRatingsReview
+    ? 'ratings'
+    : hasRatingCommentMismatchReview
+      ? 'comments'
+      : hasFastCompletionReview
+        ? 'ratings'
+        : 'header'
 
   const collectCurrentIntegrityIssues = useCallback(() => {
     const ratings = LIKERT_QUESTIONS.map((_, index) => likertAnswers[index]).filter(
@@ -181,7 +187,7 @@ export default function DepartmentHeadEvaluateFacultyForm({
 
     setReviewIssueCodes(remainingCodes)
     if (remainingCodes.length === 0) {
-      setShowIntegritySummary(false)
+      setShowReviewSummary(false)
     }
   }, [collectCurrentIntegrityIssues, reviewIssueCodes])
 
@@ -191,8 +197,7 @@ export default function DepartmentHeadEvaluateFacultyForm({
     }
 
     setLikertAnswers((prev) => ({ ...prev, [questionIndex]: value }))
-    setHasAcknowledgedQuickWarning(false)
-    setShowQuickWarning(false)
+    setHasEditedSinceOpen(true)
     onPendingChangesChange?.(true)
     markDirty()
   }
@@ -207,8 +212,7 @@ export default function DepartmentHeadEvaluateFacultyForm({
       next[questionIndex] = value
       return next
     })
-    setHasAcknowledgedQuickWarning(false)
-    setShowQuickWarning(false)
+    setHasEditedSinceOpen(true)
     onPendingChangesChange?.(true)
     markDirty()
   }
@@ -220,9 +224,8 @@ export default function DepartmentHeadEvaluateFacultyForm({
     }
 
     setShowIntegrityWarning(false)
-    setShowQuickWarning(false)
-    setHasAcknowledgedQuickWarning(false)
-    setShowIntegritySummary(false)
+    setShowReviewSummary(false)
+    setHasEditedSinceOpen(false)
     setReviewIssueCodes([])
     setIntegrityIssues([])
     setIsSubmitted(true)
@@ -237,23 +240,9 @@ export default function DepartmentHeadEvaluateFacultyForm({
     }
 
     const detectedIssues = collectCurrentIntegrityIssues()
-    const hasFastCompletionIssue = detectedIssues.some((issue) => issue.code === 'fast_completion')
-    const hasNonFastIssue = detectedIssues.some((issue) => issue.code !== 'fast_completion')
-
-    if (hasFastCompletionIssue && !hasNonFastIssue && !hasAcknowledgedQuickWarning) {
-      setShowQuickWarning(true)
-      setReviewIssueCodes((prev) => {
-        if (prev.includes('fast_completion')) {
-          return prev
-        }
-        return [...prev, 'fast_completion']
-      })
-      return
-    }
-
     if (detectedIssues.length > 0) {
       setIntegrityIssues(detectedIssues)
-      setShowQuickWarning(false)
+      setShowReviewSummary(false)
       setShowIntegrityWarning(true)
       return
     }
@@ -267,35 +256,21 @@ export default function DepartmentHeadEvaluateFacultyForm({
 
   function handleReviewMyAnswers() {
     setShowIntegrityWarning(false)
-    setShowQuickWarning(false)
     const issueCodes = integrityIssues.map((issue) => issue.code)
     setReviewIssueCodes(issueCodes)
-    setShowIntegritySummary(true)
-    scrollToIssueTarget(getPrimaryIntegrityTarget(integrityIssues))
+    setShowReviewSummary(true)
   }
 
-  function handleReviewHighlightedQuestions() {
-    if (activeReviewIssues.length === 0) {
+  function handleReviewQuestions() {
+    if (reviewIssueCodes.length === 0) {
       return
     }
 
-    scrollToIssueTarget(getPrimaryIntegrityTarget(activeReviewIssues))
+    scrollToIssueTarget(primaryReviewTarget)
   }
 
-  function handleReviewAnswersFromQuickWarning() {
-    setShowQuickWarning(false)
-    setReviewIssueCodes((prev) => {
-      if (prev.includes('fast_completion')) {
-        return prev
-      }
-      return [...prev, 'fast_completion']
-    })
-    scrollToIssueTarget('ratings')
-  }
-
-  function handleDismissQuickWarning() {
-    setShowQuickWarning(false)
-    setHasAcknowledgedQuickWarning(true)
+  function handleDismissReviewSummary() {
+    setShowReviewSummary(false)
   }
 
   return (
@@ -352,21 +327,6 @@ export default function DepartmentHeadEvaluateFacultyForm({
           </div>
         </CardContent>
       </Card>
-
-      {showIntegritySummary ? (
-        <EvaluationIntegritySummaryBanner
-          issues={activeReviewIssues}
-          onReviewHighlighted={handleReviewHighlightedQuestions}
-          onDismiss={() => setShowIntegritySummary(false)}
-        />
-      ) : null}
-
-      {hasFastCompletionReview ? (
-        <div className="rounded-lg border border-amber-200/80 bg-amber-50/70 px-4 py-2 text-xs font-medium text-amber-900">
-          You completed this evaluation faster than expected. Please confirm that you reviewed each
-          question carefully.
-        </div>
-      ) : null}
 
       {step === 1 && (
         <div
@@ -505,10 +465,11 @@ export default function DepartmentHeadEvaluateFacultyForm({
         </div>
       )}
 
-      {showQuickWarning ? (
-        <EvaluationQuickWarningBanner
-          onReviewAnswers={handleReviewAnswersFromQuickWarning}
-          onDismiss={handleDismissQuickWarning}
+      {shouldShowReviewSummary ? (
+        <EvaluationReviewSummaryBar
+          issues={activeReviewIssues}
+          onReviewQuestions={handleReviewQuestions}
+          onDismiss={handleDismissReviewSummary}
         />
       ) : null}
 

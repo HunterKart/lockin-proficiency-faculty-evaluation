@@ -74,17 +74,21 @@ describe('evaluation integrity warning', () => {
       expect(screen.queryByRole('dialog', { name: /review your evaluation/i })).not.toBeInTheDocument()
     })
 
-    const summaryTitle = screen.getByText('Please Review Your Answers')
-    expect(summaryTitle).toBeVisible()
-    const summarySection = summaryTitle.closest('section')
-    expect(summarySection).not.toBeNull()
+    expect(screen.getByText('Some responses may need review before submitting.')).toBeVisible()
     expect(
-      within(summarySection as HTMLElement).getByText(
-        'All questions in this section were given the same rating.',
-      ),
-    ).toBeVisible()
-    expect(screen.getByText('I. Instruction Clarity (40%)')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Review Highlighted Questions' })).toBeVisible()
+      screen.queryByText('We detected some responses that may need your attention before submitting.'),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Detected issues')).toBeVisible()
+    expect(screen.getByText(/Evaluation completed very quickly/i)).toBeVisible()
+    expect(screen.getByText(/Same rating selected for all questions/i)).toBeVisible()
+    expect(screen.getByText(/Comments may not match the numerical ratings/i)).toBeVisible()
+    const reviewQuestionsButton = screen.getByRole('button', { name: 'Review Questions' })
+    expect(reviewQuestionsButton).toBeVisible()
+
+    await user.click(reviewQuestionsButton)
+
+    await screen.findByText('I. Instruction Clarity (40%)')
+    expect(screen.getAllByText('All questions in this section were given the same rating.').length).toBeGreaterThan(0)
   })
 
   it('still allows submit anyway from the integrity warning modal', async () => {
@@ -119,7 +123,7 @@ describe('evaluation integrity warning', () => {
     await screen.findByRole('heading', { name: /evaluation submitted successfully/i }, { timeout: 5000 })
   })
 
-  it('shows quick-completion banner above submit controls for fast-only cases', async () => {
+  it('shows integrity warning modal for fast-only cases before showing compact review summary', async () => {
     const user = userEvent.setup()
 
     render(
@@ -144,15 +148,18 @@ describe('evaluation integrity warning', () => {
 
     await user.click(screen.getByRole('button', { name: 'Submit' }))
 
-    expect(screen.getByText('Please Review Your Answers')).toBeVisible()
-    expect(
-      screen.getByText(
-        'We detected that this evaluation was completed very quickly. Please confirm that your responses are correct.',
-      ),
-    ).toBeVisible()
-    expect(screen.queryByRole('dialog', { name: /review your evaluation/i })).not.toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
+    expect(within(dialog).getByText('Evaluation completed very quickly')).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: 'Review My Answers' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /review your evaluation/i })).not.toBeInTheDocument()
+    })
 
-    await user.click(screen.getByRole('button', { name: 'Review Answers' }))
+    expect(screen.getByText('Some responses may need review before submitting.')).toBeVisible()
+    expect(screen.getByText('Detected issues')).toBeVisible()
+    expect(screen.getByText(/Evaluation completed very quickly/i)).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Review Questions' }))
     await screen.findByRole('button', { name: 'Next' })
   })
 })
