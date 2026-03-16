@@ -3,88 +3,11 @@ import { logger } from '@/lib/logger'
 
 export const THEME_STORAGE_KEY = 'proficiency:themeMode'
 export const THEME_PENDING_KEY = 'proficiency:themeMode:pending'
-export const THEME_TRANSITION_DURATION = 320
+export const THEME_TRANSITION_DURATION = 220
 
-type ThemeTransitionDocument = Document & {
-  startViewTransition?: (callback: () => void) => {
-    finished: Promise<void>
-    ready?: Promise<void>
-    updateCallbackDone?: Promise<void>
-  }
-}
-
-let themeTransitionTimer: number | null = null
-let themeTransitionOverlay: HTMLDivElement | null = null
-
-function getExistingThemeOverlay(): HTMLDivElement | null {
-  return themeTransitionOverlay
-}
-
-function ensureThemeOverlay(): HTMLDivElement | null {
-  if (typeof document === 'undefined' || typeof document.body === 'undefined') {
-    return null
-  }
-  if (!themeTransitionOverlay) {
-    const overlay = document.createElement('div')
-    overlay.id = 'theme-transition-overlay'
-    overlay.setAttribute('aria-hidden', 'true')
-    overlay.dataset.state = 'hidden'
-    document.body.appendChild(overlay)
-    themeTransitionOverlay = overlay
-  }
-  return themeTransitionOverlay
-}
-
-function clearThemeTransition(root: HTMLElement): void {
-  if (themeTransitionTimer !== null) {
-    window.clearTimeout(themeTransitionTimer)
-    themeTransitionTimer = null
-  }
-  if (root.dataset.themeSwitching !== undefined) {
-    delete root.dataset.themeSwitching
-  }
-  const overlay = getExistingThemeOverlay()
-  if (overlay) {
-    overlay.dataset.state = 'hidden'
-    overlay.style.removeProperty('background-color')
-  }
-}
-
-function enableThemeTransition(
-  root: HTMLElement,
-  mode: 'view' | 'fallback',
-  overlayColor?: string | null,
-): void {
-  root.dataset.themeSwitching = mode
-  if (themeTransitionTimer !== null) {
-    window.clearTimeout(themeTransitionTimer)
-  }
-  if (overlayColor && mode === 'fallback') {
-    const overlay = ensureThemeOverlay()
-    if (overlay) {
-      overlay.style.backgroundColor = overlayColor
-      overlay.dataset.state = 'visible'
-    }
-  }
-  themeTransitionTimer = window.setTimeout(() => {
-    clearThemeTransition(root)
-  }, THEME_TRANSITION_DURATION)
-}
-
-function fadeThemeOverlay(): void {
-  const overlay = getExistingThemeOverlay()
-  if (!overlay) return
-  overlay.dataset.state = 'fading'
-}
-
-function scheduleFrame(callback: () => void): void {
-  if (typeof window === 'undefined') return
-  if (typeof window.requestAnimationFrame === 'function') {
-    window.requestAnimationFrame(() => callback())
-  } else {
-    window.setTimeout(callback, 16)
-  }
-}
+const THEME_TRANSITION_STYLE_ID = 'theme-transition-disable-style'
+const THEME_TRANSITION_EASING = 'ease-out'
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
 export function prefersDark(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
@@ -95,44 +18,91 @@ export function prefersDark(): boolean {
   }
 }
 
-function getBodyBackgroundColor(): string | null {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return null
+function applyResolvedTheme(shouldDark: boolean): void {
+  const root = document.documentElement
+  root.classList.toggle('dark', shouldDark)
+  root.style.colorScheme = shouldDark ? 'dark' : 'light'
+}
+
+function shouldReduceMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+
   try {
-    const body = document.body
-    if (!body) return null
-    return window.getComputedStyle(body).backgroundColor
+    return window.matchMedia(REDUCED_MOTION_QUERY).matches
   } catch {
-    return null
+    return false
   }
 }
 
-export function applyTheme(mode: ThemeMode, withTransition: boolean): void {
-  if (typeof document === 'undefined') return
-  const root = document.documentElement
-  const shouldDark = mode === 'dark' || (mode === 'system' && prefersDark())
-  const toggleTheme = () => {
-    root.classList.toggle('dark', shouldDark)
-  }
-  if (withTransition) {
-    const docWithTransition = document as ThemeTransitionDocument
-    if (typeof docWithTransition.startViewTransition === 'function') {
-      enableThemeTransition(root, 'view')
-      const transition = docWithTransition.startViewTransition(() => {
-        toggleTheme()
-      })
-      transition.finished.finally(() => clearThemeTransition(root))
-    } else {
-      const overlayColor = getBodyBackgroundColor()
-      enableThemeTransition(root, 'fallback', overlayColor)
-      scheduleFrame(() => {
-        toggleTheme()
-        fadeThemeOverlay()
-      })
+function disableThemeTransitions(): () => void {
+  const existing = document.getElementById(THEME_TRANSITION_STYLE_ID)
+  existing?.remove()
+
+  const style = document.createElement('style')
+  style.id = THEME_TRANSITION_STYLE_ID
+  style.textContent = `
+    *, *::before, *::after {
+      transition-property: none !important;
+      transition-duration: 0s !important;
+      animation-duration: 0s !important;
+      animation-delay: 0s !important;
     }
-  } else {
-    toggleTheme()
-    clearThemeTransition(root)
+  `
+
+  document.head.appendChild(style)
+
+  return () => {
+    void window.getComputedStyle(document.body)
+    requestAnimationFrame(() => {
+      style.remove()
+    })
   }
+}
+
+export function applyTheme(
+  mode: ThemeMode,
+  withTransition: boolean,
+  trigger?: HTMLElement | null,
+): void {
+  if (typeof document === 'undefined') return
+  const shouldDark = mode === 'dark' || (mode === 'system' && prefersDark())
+
+  if (!withTransition) {
+    applyResolvedTheme(shouldDark)
+    return
+  }
+
+  const cleanup = disableThemeTransitions()
+
+  if (typeof document.startViewTransition !== 'function' || shouldReduceMotion() || !trigger) {
+    applyResolvedTheme(shouldDark)
+    cleanup()
+    return
+  }
+
+  const transition = document.startViewTransition(() => {
+    applyResolvedTheme(shouldDark)
+  })
+
+  transition.ready
+    .then(() => {
+      document.documentElement.animate(
+        {
+          opacity: [0, 1],
+        },
+        {
+          duration: THEME_TRANSITION_DURATION,
+          easing: THEME_TRANSITION_EASING,
+          pseudoElement: '::view-transition-new(root)',
+        },
+      )
+    })
+    .catch(() => {})
+    .finally(() => {
+      transition.finished.catch(() => {}).finally(cleanup)
+    })
 }
 
 export function getLocalTheme(): ThemeMode | null {

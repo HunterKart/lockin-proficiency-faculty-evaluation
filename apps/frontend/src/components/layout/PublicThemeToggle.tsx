@@ -1,9 +1,9 @@
 import type { JSX } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Moon, Sun } from 'lucide-react'
 
 import type { ThemeMode } from '@/api/users'
 import { Button } from '@/components/ui/button'
+import ThemeModeGlyph from '@/components/layout/ThemeModeGlyph'
 import { applyTheme, getLocalTheme, isDarkTheme, setLocalTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -17,14 +17,16 @@ export default function PublicThemeToggle({
   iconClassName,
 }: PublicThemeToggleProps): JSX.Element {
   const firstRender = useRef(true)
+  const transitionTriggerRef = useRef<HTMLElement | null>(null)
   const [mode, setMode] = useState<ThemeMode>(() => getLocalTheme() ?? 'system')
 
   const isDark = useMemo(() => isDarkTheme(mode), [mode])
 
   useEffect(() => {
     const withTransition = firstRender.current ? false : true
-    applyTheme(mode, withTransition)
+    applyTheme(mode, withTransition, transitionTriggerRef.current)
     setLocalTheme(mode)
+    transitionTriggerRef.current = null
     firstRender.current = false
   }, [mode])
 
@@ -35,20 +37,19 @@ export default function PublicThemeToggle({
       typeof window.matchMedia === 'function'
     ) {
       const mql = window.matchMedia('(prefers-color-scheme: dark)')
-      const handler = () => applyTheme('system', true)
+      const handler = () => applyTheme('system', false)
       mql.addEventListener?.('change', handler)
       return () => mql.removeEventListener?.('change', handler)
     }
     return
   }, [mode])
 
-  const onToggle = () => {
+  const onToggle = (event: React.MouseEvent<HTMLButtonElement>) => {
     const nextMode: ThemeMode = isDark ? 'light' : 'dark'
+    transitionTriggerRef.current = event.currentTarget
     setMode(nextMode)
   }
 
-  const iconClass = cn('size-4', iconClassName)
-  const icon = isDark ? <Moon className={iconClass} /> : <Sun className={iconClass} />
   const label = isDark ? 'Switch to light mode' : 'Switch to dark mode'
 
   return (
@@ -63,14 +64,7 @@ export default function PublicThemeToggle({
         buttonClassName,
       )}
     >
-      <span
-        className={`inline-flex items-center justify-center transition-transform duration-200 ${
-          isDark ? 'rotate-0' : '-rotate-12'
-        } group-hover:scale-110`}
-        aria-hidden
-      >
-        {icon}
-      </span>
+      <ThemeModeGlyph isDark={isDark} className={cn('group-hover:scale-110', iconClassName)} />
       <span className="sr-only">{label}</span>
     </Button>
   )

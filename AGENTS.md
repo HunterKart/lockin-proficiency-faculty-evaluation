@@ -158,6 +158,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 - CI pins or commands: treat `.github/workflows/ci.yml` as the source of truth.
 - Environment variables and settings: update the relevant `.env.example` files and any quickstart docs that repeat the keys.
 - Auth, session, and navigation flows: update this file, the relevant scoped `AGENTS.md`, and `helpful-standards/testing-guidelines.md` when new guardrails emerge.
+- Shared theme switching, color-mode motion, or shell-level presentation rules: update `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md` together.
 - Codex UI/UX guardrails: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and the doc-index files when the frontend skill policy or fallback rules change.
 
 ## Tooling and infra notes

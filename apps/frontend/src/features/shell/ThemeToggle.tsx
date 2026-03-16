@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Moon, Sun } from 'lucide-react'
 
 import {
   getMyPreferences,
@@ -9,6 +8,7 @@ import {
   type ThemeMode,
   type UserPreferences,
 } from '@/api/users'
+import ThemeModeGlyph from '@/components/layout/ThemeModeGlyph'
 import { Switch } from '@/components/ui/switch'
 import {
   applyTheme,
@@ -23,6 +23,8 @@ import { logger } from '@/lib/logger'
 export default function ThemeToggle(): JSX.Element {
   const queryClient = useQueryClient()
   const firstRender = useRef(true)
+  const switchRef = useRef<HTMLButtonElement>(null)
+  const transitionTriggerRef = useRef<HTMLElement | null>(null)
   const [optimisticMode, setOptimisticMode] = useState<ThemeMode | null>(null)
   const { data } = useQuery<UserPreferences>({
     queryKey: ['users', 'preferences'],
@@ -56,8 +58,9 @@ export default function ThemeToggle(): JSX.Element {
   // Apply theme on load and whenever currentMode changes
   useEffect(() => {
     const withTransition = firstRender.current ? false : true
-    applyTheme(currentMode, withTransition)
+    applyTheme(currentMode, withTransition, transitionTriggerRef.current)
     setLocalTheme(currentMode)
+    transitionTriggerRef.current = null
     firstRender.current = false
 
     if (
@@ -66,7 +69,7 @@ export default function ThemeToggle(): JSX.Element {
       typeof window.matchMedia === 'function'
     ) {
       const mql = window.matchMedia('(prefers-color-scheme: dark)')
-      const handler = () => applyTheme('system', true)
+      const handler = () => applyTheme('system', false)
       try {
         mql.addEventListener?.('change', handler)
         return () => mql.removeEventListener?.('change', handler)
@@ -97,9 +100,8 @@ export default function ThemeToggle(): JSX.Element {
 
   async function onToggle(checked: boolean): Promise<void> {
     const nextMode: ThemeMode = checked ? 'dark' : 'light'
+    transitionTriggerRef.current = switchRef.current
     setOptimisticMode(nextMode)
-    applyTheme(nextMode, true)
-    setLocalTheme(nextMode)
     try {
       await saveTheme(nextMode)
     } catch {
@@ -107,13 +109,16 @@ export default function ThemeToggle(): JSX.Element {
     }
   }
 
-  const icon = isDark ? <Moon className="size-4" /> : <Sun className="size-4" />
-
   return (
     <div className="flex items-center gap-2">
-      {icon}
+      <ThemeModeGlyph isDark={isDark} />
       <div className="flex items-center gap-2 text-sm text-foreground">
-        <Switch checked={isDark} aria-label="Theme mode" onCheckedChange={onToggle} />
+        <Switch
+          ref={switchRef}
+          checked={isDark}
+          aria-label="Theme mode"
+          onCheckedChange={onToggle}
+        />
         <div className="relative hidden h-5 w-26 overflow-hidden sm:block">
           <span
             className={`absolute inset-0 select-none transition-opacity duration-150 ${

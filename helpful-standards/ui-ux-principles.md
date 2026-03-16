@@ -61,6 +61,10 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 
 - Use the tokens defined in `apps/frontend/src/styles/globals.css` for colors, radii, and shadows.
 - Support light/dark modes using the provided CSS variables; avoid hardcoded colors.
+- Keep color-mode state on the shared frontend theme implementation in `apps/frontend/src/lib/theme.ts` and the shared toggle components; do not introduce page-local theme controllers or parallel theme-state libraries for the same behavior.
+- Apply theme changes by updating the document root `.dark` class and `color-scheme`, and keep the first-paint bootstrap in `apps/frontend/index.html` aligned with that runtime contract so theme-sensitive surfaces do not flash on load.
+- When animating a theme change, use the shared lightweight View Transition crossfade when the platform supports it and fall back to an immediate reduced-motion-safe swap otherwise. Do not add full-screen overlays, veils, circular mask reveals, or persistent page-level `*` transition rules for theme switching.
+- Keep public and authenticated theme toggles behaviorally consistent by reusing the same transition policy, icon treatment, and persistence rules.
 - Typography: Inter (sans), Fira Code (mono); maintain consistent scale and line-height.
 
 ## Layout & navigation
@@ -143,3 +147,4 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 - Use TanStack Query for caching and background refresh; avoid duplicate requests.
 - Code-split heavy routes/components; lazy-load charts and large dependencies when possible.
 - Craft visual transitions intentionally: scope animations to the elements and properties that need them, keep durations modest (≤ 400 ms), and ensure they do not introduce frame drops or block interactions. Avoid layout-thrashing selectors (e.g., `*`), prefer GPU-friendly transforms/opacities, and always respect `prefers-reduced-motion`.
+- Theme-switch animations are part of that same rule: keep them opacity-based and short, and avoid long-running color or surface transitions on shells, nav, tables, or controls that create contrast flashes or software-rendering lag during a mode change.

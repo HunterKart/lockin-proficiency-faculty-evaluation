@@ -24,16 +24,9 @@ if (!HTMLElement.prototype.scrollIntoView) {
 const actWarningPattern = /not wrapped in act\(\.\.\.\)/i
 
 function clearThemeTransitionArtifacts() {
-  const root = document.documentElement
-  if (root && root.dataset && root.dataset.themeSwitching !== undefined) {
-    delete root.dataset.themeSwitching
-  }
-
-  const overlay = document.getElementById('theme-transition-overlay')
-  if (overlay) {
-    overlay.dataset.state = 'hidden'
-    overlay.removeAttribute('style')
-  }
+  const transitionStyle = document.getElementById('theme-transition-disable-style')
+  transitionStyle?.remove()
+  Reflect.deleteProperty(document, 'startViewTransition')
 }
 
 export function installCommonJsdomTestSetup({

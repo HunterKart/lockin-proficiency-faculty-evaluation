@@ -38,6 +38,9 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - When touching auth flows, use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession`; refetch session state before navigation.
 - Use the headless logger in `src/lib/logger.ts`; do not call `console.*` directly in app code.
 - Use the tokens in `src/styles/globals.css`; keep placeholder text on the muted-foreground token. Project-defined tokens, typography, and visual language outrank generic skill defaults.
+- Theme mode is shared application behavior. Reuse `src/lib/theme.ts`, the shared toggle components, and the existing storage keys instead of adding page-local theme state or a second theme controller.
+- Keep initial theme application aligned between `apps/frontend/index.html` and `src/App.tsx`: the supported document contract is the root `.dark` class plus `color-scheme`.
+- Theme-switch motion should stay on the shared lightweight crossfade path with reduced-motion-safe fallback behavior. Do not reintroduce overlay or veil-based theme animations, circular mask reveals, persistent page-level theme-transition selectors, or conflicting page-local implementations.
 - Charts must use ECharts. Do not add a second charting library.
 - Respect `prefers-reduced-motion` and avoid layout-janky transitions when adding motion.
 - Search inputs should debounce updates and keep a local input state.
@@ -60,4 +63,4 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - MSW runs with `onUnhandledRequest: 'error'`; every network call in a test needs a handler or explicit mock.
 - Derive handler URLs from `getTestApiBase()` in `src/test/api.ts`.
 - Do not use real `setTimeout` sleeps for async timing; use controlled deferred responses instead.
-- If you manipulate theme state manually in a test, clear temporary theme-transition DOM state before asserting.
+- If you manipulate theme state manually in a test, clear temporary theme-transition DOM state, including any injected disable-style artifact or `document.startViewTransition` stub, before asserting.

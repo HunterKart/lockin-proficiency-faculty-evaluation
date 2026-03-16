@@ -59,8 +59,6 @@
   --shadow-2xl: 0rem 0.25rem 0.5rem 0rem hsl(0 0% 0% / 0.13);
   --tracking-normal: normal;
   --spacing: 0.25rem;
-  --theme-transition-duration: 320ms;
-  --theme-transition-ease: cubic-bezier(0.33, 1, 0.68, 1);
   --motion-fast: 120ms;
   --motion-normal: 180ms;
   --motion-slow: 220ms;
@@ -379,76 +377,16 @@ pre {
   }
 }
 
-:root[data-theme-switching] *,
-:root[data-theme-switching] *::before,
-:root[data-theme-switching] *::after {
-  transition:
-    background-color 220ms ease,
-    color 220ms ease,
-    border-color 220ms ease,
-    fill 220ms ease,
-    stroke 220ms ease,
-    box-shadow 220ms ease,
-    outline-color 220ms ease;
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-theme-switching] *,
-  :root[data-theme-switching] *::before,
-  :root[data-theme-switching] *::after {
-    transition: none;
-  }
   .page-transition {
     animation: none;
   }
-}
-
-:root[data-theme-switching='view']::view-transition-old(root),
-:root[data-theme-switching='view']::view-transition-new(root) {
-  animation-duration: var(--theme-transition-duration);
-  animation-timing-function: var(--theme-transition-ease);
-}
-
-:root[data-theme-switching='fallback'] {
-  animation: theme-fallback-fade var(--theme-transition-duration) var(--theme-transition-ease);
-}
-
-@keyframes theme-fallback-fade {
-  from {
-    opacity: 0.94;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-#theme-transition-overlay {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  z-index: 2147483000;
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity var(--theme-transition-duration) var(--theme-transition-ease),
-    visibility 0s linear var(--theme-transition-duration);
-}
-
-#theme-transition-overlay[data-state='visible'] {
-  opacity: 0.6;
-  visibility: visible;
-  transition:
-    opacity var(--theme-transition-duration) var(--theme-transition-ease),
-    visibility 0s linear 0s;
-}
-
-#theme-transition-overlay[data-state='fading'] {
-  opacity: 0;
-  visibility: visible;
-  transition:
-    opacity var(--theme-transition-duration) var(--theme-transition-ease),
-    visibility 0s linear var(--theme-transition-duration);
 }
 
 .toaster[data-sonner-toaster] {
