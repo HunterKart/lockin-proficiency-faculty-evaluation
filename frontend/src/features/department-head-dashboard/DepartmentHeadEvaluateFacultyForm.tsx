@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, LayoutDashboard, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -7,12 +7,18 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Progress } from '@/components/ui/progress'
 import { Textarea } from '@/components/ui/textarea'
 import { AutosaveStatus } from '@/features/evaluations/components/AutosaveStatus'
+import { EvaluationQuickWarningBanner } from '@/features/evaluations/components/EvaluationQuickWarningBanner'
+import { EvaluationIntegritySummaryBanner } from '@/features/evaluations/components/EvaluationIntegritySummaryBanner'
 import { EvaluationIntegrityWarningDialog } from '@/features/evaluations/components/EvaluationIntegrityWarningDialog'
 import {
   detectEvaluationIntegrityIssues,
   type EvaluationIntegrityIssue,
+  type EvaluationIntegrityIssueCode,
+  type EvaluationIntegrityTarget,
+  getPrimaryIntegrityTarget,
 } from '@/features/evaluations/components/evaluation-integrity'
 import { useAutosaveStatus } from '@/features/evaluations/components/useAutosaveStatus'
+import { cn } from '@/lib/utils'
 
 type EvaluateFacultyFormProps = {
   facultyName: string
@@ -47,10 +53,18 @@ export default function DepartmentHeadEvaluateFacultyForm({
   const [step, setStep] = useState(1)
   const [showSuccessModal, setShowSuccessModal] = useState(false)
   const [showIntegrityWarning, setShowIntegrityWarning] = useState(false)
+  const [showQuickWarning, setShowQuickWarning] = useState(false)
+  const [hasAcknowledgedQuickWarning, setHasAcknowledgedQuickWarning] = useState(false)
+  const [showIntegritySummary, setShowIntegritySummary] = useState(false)
   const [integrityIssues, setIntegrityIssues] = useState<EvaluationIntegrityIssue[]>([])
+  const [reviewIssueCodes, setReviewIssueCodes] = useState<EvaluationIntegrityIssueCode[]>([])
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [countdown, setCountdown] = useState(3)
   const evaluationStartedAtRef = useRef(Date.now())
+  const headerRef = useRef<HTMLDivElement | null>(null)
+  const ratingsSectionRef = useRef<HTMLDivElement | null>(null)
+  const commentsSectionRef = useRef<HTMLDivElement | null>(null)
+  const pendingScrollTargetRef = useRef<EvaluationIntegrityTarget | null>(null)
 
   const { phase, lastSavedAt, errorReason, markDirty, retrySave, flushSave } = useAutosaveStatus({
     debounceMs: 850,
@@ -91,12 +105,94 @@ export default function DepartmentHeadEvaluateFacultyForm({
   const progress = Math.min(100, Math.round(requiredRatio * requiredWeight + optionalRatio * optionalWeight))
   const isRequiredComplete = answeredRequiredCount === requiredQuestionCount
 
+  const activeReviewIssues = integrityIssues.filter((issue) => reviewIssueCodes.includes(issue.code))
+  const hasFastCompletionReview = reviewIssueCodes.includes('fast_completion')
+  const hasIdenticalRatingsReview = reviewIssueCodes.includes('identical_ratings')
+  const hasRatingCommentMismatchReview = reviewIssueCodes.includes('rating_comment_mismatch')
+
+  const collectCurrentIntegrityIssues = useCallback(() => {
+    const ratings = LIKERT_QUESTIONS.map((_, index) => likertAnswers[index]).filter(
+      (value): value is number => typeof value === 'number',
+    )
+    return detectEvaluationIntegrityIssues({
+      startedAtMs: evaluationStartedAtRef.current,
+      submittedAtMs: Date.now(),
+      ratings,
+      comments: openResponses,
+      ratingQuestionCount: requiredQuestionCount,
+      openQuestionCount: optionalQuestionCount,
+    })
+  }, [likertAnswers, openResponses, optionalQuestionCount, requiredQuestionCount])
+
+  const runScrollToTarget = useCallback((target: EvaluationIntegrityTarget) => {
+    const targetElement =
+      target === 'ratings'
+        ? ratingsSectionRef.current
+        : target === 'comments'
+          ? commentsSectionRef.current
+          : headerRef.current
+
+    targetElement?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [])
+
+  const scrollToIssueTarget = useCallback(
+    (target: EvaluationIntegrityTarget) => {
+      if (target === 'ratings' && step !== 1) {
+        pendingScrollTargetRef.current = target
+        setStep(1)
+        return
+      }
+
+      if (target === 'comments' && step !== 2) {
+        pendingScrollTargetRef.current = target
+        setStep(2)
+        return
+      }
+
+      requestAnimationFrame(() => runScrollToTarget(target))
+    },
+    [runScrollToTarget, step],
+  )
+
+  useEffect(() => {
+    const pendingTarget = pendingScrollTargetRef.current
+    if (!pendingTarget) {
+      return
+    }
+
+    if ((pendingTarget === 'ratings' && step !== 1) || (pendingTarget === 'comments' && step !== 2)) {
+      return
+    }
+
+    pendingScrollTargetRef.current = null
+    requestAnimationFrame(() => runScrollToTarget(pendingTarget))
+  }, [runScrollToTarget, step])
+
+  useEffect(() => {
+    if (reviewIssueCodes.length === 0) {
+      return
+    }
+
+    const currentIssuesByCode = new Set(collectCurrentIntegrityIssues().map((issue) => issue.code))
+    const remainingCodes = reviewIssueCodes.filter((code) => currentIssuesByCode.has(code))
+    if (remainingCodes.length === reviewIssueCodes.length) {
+      return
+    }
+
+    setReviewIssueCodes(remainingCodes)
+    if (remainingCodes.length === 0) {
+      setShowIntegritySummary(false)
+    }
+  }, [collectCurrentIntegrityIssues, reviewIssueCodes])
+
   function handleLikertSelect(questionIndex: number, value: number) {
     if (likertAnswers[questionIndex] === value) {
       return
     }
 
     setLikertAnswers((prev) => ({ ...prev, [questionIndex]: value }))
+    setHasAcknowledgedQuickWarning(false)
+    setShowQuickWarning(false)
     onPendingChangesChange?.(true)
     markDirty()
   }
@@ -111,6 +207,8 @@ export default function DepartmentHeadEvaluateFacultyForm({
       next[questionIndex] = value
       return next
     })
+    setHasAcknowledgedQuickWarning(false)
+    setShowQuickWarning(false)
     onPendingChangesChange?.(true)
     markDirty()
   }
@@ -122,6 +220,11 @@ export default function DepartmentHeadEvaluateFacultyForm({
     }
 
     setShowIntegrityWarning(false)
+    setShowQuickWarning(false)
+    setHasAcknowledgedQuickWarning(false)
+    setShowIntegritySummary(false)
+    setReviewIssueCodes([])
+    setIntegrityIssues([])
     setIsSubmitted(true)
     onPendingChangesChange?.(false)
     setShowSuccessModal(true)
@@ -133,20 +236,24 @@ export default function DepartmentHeadEvaluateFacultyForm({
       return
     }
 
-    const ratings = LIKERT_QUESTIONS.map((_, index) => likertAnswers[index]).filter(
-      (value): value is number => typeof value === 'number',
-    )
-    const detectedIssues = detectEvaluationIntegrityIssues({
-      startedAtMs: evaluationStartedAtRef.current,
-      submittedAtMs: Date.now(),
-      ratings,
-      comments: openResponses,
-      ratingQuestionCount: requiredQuestionCount,
-      openQuestionCount: optionalQuestionCount,
-    })
+    const detectedIssues = collectCurrentIntegrityIssues()
+    const hasFastCompletionIssue = detectedIssues.some((issue) => issue.code === 'fast_completion')
+    const hasNonFastIssue = detectedIssues.some((issue) => issue.code !== 'fast_completion')
+
+    if (hasFastCompletionIssue && !hasNonFastIssue && !hasAcknowledgedQuickWarning) {
+      setShowQuickWarning(true)
+      setReviewIssueCodes((prev) => {
+        if (prev.includes('fast_completion')) {
+          return prev
+        }
+        return [...prev, 'fast_completion']
+      })
+      return
+    }
 
     if (detectedIssues.length > 0) {
       setIntegrityIssues(detectedIssues)
+      setShowQuickWarning(false)
       setShowIntegrityWarning(true)
       return
     }
@@ -158,9 +265,45 @@ export default function DepartmentHeadEvaluateFacultyForm({
     await submitEvaluation()
   }
 
+  function handleReviewMyAnswers() {
+    setShowIntegrityWarning(false)
+    setShowQuickWarning(false)
+    const issueCodes = integrityIssues.map((issue) => issue.code)
+    setReviewIssueCodes(issueCodes)
+    setShowIntegritySummary(true)
+    scrollToIssueTarget(getPrimaryIntegrityTarget(integrityIssues))
+  }
+
+  function handleReviewHighlightedQuestions() {
+    if (activeReviewIssues.length === 0) {
+      return
+    }
+
+    scrollToIssueTarget(getPrimaryIntegrityTarget(activeReviewIssues))
+  }
+
+  function handleReviewAnswersFromQuickWarning() {
+    setShowQuickWarning(false)
+    setReviewIssueCodes((prev) => {
+      if (prev.includes('fast_completion')) {
+        return prev
+      }
+      return [...prev, 'fast_completion']
+    })
+    scrollToIssueTarget('ratings')
+  }
+
+  function handleDismissQuickWarning() {
+    setShowQuickWarning(false)
+    setHasAcknowledgedQuickWarning(true)
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 border-b pb-4 pt-2 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        ref={headerRef}
+        className="flex scroll-mt-28 flex-col gap-4 border-b pb-4 pt-2 sm:flex-row sm:items-center sm:justify-between"
+      >
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Faculty Evaluation</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -210,12 +353,48 @@ export default function DepartmentHeadEvaluateFacultyForm({
         </CardContent>
       </Card>
 
+      {showIntegritySummary ? (
+        <EvaluationIntegritySummaryBanner
+          issues={activeReviewIssues}
+          onReviewHighlighted={handleReviewHighlightedQuestions}
+          onDismiss={() => setShowIntegritySummary(false)}
+        />
+      ) : null}
+
+      {hasFastCompletionReview ? (
+        <div className="rounded-lg border border-amber-200/80 bg-amber-50/70 px-4 py-2 text-xs font-medium text-amber-900">
+          You completed this evaluation faster than expected. Please confirm that you reviewed each
+          question carefully.
+        </div>
+      ) : null}
+
       {step === 1 && (
-        <div className="overflow-hidden rounded-xl border border-border/60 bg-background shadow-sm">
+        <div
+          ref={ratingsSectionRef}
+          className={cn(
+            'scroll-mt-28 overflow-hidden rounded-xl border border-border/60 bg-background shadow-sm',
+            (hasIdenticalRatingsReview || hasFastCompletionReview) && 'border-amber-300/90 bg-amber-50/30',
+          )}
+        >
           <div className="flex items-center justify-between border-b border-border/50 bg-muted/20 px-4 py-3">
-            <h3 className="text-sm font-semibold tracking-tight text-foreground">
-              I. Instruction Clarity (40%)
-            </h3>
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold tracking-tight text-foreground">
+                I. Instruction Clarity (40%)
+              </h3>
+              {hasIdenticalRatingsReview ? (
+                <p className="inline-flex items-center gap-2 text-xs font-medium text-amber-800">
+                  <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide">
+                    Needs Review
+                  </span>
+                  All questions in this section were given the same rating.
+                </p>
+              ) : null}
+              {hasFastCompletionReview && !hasIdenticalRatingsReview ? (
+                <p className="text-xs font-medium text-amber-800">
+                  This section was flagged for review before submission.
+                </p>
+              ) : null}
+            </div>
             <div className="grid w-[320px] shrink-0 grid-cols-5 place-items-center text-center text-[10px] font-medium leading-tight text-muted-foreground">
               <span>
                 Strongly
@@ -269,11 +448,33 @@ export default function DepartmentHeadEvaluateFacultyForm({
       )}
 
       {step === 2 && (
-        <div className="overflow-hidden rounded-xl border border-border/60 bg-background shadow-sm">
+        <div
+          ref={commentsSectionRef}
+          className={cn(
+            'scroll-mt-28 overflow-hidden rounded-xl border border-border/60 bg-background shadow-sm',
+            (hasRatingCommentMismatchReview || hasFastCompletionReview) &&
+              'border-amber-300/90 bg-amber-50/30',
+          )}
+        >
           <div className="flex items-center justify-between border-b border-border/50 bg-muted/20 px-4 py-3">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-foreground">
-              Open-Ended Questions
-            </h3>
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-foreground">
+                Open-Ended Questions
+              </h3>
+              {hasRatingCommentMismatchReview ? (
+                <p className="inline-flex items-center gap-2 text-xs font-medium text-amber-800">
+                  <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide">
+                    Needs Review
+                  </span>
+                  This comment may not match the selected numerical ratings.
+                </p>
+              ) : null}
+              {hasFastCompletionReview && !hasRatingCommentMismatchReview ? (
+                <p className="text-xs font-medium text-amber-800">
+                  This section was flagged for review before submission.
+                </p>
+              ) : null}
+            </div>
             <span className="shrink-0 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
               1-3 Questions
             </span>
@@ -293,11 +494,23 @@ export default function DepartmentHeadEvaluateFacultyForm({
                   placeholder="Feel free to share your thoughts or experiences."
                   className="min-h-[90px] w-full resize-none rounded-lg shadow-sm placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary"
                 />
+                {hasRatingCommentMismatchReview ? (
+                  <p className="text-xs font-medium text-amber-800">
+                    This response was flagged for review before submission.
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>
         </div>
       )}
+
+      {showQuickWarning ? (
+        <EvaluationQuickWarningBanner
+          onReviewAnswers={handleReviewAnswersFromQuickWarning}
+          onDismiss={handleDismissQuickWarning}
+        />
+      ) : null}
 
       <div className="sticky bottom-4 z-20 mt-8 rounded-xl border border-border/60 bg-background/90 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/75">
         <div className="grid gap-3 sm:grid-cols-[auto_1fr_auto] sm:items-center">
@@ -346,7 +559,7 @@ export default function DepartmentHeadEvaluateFacultyForm({
         open={showIntegrityWarning}
         issues={integrityIssues}
         onOpenChange={setShowIntegrityWarning}
-        onReview={() => setShowIntegrityWarning(false)}
+        onReview={handleReviewMyAnswers}
         onSubmitAnyway={() => {
           void handleSubmitAnyway()
         }}

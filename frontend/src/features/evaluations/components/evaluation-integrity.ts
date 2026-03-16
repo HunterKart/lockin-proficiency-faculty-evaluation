@@ -3,9 +3,13 @@ export type EvaluationIntegrityIssueCode =
   | 'identical_ratings'
   | 'rating_comment_mismatch'
 
+export type EvaluationIntegrityTarget = 'header' | 'ratings' | 'comments'
+
 export type EvaluationIntegrityIssue = {
   code: EvaluationIntegrityIssueCode
   message: string
+  helperText: string
+  target: EvaluationIntegrityTarget
 }
 
 type DetectEvaluationIntegrityIssuesInput = {
@@ -117,6 +121,9 @@ export function detectEvaluationIntegrityIssues({
     issues.push({
       code: 'fast_completion',
       message: 'Evaluation completed very quickly',
+      helperText:
+        'You completed this evaluation faster than expected. Please confirm that you reviewed each question carefully.',
+      target: 'header',
     })
   }
 
@@ -124,6 +131,8 @@ export function detectEvaluationIntegrityIssues({
     issues.push({
       code: 'identical_ratings',
       message: 'Same rating selected for all questions',
+      helperText: 'All questions in this section were given the same rating.',
+      target: 'ratings',
     })
   }
 
@@ -131,8 +140,24 @@ export function detectEvaluationIntegrityIssues({
     issues.push({
       code: 'rating_comment_mismatch',
       message: 'Comments may not match the numerical ratings',
+      helperText: 'This comment may not match the selected numerical ratings.',
+      target: 'comments',
     })
   }
 
   return issues
+}
+
+export function getPrimaryIntegrityTarget(issues: EvaluationIntegrityIssue[]): EvaluationIntegrityTarget {
+  const hasRatingsTarget = issues.some((issue) => issue.target === 'ratings')
+  if (hasRatingsTarget) {
+    return 'ratings'
+  }
+
+  const hasCommentsTarget = issues.some((issue) => issue.target === 'comments')
+  if (hasCommentsTarget) {
+    return 'comments'
+  }
+
+  return 'header'
 }
