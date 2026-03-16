@@ -86,7 +86,12 @@ export function AutosaveStatus({
         className,
       )}
     >
-      <span className={cn('inline-flex h-6 w-6 items-center justify-center rounded-full', content.iconTone)}>
+      <span
+        className={cn(
+          'inline-flex h-6 w-6 items-center justify-center rounded-full',
+          content.iconTone,
+        )}
+      >
         {content.icon}
       </span>
       <div className="min-w-0 text-left">
@@ -99,9 +104,13 @@ export function AutosaveStatus({
             {content.label}
           </button>
         ) : (
-          <p className="font-medium text-muted-foreground transition-colors duration-200">{content.label}</p>
+          <p className="font-medium text-muted-foreground transition-colors duration-200">
+            {content.label}
+          </p>
         )}
-        {content.extra ? <p className="text-[11px] text-muted-foreground/85">{content.extra}</p> : null}
+        {content.extra ? (
+          <p className="text-[11px] text-muted-foreground/85">{content.extra}</p>
+        ) : null}
       </div>
     </div>
   )

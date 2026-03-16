@@ -35,7 +35,9 @@ export function EvaluationIntegrityWarningDialog({
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
               <AlertTriangle className="h-5 w-5" />
             </span>
-            <DialogTitle className="text-2xl font-semibold tracking-tight">Review Your Evaluation</DialogTitle>
+            <DialogTitle className="text-2xl font-semibold tracking-tight">
+              Review Your Evaluation
+            </DialogTitle>
           </div>
           <DialogDescription className="max-w-[52ch] text-base leading-relaxed text-muted-foreground">
             We detected some unusual patterns in your evaluation responses. Please confirm that your
@@ -67,7 +69,11 @@ export function EvaluationIntegrityWarningDialog({
           >
             Review My Answers
           </Button>
-          <Button type="button" className="w-full cursor-pointer sm:w-auto" onClick={onSubmitAnyway}>
+          <Button
+            type="button"
+            className="w-full cursor-pointer sm:w-auto"
+            onClick={onSubmitAnyway}
+          >
             Submit Anyway
           </Button>
         </DialogFooter>

@@ -71,12 +71,16 @@ describe('evaluation integrity warning', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Review My Answers' }))
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /review your evaluation/i })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('dialog', { name: /review your evaluation/i }),
+      ).not.toBeInTheDocument()
     })
 
     expect(screen.getByText('Some responses may need review before submitting.')).toBeVisible()
     expect(
-      screen.queryByText('We detected some responses that may need your attention before submitting.'),
+      screen.queryByText(
+        'We detected some responses that may need your attention before submitting.',
+      ),
     ).not.toBeInTheDocument()
     expect(screen.getByText('Detected issues')).toBeVisible()
     expect(screen.getByText(/Evaluation completed very quickly/i)).toBeVisible()
@@ -88,7 +92,9 @@ describe('evaluation integrity warning', () => {
     await user.click(reviewQuestionsButton)
 
     await screen.findByText('I. Instruction Clarity (40%)')
-    expect(screen.getAllByText('All questions in this section were given the same rating.').length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText('All questions in this section were given the same rating.').length,
+    ).toBeGreaterThan(0)
   })
 
   it('still allows submit anyway from the integrity warning modal', async () => {
@@ -120,7 +126,11 @@ describe('evaluation integrity warning', () => {
     const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
     await user.click(within(dialog).getByRole('button', { name: 'Submit Anyway' }))
 
-    await screen.findByRole('heading', { name: /evaluation submitted successfully/i }, { timeout: 5000 })
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation submitted successfully/i },
+      { timeout: 5000 },
+    )
   })
 
   it('shows integrity warning modal for fast-only cases before showing compact review summary', async () => {
@@ -152,7 +162,9 @@ describe('evaluation integrity warning', () => {
     expect(within(dialog).getByText('Evaluation completed very quickly')).toBeVisible()
     await user.click(within(dialog).getByRole('button', { name: 'Review My Answers' }))
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /review your evaluation/i })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('dialog', { name: /review your evaluation/i }),
+      ).not.toBeInTheDocument()
     })
 
     expect(screen.getByText('Some responses may need review before submitting.')).toBeVisible()

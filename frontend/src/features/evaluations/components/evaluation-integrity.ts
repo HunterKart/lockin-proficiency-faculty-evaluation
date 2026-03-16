@@ -58,7 +58,10 @@ const NEGATIVE_WORDS = [
 function getFastCompletionThresholdSeconds({
   ratingQuestionCount,
   openQuestionCount,
-}: Pick<DetectEvaluationIntegrityIssuesInput, 'ratingQuestionCount' | 'openQuestionCount'>): number {
+}: Pick<
+  DetectEvaluationIntegrityIssuesInput,
+  'ratingQuestionCount' | 'openQuestionCount'
+>): number {
   const totalQuestionCount = Math.max(0, ratingQuestionCount + openQuestionCount)
   return Math.max(20, Math.min(30, 12 + totalQuestionCount * 2))
 }
@@ -148,7 +151,9 @@ export function detectEvaluationIntegrityIssues({
   return issues
 }
 
-export function getPrimaryIntegrityTarget(issues: EvaluationIntegrityIssue[]): EvaluationIntegrityTarget {
+export function getPrimaryIntegrityTarget(
+  issues: EvaluationIntegrityIssue[],
+): EvaluationIntegrityTarget {
   const hasRatingsTarget = issues.some((issue) => issue.target === 'ratings')
   if (hasRatingsTarget) {
     return 'ratings'

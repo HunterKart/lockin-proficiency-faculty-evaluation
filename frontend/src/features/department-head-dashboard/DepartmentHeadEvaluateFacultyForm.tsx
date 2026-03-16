@@ -47,7 +47,9 @@ export default function DepartmentHeadEvaluateFacultyForm({
   onPendingChangesChange,
 }: EvaluateFacultyFormProps) {
   const [likertAnswers, setLikertAnswers] = useState<Record<number, number>>({})
-  const [openResponses, setOpenResponses] = useState<string[]>(() => OPEN_ENDED_QUESTIONS.map(() => ''))
+  const [openResponses, setOpenResponses] = useState<string[]>(() =>
+    OPEN_ENDED_QUESTIONS.map(() => ''),
+  )
   const [step, setStep] = useState(1)
   const [showSuccessModal, setShowSuccessModal] = useState(false)
   const [showIntegrityWarning, setShowIntegrityWarning] = useState(false)
@@ -97,12 +99,22 @@ export default function DepartmentHeadEvaluateFacultyForm({
 
   const optionalWeight = optionalQuestionCount > 0 ? 10 : 0
   const requiredWeight = 100 - optionalWeight
-  const requiredRatio = requiredQuestionCount > 0 ? answeredRequiredCount / requiredQuestionCount : 1
-  const optionalRatio = optionalQuestionCount > 0 ? answeredOptionalCount / optionalQuestionCount : 0
-  const progress = Math.min(100, Math.round(requiredRatio * requiredWeight + optionalRatio * optionalWeight))
+  const requiredRatio =
+    requiredQuestionCount > 0 ? answeredRequiredCount / requiredQuestionCount : 1
+  const optionalRatio =
+    optionalQuestionCount > 0 ? answeredOptionalCount / optionalQuestionCount : 0
+  const progress = Math.min(
+    100,
+    Math.round(requiredRatio * requiredWeight + optionalRatio * optionalWeight),
+  )
   const isRequiredComplete = answeredRequiredCount === requiredQuestionCount
+  const profileFieldCount = 1 + (edpCode ? 1 : 0) + (department ? 1 : 0)
+  const profileGridColumnsClass =
+    profileFieldCount >= 3 ? 'sm:grid-cols-3' : profileFieldCount === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-1'
 
-  const activeReviewIssues = integrityIssues.filter((issue) => reviewIssueCodes.includes(issue.code))
+  const activeReviewIssues = integrityIssues.filter((issue) =>
+    reviewIssueCodes.includes(issue.code),
+  )
   const hasFastCompletionReview = reviewIssueCodes.includes('fast_completion')
   const hasIdenticalRatingsReview = reviewIssueCodes.includes('identical_ratings')
   const hasRatingCommentMismatchReview = reviewIssueCodes.includes('rating_comment_mismatch')
@@ -166,7 +178,10 @@ export default function DepartmentHeadEvaluateFacultyForm({
       return
     }
 
-    if ((pendingTarget === 'ratings' && step !== 1) || (pendingTarget === 'comments' && step !== 2)) {
+    if (
+      (pendingTarget === 'ratings' && step !== 1) ||
+      (pendingTarget === 'comments' && step !== 2)
+    ) {
       return
     }
 
@@ -301,7 +316,12 @@ export default function DepartmentHeadEvaluateFacultyForm({
               Evaluation For
             </span>
           </div>
-          <div className="grid grid-cols-1 gap-4 border-t border-blue-200/50 pt-3 dark:border-blue-900/50 sm:grid-cols-2">
+          <div
+            className={cn(
+              'grid grid-cols-1 gap-4 border-t border-blue-200/50 pt-3 dark:border-blue-900/50',
+              profileGridColumnsClass,
+            )}
+          >
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                 Teacher Name
@@ -317,7 +337,7 @@ export default function DepartmentHeadEvaluateFacultyForm({
               </div>
             ) : null}
             {department ? (
-              <div className="mt-2 sm:col-span-2">
+              <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Department
                 </div>
@@ -333,7 +353,8 @@ export default function DepartmentHeadEvaluateFacultyForm({
           ref={ratingsSectionRef}
           className={cn(
             'scroll-mt-28 overflow-hidden rounded-xl border border-border/60 bg-background shadow-sm',
-            (hasIdenticalRatingsReview || hasFastCompletionReview) && 'border-amber-300/90 bg-amber-50/30',
+            (hasIdenticalRatingsReview || hasFastCompletionReview) &&
+              'border-amber-300/90 bg-amber-50/30',
           )}
         >
           <div className="flex items-center justify-between border-b border-border/50 bg-muted/20 px-4 py-3">
