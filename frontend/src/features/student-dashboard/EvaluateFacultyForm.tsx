@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, LayoutDashboard } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -7,6 +7,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Progress } from '@/components/ui/progress'
 import { Textarea } from '@/components/ui/textarea'
 import { AutosaveStatus } from '@/features/evaluations/components/AutosaveStatus'
+import { EvaluationIntegrityWarningDialog } from '@/features/evaluations/components/EvaluationIntegrityWarningDialog'
+import {
+  detectEvaluationIntegrityIssues,
+  type EvaluationIntegrityIssue,
+} from '@/features/evaluations/components/evaluation-integrity'
 import { useAutosaveStatus } from '@/features/evaluations/components/useAutosaveStatus'
 
 type EvaluateFacultyFormProps = {
@@ -15,6 +20,7 @@ type EvaluateFacultyFormProps = {
   courseCode: string
   onBack: () => void
   onSubmit: () => void
+  onPendingChangesChange?: (hasPendingChanges: boolean) => void
 }
 
 const LIKERT_QUESTIONS = [
@@ -34,17 +40,33 @@ export default function EvaluateFacultyForm({
   courseCode,
   onBack,
   onSubmit,
+  onPendingChangesChange,
 }: EvaluateFacultyFormProps) {
   const [likertAnswers, setLikertAnswers] = useState<Record<number, number>>({})
   const [openResponses, setOpenResponses] = useState<string[]>(() => OPEN_ENDED_QUESTIONS.map(() => ''))
   const [step, setStep] = useState(1)
   const [showSuccessModal, setShowSuccessModal] = useState(false)
+  const [showIntegrityWarning, setShowIntegrityWarning] = useState(false)
+  const [integrityIssues, setIntegrityIssues] = useState<EvaluationIntegrityIssue[]>([])
+  const [isSubmitted, setIsSubmitted] = useState(false)
   const [countdown, setCountdown] = useState(3)
+  const evaluationStartedAtRef = useRef(Date.now())
 
   const { phase, lastSavedAt, errorReason, markDirty, retrySave, flushSave } = useAutosaveStatus({
     debounceMs: 850,
     saveDelayMs: 650,
   })
+  const hasPendingChanges = !isSubmitted && (phase === 'unsaved' || phase === 'saving' || phase === 'error')
+
+  useEffect(() => {
+    onPendingChangesChange?.(hasPendingChanges)
+  }, [hasPendingChanges, onPendingChangesChange])
+
+  useEffect(() => {
+    return () => {
+      onPendingChangesChange?.(false)
+    }
+  }, [onPendingChangesChange])
 
   useEffect(() => {
     if (showSuccessModal && countdown > 0) {
@@ -75,6 +97,7 @@ export default function EvaluateFacultyForm({
     }
 
     setLikertAnswers((prev) => ({ ...prev, [questionIndex]: value }))
+    onPendingChangesChange?.(true)
     markDirty()
   }
 
@@ -88,7 +111,20 @@ export default function EvaluateFacultyForm({
       next[questionIndex] = value
       return next
     })
+    onPendingChangesChange?.(true)
     markDirty()
+  }
+
+  async function submitEvaluation() {
+    const didSave = await flushSave()
+    if (!didSave) {
+      return
+    }
+
+    setShowIntegrityWarning(false)
+    setIsSubmitted(true)
+    onPendingChangesChange?.(false)
+    setShowSuccessModal(true)
   }
 
   async function handlePrimaryAction() {
@@ -97,12 +133,29 @@ export default function EvaluateFacultyForm({
       return
     }
 
-    const didSave = await flushSave()
-    if (!didSave) {
+    const ratings = LIKERT_QUESTIONS.map((_, index) => likertAnswers[index]).filter(
+      (value): value is number => typeof value === 'number',
+    )
+    const detectedIssues = detectEvaluationIntegrityIssues({
+      startedAtMs: evaluationStartedAtRef.current,
+      submittedAtMs: Date.now(),
+      ratings,
+      comments: openResponses,
+      ratingQuestionCount: requiredQuestionCount,
+      openQuestionCount: optionalQuestionCount,
+    })
+
+    if (detectedIssues.length > 0) {
+      setIntegrityIssues(detectedIssues)
+      setShowIntegrityWarning(true)
       return
     }
 
-    setShowSuccessModal(true)
+    await submitEvaluation()
+  }
+
+  async function handleSubmitAnyway() {
+    await submitEvaluation()
   }
 
   return (
@@ -284,6 +337,16 @@ export default function EvaluateFacultyForm({
           </div>
         </div>
       </div>
+
+      <EvaluationIntegrityWarningDialog
+        open={showIntegrityWarning}
+        issues={integrityIssues}
+        onOpenChange={setShowIntegrityWarning}
+        onReview={() => setShowIntegrityWarning(false)}
+        onSubmitAnyway={() => {
+          void handleSubmitAnyway()
+        }}
+      />
 
       <Dialog open={showSuccessModal} onOpenChange={setShowSuccessModal}>
         <DialogContent

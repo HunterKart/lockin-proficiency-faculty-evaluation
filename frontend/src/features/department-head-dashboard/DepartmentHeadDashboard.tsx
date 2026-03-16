@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, FileText, Lock } from 'lucide-react'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -26,6 +26,8 @@ import type {
   EvaluationStatusFilter,
   EvaluationViewType,
 } from '@/features/evaluations/components/evaluation-list-shared'
+import { EvaluationUnsavedChangesDialog } from '@/features/evaluations/components/EvaluationUnsavedChangesDialog'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 
 import DepartmentHeadEvaluateFacultyForm from './DepartmentHeadEvaluateFacultyForm'
 import DHViewEvaluationModal from './DHViewEvaluationModal'
@@ -101,6 +103,12 @@ export default function DepartmentHeadDashboard() {
   )
   const [evaluatingTeacher, setEvaluatingTeacher] = useState<DH_Teacher | null>(null)
   const [viewingEvaluation, setViewingEvaluation] = useState<DH_Teacher | null>(null)
+  const [showUnsavedDialog, setShowUnsavedDialog] = useState(false)
+  const [evaluationHasPendingChanges, setEvaluationHasPendingChanges] = useState(false)
+  const pendingLeaveActionRef = useRef<(() => void) | null>(null)
+  const evaluationNavigationGuard = useNavigationGuard({
+    isDirty: Boolean(evaluatingTeacher) && evaluationHasPendingChanges,
+  })
 
   const totalRequired = evaluation_list.length
   const completedCount = evaluation_list.filter((item) => item.status === 'Completed').length
@@ -150,15 +158,87 @@ export default function DepartmentHeadDashboard() {
   const resultsFrom = filteredEvaluations.length > 0 ? 1 : 0
   const resultsTo = filteredEvaluations.length
 
+  const handleStayOnEvaluation = useCallback(() => {
+    pendingLeaveActionRef.current = null
+    if (evaluationNavigationGuard.isBlocked) {
+      evaluationNavigationGuard.reset?.()
+    }
+    setShowUnsavedDialog(false)
+  }, [evaluationNavigationGuard])
+
+  const handleLeaveEvaluation = useCallback(() => {
+    const pendingLeaveAction = pendingLeaveActionRef.current
+    pendingLeaveActionRef.current = null
+
+    if (evaluationNavigationGuard.isBlocked) {
+      evaluationNavigationGuard.proceed?.()
+      setShowUnsavedDialog(false)
+      return
+    }
+
+    setShowUnsavedDialog(false)
+    pendingLeaveAction?.()
+  }, [evaluationNavigationGuard])
+
+  const handleUnsavedDialogOpenChange = useCallback(
+    (open: boolean) => {
+      if (open) {
+        setShowUnsavedDialog(true)
+        return
+      }
+      handleStayOnEvaluation()
+    },
+    [handleStayOnEvaluation],
+  )
+
+  const requestLeaveEvaluation = useCallback(
+    (leaveAction: () => void) => {
+      if (!evaluationHasPendingChanges) {
+        leaveAction()
+        return
+      }
+
+      pendingLeaveActionRef.current = leaveAction
+      setShowUnsavedDialog(true)
+    },
+    [evaluationHasPendingChanges],
+  )
+
+  useEffect(() => {
+    if (evaluationNavigationGuard.isBlocked) {
+      setShowUnsavedDialog(true)
+    }
+  }, [evaluationNavigationGuard.isBlocked])
+
+  useEffect(() => {
+    if (!evaluatingTeacher) {
+      setEvaluationHasPendingChanges(false)
+      setShowUnsavedDialog(false)
+      pendingLeaveActionRef.current = null
+    }
+  }, [evaluatingTeacher])
+
   if (evaluatingTeacher) {
     return (
-      <DepartmentHeadEvaluateFacultyForm
-        facultyName={evaluatingTeacher.faculty_name}
-        edpCode={evaluatingTeacher.edp_code}
-        department={evaluatingTeacher.department}
-        onBack={() => setEvaluatingTeacher(null)}
-        onSubmit={() => setEvaluatingTeacher(null)}
-      />
+      <>
+        <DepartmentHeadEvaluateFacultyForm
+          facultyName={evaluatingTeacher.faculty_name}
+          edpCode={evaluatingTeacher.edp_code}
+          department={evaluatingTeacher.department}
+          onBack={() => requestLeaveEvaluation(() => setEvaluatingTeacher(null))}
+          onSubmit={() => {
+            setEvaluationHasPendingChanges(false)
+            setEvaluatingTeacher(null)
+          }}
+          onPendingChangesChange={setEvaluationHasPendingChanges}
+        />
+        <EvaluationUnsavedChangesDialog
+          open={showUnsavedDialog || evaluationNavigationGuard.isBlocked}
+          onOpenChange={handleUnsavedDialogOpenChange}
+          onStay={handleStayOnEvaluation}
+          onLeave={handleLeaveEvaluation}
+        />
+      </>
     )
   }
 
