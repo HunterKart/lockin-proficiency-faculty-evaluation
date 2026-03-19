@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, LayoutDashboard } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,14 @@ import { Progress } from '@/components/ui/progress'
 import { Textarea } from '@/components/ui/textarea'
 import { AutosaveStatus } from '@/features/evaluations/components/AutosaveStatus'
 import { EvaluationIntegrityWarningDialog } from '@/features/evaluations/components/EvaluationIntegrityWarningDialog'
+import { OpenEndedCharacterCounter } from '@/features/evaluations/components/OpenEndedCharacterCounter'
 import { EvaluationReviewSummaryBar } from '@/features/evaluations/components/EvaluationReviewSummaryBar'
+import {
+  FACULTY_EVALUATION_SECTIONS,
+  LIKERT_SCALE_OPTIONS,
+  REQUIRED_OPEN_ENDED_QUESTION,
+  flattenFacultyEvaluationCriteria,
+} from '@/features/evaluations/components/faculty-evaluation-content'
 import {
   detectEvaluationIntegrityIssues,
   getPrimaryIntegrityTarget,
@@ -28,27 +35,25 @@ type EvaluateFacultyFormProps = {
   onPendingChangesChange?: (hasPendingChanges: boolean) => void
 }
 
-const LIKERT_QUESTIONS = [
-  'Provides students opportunities to engage in active learning (i.e peer review, interactive simulations, web research, problem/project-based learning and multimedia presentations) Entertains questions and gives appropriate responses.',
-  'Utilizes appropriate online and offline applications and/or multimedia resources to enhance the teaching-learning process.',
-  'Encourages mutual respect among students.',
-]
+const MIN_REQUIRED_OPEN_ENDED_CHARACTERS = 30
+const MAX_OPEN_ENDED_CHARACTERS = 2000
 
-const OPEN_ENDED_QUESTIONS = [
-  'What teaching practices worked best for you?',
-  'What teaching practices worked best for you?',
-]
-const REQUIRED_OPEN_ENDED_INDEX = 0
-const MIN_REQUIRED_OPEN_ENDED_WORDS = 10
-type OpenEndedValidationIssue = 'required' | 'minimum_words'
+type OpenEndedValidationIssue = 'required' | 'minimum_characters' | 'maximum_characters'
 
-function countWords(value: string): number {
-  const trimmedValue = value.trim()
-  if (trimmedValue.length === 0) {
-    return 0
+function getRequiredOpenEndedValidationIssue(value: string): OpenEndedValidationIssue | null {
+  if (value.trim().length === 0) {
+    return 'required'
   }
 
-  return trimmedValue.split(/\s+/).length
+  if (value.length < MIN_REQUIRED_OPEN_ENDED_CHARACTERS) {
+    return 'minimum_characters'
+  }
+
+  if (value.length > MAX_OPEN_ENDED_CHARACTERS) {
+    return 'maximum_characters'
+  }
+
+  return null
 }
 
 function haveSameIssueCodes(
@@ -68,20 +73,31 @@ export default function EvaluateFacultyForm({
   onSubmit,
   onPendingChangesChange,
 }: EvaluateFacultyFormProps) {
-  const [likertAnswers, setLikertAnswers] = useState<Record<number, number>>({})
-  const [openResponses, setOpenResponses] = useState<string[]>(() =>
-    OPEN_ENDED_QUESTIONS.map(() => ''),
+  const flattenedCriteria = useMemo(
+    () => flattenFacultyEvaluationCriteria(FACULTY_EVALUATION_SECTIONS),
+    [],
   )
-  const [step, setStep] = useState(1)
+  const criteriaBySection = useMemo(() => {
+    const map = new Map<string, typeof flattenedCriteria>()
+
+    flattenedCriteria.forEach((criterion) => {
+      const existing = map.get(criterion.sectionId) ?? []
+      map.set(criterion.sectionId, [...existing, criterion])
+    })
+
+    return map
+  }, [flattenedCriteria])
+
+  const [likertAnswers, setLikertAnswers] = useState<Record<string, number>>({})
+  const [openResponse, setOpenResponse] = useState('')
+  const [step, setStep] = useState<1 | 2>(1)
   const [showSuccessModal, setShowSuccessModal] = useState(false)
   const [showIntegrityWarningModal, setShowIntegrityWarningModal] = useState(false)
   const [showWarningBanner, setShowWarningBanner] = useState(false)
-  const [hasEditedSinceOpen, setHasEditedSinceOpen] = useState(false)
+  const [hasAttemptedRatingsNext, setHasAttemptedRatingsNext] = useState(false)
   const [integrityIssues, setIntegrityIssues] = useState<EvaluationIntegrityIssue[]>([])
-  const [openEndedErrors, setOpenEndedErrors] = useState<Record<number, OpenEndedValidationIssue>>(
-    {},
-  )
-  const [openEndedTouched, setOpenEndedTouched] = useState<Record<number, boolean>>({})
+  const [openEndedError, setOpenEndedError] = useState<OpenEndedValidationIssue | null>(null)
+  const [isOpenEndedTouched, setIsOpenEndedTouched] = useState(false)
   const [hasAttemptedOpenEndedSubmit, setHasAttemptedOpenEndedSubmit] = useState(false)
   const [acknowledgedIssueCodes, setAcknowledgedIssueCodes] = useState<
     EvaluationIntegrityIssueCode[]
@@ -89,18 +105,20 @@ export default function EvaluateFacultyForm({
   const [reviewIssueCodes, setReviewIssueCodes] = useState<EvaluationIntegrityIssueCode[]>([])
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [countdown, setCountdown] = useState(3)
-  const evaluationStartedAtRef = useRef(Date.now())
+  const evaluationStartedAtRef = useRef<number | null>(null)
   const headerRef = useRef<HTMLDivElement | null>(null)
   const ratingsSectionRef = useRef<HTMLDivElement | null>(null)
   const commentsSectionRef = useRef<HTMLDivElement | null>(null)
   const pendingScrollTargetRef = useRef<EvaluationIntegrityTarget | null>(null)
-  const openEndedTextareaRefs = useRef<Array<HTMLTextAreaElement | null>>([])
+  const openEndedTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const criterionCardRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   const { phase, lastSavedAt, errorReason, markDirty, retrySave, flushSave } = useAutosaveStatus({
     debounceMs: 850,
     saveDelayMs: 650,
   })
-  const hasPendingChanges = !isSubmitted && hasEditedSinceOpen
+
+  const hasPendingChanges = !isSubmitted && phase !== 'saved'
 
   useEffect(() => {
     onPendingChangesChange?.(hasPendingChanges)
@@ -123,72 +141,75 @@ export default function EvaluateFacultyForm({
     return undefined
   }, [countdown, onSubmit, showSuccessModal])
 
-  const requiredQuestionCount = LIKERT_QUESTIONS.length
-  const answeredRequiredCount = Object.keys(likertAnswers).length
-  const optionalQuestionCount = OPEN_ENDED_QUESTIONS.length
-  const requiredOpenEndedQuestionCount =
-    REQUIRED_OPEN_ENDED_INDEX >= 0 && REQUIRED_OPEN_ENDED_INDEX < OPEN_ENDED_QUESTIONS.length
-      ? 1
-      : 0
+  const requiredQuestionCount = flattenedCriteria.length
+  const answeredRequiredCount = flattenedCriteria.reduce((total, criterion) => {
+    return typeof likertAnswers[criterion.id] === 'number' ? total + 1 : total
+  }, 0)
+  const requiredOpenEndedQuestionCount = 1
   const answeredRequiredOpenEndedCount =
-    requiredOpenEndedQuestionCount > 0 &&
-    countWords(openResponses[REQUIRED_OPEN_ENDED_INDEX] ?? '') >= MIN_REQUIRED_OPEN_ENDED_WORDS
-      ? 1
-      : 0
+    getRequiredOpenEndedValidationIssue(openResponse) === null ? 1 : 0
   const totalRequiredQuestionCount = requiredQuestionCount + requiredOpenEndedQuestionCount
   const totalAnsweredRequiredCount = answeredRequiredCount + answeredRequiredOpenEndedCount
   const progress =
     totalRequiredQuestionCount > 0
       ? Math.min(100, Math.round((totalAnsweredRequiredCount / totalRequiredQuestionCount) * 100))
       : 100
-  const isRequiredComplete = answeredRequiredCount === requiredQuestionCount
-  const hasAcknowledgedWarnings = acknowledgedIssueCodes.length > 0
 
   const activeReviewIssues = integrityIssues.filter((issue) =>
     reviewIssueCodes.includes(issue.code),
   )
-  const hasFastCompletionReview = reviewIssueCodes.includes('fast_completion')
   const hasIdenticalRatingsReview = reviewIssueCodes.includes('identical_ratings')
   const hasRatingCommentMismatchReview = reviewIssueCodes.includes('rating_comment_mismatch')
 
+  const missingRequiredCriterionIds = flattenedCriteria
+    .filter((criterion) => typeof likertAnswers[criterion.id] !== 'number')
+    .map((criterion) => criterion.id)
+
   const collectCurrentIntegrityIssues = useCallback(() => {
-    const ratings = LIKERT_QUESTIONS.map((_, index) => likertAnswers[index]).filter(
-      (value): value is number => typeof value === 'number',
+    const ratings = flattenedCriteria
+      .map((criterion) => likertAnswers[criterion.id])
+      .filter((value): value is number => typeof value === 'number')
+    const sectionRatings = FACULTY_EVALUATION_SECTIONS.map((section) =>
+      (criteriaBySection.get(section.id) ?? [])
+        .map((criterion) => likertAnswers[criterion.id])
+        .filter((value): value is number => typeof value === 'number'),
     )
+
     return detectEvaluationIntegrityIssues({
-      startedAtMs: evaluationStartedAtRef.current,
+      startedAtMs: evaluationStartedAtRef.current ?? Date.now(),
       submittedAtMs: Date.now(),
       ratings,
-      comments: openResponses,
+      sectionRatings,
+      comments: [openResponse],
       ratingQuestionCount: requiredQuestionCount,
-      openQuestionCount: optionalQuestionCount,
+      openQuestionCount: 1,
     })
-  }, [likertAnswers, openResponses, optionalQuestionCount, requiredQuestionCount])
+  }, [criteriaBySection, flattenedCriteria, likertAnswers, openResponse, requiredQuestionCount])
+
+  function markEvaluationStarted() {
+    if (evaluationStartedAtRef.current !== null) {
+      return
+    }
+
+    evaluationStartedAtRef.current = Date.now()
+  }
 
   const getUndismissedIntegrityIssues = useCallback(() => {
     const dismissedCodes = new Set(acknowledgedIssueCodes)
     return collectCurrentIntegrityIssues().filter((issue) => !dismissedCodes.has(issue.code))
   }, [acknowledgedIssueCodes, collectCurrentIntegrityIssues])
 
-  const getOpenEndedValidationIssue = useCallback((questionIndex: number, value: string) => {
-    if (questionIndex !== REQUIRED_OPEN_ENDED_INDEX) {
-      return null
+  const validateRequiredOpenEndedQuestion = useCallback(() => {
+    const validationIssue = getRequiredOpenEndedValidationIssue(openResponse)
+    setOpenEndedError(validationIssue)
+
+    return {
+      isValid: validationIssue === null,
     }
+  }, [openResponse])
 
-    const trimmedValue = value.trim()
-    if (trimmedValue.length === 0) {
-      return 'required'
-    }
-
-    if (countWords(trimmedValue) < MIN_REQUIRED_OPEN_ENDED_WORDS) {
-      return 'minimum_words'
-    }
-
-    return null
-  }, [])
-
-  const focusOpenEndedField = useCallback((questionIndex: number) => {
-    const textarea = openEndedTextareaRefs.current[questionIndex]
+  const focusOpenEndedField = useCallback(() => {
+    const textarea = openEndedTextareaRef.current
     if (!textarea) {
       return
     }
@@ -196,29 +217,6 @@ export default function EvaluateFacultyForm({
     textarea.scrollIntoView({ behavior: 'smooth', block: 'center' })
     requestAnimationFrame(() => textarea.focus())
   }, [])
-
-  const validateRequiredOpenEndedQuestions = useCallback(() => {
-    const errors: Record<number, OpenEndedValidationIssue> = {}
-    let firstInvalidIndex: number | null = null
-
-    OPEN_ENDED_QUESTIONS.forEach((_, index) => {
-      const validationIssue = getOpenEndedValidationIssue(index, openResponses[index] ?? '')
-      if (!validationIssue) {
-        return
-      }
-
-      errors[index] = validationIssue
-      if (firstInvalidIndex === null) {
-        firstInvalidIndex = index
-      }
-    })
-
-    setOpenEndedErrors(errors)
-    return {
-      firstInvalidIndex,
-      isValid: firstInvalidIndex === null,
-    }
-  }, [getOpenEndedValidationIssue, openResponses])
 
   const runScrollToTarget = useCallback((target: EvaluationIntegrityTarget) => {
     const targetElement =
@@ -291,73 +289,34 @@ export default function EvaluateFacultyForm({
     }
   }, [getUndismissedIntegrityIssues, integrityIssues, reviewIssueCodes, showWarningBanner])
 
-  function handleLikertSelect(questionIndex: number, value: number) {
-    if (likertAnswers[questionIndex] === value) {
+  function handleLikertSelect(criterionId: string, value: number) {
+    if (likertAnswers[criterionId] === value) {
       return
     }
 
-    setLikertAnswers((prev) => ({ ...prev, [questionIndex]: value }))
-    setHasEditedSinceOpen(true)
-    onPendingChangesChange?.(true)
+    markEvaluationStarted()
+    setLikertAnswers((prev) => ({ ...prev, [criterionId]: value }))
     markDirty()
   }
 
-  function handleOpenResponseChange(questionIndex: number, value: string) {
-    if (openResponses[questionIndex] === value) {
+  function handleOpenResponseChange(value: string) {
+    if (openResponse === value) {
       return
     }
 
-    setOpenResponses((prev) => {
-      const next = [...prev]
-      next[questionIndex] = value
-      return next
-    })
-    setHasEditedSinceOpen(true)
-    onPendingChangesChange?.(true)
+    markEvaluationStarted()
+    setOpenResponse(value)
     markDirty()
 
-    const validationIssue = getOpenEndedValidationIssue(questionIndex, value)
-    setOpenEndedErrors((prev) => {
-      if (validationIssue === prev[questionIndex]) {
-        return prev
-      }
-
-      const next = { ...prev }
-      if (validationIssue) {
-        next[questionIndex] = validationIssue
-      } else {
-        delete next[questionIndex]
-      }
-      return next
+    setOpenEndedError((previousError) => {
+      const validationIssue = getRequiredOpenEndedValidationIssue(value)
+      return validationIssue === previousError ? previousError : validationIssue
     })
   }
 
-  function handleOpenResponseBlur(questionIndex: number) {
-    setOpenEndedTouched((prev) => {
-      if (prev[questionIndex]) {
-        return prev
-      }
-
-      return { ...prev, [questionIndex]: true }
-    })
-
-    const validationIssue = getOpenEndedValidationIssue(
-      questionIndex,
-      openResponses[questionIndex] ?? '',
-    )
-    setOpenEndedErrors((prev) => {
-      if (validationIssue === prev[questionIndex]) {
-        return prev
-      }
-
-      const next = { ...prev }
-      if (validationIssue) {
-        next[questionIndex] = validationIssue
-      } else {
-        delete next[questionIndex]
-      }
-      return next
-    })
+  function handleOpenResponseBlur() {
+    setIsOpenEndedTouched(true)
+    setOpenEndedError(getRequiredOpenEndedValidationIssue(openResponse))
   }
 
   async function submitEvaluation() {
@@ -368,30 +327,39 @@ export default function EvaluateFacultyForm({
 
     setShowWarningBanner(false)
     setShowIntegrityWarningModal(false)
-    setHasEditedSinceOpen(false)
-    setOpenEndedErrors({})
-    setOpenEndedTouched({})
+    setHasAttemptedRatingsNext(false)
+    setOpenEndedError(null)
+    setIsOpenEndedTouched(false)
     setHasAttemptedOpenEndedSubmit(false)
     setAcknowledgedIssueCodes([])
     setReviewIssueCodes([])
     setIntegrityIssues([])
     setIsSubmitted(true)
-    onPendingChangesChange?.(false)
     setShowSuccessModal(true)
   }
 
-  async function handlePrimaryAction() {
-    if (step === 1) {
-      setStep(2)
+  function handleNextStep() {
+    setHasAttemptedRatingsNext(true)
+
+    if (missingRequiredCriterionIds.length > 0) {
+      const firstMissingCriterionId = missingRequiredCriterionIds[0]
+      const firstMissingCard = criterionCardRefs.current[firstMissingCriterionId]
+      firstMissingCard?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
 
+    setStep(2)
+    requestAnimationFrame(() => {
+      commentsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }
+
+  async function handleSubmitFromOpenEnded() {
     setHasAttemptedOpenEndedSubmit(true)
-    const validationResult = validateRequiredOpenEndedQuestions()
+
+    const validationResult = validateRequiredOpenEndedQuestion()
     if (!validationResult.isValid) {
-      if (validationResult.firstInvalidIndex !== null) {
-        focusOpenEndedField(validationResult.firstInvalidIndex)
-      }
+      focusOpenEndedField()
       return
     }
 
@@ -406,19 +374,29 @@ export default function EvaluateFacultyForm({
     await submitEvaluation()
   }
 
+  async function handlePrimaryAction() {
+    if (step === 1) {
+      handleNextStep()
+      return
+    }
+
+    await handleSubmitFromOpenEnded()
+  }
+
+  async function handleSubmitAnyway() {
+    await submitEvaluation()
+  }
+
   function handleReviewAnswers() {
     if (integrityIssues.length === 0) {
       return
     }
 
+    pendingScrollTargetRef.current = 'ratings'
+    setStep(1)
     setShowIntegrityWarningModal(false)
     setShowWarningBanner(true)
-    const issueCodes = integrityIssues.map((issue) => issue.code)
-    setReviewIssueCodes(issueCodes)
-  }
-
-  async function handleSubmitAnyway() {
-    await submitEvaluation()
+    setReviewIssueCodes(integrityIssues.map((issue) => issue.code))
   }
 
   function handleReviewQuestions() {
@@ -440,16 +418,26 @@ export default function EvaluateFacultyForm({
       })
     }
 
-    if (!showWarningBanner) {
-      setReviewIssueCodes([])
-      setIntegrityIssues([])
-      return
-    }
-
     setShowWarningBanner(false)
     setReviewIssueCodes([])
     setIntegrityIssues([])
   }
+
+  function handleBack() {
+    if (step === 2) {
+      setStep(1)
+      requestAnimationFrame(() => {
+        ratingsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+      return
+    }
+
+    onBack()
+  }
+
+  const shouldShowOpenEndedBlockingError =
+    Boolean(openEndedError) &&
+    (openEndedError === 'maximum_characters' || hasAttemptedOpenEndedSubmit || isOpenEndedTouched)
 
   return (
     <div className="space-y-6">
@@ -463,7 +451,7 @@ export default function EvaluateFacultyForm({
             Evaluate your faculty&apos;s performance for the current term.
           </p>
         </div>
-        <div className="w-full max-w-[220px]">
+        <div className="w-full max-w-[300px]">
           <div className="mb-2 flex items-center justify-between text-xs font-semibold">
             <span className="tracking-wide text-primary">Progress</span>
             <span className="text-muted-foreground">{progress}%</span>
@@ -510,226 +498,205 @@ export default function EvaluateFacultyForm({
         />
       ) : null}
 
-      {step === 1 && (
-        <div
-          ref={ratingsSectionRef}
-          className={cn(
-            'scroll-mt-28 overflow-hidden rounded-xl border border-border/60 bg-background shadow-sm',
-            (hasIdenticalRatingsReview || hasFastCompletionReview) &&
-              'border-amber-300/90 bg-amber-50/30',
-          )}
-        >
-          <div className="flex items-center justify-between border-b border-border/50 bg-muted/20 px-4 py-3">
-            <div className="space-y-1">
-              <h3 className="text-sm font-semibold tracking-tight text-foreground">
-                I. Instruction Clarity (40%)
-              </h3>
-              {hasIdenticalRatingsReview ? (
-                <p className="inline-flex items-center gap-2 text-xs font-medium text-amber-800">
-                  <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide">
-                    Needs Review
-                  </span>
-                  All questions in this section were given the same rating.
-                </p>
-              ) : null}
-              {hasFastCompletionReview && !hasIdenticalRatingsReview ? (
-                <p className="text-xs font-medium text-amber-800">
-                  This section was flagged for review before submission.
-                </p>
-              ) : null}
+      {step === 1 ? (
+        <div ref={ratingsSectionRef} className="scroll-mt-28 space-y-3">
+          {hasAttemptedRatingsNext && missingRequiredCriterionIds.length > 0 ? (
+            <div className="px-1">
+              <p className="text-xs font-medium text-destructive">
+                Complete all required rating criteria before proceeding.
+              </p>
             </div>
-            <div className="grid w-[320px] shrink-0 grid-cols-5 place-items-center text-center text-[10px] font-medium leading-tight text-muted-foreground">
-              <span>
-                Strongly
-                <br />
-                Disagree
-              </span>
-              <span>Disagree</span>
-              <span>Neutral</span>
-              <span>Agree</span>
-              <span>
-                Strongly
-                <br />
-                Agree
-              </span>
-            </div>
-          </div>
+          ) : null}
 
-          <div className="divide-y divide-border/40">
-            {LIKERT_QUESTIONS.map((question, index) => (
-              <div key={question} className="flex items-center px-4 py-3 lg:py-4">
-                <div className="flex-1 pr-6">
-                  <p className="text-justify text-sm leading-relaxed text-foreground">
-                    {question} <span className="font-medium text-destructive">*</span>
-                  </p>
-                </div>
+          <div className="space-y-5">
+            {FACULTY_EVALUATION_SECTIONS.map((section, sectionIndex) => {
+              const sectionCriteria = criteriaBySection.get(section.id) ?? []
+              const sectionRatings = sectionCriteria
+                .map((criterion) => likertAnswers[criterion.id])
+                .filter((value): value is number => typeof value === 'number')
+              const hasSectionIdenticalRatings =
+                sectionRatings.length > 1 && new Set(sectionRatings).size === 1
+              const shouldHighlightSectionReview =
+                hasIdenticalRatingsReview && hasSectionIdenticalRatings
+              const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+              const sectionNumber = romanNumerals[sectionIndex] ?? String(sectionIndex + 1)
 
-                <div className="grid w-[320px] shrink-0 grid-cols-5 place-items-center">
-                  {[1, 2, 3, 4, 5].map((value) => {
-                    const isSelected = likertAnswers[index] === value
-                    return (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => handleLikertSelect(index, value)}
-                        className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border text-xs font-semibold transition-all hover:scale-105
-                        ${
-                          isSelected
-                            ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                            : 'border-border text-muted-foreground hover:border-primary/60 hover:text-foreground'
-                        }`}
-                      >
-                        {value}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            ))}
+              return (
+                <section
+                  key={section.id}
+                  className={cn(
+                    'overflow-hidden rounded-xl border border-border/60 bg-background',
+                    shouldHighlightSectionReview && 'border-amber-300/80 bg-amber-50/20',
+                  )}
+                  aria-label={section.title}
+                >
+                  <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/10 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {sectionNumber}. {section.title.toUpperCase()} ({section.weight}%)
+                    </h3>
+                    <div aria-hidden="true" className="hidden sm:block" />
+                    <div className="hidden self-start sm:block sm:justify-self-end">
+                      <div className="grid gap-3 [grid-template-columns:repeat(5,minmax(64px,64px))]">
+                        {LIKERT_SCALE_OPTIONS.map((option) => (
+                          <span
+                            key={`${section.id}-label-${option.value}`}
+                            className="w-16 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-primary/85"
+                          >
+                            {option.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="divide-y">
+                    {sectionCriteria.map((criterion, criterionIndex) => {
+                      const isCriterionMissing = typeof likertAnswers[criterion.id] !== 'number'
+                      const shouldShowCriterionError = hasAttemptedRatingsNext && isCriterionMissing
+
+                      return (
+                        <div
+                          key={criterion.id}
+                          ref={(element) => {
+                            criterionCardRefs.current[criterion.id] = element
+                          }}
+                          className={cn(
+                            'flex flex-col gap-4 px-4 py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-start sm:gap-0',
+                            shouldShowCriterionError && 'bg-destructive/5',
+                          )}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm leading-relaxed text-foreground sm:pr-4">
+                              {criterionIndex + 1}. {criterion.text}{' '}
+                              <span className="font-medium text-destructive">*</span>
+                            </p>
+                            {shouldShowCriterionError ? (
+                              <p className="mt-1 text-xs font-medium text-destructive">
+                                Required rating
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div aria-hidden="true" className="hidden sm:block" />
+
+                          <div className="self-start sm:justify-self-end">
+                            <div className="grid gap-3 [grid-template-columns:repeat(5,minmax(64px,64px))]">
+                              {LIKERT_SCALE_OPTIONS.map((option) => {
+                                const inputId = `${criterion.id}-${option.value}`
+                                const isSelected = likertAnswers[criterion.id] === option.value
+
+                                return (
+                                  <label
+                                    key={inputId}
+                                    htmlFor={inputId}
+                                    className="flex h-10 w-16 cursor-pointer items-center justify-center"
+                                    title={`${option.value} - ${option.label}`}
+                                  >
+                                    <input
+                                      id={inputId}
+                                      type="radio"
+                                      name={`criterion-${criterion.id}`}
+                                      value={option.value}
+                                      checked={isSelected}
+                                      onChange={() => handleLikertSelect(criterion.id, option.value)}
+                                      aria-label={`${option.value} - ${option.label} for ${criterion.text}`}
+                                      className="sr-only"
+                                    />
+                                    <span
+                                      className={cn(
+                                        'flex h-10 w-10 items-center justify-center rounded-full border text-sm font-semibold transition-colors',
+                                        isSelected
+                                          ? 'border-primary bg-primary text-primary-foreground'
+                                          : 'border-border text-muted-foreground hover:border-primary/60 hover:text-foreground',
+                                      )}
+                                      aria-hidden="true"
+                                    >
+                                      {option.value}
+                                    </span>
+                                  </label>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </section>
+              )
+            })}
           </div>
         </div>
-      )}
-
-      {step === 2 && (
+      ) : (
         <div
           ref={commentsSectionRef}
           className={cn(
             'scroll-mt-28 overflow-hidden rounded-xl border border-border/60 bg-background shadow-sm',
-            (hasRatingCommentMismatchReview || hasFastCompletionReview) &&
-              'border-amber-300/90 bg-amber-50/30',
+            hasRatingCommentMismatchReview && 'border-amber-300/90 bg-amber-50/30',
           )}
         >
-          <div className="flex items-center justify-between border-b border-border/50 bg-muted/20 px-4 py-3">
-            <div className="space-y-1">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-foreground">
-                Open-Ended Questions
-              </h3>
-              {hasRatingCommentMismatchReview ? (
-                <p className="inline-flex items-center gap-2 text-xs font-medium text-amber-800">
-                  <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide">
-                    Needs Review
-                  </span>
-                  This comment may not match the selected numerical ratings.
-                </p>
-              ) : null}
-              {hasFastCompletionReview && !hasRatingCommentMismatchReview ? (
-                <p className="text-xs font-medium text-amber-800">
-                  This section was flagged for review before submission.
-                </p>
-              ) : null}
-            </div>
-            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-              1-3 Questions
-            </span>
+          <div className="border-b border-border/50 bg-muted/20 px-4 py-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-foreground">
+              Open-Ended Questions
+            </h2>
+            {hasRatingCommentMismatchReview ? (
+              <p className="mt-1 text-xs font-medium text-amber-800">
+                This response may not align with the selected ratings.
+              </p>
+            ) : null}
           </div>
-          <div className="divide-y divide-border/30">
-            {OPEN_ENDED_QUESTIONS.map((question, index) => {
-              const isRequiredQuestion = index === REQUIRED_OPEN_ENDED_INDEX
-              const wordCount = countWords(openResponses[index] ?? '')
-              const validationIssue = openEndedErrors[index]
-              const isValid = isRequiredQuestion && wordCount >= MIN_REQUIRED_OPEN_ENDED_WORDS
-              const shouldShowRequiredError =
-                isRequiredQuestion &&
-                validationIssue === 'required' &&
-                (hasAttemptedOpenEndedSubmit || openEndedTouched[index])
-              const shouldShowMinimumWordsSubmitError =
-                isRequiredQuestion &&
-                validationIssue === 'minimum_words' &&
-                hasAttemptedOpenEndedSubmit
-              const statusText = isRequiredQuestion
-                ? isValid
-                  ? `${MIN_REQUIRED_OPEN_ENDED_WORDS}/${MIN_REQUIRED_OPEN_ENDED_WORDS} words ✓`
-                  : wordCount === 0
-                    ? `Required — Minimum ${MIN_REQUIRED_OPEN_ENDED_WORDS} words`
-                    : `${wordCount}/${MIN_REQUIRED_OPEN_ENDED_WORDS} words — Minimum ${MIN_REQUIRED_OPEN_ENDED_WORDS} required`
-                : null
-              const statusClassName = isValid
-                ? 'text-emerald-700 dark:text-emerald-400'
-                : shouldShowRequiredError || shouldShowMinimumWordsSubmitError
-                  ? 'text-destructive'
-                  : 'text-muted-foreground'
-              const statusId = `open-ended-status-${index}`
 
-              return (
-                <div key={`${question}-${index}`} className="space-y-3 px-4 py-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <label className="text-sm font-medium text-foreground">
-                      {question}
-                      {isRequiredQuestion ? (
-                        <span className="font-semibold text-destructive"> *</span>
-                      ) : null}
-                    </label>
-                    <span
-                      className={cn(
-                        'mt-0.5 shrink-0 text-[10px] font-bold uppercase tracking-wider',
-                        isRequiredQuestion ? 'text-destructive' : 'text-muted-foreground',
-                      )}
-                    >
-                      {isRequiredQuestion ? 'Required' : 'Optional'}
-                    </span>
-                  </div>
-                  <Textarea
-                    ref={(element) => {
-                      openEndedTextareaRefs.current[index] = element
-                    }}
-                    value={openResponses[index]}
-                    onChange={(event) => handleOpenResponseChange(index, event.target.value)}
-                    onBlur={() => handleOpenResponseBlur(index)}
-                    placeholder="Feel free to share your thoughts or experiences."
-                    aria-invalid={validationIssue ? true : undefined}
-                    aria-describedby={isRequiredQuestion ? statusId : undefined}
-                    className={cn(
-                      'min-h-[90px] w-full resize-none rounded-lg shadow-sm transition-colors duration-200 placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary',
-                      shouldShowRequiredError &&
-                        'border-destructive focus-visible:ring-destructive',
-                      !shouldShowRequiredError &&
-                        isRequiredQuestion &&
-                        validationIssue === 'minimum_words' &&
-                        'border-amber-300/80 focus-visible:ring-amber-500/70',
-                    )}
-                  />
-                  {statusText ? (
-                    <p
-                      id={statusId}
-                      className={cn(
-                        'text-xs font-medium transition-colors duration-200',
-                        statusClassName,
-                      )}
-                    >
-                      {statusText}
-                    </p>
-                  ) : null}
-                  {hasRatingCommentMismatchReview ? (
-                    <p className="text-xs font-medium text-amber-800">
-                      This response was flagged for review before submission.
-                    </p>
-                  ) : null}
-                </div>
-              )
-            })}
+          <div className="space-y-3 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <label htmlFor="general-comments" className="text-sm font-medium text-foreground">
+                {REQUIRED_OPEN_ENDED_QUESTION}{' '}
+                <span className="font-semibold text-destructive">*</span>
+              </label>
+              <span className="inline-flex items-center rounded-md border border-destructive/40 bg-destructive/5 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-destructive">
+                Required
+              </span>
+            </div>
+            <Textarea
+              id="general-comments"
+              ref={openEndedTextareaRef}
+              value={openResponse}
+              onChange={(event) => handleOpenResponseChange(event.target.value)}
+              onBlur={handleOpenResponseBlur}
+              placeholder="Share your overall feedback about the teacher."
+              aria-invalid={shouldShowOpenEndedBlockingError ? true : undefined}
+              aria-describedby={
+                shouldShowOpenEndedBlockingError
+                  ? 'general-comments-status general-comments-error'
+                  : 'general-comments-status'
+              }
+              className={cn(
+                'min-h-[120px] w-full resize-none rounded-lg shadow-sm transition-colors duration-200 placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary',
+                shouldShowOpenEndedBlockingError &&
+                  'border-destructive focus-visible:ring-destructive',
+                !shouldShowOpenEndedBlockingError &&
+                  hasRatingCommentMismatchReview &&
+                  'border-amber-300/80 bg-amber-50/20 focus-visible:ring-amber-500/70',
+              )}
+            />
+            <OpenEndedCharacterCounter
+              value={openResponse}
+              minCharacters={MIN_REQUIRED_OPEN_ENDED_CHARACTERS}
+              maxCharacters={MAX_OPEN_ENDED_CHARACTERS}
+              statusId="general-comments-status"
+              errorId="general-comments-error"
+              showBlockingError={shouldShowOpenEndedBlockingError}
+            />
           </div>
         </div>
       )}
 
       <div className="space-y-2">
-        {hasAcknowledgedWarnings && !showWarningBanner ? (
-          <p className="text-center text-xs font-medium text-amber-800/90">
-            Warnings acknowledged - you may proceed to submit.
-          </p>
-        ) : null}
-
         <div className="sticky bottom-4 z-20 rounded-xl border border-border/60 bg-background/90 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/75">
           <div className="grid gap-3 sm:grid-cols-[auto_1fr_auto] sm:items-center">
             <div className="sm:justify-self-start">
               <Button
                 variant="ghost"
-                onClick={() => {
-                  if (step === 2) {
-                    setStep(1)
-                    return
-                  }
-                  onBack()
-                }}
+                onClick={handleBack}
                 className="w-full cursor-pointer text-muted-foreground hover:text-foreground sm:w-auto"
               >
                 Back
@@ -754,7 +721,6 @@ export default function EvaluateFacultyForm({
                 onClick={() => {
                   void handlePrimaryAction()
                 }}
-                disabled={step === 1 && !isRequiredComplete}
                 className="w-full min-w-[120px] cursor-pointer font-semibold disabled:cursor-not-allowed sm:w-auto"
               >
                 {step === 1 ? 'Next' : 'Submit'}
@@ -763,16 +729,6 @@ export default function EvaluateFacultyForm({
           </div>
         </div>
       </div>
-
-      <EvaluationIntegrityWarningDialog
-        open={showIntegrityWarningModal}
-        issues={integrityIssues}
-        onOpenChange={setShowIntegrityWarningModal}
-        onReview={handleReviewAnswers}
-        onSubmitAnyway={() => {
-          void handleSubmitAnyway()
-        }}
-      />
 
       <Dialog open={showSuccessModal} onOpenChange={setShowSuccessModal}>
         <DialogContent
@@ -801,6 +757,16 @@ export default function EvaluateFacultyForm({
           </div>
         </DialogContent>
       </Dialog>
+
+      <EvaluationIntegrityWarningDialog
+        open={showIntegrityWarningModal}
+        issues={integrityIssues}
+        onOpenChange={setShowIntegrityWarningModal}
+        onReview={handleReviewAnswers}
+        onSubmitAnyway={() => {
+          void handleSubmitAnyway()
+        }}
+      />
     </div>
   )
 }

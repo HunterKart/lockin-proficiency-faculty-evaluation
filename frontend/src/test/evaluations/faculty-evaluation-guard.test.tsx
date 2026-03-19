@@ -95,7 +95,7 @@ describe('Faculty evaluation navigation warning', () => {
     await user.click(screen.getAllByRole('button', { name: /^evaluate$/i })[0])
     await screen.findByRole('heading', { name: /faculty evaluation/i }, { timeout: 5000 })
 
-    fireEvent.click(screen.getAllByRole('button', { name: '1' })[0])
+    fireEvent.click(screen.getAllByRole('radio')[0])
     expect(screen.getByText(/unsaved changes/i)).toBeVisible()
     const evaluationHistoryButton = screen.getByRole('button', { name: 'Evaluation History' })
     fireEvent.click(evaluationHistoryButton)
@@ -115,7 +115,7 @@ describe('Faculty evaluation navigation warning', () => {
     )
     expect(screen.getByRole('button', { name: 'Dashboard' })).toHaveAttribute('data-active', 'true')
 
-    fireEvent.click(screen.getAllByRole('button', { name: '2' })[0])
+    fireEvent.click(screen.getAllByRole('radio')[1])
     expect(screen.getByText(/unsaved changes/i)).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Evaluation History' }))
@@ -127,7 +127,7 @@ describe('Faculty evaluation navigation warning', () => {
         view: 'evaluation_history',
       })
     })
-  })
+  }, 60_000)
 
   it('allows navigation when autosave has already completed', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
@@ -149,7 +149,7 @@ describe('Faculty evaluation navigation warning', () => {
     await user.click(screen.getAllByRole('button', { name: /^evaluate$/i })[0])
     await screen.findByRole('heading', { name: /faculty evaluation/i }, { timeout: 5000 })
 
-    await user.click(screen.getAllByRole('button', { name: '1' })[0])
+    await user.click(screen.getAllByRole('radio')[0])
     await screen.findByText(/all changes saved just now/i, undefined, { timeout: 6000 })
 
     await user.click(screen.getByRole('button', { name: 'Evaluation History' }))

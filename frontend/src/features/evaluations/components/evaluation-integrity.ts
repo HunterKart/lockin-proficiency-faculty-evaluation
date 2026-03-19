@@ -16,6 +16,7 @@ type DetectEvaluationIntegrityIssuesInput = {
   startedAtMs: number
   submittedAtMs: number
   ratings: number[]
+  sectionRatings?: number[][]
   comments: string[]
   ratingQuestionCount: number
   openQuestionCount: number
@@ -62,8 +63,9 @@ function getFastCompletionThresholdSeconds({
   DetectEvaluationIntegrityIssuesInput,
   'ratingQuestionCount' | 'openQuestionCount'
 >): number {
-  const totalQuestionCount = Math.max(0, ratingQuestionCount + openQuestionCount)
-  return Math.max(20, Math.min(30, 12 + totalQuestionCount * 2))
+  void ratingQuestionCount
+  void openQuestionCount
+  return 30
 }
 
 function countKeywordMatches(text: string, keywords: string[]): number {
@@ -109,6 +111,7 @@ export function detectEvaluationIntegrityIssues({
   startedAtMs,
   submittedAtMs,
   ratings,
+  sectionRatings,
   comments,
   ratingQuestionCount,
   openQuestionCount,
@@ -125,16 +128,21 @@ export function detectEvaluationIntegrityIssues({
       code: 'fast_completion',
       message: 'Evaluation completed very quickly',
       helperText:
-        'You completed this evaluation faster than expected. Please confirm that you reviewed each question carefully.',
+        'You completed this evaluation faster than expected. Please confirm your answers.',
       target: 'header',
     })
   }
 
-  if (ratings.length > 1 && new Set(ratings).size === 1) {
+  const hasPerSectionIdenticalRatings = sectionRatings?.some(
+    (section) => section.length > 1 && new Set(section).size === 1,
+  )
+  const hasGlobalIdenticalRatings = ratings.length > 1 && new Set(ratings).size === 1
+
+  if (hasPerSectionIdenticalRatings || hasGlobalIdenticalRatings) {
     issues.push({
       code: 'identical_ratings',
       message: 'Same rating selected for all questions',
-      helperText: 'All questions in this section were given the same rating.',
+      helperText: 'One or more sections were given the same rating for every question.',
       target: 'ratings',
     })
   }
