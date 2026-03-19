@@ -141,9 +141,7 @@ describe('evaluation integrity warning', () => {
     const shortAnswer = 'This answer is short.'
     fireEvent.change(requiredTextarea, { target: { value: shortAnswer } })
     await user.click(submitButton)
-    expect(
-      screen.getByText(`${30 - shortAnswer.length} more characters required`),
-    ).toBeVisible()
+    expect(screen.getByText(`${30 - shortAnswer.length} more characters required`)).toBeVisible()
     expect(screen.getByText('Minimum 30 characters required')).toBeVisible()
     expect(
       screen.queryByRole('dialog', { name: /review your evaluation/i }),

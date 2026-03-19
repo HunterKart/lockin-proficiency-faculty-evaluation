@@ -265,17 +265,13 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
             <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Status
             </dt>
-            <dd className="mt-1 text-sm capitalize text-foreground">
-              {template.status}
-            </dd>
+            <dd className="mt-1 text-sm capitalize text-foreground">{template.status}</dd>
           </div>
           <div>
             <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Version
             </dt>
-            <dd className="mt-1 text-sm text-foreground">
-              v{template.version}
-            </dd>
+            <dd className="mt-1 text-sm text-foreground">v{template.version}</dd>
           </div>
         </dl>
       </div>
@@ -384,7 +380,9 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
             openEndedQuestions.map((question) => (
               <div key={question.id} className="px-4 py-4">
                 <div className="flex items-start justify-between gap-4">
-                  <p className={questionPromptClass}>{question.prompt?.trim() || 'Open-ended question'}</p>
+                  <p className={questionPromptClass}>
+                    {question.prompt?.trim() || 'Open-ended question'}
+                  </p>
                   <span
                     className={
                       question.is_required

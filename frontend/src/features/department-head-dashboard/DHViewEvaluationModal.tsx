@@ -119,8 +119,8 @@ export default function DHViewEvaluationModal({
               <span className="font-semibold block mb-0.5">Read-Only View</span>
               <span className="opacity-90 leading-relaxed">
                 This evaluation has already been submitted on{' '}
-                <span className="font-medium">{submittedDate || 'Oct 15, 2025'}</span> and cannot
-                be edited. The scores below reflect your final submission.
+                <span className="font-medium">{submittedDate || 'Oct 15, 2025'}</span> and cannot be
+                edited. The scores below reflect your final submission.
               </span>
             </div>
           </div>

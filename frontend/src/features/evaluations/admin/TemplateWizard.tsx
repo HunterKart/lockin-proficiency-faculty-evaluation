@@ -18,7 +18,6 @@ import {
   HelpCircle,
   Info,
   Loader2,
-  Plus,
   Trash2,
   X,
 } from 'lucide-react'
@@ -2690,8 +2689,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         Criteria ({criteriaCount})
                       </h3>
                       <p className="text-sm text-muted-foreground">
-                        Define between {MIN_CRITERIA} and {MAX_CRITERIA} criteria. Weights must total
-                        100%.
+                        Define between {MIN_CRITERIA} and {MAX_CRITERIA} criteria. Weights must
+                        total 100%.
                       </p>
                     </div>
                     <div className="flex flex-col items-start gap-1 sm:items-end">
@@ -2756,8 +2755,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                   />
                                   {showLowWeightWarning ? (
                                     <p className="mt-2 text-xs text-amber-700">
-                                      Weights below {MIN_CRITERION_WEIGHT_WARNING}% are uncommon, but
-                                      still allowed.
+                                      Weights below {MIN_CRITERION_WEIGHT_WARNING}% are uncommon,
+                                      but still allowed.
                                     </p>
                                   ) : null}
                                 </div>
@@ -2858,7 +2857,18 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
                     const likertLimitReached = criterionQuestions.length >= MAX_LIKERT_QUESTIONS
                     const criterionLabel = criterion.title.trim() || 'Untitled criterion'
-                    const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+                    const romanNumerals = [
+                      'I',
+                      'II',
+                      'III',
+                      'IV',
+                      'V',
+                      'VI',
+                      'VII',
+                      'VIII',
+                      'IX',
+                      'X',
+                    ]
                     const romanIndex = romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
                     return (
                       <div
@@ -3209,7 +3219,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                     aria-hidden="true"
                                   >
                                     {likertScaleOptions.map((option) => (
-                                      <div key={option.value} className="flex h-10 w-16 items-center justify-center">
+                                      <div
+                                        key={option.value}
+                                        className="flex h-10 w-16 items-center justify-center"
+                                      >
                                         <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground opacity-60">
                                           {option.value}
                                         </div>

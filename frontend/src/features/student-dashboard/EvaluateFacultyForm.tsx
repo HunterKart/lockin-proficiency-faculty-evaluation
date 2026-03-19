@@ -593,7 +593,9 @@ export default function EvaluateFacultyForm({
                                       name={`criterion-${criterion.id}`}
                                       value={option.value}
                                       checked={isSelected}
-                                      onChange={() => handleLikertSelect(criterion.id, option.value)}
+                                      onChange={() =>
+                                        handleLikertSelect(criterion.id, option.value)
+                                      }
                                       aria-label={`${option.value} - ${option.label} for ${criterion.text}`}
                                       className="sr-only"
                                     />

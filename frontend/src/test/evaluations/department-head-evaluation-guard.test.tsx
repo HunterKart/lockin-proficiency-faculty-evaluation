@@ -80,7 +80,9 @@ describe('Department head faculty evaluation navigation warning', () => {
     mockDepartmentHeadSession()
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createBrowserHistoryWithEntry('/department-head/dashboard?view=evaluate_faculty')
+    const history = createBrowserHistoryWithEntry(
+      '/department-head/dashboard?view=evaluate_faculty',
+    )
     const router = createAppRouter(queryClient, { history })
 
     render(
@@ -106,13 +108,17 @@ describe('Department head faculty evaluation navigation warning', () => {
 
     const dialogTitle = await screen.findByText('Unsaved Changes')
     expect(dialogTitle).toBeVisible()
-    expect(getSearchObject(router.state.location.search)).toMatchObject({ view: 'evaluate_faculty' })
+    expect(getSearchObject(router.state.location.search)).toMatchObject({
+      view: 'evaluate_faculty',
+    })
 
     await user.click(screen.getByRole('button', { name: 'Stay and Continue Evaluation' }))
     await waitFor(() => {
       expect(screen.queryByText('Unsaved Changes')).not.toBeInTheDocument()
     })
-    expect(getSearchObject(router.state.location.search)).toMatchObject({ view: 'evaluate_faculty' })
+    expect(getSearchObject(router.state.location.search)).toMatchObject({
+      view: 'evaluate_faculty',
+    })
 
     fireEvent.click(screen.getAllByRole('radio')[1])
     expect(screen.getByText(/unsaved changes/i)).toBeVisible()
@@ -133,7 +139,9 @@ describe('Department head faculty evaluation navigation warning', () => {
     mockDepartmentHeadSession()
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createBrowserHistoryWithEntry('/department-head/dashboard?view=evaluate_faculty')
+    const history = createBrowserHistoryWithEntry(
+      '/department-head/dashboard?view=evaluate_faculty',
+    )
     const router = createAppRouter(queryClient, { history })
 
     render(
@@ -155,7 +163,9 @@ describe('Department head faculty evaluation navigation warning', () => {
 
     await user.click(screen.getByRole('button', { name: 'Dashboard' }))
     await screen.findByText('Unsaved Changes')
-    expect(getSearchObject(router.state.location.search)).toMatchObject({ view: 'evaluate_faculty' })
+    expect(getSearchObject(router.state.location.search)).toMatchObject({
+      view: 'evaluate_faculty',
+    })
 
     await user.click(screen.getByRole('button', { name: 'Leave Page' }))
     await waitFor(() => {
@@ -170,7 +180,9 @@ describe('Department head faculty evaluation navigation warning', () => {
     mockDepartmentHeadSession()
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createBrowserHistoryWithEntry('/department-head/dashboard?view=evaluate_faculty')
+    const history = createBrowserHistoryWithEntry(
+      '/department-head/dashboard?view=evaluate_faculty',
+    )
     const router = createAppRouter(queryClient, { history })
 
     render(
@@ -192,6 +204,8 @@ describe('Department head faculty evaluation navigation warning', () => {
 
     await user.click(screen.getByRole('button', { name: 'Evaluation History' }))
     await screen.findByText('Unsaved Changes')
-    expect(getSearchObject(router.state.location.search)).toMatchObject({ view: 'evaluate_faculty' })
+    expect(getSearchObject(router.state.location.search)).toMatchObject({
+      view: 'evaluate_faculty',
+    })
   }, 60_000)
 })
