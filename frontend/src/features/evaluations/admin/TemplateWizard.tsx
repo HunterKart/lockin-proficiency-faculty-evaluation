@@ -2608,218 +2608,235 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     ) : null}
                   </>
                 ) : (
-                  <>
-                    <div>
-                      <Label htmlFor="template-name">Template name</Label>
-                      <Input
-                        id="template-name"
-                        value={name}
-                        ref={nameInputRef}
-                        onChange={(event) => updateName(event.target.value)}
-                        placeholder="e.g., Student Faculty Evaluation"
-                        className={cn(
-                          'mt-2',
-                          nameError ? 'border-destructive focus-visible:ring-destructive' : '',
-                        )}
-                        aria-invalid={Boolean(nameError)}
-                      />
-                      {nameError ? (
-                        <p className="mt-2 text-xs text-destructive">{nameError}</p>
+                  <div className="rounded-xl border border-border/60 bg-background p-4 shadow-sm">
+                    <div className="space-y-4">
+                      <div className="border-b border-border/50 pb-3">
+                        <h3 className="text-xl font-bold leading-tight text-foreground">
+                          Template Details
+                        </h3>
+                      </div>
+                      <div>
+                        <Label htmlFor="template-name">Template name</Label>
+                        <Input
+                          id="template-name"
+                          value={name}
+                          ref={nameInputRef}
+                          onChange={(event) => updateName(event.target.value)}
+                          placeholder="e.g., Student Faculty Evaluation"
+                          className={cn(
+                            'mt-2',
+                            nameError ? 'border-destructive focus-visible:ring-destructive' : '',
+                          )}
+                          aria-invalid={Boolean(nameError)}
+                        />
+                        {nameError ? (
+                          <p className="mt-2 text-xs text-destructive">{nameError}</p>
+                        ) : null}
+                      </div>
+                      {hasReviewWarnings ? (
+                        <ImportWarningPanel
+                          summary={reviewWarningSummary}
+                          warnings={reviewWarningDetails}
+                          heading={reviewPanelHeading}
+                          description={step1ReviewDescription}
+                          listId={nameWarningListId}
+                          ariaLive="polite"
+                        />
                       ) : null}
-                    </div>
-                    {hasReviewWarnings ? (
-                      <ImportWarningPanel
-                        summary={reviewWarningSummary}
-                        warnings={reviewWarningDetails}
-                        heading={reviewPanelHeading}
-                        description={step1ReviewDescription}
-                        listId={nameWarningListId}
-                        ariaLive="polite"
-                      />
-                    ) : null}
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="intended-evaluator">Intended evaluator</Label>
-                        <select
-                          id="intended-evaluator"
-                          className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                          value={intendedEvaluator}
-                          onChange={(event) =>
-                            setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
-                          }
-                        >
-                          <option value="student">Students</option>
-                          <option value="department_head">Department Heads</option>
-                          <option value="shared">Shared</option>
-                        </select>
-                      </div>
-                      <div>
-                        <Label htmlFor="likert-scale">Likert scale</Label>
-                        <select
-                          id="likert-scale"
-                          className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                          value={likertScale}
-                          onChange={(event) =>
-                            setLikertScale(event.target.value as typeof likertScale)
-                          }
-                        >
-                          <option value="4_point">4-point</option>
-                          <option value="5_point">5-point</option>
-                          <option value="7_point">7-point</option>
-                        </select>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <Label htmlFor="intended-evaluator">Intended evaluator</Label>
+                          <select
+                            id="intended-evaluator"
+                            className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                            value={intendedEvaluator}
+                            onChange={(event) =>
+                              setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
+                            }
+                          >
+                            <option value="student">Students</option>
+                            <option value="department_head">Department Heads</option>
+                            <option value="shared">Shared</option>
+                          </select>
+                        </div>
+                        <div>
+                          <Label htmlFor="likert-scale">Likert scale</Label>
+                          <select
+                            id="likert-scale"
+                            className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                            value={likertScale}
+                            onChange={(event) =>
+                              setLikertScale(event.target.value as typeof likertScale)
+                            }
+                          >
+                            <option value="4_point">4-point</option>
+                            <option value="5_point">5-point</option>
+                            <option value="7_point">7-point</option>
+                          </select>
+                        </div>
                       </div>
                     </div>
-                  </>
+                  </div>
                 )}
               </section>
             )}
 
             {stepIndex === criteriaStepIndex && (
               <section className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-semibold">Criteria ({criteriaCount})</h3>
-                    <p className="text-sm text-muted-foreground">
-                      Define between {MIN_CRITERIA} and {MAX_CRITERIA} criteria. Weights must total
-                      100%.
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    onClick={addCriterion}
-                    disabled={criteriaCount >= MAX_CRITERIA}
-                  >
-                    Add Criterion
-                  </Button>
-                </div>
-                {criteriaCount >= MAX_CRITERIA ? (
-                  <p className="text-xs text-muted-foreground">
-                    Maximum of {MAX_CRITERIA} criteria reached.
-                  </p>
-                ) : null}
-                <div className="space-y-4">
-                  {criteria.map((criterion, index) => {
-                    const showLowWeightWarning =
-                      Number.isFinite(criterion.weight) &&
-                      criterion.weight > 0 &&
-                      criterion.weight < MIN_CRITERION_WEIGHT_WARNING
-                    return (
-                      <div
-                        key={criterion.key}
-                        className="rounded-lg border border-border/70 bg-muted/20 p-4"
-                      >
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="flex-1 space-y-4">
-                            <div className="grid gap-4 md:grid-cols-[1fr_180px]">
-                              <div>
-                                <Label htmlFor={`${criterion.key}-title`}>
-                                  Criterion {index + 1}
-                                </Label>
-                                <Input
-                                  id={`${criterion.key}-title`}
-                                  value={criterion.title}
-                                  onChange={(event) =>
-                                    updateCriterion(index, { title: event.target.value })
-                                  }
-                                  className="mt-2"
-                                  placeholder={DEFAULT_CRITERION_TITLE_PLACEHOLDER}
-                                />
-                              </div>
-                              <div>
-                                <Label htmlFor={`${criterion.key}-weight`}>Weight %</Label>
-                                <Input
-                                  id={`${criterion.key}-weight`}
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  value={criterion.weight}
-                                  onChange={(event) =>
-                                    updateCriterion(index, { weight: Number(event.target.value) })
-                                  }
-                                  className="mt-2"
-                                />
-                                {showLowWeightWarning ? (
-                                  <p className="mt-2 text-xs text-amber-700">
-                                    Weights below {MIN_CRITERION_WEIGHT_WARNING}% are uncommon, but
-                                    still allowed.
-                                  </p>
-                                ) : null}
-                              </div>
-                            </div>
-
-                            <div>
-                              <Label htmlFor={`${criterion.key}-description`}>Description</Label>
-                              <Textarea
-                                id={`${criterion.key}-description`}
-                                value={criterion.description}
-                                onChange={(event) =>
-                                  updateCriterion(index, { description: event.target.value })
-                                }
-                                className="mt-2"
-                                placeholder="Add context or examples evaluators should consider"
-                              />
-                            </div>
-                          </div>
-
-                          {criteriaCount > MIN_CRITERIA ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                              onClick={() => promptCriterionRemoval(criterion.key)}
-                              aria-label="Remove"
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden />
-                              <span className="sr-only">Remove</span>
-                            </Button>
-                          ) : null}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-
-                <div className="space-y-3 border-t pt-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      {weightTotalValid && combinedCriteriaErrors.length === 0 ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
-                      ) : (
-                        <Info className="h-4 w-4 text-muted-foreground" aria-hidden />
-                      )}
-                      <span className="text-sm font-medium text-foreground">Total weight</span>
+                <div className="rounded-xl border border-border/60 bg-background p-4 shadow-sm">
+                  <div className="flex flex-col gap-3 border-b border-border/50 pb-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="text-xl font-bold leading-tight text-foreground">
+                        Criteria ({criteriaCount})
+                      </h3>
+                      <p className="text-sm text-muted-foreground">
+                        Define between {MIN_CRITERIA} and {MAX_CRITERIA} criteria. Weights must total
+                        100%.
+                      </p>
                     </div>
-                    <span
-                      className={cn(
-                        'text-sm font-semibold',
-                        weightTotalValid && combinedCriteriaErrors.length === 0
-                          ? 'text-emerald-700'
-                          : 'text-foreground',
-                      )}
-                    >
-                      {totalWeight.toFixed(2)}%
-                    </span>
+                    <div className="flex flex-col items-start gap-1 sm:items-end">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto p-0 text-sm font-semibold text-primary hover:bg-transparent hover:text-primary/80"
+                        onClick={addCriterion}
+                        disabled={criteriaCount >= MAX_CRITERIA}
+                      >
+                        <span className="text-base leading-none" aria-hidden>
+                          +
+                        </span>
+                        Add Criterion
+                      </Button>
+                      {criteriaCount >= MAX_CRITERIA ? (
+                        <p className="text-xs text-muted-foreground">
+                          Maximum of {MAX_CRITERIA} criteria reached.
+                        </p>
+                      ) : null}
+                    </div>
                   </div>
-                  <Progress
-                    value={Math.min(100, Math.max(0, totalWeight))}
-                    className={cn(
-                      weightTotalValid && combinedCriteriaErrors.length === 0
-                        ? 'bg-emerald-100 **:data-[slot=progress-indicator]:bg-emerald-600'
-                        : 'bg-muted',
+
+                  <div className="mt-4 divide-y divide-border/50">
+                    {criteria.map((criterion, index) => {
+                      const showLowWeightWarning =
+                        Number.isFinite(criterion.weight) &&
+                        criterion.weight > 0 &&
+                        criterion.weight < MIN_CRITERION_WEIGHT_WARNING
+                      return (
+                        <div key={criterion.key} className="py-4 first:pt-1 last:pb-1">
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="flex-1 space-y-4">
+                              <div className="grid gap-4 md:grid-cols-[1fr_180px]">
+                                <div>
+                                  <Label htmlFor={`${criterion.key}-title`}>
+                                    Criterion {index + 1}
+                                  </Label>
+                                  <Input
+                                    id={`${criterion.key}-title`}
+                                    value={criterion.title}
+                                    onChange={(event) =>
+                                      updateCriterion(index, { title: event.target.value })
+                                    }
+                                    className="mt-2"
+                                    placeholder={DEFAULT_CRITERION_TITLE_PLACEHOLDER}
+                                  />
+                                </div>
+                                <div>
+                                  <Label htmlFor={`${criterion.key}-weight`}>Weight %</Label>
+                                  <Input
+                                    id={`${criterion.key}-weight`}
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    value={criterion.weight}
+                                    onChange={(event) =>
+                                      updateCriterion(index, { weight: Number(event.target.value) })
+                                    }
+                                    className="mt-2"
+                                  />
+                                  {showLowWeightWarning ? (
+                                    <p className="mt-2 text-xs text-amber-700">
+                                      Weights below {MIN_CRITERION_WEIGHT_WARNING}% are uncommon, but
+                                      still allowed.
+                                    </p>
+                                  ) : null}
+                                </div>
+                              </div>
+
+                              <div>
+                                <Label htmlFor={`${criterion.key}-description`}>Description</Label>
+                                <Textarea
+                                  id={`${criterion.key}-description`}
+                                  value={criterion.description}
+                                  onChange={(event) =>
+                                    updateCriterion(index, { description: event.target.value })
+                                  }
+                                  className="mt-2"
+                                  placeholder="Add context or examples evaluators should consider"
+                                />
+                              </div>
+                            </div>
+
+                            {criteriaCount > MIN_CRITERIA ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="mt-8 h-8 w-8 text-muted-foreground hover:text-destructive"
+                                onClick={() => promptCriterionRemoval(criterion.key)}
+                                aria-label="Remove"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden />
+                                <span className="sr-only">Remove</span>
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  <div className="mt-4 space-y-3 border-t border-border/50 pt-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        {weightTotalValid && combinedCriteriaErrors.length === 0 ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
+                        ) : (
+                          <Info className="h-4 w-4 text-muted-foreground" aria-hidden />
+                        )}
+                        <span className="text-sm font-medium text-foreground">Total weight</span>
+                      </div>
+                      <span
+                        className={cn(
+                          'text-sm font-semibold',
+                          weightTotalValid && combinedCriteriaErrors.length === 0
+                            ? 'text-emerald-700'
+                            : 'text-foreground',
+                        )}
+                      >
+                        {totalWeight.toFixed(2)}%
+                      </span>
+                    </div>
+                    <Progress
+                      value={Math.min(100, Math.max(0, totalWeight))}
+                      className={cn(
+                        weightTotalValid && combinedCriteriaErrors.length === 0
+                          ? 'bg-emerald-100 **:data-[slot=progress-indicator]:bg-emerald-600'
+                          : 'bg-muted',
+                      )}
+                    />
+                    {combinedCriteriaErrors.length > 0 ? (
+                      <ul className="list-disc space-y-1 pl-5 text-sm text-destructive">
+                        {combinedCriteriaErrors.map((error) => (
+                          <li key={error}>{error}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Looks good. You can proceed once weights total 100%.
+                      </p>
                     )}
-                  />
-                  {combinedCriteriaErrors.length > 0 ? (
-                    <ul className="list-disc space-y-1 pl-5 text-sm text-destructive">
-                      {combinedCriteriaErrors.map((error) => (
-                        <li key={error}>{error}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      Looks good. You can proceed once weights total 100%.
-                    </p>
-                  )}
+                  </div>
                 </div>
               </section>
             )}
@@ -2876,16 +2893,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           </div>
                         </div>
 
-                        <div className="mt-4 space-y-3">
+                        <div className="mt-4 divide-y divide-border/50">
                           {criterionQuestions.map((question, index) => {
                             const promptHasError =
                               touchedPromptKeys.has(question.key) &&
                               missingLikertPromptKeys.has(question.key)
                             return (
-                              <div
-                                key={question.key}
-                                className="rounded-xl border border-border/60 bg-muted/20 p-4"
-                              >
+                              <div key={question.key} className="py-4 first:pt-1 last:pb-1">
                                 <Label htmlFor={`${question.key}-prompt`} className="sr-only">
                                   Likert question {index + 1}
                                 </Label>
@@ -2996,13 +3010,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       </div>
                     </div>
 
-                    <div className="mt-4 space-y-3">
+                    <div className="mt-4 divide-y divide-border/50">
                       {openEndedQuestions.map((question, index) => {
                         return (
-                          <div
-                            key={question.key}
-                            className="rounded-xl border border-border/60 bg-muted/20 p-4"
-                          >
+                          <div key={question.key} className="py-4 first:pt-1 last:pb-1">
                             <Label htmlFor={`${question.key}-prompt`} className="sr-only">
                               Open question {index + 1}
                             </Label>
