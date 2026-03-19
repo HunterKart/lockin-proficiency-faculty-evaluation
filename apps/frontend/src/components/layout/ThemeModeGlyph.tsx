@@ -7,10 +7,7 @@ type ThemeModeGlyphProps = {
   className?: string
 }
 
-export default function ThemeModeGlyph({
-  isDark,
-  className,
-}: ThemeModeGlyphProps) {
+export default function ThemeModeGlyph({ isDark, className }: ThemeModeGlyphProps) {
   return (
     <span className={cn('relative flex size-4 items-center justify-center', className)}>
       <Sun

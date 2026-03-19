@@ -24,6 +24,8 @@
 2. Run backend: `make dev-backend` (default: http://localhost:8000)
 3. Run frontend: `make dev-frontend` (default: http://localhost:5173)
 
+For VS Code-family editors, `make bootstrap` creates `apps/backend/.venv`, which the tracked workspace settings use as the repo's backend interpreter. Existing local workspaces that previously selected a different interpreter may need one manual `Python: Select Interpreter` pass to reselect `apps/backend/.venv`.
+
 For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Speckit users should follow the `.specify` scripts and templates for `/speckit.*` artifact generation.
 
 ## Quickstart (Docker dev stack)
@@ -51,6 +53,7 @@ Run `make help` for the full list.
 | `make bootstrap` | First-time clone setup: create/sync env files (including missing-key backfill), create backend virtualenv, install apps/backend/frontend dependencies. |
 | `make env-bootstrap` | Create or sync `apps/backend/.env`, `apps/backend/.env.docker`, `apps/frontend/.env`, `apps/frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
 | `make setup` | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
+| `make repo-sanity` | Reject misplaced repo-local `.venv` paths; the only supported location is `apps/backend/.venv`. |
 | `make dev-backend` / `make dev-frontend` | Start FastAPI and Vite dev servers for local development. |
 | `make dc-start` | Run `make build`, `make up`, and `make migrate-dc` in sequence (after ensuring env files exist). |
 | `make build` | Build/update Docker dev images (run after Dockerfile/requirements changes). |

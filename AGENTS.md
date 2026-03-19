@@ -55,7 +55,7 @@ Read the scoped guides as soon as the task shape is clear:
 
 ## Stable commands
 
-- Setup: `make bootstrap`, `make setup`, `make env-bootstrap`
+- Setup: `make bootstrap`, `make setup`, `make env-bootstrap`, `make repo-sanity`
 - Dev servers: `make dev-backend`, `make dev-frontend`
 - Docker dev stack: `make dc-start`, `make build`, `make up`, `make down`, `make clean`, `make migrate-dc`
 - Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, `make ci`
@@ -101,6 +101,7 @@ Do:
 - Use environment variables and `.env` files; update the relevant `.env.example` file when settings change.
 - Use RQ for long-running or heavy work rather than blocking request handlers or ad hoc background work.
 - Keep active "how to run it" docs current when commands, paths, CI behavior, environment variables, or runtime behavior change.
+- Keep the repo-local backend virtual environment at `apps/backend/.venv`; treat other repo-local `.venv` paths as invalid and remove them rather than teaching tools to support multiple locations.
 - Label future-only behavior in `docs/` and `specs/` as `Planned` or `Direction`.
 
 Do not:

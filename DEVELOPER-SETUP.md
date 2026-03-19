@@ -230,6 +230,7 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
    ```
    - This will:
      - Create missing `.env` / `.env.docker` files for backend, frontend, and infra.
+     - Fail early if this repo already contains an unexpected `.venv` outside `apps/backend/.venv`.
      - Create a Python virtualenv in `apps/backend/.venv`.
      - Install backend dependencies.
      - Install frontend dependencies with `npm ci` + `npm install`.
@@ -241,6 +242,8 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
    - This runs `make build`, `make up`, and `make migrate-dc` in sequence.
 
 You are now ready to develop. See **Section 6 (Post‑Setup Workflow)** for everyday commands.
+
+If you open the repo root in a VS Code-family editor after bootstrap, the tracked workspace settings point Python tooling at `apps/backend/.venv` and new integrated terminals should auto-activate that environment. If your editor cached a different interpreter before these settings existed, re-run **Python: Select Interpreter** once and choose `apps/backend/.venv`.
 
 ---
 
@@ -659,6 +662,12 @@ From the project root:
   ```bash
   make lint
   ```
+
+- **Repo-local environment layout sanity check:**
+  ```bash
+  make repo-sanity
+  ```
+  - Fails if a `.venv` exists anywhere except `apps/backend/.venv`.
 
 - **Frontend type checking:**
   ```bash

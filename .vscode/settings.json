@@ -1,0 +1,6 @@
+{
+    "python.defaultInterpreterPath": "${workspaceFolder}/apps/backend/.venv",
+    "python-envs.workspaceSearchPaths": ["./apps/backend/.venv"],
+    "python-envs.terminal.autoActivationType": "command",
+    "python.analysis.extraPaths": ["${workspaceFolder}/apps/backend"]
+}

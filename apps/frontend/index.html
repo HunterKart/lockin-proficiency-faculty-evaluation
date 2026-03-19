@@ -20,7 +20,8 @@
           const storedTheme = window.localStorage.getItem(storageKey)
           const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
           const shouldDark =
-            storedTheme === 'dark' || (storedTheme !== 'light' && storedTheme !== 'dark' && prefersDark)
+            storedTheme === 'dark' ||
+            (storedTheme !== 'light' && storedTheme !== 'dark' && prefersDark)
 
           root.classList.toggle('dark', shouldDark)
           root.style.colorScheme = shouldDark ? 'dark' : 'light'

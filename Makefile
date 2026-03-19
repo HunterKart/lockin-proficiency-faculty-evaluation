@@ -12,13 +12,13 @@ GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 USE_LOCAL_ALEMBIC ?= 0
 
-.PHONY: help setup env-bootstrap bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
+.PHONY: help setup env-bootstrap bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker repo-sanity infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
 help: ## Show common commands
 	@echo "Available targets:"
 	@grep -E '^[a-zA-Z0-9_-]+:.*?##' $(MAKEFILE_LIST) | sort | awk -F':|##' '{printf "  \033[1m%-15s\033[0m %s\n", $$1, $$3}'
 
-setup: ## Install backend and frontend dependencies
+setup: repo-sanity ## Install backend and frontend dependencies
 	python -m venv apps/backend/.venv
 	# Keep pip-tools compatible with pip internals used by pip-compile.
 	$(BACKEND_PYTHON) -m pip install pip==25.0.1 pip-tools==7.5.1
@@ -28,7 +28,7 @@ setup: ## Install backend and frontend dependencies
 env-bootstrap: ## Create/sync env files (.env / .env.docker) and backfill missing keys
 	python3 scripts/bootstrap_env.py
 
-bootstrap-backend: ## Create backend venv and install/sync Python dev dependencies
+bootstrap-backend: repo-sanity ## Create backend venv and install/sync Python dev dependencies
 	@if [ -d apps/backend/.venv ]; then \
 		echo "apps/backend/.venv exists; skipping venv creation"; \
 	else \
@@ -142,6 +142,9 @@ migrate-dc: ## Run Alembic migrations inside Docker dev backend
 
 infra-check: ## Validate Dokploy env examples, service mappings, and supported compose files
 	python3 scripts/infra_check.py
+
+repo-sanity: ## Validate repo-local environment layout and reject misplaced .venv paths
+	python3 scripts/repo_sanity.py
 
 db-tz-load: ## Load timezone data into the Docker MySQL instance
 	docker compose -f $(COMPOSE_DEV) exec db bash -lc "mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql -uroot -p'$(MYSQL_ROOT_PASSWORD)' mysql"
