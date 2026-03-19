@@ -2835,36 +2835,37 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       ))}
                     </ul>
                   </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Provide at least two rating questions per criterion (maximum of{' '}
-                    {MAX_LIKERT_QUESTIONS} each). You’ll add optional open-ended prompts in the next
-                    step.
-                  </p>
-                )}
-                <div className="space-y-4">
-                  {criteria.map((criterion) => {
+                ) : null}
+                <div className="space-y-5">
+                  {criteria.map((criterion, criterionIndex) => {
                     const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
                     const likertLimitReached = criterionQuestions.length >= MAX_LIKERT_QUESTIONS
                     const criterionLabel = criterion.title.trim() || 'Untitled criterion'
+                    const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+                    const romanIndex = romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
                     return (
                       <div
                         key={criterion.key}
-                        className="rounded-lg border border-border/70 bg-muted/20 p-3"
+                        className="rounded-xl border border-border/60 bg-background p-4 shadow-sm"
                       >
-                        <div className="flex flex-col gap-2 border-b border-border/60 pb-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="flex flex-col gap-3 border-b border-border/50 pb-3 sm:flex-row sm:items-start sm:justify-between">
                           <div>
-                            <h4 className="text-xl font-bold leading-tight">{criterionLabel}</h4>
+                            <h4 className="text-xl font-bold leading-tight text-foreground">
+                              {romanIndex}. {criterionLabel} ({criterion.weight}%)
+                            </h4>
                           </div>
                           <div className="flex flex-col items-start gap-1 sm:items-end">
                             <Button
                               variant="ghost"
                               size="sm"
                               type="button"
+                              className="h-auto p-0 text-sm font-semibold text-primary hover:bg-transparent hover:text-primary/80"
                               onClick={() => addLikertQuestion(criterion.key)}
                               disabled={likertLimitReached}
                             >
-                              <Plus className="mr-2 h-4 w-4" aria-hidden />
+                              <span className="text-base leading-none" aria-hidden>
+                                +
+                              </span>
                               Add Questions
                             </Button>
                             {likertLimitReached ? (
@@ -2875,63 +2876,72 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           </div>
                         </div>
 
-                        <div className="mt-2 divide-y">
+                        <div className="mt-4 space-y-3">
                           {criterionQuestions.map((question, index) => {
                             const promptHasError =
                               touchedPromptKeys.has(question.key) &&
                               missingLikertPromptKeys.has(question.key)
                             return (
-                              <div key={question.key} className="py-2">
-                                <div className="flex items-start justify-between gap-3">
-                                  <Label htmlFor={`${question.key}-prompt`} className="text-xs">
-                                    Likert question {index + 1}
-                                  </Label>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                                    onClick={() => removeQuestion(question.key)}
-                                    aria-label="Remove question"
-                                  >
-                                    <Trash2 className="h-4 w-4" aria-hidden />
-                                    <span className="sr-only">Remove question</span>
-                                  </Button>
+                              <div
+                                key={question.key}
+                                className="rounded-xl border border-border/60 bg-muted/20 p-4"
+                              >
+                                <Label htmlFor={`${question.key}-prompt`} className="sr-only">
+                                  Likert question {index + 1}
+                                </Label>
+                                <div className="grid gap-3 sm:grid-cols-[2rem_minmax(0,1fr)_auto] sm:items-start">
+                                  <span className="pt-2 text-right text-base font-semibold tabular-nums text-foreground">
+                                    {index + 1}.
+                                  </span>
+                                  <Textarea
+                                    id={`${question.key}-prompt`}
+                                    value={question.prompt}
+                                    onChange={(event) =>
+                                      updateQuestion(
+                                        questions.findIndex((item) => item.key === question.key),
+                                        { prompt: event.target.value },
+                                      )
+                                    }
+                                    onBlur={() => markPromptTouched(question.key)}
+                                    className="min-h-[56px] w-full resize-y rounded-lg border border-border/70 bg-background px-3 py-2 leading-relaxed shadow-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary/60"
+                                    placeholder={DEFAULT_LIKERT_PROMPT_PLACEHOLDER}
+                                    aria-invalid={promptHasError}
+                                  />
+                                  <div className="flex items-center justify-end gap-2 sm:pt-2">
+                                    <Label
+                                      htmlFor={`${question.key}-required`}
+                                      className="text-xs font-medium text-muted-foreground"
+                                    >
+                                      Required
+                                    </Label>
+                                    <Switch
+                                      id={`${question.key}-required`}
+                                      checked={question.isRequired}
+                                      onCheckedChange={(checked) =>
+                                        updateQuestion(
+                                          questions.findIndex((item) => item.key === question.key),
+                                          { isRequired: checked },
+                                        )
+                                      }
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                      onClick={() => removeQuestion(question.key)}
+                                      aria-label="Remove question"
+                                    >
+                                      <Trash2 className="h-4 w-4" aria-hidden />
+                                      <span className="sr-only">Remove question</span>
+                                    </Button>
+                                  </div>
                                 </div>
-                                <Textarea
-                                  id={`${question.key}-prompt`}
-                                  value={question.prompt}
-                                  onChange={(event) =>
-                                    updateQuestion(
-                                      questions.findIndex((item) => item.key === question.key),
-                                      { prompt: event.target.value },
-                                    )
-                                  }
-                                  onBlur={() => markPromptTouched(question.key)}
-                                  className="mt-1"
-                                  placeholder={DEFAULT_LIKERT_PROMPT_PLACEHOLDER}
-                                  aria-invalid={promptHasError}
-                                />
                                 {promptHasError ? (
                                   <p className="mt-1 text-xs text-destructive">
                                     Question prompt is required.
                                   </p>
                                 ) : null}
-                                <div className="mt-1 flex items-center gap-2">
-                                  <Switch
-                                    id={`${question.key}-required`}
-                                    checked={question.isRequired}
-                                    onCheckedChange={(checked) =>
-                                      updateQuestion(
-                                        questions.findIndex((item) => item.key === question.key),
-                                        { isRequired: checked },
-                                      )
-                                    }
-                                  />
-                                  <Label htmlFor={`${question.key}-required`} className="text-xs">
-                                    Required
-                                  </Label>
-                                </div>
                               </div>
                             )
                           })}
@@ -2954,92 +2964,98 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       ))}
                     </ul>
                   </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Open-ended questions are optional. Add up to {MAX_OPEN_ENDED} prompts.
-                  </p>
-                )}
+                ) : null}
 
                 <section className="space-y-4">
-                  <div className="overflow-hidden rounded-lg border border-border/70 bg-muted/20">
-                    <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/30 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="rounded-xl border border-border/60 bg-background p-4 shadow-sm">
+                    <div className="flex flex-col gap-3 border-b border-border/50 pb-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
-                        <h3 className="text-base font-semibold">Open-ended questions</h3>
-                        <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
+                        <h3 className="text-xl font-bold leading-tight text-foreground">
+                          Open-Ended Questions
+                        </h3>
                       </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={addOpenEndedQuestion}
-                        disabled={openEndedLimitReached}
-                      >
-                        <Plus className="mr-2 h-4 w-4" aria-hidden />
-                        Add Questions
-                      </Button>
+                      <div className="flex flex-col items-start gap-1 sm:items-end">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-auto p-0 text-sm font-semibold text-primary hover:bg-transparent hover:text-primary/80"
+                          onClick={addOpenEndedQuestion}
+                          disabled={openEndedLimitReached}
+                        >
+                          <span className="text-base leading-none" aria-hidden>
+                            +
+                          </span>
+                          Add Questions
+                        </Button>
+                        {openEndedLimitReached ? (
+                          <p className="text-xs text-muted-foreground">
+                            Maximum of {MAX_OPEN_ENDED} questions reached.
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
 
-                    {openEndedLimitReached ? (
-                      <p className="border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
-                        Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
-                      </p>
-                    ) : null}
-
-                    {openEndedQuestions.map((question, index) => {
-                      return (
-                        <div
-                          key={question.key}
-                          className={cn('p-4', index === 0 ? '' : 'border-t border-border/60')}
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <Label
-                              htmlFor={`${question.key}-prompt`}
-                              className="text-xs font-medium"
-                            >
+                    <div className="mt-4 space-y-3">
+                      {openEndedQuestions.map((question, index) => {
+                        return (
+                          <div
+                            key={question.key}
+                            className="rounded-xl border border-border/60 bg-muted/20 p-4"
+                          >
+                            <Label htmlFor={`${question.key}-prompt`} className="sr-only">
                               Open question {index + 1}
                             </Label>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                              onClick={() => removeQuestion(question.key)}
-                              aria-label="Remove question"
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden />
-                              <span className="sr-only">Remove question</span>
-                            </Button>
+                            <div className="grid gap-3 sm:grid-cols-[2rem_minmax(0,1fr)_auto] sm:items-start">
+                              <span className="pt-2 text-right text-base font-semibold tabular-nums text-foreground">
+                                {index + 1}.
+                              </span>
+                              <Textarea
+                                id={`${question.key}-prompt`}
+                                value={question.prompt}
+                                onChange={(event) =>
+                                  updateQuestion(
+                                    questions.findIndex((item) => item.key === question.key),
+                                    { prompt: event.target.value },
+                                  )
+                                }
+                                className="min-h-[56px] w-full resize-y rounded-lg border border-border/70 bg-background px-3 py-2 leading-relaxed shadow-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary/60"
+                                placeholder={DEFAULT_OPEN_ENDED_PROMPT_PLACEHOLDER}
+                              />
+                              <div className="flex items-center justify-end gap-2 sm:pt-2">
+                                <Label
+                                  htmlFor={`${question.key}-required`}
+                                  className="text-xs font-medium text-muted-foreground"
+                                >
+                                  Required
+                                </Label>
+                                <Switch
+                                  id={`${question.key}-required`}
+                                  checked={question.isRequired}
+                                  onCheckedChange={(checked) =>
+                                    updateQuestion(
+                                      questions.findIndex((item) => item.key === question.key),
+                                      { isRequired: checked },
+                                    )
+                                  }
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                  onClick={() => removeQuestion(question.key)}
+                                  aria-label="Remove question"
+                                >
+                                  <Trash2 className="h-4 w-4" aria-hidden />
+                                  <span className="sr-only">Remove question</span>
+                                </Button>
+                              </div>
+                            </div>
                           </div>
-                          <Textarea
-                            id={`${question.key}-prompt`}
-                            value={question.prompt}
-                            onChange={(event) =>
-                              updateQuestion(
-                                questions.findIndex((item) => item.key === question.key),
-                                { prompt: event.target.value },
-                              )
-                            }
-                            className="mt-2"
-                            placeholder={DEFAULT_OPEN_ENDED_PROMPT_PLACEHOLDER}
-                          />
-                          <div className="mt-2 flex items-center gap-2">
-                            <Switch
-                              id={`${question.key}-required`}
-                              checked={question.isRequired}
-                              onCheckedChange={(checked) =>
-                                updateQuestion(
-                                  questions.findIndex((item) => item.key === question.key),
-                                  { isRequired: checked },
-                                )
-                              }
-                            />
-                            <Label htmlFor={`${question.key}-required`} className="text-xs">
-                              Required
-                            </Label>
-                          </div>
-                        </div>
-                      )
-                    })}
+                        )
+                      })}
+                    </div>
                   </div>
                 </section>
               </section>
