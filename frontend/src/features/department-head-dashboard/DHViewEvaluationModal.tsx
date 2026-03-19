@@ -40,7 +40,6 @@ export default function DHViewEvaluationModal({
   isOpen,
   onClose,
   facultyName,
-  edpCode,
   department,
 }: {
   isOpen: boolean
@@ -49,6 +48,9 @@ export default function DHViewEvaluationModal({
   edpCode?: string
   department?: string
 }) {
+  const profileFieldCount = 1 + (department ? 1 : 0)
+  const profileGridColumnsClass = profileFieldCount === 2 ? 'md:grid-cols-2' : 'md:grid-cols-1'
+
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent
@@ -83,7 +85,9 @@ export default function DHViewEvaluationModal({
                 Evaluation For
               </span>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-blue-100 pt-3">
+            <div
+              className={`grid grid-cols-1 gap-4 border-t border-blue-100 pt-3 ${profileGridColumnsClass}`}
+            >
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Teacher Name
@@ -92,22 +96,27 @@ export default function DHViewEvaluationModal({
                   {facultyName || 'Dr. Alexander Y. Bucol'}
                 </div>
               </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Faculty ID/EDP
-                </div>
-                <div className="mt-1 font-semibold text-sm text-foreground">
-                  {edpCode || '44736'}
-                </div>
-              </div>
               {department && (
-                <div className="col-span-1 md:col-span-2">
+                <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                     Department
                   </div>
                   <div className="mt-1 font-semibold text-sm text-foreground">{department}</div>
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Read-Only Banner */}
+          <div className="rounded-lg border border-orange-200 bg-orange-50/50 p-4 flex gap-3 text-orange-800">
+            <Info className="h-5 w-5 shrink-0 text-orange-500 mt-0.5" />
+            <div className="text-sm">
+              <span className="font-semibold block mb-0.5">Read-Only View</span>
+              <span className="opacity-90 leading-relaxed">
+                This evaluation has already been submitted on{' '}
+                <span className="font-medium">October 15, 2025</span> and cannot be edited. The
+                scores below reflect your final submission.
+              </span>
             </div>
           </div>
 
