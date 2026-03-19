@@ -1,6 +1,26 @@
 {
-    "python.defaultInterpreterPath": "${workspaceFolder}/apps/backend/.venv",
-    "python-envs.workspaceSearchPaths": ["./apps/backend/.venv"],
-    "python-envs.terminal.autoActivationType": "command",
-    "python.analysis.extraPaths": ["${workspaceFolder}/apps/backend"]
+  "python.defaultInterpreterPath": "${workspaceFolder}/apps/backend/.venv",
+  "python-envs.pythonProjects": [
+    {
+      "path": "${workspaceFolder}/apps/backend",
+      "envManager": "ms-python.python:venv",
+      "packageManager": "ms-python.python:pip"
+    }
+  ],
+  "python-envs.workspaceSearchPaths": ["${workspaceFolder}/apps/backend/.venv"],
+  "python-envs.terminal.autoActivationType": "command",
+  "python.analysis.extraPaths": ["${workspaceFolder}/apps/backend"],
+  "terminal.integrated.profiles.linux": {
+    "Proficiency Backend (.venv)": {
+      "path": "/bin/bash",
+      "args": [
+        "--rcfile",
+        "${workspaceFolder}/scripts/vscode-backend-terminal-rc.sh",
+        "-i"
+      ],
+      "overrideName": true,
+      "icon": "python"
+    }
+  },
+  "terminal.integrated.defaultProfile.linux": "Proficiency Backend (.venv)"
 }

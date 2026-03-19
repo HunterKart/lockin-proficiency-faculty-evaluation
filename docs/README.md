@@ -12,7 +12,7 @@ This repository has a few “core” docs that define how the project is built a
 - **Project overview + quick commands:** `README.md`
 - **Infrastructure / deployment notes:** `infra/README.md`
 - **VPS hardening / maintenance runbook:** `docs/runbooks/hostinger-vps-baseline.md`
-- **Repo worktree / secret hygiene runbook:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
+- **Repo worktree / workspace / secret hygiene runbook:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
 
 For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Speckit command flow and artifact scaffolding live under `.specify/templates/` and `.specify/scripts/`.
 
@@ -46,5 +46,5 @@ Guide ownership rule:
 - **Database schema notes:** `docs/database-schema.md`
 - **Manual QA:** `docs/manual-qa/`
 - **Security audit report:** `docs/security-audit-report.md`
-- **Repo worktree + secret hygiene:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
+- **Repo worktree + workspace + secret hygiene:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
 - **Auth throttling runbooks:** `docs/runbooks/`

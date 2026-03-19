@@ -258,7 +258,7 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
 
 You are now ready to develop. See **Section 6 (Post‑Setup Workflow)** for everyday commands.
 
-If you open the repo root in a VS Code-family editor after bootstrap, the tracked workspace settings point Python tooling at `apps/backend/.venv` and new integrated terminals should auto-activate that environment. If your editor cached a different interpreter before these settings existed, re-run **Python: Select Interpreter** once and choose `apps/backend/.venv`.
+If you open the repo root in a VS Code-family editor on Linux/WSL after bootstrap, the tracked workspace settings point Python tooling at `apps/backend` and new integrated terminals should open through the repo's backend-activated bash profile. If your editor cached a different interpreter before these settings existed, run **Python: Clear Workspace Interpreter Setting**, then **Python: Select Interpreter**, and choose `apps/backend/.venv` once so Python editor features re-align with the backend environment.
 
 ---
 
@@ -733,6 +733,7 @@ From the project root:
   ```
 
   - Fails if a `.venv` exists anywhere except `apps/backend/.venv`.
+  - Fails if the tracked VS Code workspace settings drift away from the backend terminal profile or backend Python project mapping.
 
 - **Frontend type checking:**
 

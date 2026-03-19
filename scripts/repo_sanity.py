@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -11,6 +12,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_VENV = Path('apps/backend/.venv')
+WORKSPACE_SETTINGS_PATH = Path('.vscode/settings.json')
+BACKEND_TERMINAL_PROFILE_NAME = 'Proficiency Backend (.venv)'
+BACKEND_TERMINAL_PROFILE = {
+    'path': '/bin/bash',
+    'args': ['--rcfile', '${workspaceFolder}/scripts/vscode-backend-terminal-rc.sh', '-i'],
+    'overrideName': True,
+    'icon': 'python',
+}
+EXPECTED_PYTHON_PROJECT = {
+    'path': '${workspaceFolder}/apps/backend',
+    'envManager': 'ms-python.python:venv',
+    'packageManager': 'ms-python.python:pip',
+}
 SKIP_DIRS = {
     '.git',
     '.mypy_cache',
@@ -229,6 +243,77 @@ def tracked_layout_findings(tracked_paths: list[str], roots: set[str]) -> list[s
     return findings
 
 
+def workspace_settings_findings(root: Path = ROOT) -> list[str]:
+    settings_path = root / WORKSPACE_SETTINGS_PATH
+    if not settings_path.is_file():
+        return [f'Missing required workspace settings file: {WORKSPACE_SETTINGS_PATH.as_posix()}']
+
+    try:
+        settings = json.loads(settings_path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
+        return [
+            'Workspace settings file must be valid JSON: '
+            f'{WORKSPACE_SETTINGS_PATH.as_posix()} ({exc})'
+        ]
+
+    findings: list[str] = []
+
+    if settings.get('python.defaultInterpreterPath') != '${workspaceFolder}/apps/backend/.venv':
+        findings.append(
+            'Workspace settings must keep python.defaultInterpreterPath pointed at '
+            '${workspaceFolder}/apps/backend/.venv.'
+        )
+
+    if settings.get('python-envs.pythonProjects') != [EXPECTED_PYTHON_PROJECT]:
+        findings.append(
+            'Workspace settings must declare apps/backend as the tracked Python project '
+            'using the venv + pip managers.'
+        )
+
+    if settings.get('python-envs.workspaceSearchPaths') != [
+        '${workspaceFolder}/apps/backend/.venv'
+    ]:
+        findings.append(
+            'Workspace settings must keep python-envs.workspaceSearchPaths pointed at '
+            '${workspaceFolder}/apps/backend/.venv.'
+        )
+
+    if settings.get('python-envs.terminal.autoActivationType') != 'command':
+        findings.append(
+            'Workspace settings must keep python-envs.terminal.autoActivationType set to command.'
+        )
+
+    if settings.get('python.analysis.extraPaths') != ['${workspaceFolder}/apps/backend']:
+        findings.append(
+            'Workspace settings must keep python.analysis.extraPaths pointed at '
+            '${workspaceFolder}/apps/backend.'
+        )
+
+    profiles = settings.get('terminal.integrated.profiles.linux')
+    if not isinstance(profiles, dict):
+        findings.append('Workspace settings must define terminal.integrated.profiles.linux.')
+    elif profiles.get(BACKEND_TERMINAL_PROFILE_NAME) != BACKEND_TERMINAL_PROFILE:
+        findings.append(
+            'Workspace settings must define the tracked Linux backend terminal profile '
+            'that sources scripts/vscode-backend-terminal-rc.sh.'
+        )
+
+    if settings.get('terminal.integrated.defaultProfile.linux') != BACKEND_TERMINAL_PROFILE_NAME:
+        findings.append(
+            'Workspace settings must keep terminal.integrated.defaultProfile.linux set to '
+            f'{BACKEND_TERMINAL_PROFILE_NAME}.'
+        )
+
+    activation_script = root / 'scripts' / 'vscode-backend-terminal-rc.sh'
+    if not activation_script.is_file():
+        findings.append(
+            'Missing required backend terminal activation script: '
+            'scripts/vscode-backend-terminal-rc.sh'
+        )
+
+    return findings
+
+
 def stale_candidates_for_layout(layout: str) -> tuple[str, ...]:
     if layout == APPS_LAYOUT:
         return LEGACY_STALE_PATHS
@@ -296,6 +381,7 @@ def cleanup_stale_paths(
 
 def run_tracked_layout() -> int:
     findings = tracked_layout_findings(tracked_files(), head_roots())
+    findings.extend(workspace_settings_findings())
     if findings:
         print('repo-sanity tracked-layout failed:')
         for finding in findings:

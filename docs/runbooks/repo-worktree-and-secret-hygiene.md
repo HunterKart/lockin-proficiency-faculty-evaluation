@@ -44,7 +44,7 @@ make secret-scan
 
 before pushing env, config, CI, or security-sensitive changes.
 
-`repo-sanity` blocks tracked real env files and legacy layout drift. `secret-scan` checks tracked file contents for likely real secret values.
+`repo-sanity` blocks tracked real env files, legacy layout drift, and tracked VS Code workspace drift around the backend terminal activation profile. `secret-scan` checks tracked file contents for likely real secret values.
 
 ## 3. If a likely secret is found
 

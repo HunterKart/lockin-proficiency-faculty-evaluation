@@ -93,6 +93,77 @@ def test_tracked_layout_rejects_misplaced_frontend_code() -> None:
     assert findings == ['Frontend code files must live under apps/frontend/: scripts/oops.ts']
 
 
+def test_workspace_settings_findings_accepts_expected_backend_terminal_profile(
+    tmp_path: Path,
+) -> None:
+    settings_path = tmp_path / '.vscode' / 'settings.json'
+    settings_path.parent.mkdir(parents=True)
+    settings_path.write_text(
+        """
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/apps/backend/.venv",
+  "python-envs.pythonProjects": [
+    {
+      "path": "${workspaceFolder}/apps/backend",
+      "envManager": "ms-python.python:venv",
+      "packageManager": "ms-python.python:pip"
+    }
+  ],
+  "python-envs.workspaceSearchPaths": ["${workspaceFolder}/apps/backend/.venv"],
+  "python-envs.terminal.autoActivationType": "command",
+  "python.analysis.extraPaths": ["${workspaceFolder}/apps/backend"],
+  "terminal.integrated.profiles.linux": {
+    "Proficiency Backend (.venv)": {
+      "path": "/bin/bash",
+      "args": ["--rcfile", "${workspaceFolder}/scripts/vscode-backend-terminal-rc.sh", "-i"],
+      "overrideName": true,
+      "icon": "python"
+    }
+  },
+  "terminal.integrated.defaultProfile.linux": "Proficiency Backend (.venv)"
+}
+""".strip(),
+        encoding='utf-8',
+    )
+    (tmp_path / 'scripts').mkdir()
+    (tmp_path / 'scripts' / 'vscode-backend-terminal-rc.sh').write_text(
+        '#!/usr/bin/env bash\n',
+        encoding='utf-8',
+    )
+
+    assert repo_sanity.workspace_settings_findings(tmp_path) == []
+
+
+def test_workspace_settings_findings_requires_backend_terminal_profile_defaults(
+    tmp_path: Path,
+) -> None:
+    settings_path = tmp_path / '.vscode' / 'settings.json'
+    settings_path.parent.mkdir(parents=True)
+    settings_path.write_text(
+        """
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/apps/backend/.venv",
+  "python-envs.pythonProjects": [],
+  "python-envs.workspaceSearchPaths": ["${workspaceFolder}/apps/backend/.venv"],
+  "python-envs.terminal.autoActivationType": "command",
+  "python.analysis.extraPaths": ["${workspaceFolder}/apps/backend"],
+  "terminal.integrated.profiles.linux": {},
+  "terminal.integrated.defaultProfile.linux": "bash"
+}
+""".strip(),
+        encoding='utf-8',
+    )
+
+    findings = repo_sanity.workspace_settings_findings(tmp_path)
+
+    assert any('tracked Python project' in finding for finding in findings)
+    assert any('tracked Linux backend terminal profile' in finding for finding in findings)
+    assert any('defaultProfile.linux' in finding for finding in findings)
+    assert any(
+        'Missing required backend terminal activation script' in finding for finding in findings
+    )
+
+
 def test_existing_stale_paths_detects_opposite_layout_artifacts(tmp_path: Path) -> None:
     (tmp_path / 'backend').mkdir()
     (tmp_path / 'backend/.env').write_text('SECRET_KEY=abc', encoding='utf-8')
