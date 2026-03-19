@@ -7,10 +7,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Progress } from '@/components/ui/progress'
 import { Textarea } from '@/components/ui/textarea'
 import { AutosaveStatus } from '@/features/evaluations/components/AutosaveStatus'
-import { EvaluationReviewSummaryBar } from '@/features/evaluations/components/EvaluationReviewSummaryBar'
 import { EvaluationIntegrityWarningDialog } from '@/features/evaluations/components/EvaluationIntegrityWarningDialog'
+import { EvaluationReviewSummaryBar } from '@/features/evaluations/components/EvaluationReviewSummaryBar'
 import {
   detectEvaluationIntegrityIssues,
+  getPrimaryIntegrityTarget,
   type EvaluationIntegrityIssue,
   type EvaluationIntegrityIssueCode,
   type EvaluationIntegrityTarget,
@@ -37,6 +38,27 @@ const OPEN_ENDED_QUESTIONS = [
   'What teaching practices worked best for you?',
   'What teaching practices worked best for you?',
 ]
+const REQUIRED_OPEN_ENDED_INDEX = 0
+const MIN_REQUIRED_OPEN_ENDED_WORDS = 10
+type OpenEndedValidationIssue = 'required' | 'minimum_words'
+
+function countWords(value: string): number {
+  const trimmedValue = value.trim()
+  if (trimmedValue.length === 0) {
+    return 0
+  }
+
+  return trimmedValue.split(/\s+/).length
+}
+
+function haveSameIssueCodes(
+  left: EvaluationIntegrityIssue[],
+  right: EvaluationIntegrityIssue[],
+): boolean {
+  return (
+    left.length === right.length && left.every((issue, index) => issue.code === right[index]?.code)
+  )
+}
 
 export default function DepartmentHeadEvaluateFacultyForm({
   facultyName,
@@ -52,10 +74,18 @@ export default function DepartmentHeadEvaluateFacultyForm({
   )
   const [step, setStep] = useState(1)
   const [showSuccessModal, setShowSuccessModal] = useState(false)
-  const [showIntegrityWarning, setShowIntegrityWarning] = useState(false)
-  const [showReviewSummary, setShowReviewSummary] = useState(false)
+  const [showIntegrityWarningModal, setShowIntegrityWarningModal] = useState(false)
+  const [showWarningBanner, setShowWarningBanner] = useState(false)
   const [hasEditedSinceOpen, setHasEditedSinceOpen] = useState(false)
   const [integrityIssues, setIntegrityIssues] = useState<EvaluationIntegrityIssue[]>([])
+  const [openEndedErrors, setOpenEndedErrors] = useState<Record<number, OpenEndedValidationIssue>>(
+    {},
+  )
+  const [openEndedTouched, setOpenEndedTouched] = useState<Record<number, boolean>>({})
+  const [hasAttemptedOpenEndedSubmit, setHasAttemptedOpenEndedSubmit] = useState(false)
+  const [acknowledgedIssueCodes, setAcknowledgedIssueCodes] = useState<
+    EvaluationIntegrityIssueCode[]
+  >([])
   const [reviewIssueCodes, setReviewIssueCodes] = useState<EvaluationIntegrityIssueCode[]>([])
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [countdown, setCountdown] = useState(3)
@@ -64,6 +94,7 @@ export default function DepartmentHeadEvaluateFacultyForm({
   const ratingsSectionRef = useRef<HTMLDivElement | null>(null)
   const commentsSectionRef = useRef<HTMLDivElement | null>(null)
   const pendingScrollTargetRef = useRef<EvaluationIntegrityTarget | null>(null)
+  const openEndedTextareaRefs = useRef<Array<HTMLTextAreaElement | null>>([])
 
   const { phase, lastSavedAt, errorReason, markDirty, retrySave, flushSave } = useAutosaveStatus({
     debounceMs: 850,
@@ -95,22 +126,30 @@ export default function DepartmentHeadEvaluateFacultyForm({
   const requiredQuestionCount = LIKERT_QUESTIONS.length
   const answeredRequiredCount = Object.keys(likertAnswers).length
   const optionalQuestionCount = OPEN_ENDED_QUESTIONS.length
-  const answeredOptionalCount = openResponses.filter((answer) => answer.trim().length > 0).length
-
-  const optionalWeight = optionalQuestionCount > 0 ? 10 : 0
-  const requiredWeight = 100 - optionalWeight
-  const requiredRatio =
-    requiredQuestionCount > 0 ? answeredRequiredCount / requiredQuestionCount : 1
-  const optionalRatio =
-    optionalQuestionCount > 0 ? answeredOptionalCount / optionalQuestionCount : 0
-  const progress = Math.min(
-    100,
-    Math.round(requiredRatio * requiredWeight + optionalRatio * optionalWeight),
-  )
+  const requiredOpenEndedQuestionCount =
+    REQUIRED_OPEN_ENDED_INDEX >= 0 && REQUIRED_OPEN_ENDED_INDEX < OPEN_ENDED_QUESTIONS.length
+      ? 1
+      : 0
+  const answeredRequiredOpenEndedCount =
+    requiredOpenEndedQuestionCount > 0 &&
+    countWords(openResponses[REQUIRED_OPEN_ENDED_INDEX] ?? '') >= MIN_REQUIRED_OPEN_ENDED_WORDS
+      ? 1
+      : 0
+  const totalRequiredQuestionCount = requiredQuestionCount + requiredOpenEndedQuestionCount
+  const totalAnsweredRequiredCount = answeredRequiredCount + answeredRequiredOpenEndedCount
+  const progress =
+    totalRequiredQuestionCount > 0
+      ? Math.min(100, Math.round((totalAnsweredRequiredCount / totalRequiredQuestionCount) * 100))
+      : 100
   const isRequiredComplete = answeredRequiredCount === requiredQuestionCount
   const profileFieldCount = 1 + (edpCode ? 1 : 0) + (department ? 1 : 0)
   const profileGridColumnsClass =
-    profileFieldCount >= 3 ? 'sm:grid-cols-3' : profileFieldCount === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-1'
+    profileFieldCount >= 3
+      ? 'sm:grid-cols-3'
+      : profileFieldCount === 2
+        ? 'sm:grid-cols-2'
+        : 'sm:grid-cols-1'
+  const hasAcknowledgedWarnings = acknowledgedIssueCodes.length > 0
 
   const activeReviewIssues = integrityIssues.filter((issue) =>
     reviewIssueCodes.includes(issue.code),
@@ -118,15 +157,6 @@ export default function DepartmentHeadEvaluateFacultyForm({
   const hasFastCompletionReview = reviewIssueCodes.includes('fast_completion')
   const hasIdenticalRatingsReview = reviewIssueCodes.includes('identical_ratings')
   const hasRatingCommentMismatchReview = reviewIssueCodes.includes('rating_comment_mismatch')
-  const shouldShowReviewSummary = showReviewSummary && reviewIssueCodes.length > 0
-
-  const primaryReviewTarget: EvaluationIntegrityTarget = hasIdenticalRatingsReview
-    ? 'ratings'
-    : hasRatingCommentMismatchReview
-      ? 'comments'
-      : hasFastCompletionReview
-        ? 'ratings'
-        : 'header'
 
   const collectCurrentIntegrityIssues = useCallback(() => {
     const ratings = LIKERT_QUESTIONS.map((_, index) => likertAnswers[index]).filter(
@@ -141,6 +171,61 @@ export default function DepartmentHeadEvaluateFacultyForm({
       openQuestionCount: optionalQuestionCount,
     })
   }, [likertAnswers, openResponses, optionalQuestionCount, requiredQuestionCount])
+
+  const getUndismissedIntegrityIssues = useCallback(() => {
+    const dismissedCodes = new Set(acknowledgedIssueCodes)
+    return collectCurrentIntegrityIssues().filter((issue) => !dismissedCodes.has(issue.code))
+  }, [acknowledgedIssueCodes, collectCurrentIntegrityIssues])
+
+  const getOpenEndedValidationIssue = useCallback((questionIndex: number, value: string) => {
+    if (questionIndex !== REQUIRED_OPEN_ENDED_INDEX) {
+      return null
+    }
+
+    const trimmedValue = value.trim()
+    if (trimmedValue.length === 0) {
+      return 'required'
+    }
+
+    if (countWords(trimmedValue) < MIN_REQUIRED_OPEN_ENDED_WORDS) {
+      return 'minimum_words'
+    }
+
+    return null
+  }, [])
+
+  const focusOpenEndedField = useCallback((questionIndex: number) => {
+    const textarea = openEndedTextareaRefs.current[questionIndex]
+    if (!textarea) {
+      return
+    }
+
+    textarea.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    requestAnimationFrame(() => textarea.focus())
+  }, [])
+
+  const validateRequiredOpenEndedQuestions = useCallback(() => {
+    const errors: Record<number, OpenEndedValidationIssue> = {}
+    let firstInvalidIndex: number | null = null
+
+    OPEN_ENDED_QUESTIONS.forEach((_, index) => {
+      const validationIssue = getOpenEndedValidationIssue(index, openResponses[index] ?? '')
+      if (!validationIssue) {
+        return
+      }
+
+      errors[index] = validationIssue
+      if (firstInvalidIndex === null) {
+        firstInvalidIndex = index
+      }
+    })
+
+    setOpenEndedErrors(errors)
+    return {
+      firstInvalidIndex,
+      isValid: firstInvalidIndex === null,
+    }
+  }, [getOpenEndedValidationIssue, openResponses])
 
   const runScrollToTarget = useCallback((target: EvaluationIntegrityTarget) => {
     const targetElement =
@@ -190,21 +275,28 @@ export default function DepartmentHeadEvaluateFacultyForm({
   }, [runScrollToTarget, step])
 
   useEffect(() => {
-    if (reviewIssueCodes.length === 0) {
+    if (!showWarningBanner && reviewIssueCodes.length === 0) {
       return
     }
 
-    const currentIssuesByCode = new Set(collectCurrentIntegrityIssues().map((issue) => issue.code))
+    const currentIssues = getUndismissedIntegrityIssues()
+    if (!haveSameIssueCodes(currentIssues, integrityIssues)) {
+      setIntegrityIssues(currentIssues)
+    }
+
+    const currentIssuesByCode = new Set(currentIssues.map((issue) => issue.code))
     const remainingCodes = reviewIssueCodes.filter((code) => currentIssuesByCode.has(code))
-    if (remainingCodes.length === reviewIssueCodes.length) {
-      return
+    if (remainingCodes.length !== reviewIssueCodes.length) {
+      setReviewIssueCodes(remainingCodes)
     }
 
-    setReviewIssueCodes(remainingCodes)
-    if (remainingCodes.length === 0) {
-      setShowReviewSummary(false)
+    if (currentIssues.length === 0) {
+      setShowWarningBanner(false)
+      if (reviewIssueCodes.length > 0) {
+        setReviewIssueCodes([])
+      }
     }
-  }, [collectCurrentIntegrityIssues, reviewIssueCodes])
+  }, [getUndismissedIntegrityIssues, integrityIssues, reviewIssueCodes, showWarningBanner])
 
   function handleLikertSelect(questionIndex: number, value: number) {
     if (likertAnswers[questionIndex] === value) {
@@ -230,6 +322,49 @@ export default function DepartmentHeadEvaluateFacultyForm({
     setHasEditedSinceOpen(true)
     onPendingChangesChange?.(true)
     markDirty()
+
+    const validationIssue = getOpenEndedValidationIssue(questionIndex, value)
+    setOpenEndedErrors((prev) => {
+      if (validationIssue === prev[questionIndex]) {
+        return prev
+      }
+
+      const next = { ...prev }
+      if (validationIssue) {
+        next[questionIndex] = validationIssue
+      } else {
+        delete next[questionIndex]
+      }
+      return next
+    })
+  }
+
+  function handleOpenResponseBlur(questionIndex: number) {
+    setOpenEndedTouched((prev) => {
+      if (prev[questionIndex]) {
+        return prev
+      }
+
+      return { ...prev, [questionIndex]: true }
+    })
+
+    const validationIssue = getOpenEndedValidationIssue(
+      questionIndex,
+      openResponses[questionIndex] ?? '',
+    )
+    setOpenEndedErrors((prev) => {
+      if (validationIssue === prev[questionIndex]) {
+        return prev
+      }
+
+      const next = { ...prev }
+      if (validationIssue) {
+        next[questionIndex] = validationIssue
+      } else {
+        delete next[questionIndex]
+      }
+      return next
+    })
   }
 
   async function submitEvaluation() {
@@ -238,9 +373,13 @@ export default function DepartmentHeadEvaluateFacultyForm({
       return
     }
 
-    setShowIntegrityWarning(false)
-    setShowReviewSummary(false)
+    setShowWarningBanner(false)
+    setShowIntegrityWarningModal(false)
     setHasEditedSinceOpen(false)
+    setOpenEndedErrors({})
+    setOpenEndedTouched({})
+    setHasAttemptedOpenEndedSubmit(false)
+    setAcknowledgedIssueCodes([])
     setReviewIssueCodes([])
     setIntegrityIssues([])
     setIsSubmitted(true)
@@ -254,26 +393,39 @@ export default function DepartmentHeadEvaluateFacultyForm({
       return
     }
 
-    const detectedIssues = collectCurrentIntegrityIssues()
+    setHasAttemptedOpenEndedSubmit(true)
+    const validationResult = validateRequiredOpenEndedQuestions()
+    if (!validationResult.isValid) {
+      if (validationResult.firstInvalidIndex !== null) {
+        focusOpenEndedField(validationResult.firstInvalidIndex)
+      }
+      return
+    }
+
+    const detectedIssues = getUndismissedIntegrityIssues()
     if (detectedIssues.length > 0) {
       setIntegrityIssues(detectedIssues)
-      setShowReviewSummary(false)
-      setShowIntegrityWarning(true)
+      setShowIntegrityWarningModal(true)
+      setShowWarningBanner(false)
       return
     }
 
     await submitEvaluation()
   }
 
-  async function handleSubmitAnyway() {
-    await submitEvaluation()
-  }
+  function handleReviewAnswers() {
+    if (integrityIssues.length === 0) {
+      return
+    }
 
-  function handleReviewMyAnswers() {
-    setShowIntegrityWarning(false)
+    setShowIntegrityWarningModal(false)
+    setShowWarningBanner(true)
     const issueCodes = integrityIssues.map((issue) => issue.code)
     setReviewIssueCodes(issueCodes)
-    setShowReviewSummary(true)
+  }
+
+  async function handleSubmitAnyway() {
+    await submitEvaluation()
   }
 
   function handleReviewQuestions() {
@@ -281,11 +433,29 @@ export default function DepartmentHeadEvaluateFacultyForm({
       return
     }
 
-    scrollToIssueTarget(primaryReviewTarget)
+    scrollToIssueTarget(getPrimaryIntegrityTarget(integrityIssues))
   }
 
-  function handleDismissReviewSummary() {
-    setShowReviewSummary(false)
+  function handleDismissWarning() {
+    setShowIntegrityWarningModal(false)
+    const issueCodes = integrityIssues.map((issue) => issue.code)
+    if (issueCodes.length > 0) {
+      setAcknowledgedIssueCodes((previousCodes) => {
+        const nextCodes = new Set(previousCodes)
+        issueCodes.forEach((code) => nextCodes.add(code))
+        return Array.from(nextCodes)
+      })
+    }
+
+    if (!showWarningBanner) {
+      setReviewIssueCodes([])
+      setIntegrityIssues([])
+      return
+    }
+
+    setShowWarningBanner(false)
+    setReviewIssueCodes([])
+    setIntegrityIssues([])
   }
 
   return (
@@ -347,6 +517,14 @@ export default function DepartmentHeadEvaluateFacultyForm({
           </div>
         </CardContent>
       </Card>
+
+      {showWarningBanner ? (
+        <EvaluationReviewSummaryBar
+          issues={activeReviewIssues}
+          onReviewQuestions={handleReviewQuestions}
+          onDismiss={handleDismissWarning}
+        />
+      ) : null}
 
       {step === 1 && (
         <div
@@ -461,87 +639,152 @@ export default function DepartmentHeadEvaluateFacultyForm({
             </span>
           </div>
           <div className="divide-y divide-border/30">
-            {OPEN_ENDED_QUESTIONS.map((question, index) => (
-              <div key={`${question}-${index}`} className="space-y-3 px-4 py-4">
-                <div className="flex items-start justify-between gap-4">
-                  <label className="text-sm font-medium text-foreground">{question}</label>
-                  <span className="mt-0.5 shrink-0 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Optional
-                  </span>
+            {OPEN_ENDED_QUESTIONS.map((question, index) => {
+              const isRequiredQuestion = index === REQUIRED_OPEN_ENDED_INDEX
+              const wordCount = countWords(openResponses[index] ?? '')
+              const validationIssue = openEndedErrors[index]
+              const isValid = isRequiredQuestion && wordCount >= MIN_REQUIRED_OPEN_ENDED_WORDS
+              const shouldShowRequiredError =
+                isRequiredQuestion &&
+                validationIssue === 'required' &&
+                (hasAttemptedOpenEndedSubmit || openEndedTouched[index])
+              const shouldShowMinimumWordsSubmitError =
+                isRequiredQuestion &&
+                validationIssue === 'minimum_words' &&
+                hasAttemptedOpenEndedSubmit
+              const statusText = isRequiredQuestion
+                ? isValid
+                  ? `${MIN_REQUIRED_OPEN_ENDED_WORDS}/${MIN_REQUIRED_OPEN_ENDED_WORDS} words ✓`
+                  : wordCount === 0
+                    ? `Required — Minimum ${MIN_REQUIRED_OPEN_ENDED_WORDS} words`
+                    : `${wordCount}/${MIN_REQUIRED_OPEN_ENDED_WORDS} words — Minimum ${MIN_REQUIRED_OPEN_ENDED_WORDS} required`
+                : null
+              const statusClassName = isValid
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : shouldShowRequiredError || shouldShowMinimumWordsSubmitError
+                  ? 'text-destructive'
+                  : 'text-muted-foreground'
+              const statusId = `open-ended-status-${index}`
+
+              return (
+                <div key={`${question}-${index}`} className="space-y-3 px-4 py-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <label className="text-sm font-medium text-foreground">
+                      {question}
+                      {isRequiredQuestion ? (
+                        <span className="font-semibold text-destructive"> *</span>
+                      ) : null}
+                    </label>
+                    <span
+                      className={cn(
+                        'mt-0.5 shrink-0 text-[10px] font-bold uppercase tracking-wider',
+                        isRequiredQuestion ? 'text-destructive' : 'text-muted-foreground',
+                      )}
+                    >
+                      {isRequiredQuestion ? 'Required' : 'Optional'}
+                    </span>
+                  </div>
+                  <Textarea
+                    ref={(element) => {
+                      openEndedTextareaRefs.current[index] = element
+                    }}
+                    value={openResponses[index]}
+                    onChange={(event) => handleOpenResponseChange(index, event.target.value)}
+                    onBlur={() => handleOpenResponseBlur(index)}
+                    placeholder="Feel free to share your thoughts or experiences."
+                    aria-invalid={validationIssue ? true : undefined}
+                    aria-describedby={isRequiredQuestion ? statusId : undefined}
+                    className={cn(
+                      'min-h-[90px] w-full resize-none rounded-lg shadow-sm transition-colors duration-200 placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary',
+                      shouldShowRequiredError &&
+                        'border-destructive focus-visible:ring-destructive',
+                      !shouldShowRequiredError &&
+                        isRequiredQuestion &&
+                        validationIssue === 'minimum_words' &&
+                        'border-amber-300/80 focus-visible:ring-amber-500/70',
+                    )}
+                  />
+                  {statusText ? (
+                    <p
+                      id={statusId}
+                      className={cn(
+                        'text-xs font-medium transition-colors duration-200',
+                        statusClassName,
+                      )}
+                    >
+                      {statusText}
+                    </p>
+                  ) : null}
+                  {hasRatingCommentMismatchReview ? (
+                    <p className="text-xs font-medium text-amber-800">
+                      This response was flagged for review before submission.
+                    </p>
+                  ) : null}
                 </div>
-                <Textarea
-                  value={openResponses[index]}
-                  onChange={(event) => handleOpenResponseChange(index, event.target.value)}
-                  placeholder="Feel free to share your thoughts or experiences."
-                  className="min-h-[90px] w-full resize-none rounded-lg shadow-sm placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary"
-                />
-                {hasRatingCommentMismatchReview ? (
-                  <p className="text-xs font-medium text-amber-800">
-                    This response was flagged for review before submission.
-                  </p>
-                ) : null}
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}
 
-      {shouldShowReviewSummary ? (
-        <EvaluationReviewSummaryBar
-          issues={activeReviewIssues}
-          onReviewQuestions={handleReviewQuestions}
-          onDismiss={handleDismissReviewSummary}
-        />
-      ) : null}
+      <div className="space-y-2">
+        {hasAcknowledgedWarnings && !showWarningBanner ? (
+          <p className="text-center text-xs font-medium text-amber-800/90">
+            Warnings acknowledged - you may proceed to submit.
+          </p>
+        ) : null}
 
-      <div className="sticky bottom-4 z-20 mt-8 rounded-xl border border-border/60 bg-background/90 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/75">
-        <div className="grid gap-3 sm:grid-cols-[auto_1fr_auto] sm:items-center">
-          <div className="sm:justify-self-start">
-            <Button
-              variant="ghost"
-              onClick={() => {
-                if (step === 2) {
-                  setStep(1)
-                  return
-                }
-                onBack()
-              }}
-              className="w-full cursor-pointer text-muted-foreground hover:text-foreground sm:w-auto"
-            >
-              Back
-            </Button>
-          </div>
+        <div className="sticky bottom-4 z-20 rounded-xl border border-border/60 bg-background/90 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/75">
+          <div className="grid gap-3 sm:grid-cols-[auto_1fr_auto] sm:items-center">
+            <div className="sm:justify-self-start">
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  if (step === 2) {
+                    setStep(1)
+                    return
+                  }
+                  onBack()
+                }}
+                className="w-full cursor-pointer text-muted-foreground hover:text-foreground sm:w-auto"
+              >
+                Back
+              </Button>
+            </div>
 
-          <div className="flex justify-center sm:justify-self-center">
-            <AutosaveStatus
-              phase={phase}
-              lastSavedAt={lastSavedAt}
-              errorReason={errorReason}
-              onRetry={() => {
-                void retrySave()
-              }}
-            />
-          </div>
+            <div className="flex justify-center sm:justify-self-center">
+              <div className="space-y-1 text-center">
+                <AutosaveStatus
+                  phase={phase}
+                  lastSavedAt={lastSavedAt}
+                  errorReason={errorReason}
+                  onRetry={() => {
+                    void retrySave()
+                  }}
+                />
+              </div>
+            </div>
 
-          <div className="sm:justify-self-end">
-            <Button
-              onClick={() => {
-                void handlePrimaryAction()
-              }}
-              disabled={step === 1 && !isRequiredComplete}
-              className="w-full min-w-[120px] cursor-pointer font-semibold disabled:cursor-not-allowed sm:w-auto"
-            >
-              {step === 1 ? 'Next' : 'Submit'}
-            </Button>
+            <div className="sm:justify-self-end">
+              <Button
+                onClick={() => {
+                  void handlePrimaryAction()
+                }}
+                disabled={step === 1 && !isRequiredComplete}
+                className="w-full min-w-[120px] cursor-pointer font-semibold disabled:cursor-not-allowed sm:w-auto"
+              >
+                {step === 1 ? 'Next' : 'Submit'}
+              </Button>
+            </div>
           </div>
         </div>
       </div>
 
       <EvaluationIntegrityWarningDialog
-        open={showIntegrityWarning}
+        open={showIntegrityWarningModal}
         issues={integrityIssues}
-        onOpenChange={setShowIntegrityWarning}
-        onReview={handleReviewMyAnswers}
+        onOpenChange={setShowIntegrityWarningModal}
+        onReview={handleReviewAnswers}
         onSubmitAnyway={() => {
           void handleSubmitAnyway()
         }}

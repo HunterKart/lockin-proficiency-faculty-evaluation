@@ -97,7 +97,8 @@ describe('Faculty evaluation navigation warning', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: '1' })[0])
     expect(screen.getByText(/unsaved changes/i)).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Evaluation History' }))
+    const evaluationHistoryButton = screen.getByRole('button', { name: 'Evaluation History' })
+    fireEvent.click(evaluationHistoryButton)
 
     const dialogTitle = await screen.findByText('Unsaved Changes')
     expect(dialogTitle).toBeVisible()
@@ -108,6 +109,11 @@ describe('Faculty evaluation navigation warning', () => {
       expect(screen.queryByText('Unsaved Changes')).not.toBeInTheDocument()
     })
     expect(getSearchObject(router.state.location.search)).toMatchObject({ view: 'home' })
+    expect(screen.getByRole('button', { name: 'Evaluation History' })).toHaveAttribute(
+      'data-active',
+      'false',
+    )
+    expect(screen.getByRole('button', { name: 'Dashboard' })).toHaveAttribute('data-active', 'true')
 
     fireEvent.click(screen.getAllByRole('button', { name: '2' })[0])
     expect(screen.getByText(/unsaved changes/i)).toBeVisible()

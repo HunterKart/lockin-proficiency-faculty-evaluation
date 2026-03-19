@@ -38,7 +38,63 @@ describe('evaluation integrity warning', () => {
     expect(issues).toHaveLength(0)
   })
 
-  it('shows post-review warning summary and highlights after choosing review', async () => {
+  it('blocks submit with inline validation when the required open-ended response is empty or too short', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <EvaluateFacultyForm
+        facultyName="Dr. Alexander Y. Bucol"
+        edpCode="44760"
+        courseCode="IT-CPSTONE40"
+        onBack={() => {}}
+        onSubmit={() => {}}
+      />,
+    )
+
+    const ratingOneButtons = screen.getAllByRole('button', { name: '1' })
+    await user.click(ratingOneButtons[0])
+    await user.click(ratingOneButtons[1])
+    await user.click(ratingOneButtons[2])
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+
+    const submitButton = screen.getByRole('button', { name: 'Submit' })
+    const requiredTextarea = screen.getAllByPlaceholderText(
+      /feel free to share your thoughts or experiences/i,
+    )[0]
+
+    expect(submitButton).toBeEnabled()
+    expect(screen.getByText('Required')).toBeVisible()
+    expect(screen.getByText('Optional')).toBeVisible()
+    expect(screen.getByText('Required — Minimum 10 words')).toBeVisible()
+
+    await user.click(submitButton)
+    expect(screen.getByText('Required — Minimum 10 words')).toBeVisible()
+    expect(
+      screen.queryByRole('dialog', { name: /review your evaluation/i }),
+    ).not.toBeInTheDocument()
+
+    await user.type(requiredTextarea, 'This answer is short.')
+    await user.click(submitButton)
+    expect(screen.getByText('4/10 words — Minimum 10 required')).toBeVisible()
+    expect(
+      screen.queryByRole('dialog', { name: /review your evaluation/i }),
+    ).not.toBeInTheDocument()
+
+    await user.clear(requiredTextarea)
+    await user.type(
+      requiredTextarea,
+      'Great faculty with clear lessons, helpful examples, supportive feedback, and engaging activities.',
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('10/10 words ✓')).toBeVisible()
+    })
+
+    await user.click(submitButton)
+    expect(await screen.findByRole('dialog', { name: /review your evaluation/i })).toBeVisible()
+  })
+
+  it('shows the compact review summary bar and highlights flagged answers', async () => {
     const user = userEvent.setup()
 
     render(
@@ -59,11 +115,10 @@ describe('evaluation integrity warning', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await user.type(
       screen.getAllByPlaceholderText(/feel free to share your thoughts or experiences/i)[0],
-      'Great faculty, very effective and excellent.',
+      'Great faculty with clear lessons, helpful examples, supportive feedback, and engaging activities.',
     )
 
     await user.click(await screen.findByRole('button', { name: 'Submit' }))
-
     const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
     expect(within(dialog).getByText('Evaluation completed very quickly')).toBeVisible()
     expect(within(dialog).getByText('Same rating selected for all questions')).toBeVisible()
@@ -77,27 +132,17 @@ describe('evaluation integrity warning', () => {
     })
 
     expect(screen.getByText('Some responses may need review before submitting.')).toBeVisible()
-    expect(
-      screen.queryByText(
-        'We detected some responses that may need your attention before submitting.',
-      ),
-    ).not.toBeInTheDocument()
     expect(screen.getByText('Detected issues')).toBeVisible()
-    expect(screen.getByText(/Evaluation completed very quickly/i)).toBeVisible()
-    expect(screen.getByText(/Same rating selected for all questions/i)).toBeVisible()
-    expect(screen.getByText(/Comments may not match the numerical ratings/i)).toBeVisible()
-    const reviewQuestionsButton = screen.getByRole('button', { name: 'Review Questions' })
-    expect(reviewQuestionsButton).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Review Questions' })).toBeVisible()
 
-    await user.click(reviewQuestionsButton)
-
+    await user.click(screen.getByRole('button', { name: 'Review Questions' }))
     await screen.findByText('I. Instruction Clarity (40%)')
     expect(
       screen.getAllByText('All questions in this section were given the same rating.').length,
     ).toBeGreaterThan(0)
   })
 
-  it('still allows submit anyway from the integrity warning modal', async () => {
+  it('acknowledges dismissed summary warnings and submits without repeating them', async () => {
     const onSubmit = vi.fn()
     const user = userEvent.setup()
 
@@ -119,12 +164,29 @@ describe('evaluation integrity warning', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await user.type(
       screen.getAllByPlaceholderText(/feel free to share your thoughts or experiences/i)[0],
-      'Great faculty, very effective and excellent.',
+      'Great faculty with clear lessons, helpful examples, supportive feedback, and engaging activities.',
     )
 
     await user.click(await screen.findByRole('button', { name: 'Submit' }))
     const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
-    await user.click(within(dialog).getByRole('button', { name: 'Submit Anyway' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Review My Answers' }))
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /review your evaluation/i }),
+      ).not.toBeInTheDocument()
+    })
+
+    expect(screen.getByText('Some responses may need review before submitting.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(
+      screen.queryByText('Some responses may need review before submitting.'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('All questions in this section were given the same rating.'),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Warnings acknowledged - you may proceed to submit.')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
 
     await screen.findByRole(
       'heading',
@@ -133,7 +195,7 @@ describe('evaluation integrity warning', () => {
     )
   })
 
-  it('shows integrity warning modal for fast-only cases before showing compact review summary', async () => {
+  it('shows compact review summary for fast-only cases and allows review navigation', async () => {
     const user = userEvent.setup()
 
     render(
@@ -153,25 +215,21 @@ describe('evaluation integrity warning', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await user.type(
       screen.getAllByPlaceholderText(/feel free to share your thoughts or experiences/i)[0],
-      'Class was okay and generally balanced.',
+      'The class pacing was generally balanced, with clear explanations and fair activities overall.',
     )
 
     await user.click(screen.getByRole('button', { name: 'Submit' }))
-
     const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
-    expect(within(dialog).getByText('Evaluation completed very quickly')).toBeVisible()
+    expect(within(dialog).getByText(/Evaluation completed very quickly/i)).toBeVisible()
+
     await user.click(within(dialog).getByRole('button', { name: 'Review My Answers' }))
     await waitFor(() => {
       expect(
         screen.queryByRole('dialog', { name: /review your evaluation/i }),
       ).not.toBeInTheDocument()
     })
-
     expect(screen.getByText('Some responses may need review before submitting.')).toBeVisible()
-    expect(screen.getByText('Detected issues')).toBeVisible()
-    expect(screen.getByText(/Evaluation completed very quickly/i)).toBeVisible()
-
-    await user.click(screen.getByRole('button', { name: 'Review Questions' }))
-    await screen.findByRole('button', { name: 'Next' })
+    expect(screen.getByText('This section was flagged for review before submission.')).toBeVisible()
+    await screen.findByRole('button', { name: 'Submit' })
   })
 })
