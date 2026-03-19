@@ -1,17 +1,31 @@
-# Evaluation Assignment Module Analysis (Repository-Validated Current State)
+# Evaluation Assignment Module Analysis (Current-State Context)
 
-**Date:** 2026-03-15  
-**Branch:** `eval-assignment-ui-cleanup`  
-**HEAD:** `cfd139520cc4`
+## Purpose (Non-binding)
 
-This document is the repo-grounded current-state companion for the planned `Evaluation Assignment` work. It is intentionally scoped to what can be verified from the current repository, plus carefully labeled historical reconstruction where older implementation context still matters.
+This document is contextual reference material only, produced from repository inspection, focused test reruns, and limited historical git reconstruction on the current branch.
 
-## Source of Truth Note
+It is intended to:
 
-- Current-state truth comes first from repository code, tests, config, migrations, and current docs that still match `HEAD`.
+- capture current-state facts and constraints so later briefs, specs, and plans do not drift from the repository
+- preserve validated historical context from the pre-disable write path where that context still matters
+
+It is not:
+
+- a final specification
+- a decision-locking document
+- a replacement for the repository, `docs/README.md`, `AGENTS.md`, or later Speckit artifacts
+
+## Authority Note (Current)
+
+- Current-state truth comes first from repository code, tests, config, migrations, and current docs that still match the repository.
 - This analysis document is a companion summary of that current-state truth. It does not silently override the repository.
-- [`evaluation-assignment-module-feature-brief.md`](./evaluation-assignment-module-feature-brief.md) is the target-behavior planning document for this module. It should preserve intended module scope and desired behavior, but it must not silently override repo-verified current behavior unless a future change is explicitly labeled as planned direction or an open decision.
+- [`evaluation-assignment-module-feature-brief.md`](./evaluation-assignment-module-feature-brief.md) is the planning-direction companion for this module. Use it for intended behavior and open product questions; use this file for repo-grounded current-state and validated historical context.
 - Older specs, contracts, and plans remain useful as historical context, but they are not safe to read as present-tense truth unless revalidated.
+
+## Verified As Of
+
+- Date: 2026-03-19
+- Branch: `eval-assignment-ui-cleanup`
 
 ## 0) Scope, Method, and Verification
 
@@ -20,13 +34,13 @@ This document is the repo-grounded current-state companion for the planned `Eval
 - The University Admin Evaluation Assignment page reached via `view=evaluation_assignment`
 - The backend evaluation-periods API surface under `/api/v1/evaluations/periods`
 - Supporting academic-reference catalogs used by the page
-- Closely related template-lifecycle behavior that affects assignment planning
+- Closely related template-lifecycle behavior that affects Assignment behavior and integration
 
 **Method**
 
 1. Inspect current frontend wiring, hooks, page behavior, and tests.
 2. Inspect current backend endpoints, models, config, and tests.
-3. Re-check previously reported contradictions against current `HEAD`.
+3. Re-check previously reported contradictions against the current branch state.
 4. Reconstruct the last pre-disable write-enabled implementation from git history where still relevant.
 
 **Focused verification run during this refresh**
@@ -34,7 +48,7 @@ This document is the repo-grounded current-state companion for the planned `Eval
 - `REDIS_URL=memory:// apps/backend/.venv/bin/python -m pytest -q apps/backend/tests/api/test_evaluation_periods.py apps/backend/tests/api/test_academic_references.py` -> `15 passed`
 - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/assignment-page.test.tsx src/test/evaluations/assignment-page-guard.test.tsx` -> `8 passed`
 
-## 1) Verified Current State at `HEAD`
+## 1) Verified Current State on the Current Branch
 
 ### 1.1 Frontend
 
@@ -82,7 +96,7 @@ This document is the repo-grounded current-state companion for the planned `Eval
   - `PATCH /api/v1/evaluations/periods/{period_id}`
   - `DELETE /api/v1/evaluations/periods/{period_id}`
   - `GET /api/v1/evaluations/templates/{template_id}/usage`
-- Current assignment schemas are read-only list/meta shapes only. There are no typed create/update DTOs at `HEAD`.
+- Current assignment schemas are read-only list/meta shapes only. There are no typed create/update DTOs on the current branch.
 
 ### 1.3 Data, Config, and Persisted Constraints
 
@@ -102,7 +116,12 @@ This document is the repo-grounded current-state companion for the planned `Eval
 
 ### 1.4 School-Year Lifecycle as Implemented Today
 
-- School years are tenant-aware through `university_id`.
+- School-year read models expose both ownership and source:
+  - `owned_by_tenant`
+  - `source` (`tenant` or `system`)
+- Current admin reads include both visible system/global years and tenant-owned years for the admin's university.
+- System/global years remain read-only in current backend/frontend behavior.
+- Tenant-owned years are the editable rows and carry `university_id`.
 - Current backend lifecycle behavior distinguishes:
   - active years
   - inactive years
@@ -119,7 +138,7 @@ This document is the repo-grounded current-state companion for the planned `Eval
   - optimistic-lock version checking on edit
   - immutable version snapshots in `evaluation_template_versions`
   - assigned-template locking for edit/archive
-- Current template behavior that matters for downstream assignment planning:
+- Current template behavior that affects Assignment integration:
   - assigned templates cannot be archived
   - template edits fail if the submitted version is stale
 - The assignment page currently fetches active templates for new assignment composition, even though the historical assignment service allowed broader reuse semantics.
@@ -180,41 +199,20 @@ Historically explored but not implemented even then:
 
 These remain useful for intent and historical implementation context, but they are not accurate as a literal description of current branch behavior.
 
-### Abandoned planning references
+### Historical planning references
 
 - `docs/planning/plans/plan-evaluation-assignment-window-and-term-metadata.md`
 - `docs/planning/plans/plan-evaluation-cluster-4-assignment-reuse-scheduling-and-versioning.md`
 - `docs/planning/plans/plan-evaluation-template-imports.md`
 
-These remain useful for explored constraints and prior reasoning. They should not be treated as active implementation instructions unless later work explicitly revives them.
+These may capture prior reasoning or explored directions. They should not be treated as current implementation instructions unless later work explicitly revives them.
 
-## 4) Decision-Status Matrix for Downstream Work
-
-| Item | Current repo evidence | Status for downstream planning |
-| --- | --- | --- |
-| Confirmation phrase | Current preview uses `SCHEDULE`; current docs/README historical note also uses `SCHEDULE` | **Verified current behavior** |
-| Template mismatch policy | Current preview warns and allows explicit confirmation; older 006 spec aligns with that pattern | **Verified current behavior** |
-| Minimum scheduling window | Current config and tests use `3` days | **Verified current behavior** |
-| Lifecycle state naming | Current models, endpoint filters, and UI all use `archived`, not `cancelled` | **Verified current behavior** |
-| School-year lifecycle semantics | Current backend uses active/inactive plus present/past cutoff at `year_start <= current_year - 2`; no separate persisted `historical` state | **Verified current behavior** |
-| Blueprint scope | No backend/frontend implementation found in current assignment surfaces | **Needs stakeholder decision** |
-| Notification scope | Current preview includes notification copy, but no assignment-specific backend notification workflow is implemented here | **Open question** |
-| Audit-history scope | Current details timeline is local UI only; no persisted assignment audit endpoint or contract is implemented | **Open question** |
-| Concurrency/versioning expectations | Template editing has optimistic locking; period mutations and school-year edits do not currently expose versioned concurrency rules | **Needs stakeholder decision** |
-
-## 5) Repo-Validated Current Constraints That Matter Later
+## 4) Downstream Cautions
 
 - Any downstream implementation that assumes write support already exists will drift from the current codebase.
 - Any downstream spec that treats `summer` as already supported in scheduling will drift from current backend configuration.
-- Any downstream plan that changes `SCHEDULE` to `CONFIRM SCHEDULE`, changes mismatch handling to hard-blocking, changes the minimum window to 7 days, or swaps `archived` to `cancelled` should be treated as an intentional product change, not as a restatement of current repo truth.
-- Any downstream plan that assumes persisted audit history, blueprints, notifications, or period-level concurrency protection already exist will be inventing behavior not supported by the current repo.
+- Treat the current preview defaults such as `SCHEDULE`, warning-and-confirm mismatch handling, and `archived` lifecycle naming as current repo behavior only. This document does not lock those as final product decisions.
+- Do not assume persisted audit history, assignment-specific notifications, blueprint-style generation, or period/school-year stale-write protection already exist in the current branch.
+- For unresolved product decisions, use the feature brief's open-questions section instead of treating this analysis doc as a planning authority.
 
-## 6) Open Questions for Future Planning
-
-- Should `summer` become a supported assessment period, be represented as `custom`, or be removed from the preview until backend rules expand?
-- Should the scheduled-assignment lifecycle use `archived`, `cancelled`, or both as separate concepts once write paths return?
-- Should the current preview's warning-and-confirm mismatch flow remain the intended product rule, or should future work intentionally tighten it to a hard block?
-- What, if anything, should count as persisted assignment audit history in MVP?
-- Are blueprints and assignment-specific notifications true MVP scope, or should they remain future direction only?
-
-This document stops at repo-grounded discovery and explicitly labeled open questions. It does not resolve product decisions that the current repository does not settle.
+This document stops at repo-grounded discovery, validated current-state constraints, and carefully labeled historical context. It does not resolve product decisions that the current repository does not settle.
