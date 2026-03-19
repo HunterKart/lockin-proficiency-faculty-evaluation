@@ -1,123 +1,125 @@
 name: ci
 
 on:
-    push:
-        branches: [main]
-    pull_request:
-        branches: [main]
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
 
 jobs:
-    repo_sanity:
-        runs-on: ubuntu-latest
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v4
+  repo_sanity:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-            - name: Reject Zone.Identifier sidecars
-              run: |
-                  set -euo pipefail
-                  paths="$(git ls-files -- '*:Zone.Identifier*')"
-                  if [ -n "$paths" ]; then
-                      echo "::error::Tracked Zone.Identifier sidecar files detected. Remove them and keep *:Zone.Identifier* in .gitignore."
-                      echo "$paths"
-                      exit 1
-                  fi
+      - name: Validate tracked layout and tracked env hygiene
+        run: python3 scripts/repo_sanity.py tracked-layout
 
-    frontend:
-        runs-on: ubuntu-latest
-        needs: repo_sanity
-        defaults:
-            run:
-                working-directory: apps/frontend
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v4
+  secret_scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-            - name: Set up Node.js
-              uses: actions/setup-node@v4
-              with:
-                  node-version: 24.12.0
-                  cache: "npm"
-                  cache-dependency-path: apps/frontend/package-lock.json
+      - name: Scan tracked files for likely real secrets
+        run: python3 scripts/secret_scan.py
 
-            - name: Install dependencies
-              run: npm ci
+  frontend:
+    runs-on: ubuntu-latest
+    needs: [repo_sanity, secret_scan]
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-            - name: Lint
-              run: npm run lint
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.12.0
+          cache: "npm"
+          cache-dependency-path: apps/frontend/package-lock.json
 
-            - name: Typecheck
-              run: npm run typecheck
+      - name: Install dependencies
+        run: npm ci
 
-            - name: Format (Prettier)
-              run: npm run format
+      - name: Lint
+        run: npm run lint
 
-            - name: Unit tests
-              run: npm run test:unit -- --run
+      - name: Typecheck
+        run: npm run typecheck
 
-            - name: Integration tests
-              run: npm run test:integration -- --run
+      - name: Format (Prettier)
+        run: npm run format
 
-            - name: Build
-              run: npm run build
+      - name: Unit tests
+        run: npm run test:unit -- --run
 
-    backend:
-        runs-on: ubuntu-latest
-        needs: repo_sanity
+      - name: Integration tests
+        run: npm run test:integration -- --run
+
+      - name: Build
+        run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    needs: [repo_sanity, secret_scan]
+    env:
+      PYTHONPATH: apps/backend
+    services:
+      mysql:
+        image: mysql:8.4
         env:
-            PYTHONPATH: apps/backend
-        services:
-            mysql:
-                image: mysql:8.4
-                env:
-                    MYSQL_ROOT_PASSWORD: root
-                    MYSQL_DATABASE: proficiency
-                    MYSQL_USER: app
-                    MYSQL_PASSWORD: app
-                ports:
-                    - 3306:3306
-                options: >-
-                    --health-cmd "mysqladmin ping -h 127.0.0.1 -uapp --password=app"
-                    --health-interval 10s
-                    --health-timeout 5s
-                    --health-retries 10
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v4
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: proficiency
+          MYSQL_USER: app
+          MYSQL_PASSWORD: app
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uapp --password=app"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-            - name: Set up Python
-              uses: actions/setup-python@v5
-              with:
-                  python-version: "3.12.10"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
 
-            - name: Install pip-tools
-              run: python -m pip install pip==25.0.1 pip-tools==7.5.1
+      - name: Install pip-tools
+        run: python -m pip install pip==25.0.1 pip-tools==7.5.1
 
-            - name: Sync dependencies (CPU-only, no cache)
-              run: pip-sync --pip-args="--no-cache-dir" apps/backend/requirements-docker-dev.txt
+      - name: Sync dependencies (CPU-only, no cache)
+        run: pip-sync --pip-args="--no-cache-dir" apps/backend/requirements-docker-dev.txt
 
-            - name: Ruff
-              run: ruff check apps/backend
+      - name: Ruff
+        run: ruff check apps/backend
 
-            - name: Ruff Format
-              run: ruff format --check apps/backend
+      - name: Ruff Format
+        run: ruff format --check apps/backend
 
-            - name: Run Alembic migrations
-              env:
-                  DATABASE_URL: mysql+aiomysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
-                  ALEMBIC_DATABASE_URL: mysql+pymysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
-                  GEO_DATA_DIR: ${{ github.workspace }}/apps/backend/geo_data
-                  GEO_SQL_DIR: ${{ github.workspace }}/apps/backend/geo_sql
-              run: alembic -c apps/backend/alembic.ini upgrade head
+      - name: Run Alembic migrations
+        env:
+          DATABASE_URL: mysql+aiomysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
+          ALEMBIC_DATABASE_URL: mysql+pymysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
+          GEO_DATA_DIR: ${{ github.workspace }}/apps/backend/geo_data
+          GEO_SQL_DIR: ${{ github.workspace }}/apps/backend/geo_sql
+        run: alembic -c apps/backend/alembic.ini upgrade head
 
-            - name: Unit tests
-              env:
-                  DATABASE_URL: mysql+aiomysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
-                  ALEMBIC_DATABASE_URL: mysql+pymysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
-                  REDIS_URL: memory://
-                  GEO_DATA_DIR: ${{ github.workspace }}/apps/backend/geo_data
-                  GEO_SQL_DIR: ${{ github.workspace }}/apps/backend/geo_sql
-              run: pytest -q apps/backend/tests
+      - name: Unit tests
+        env:
+          DATABASE_URL: mysql+aiomysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
+          ALEMBIC_DATABASE_URL: mysql+pymysql://app:app@127.0.0.1:3306/proficiency?charset=utf8mb4
+          REDIS_URL: memory://
+          GEO_DATA_DIR: ${{ github.workspace }}/apps/backend/geo_data
+          GEO_SQL_DIR: ${{ github.workspace }}/apps/backend/geo_sql
+        run: pytest -q apps/backend/tests
 
-            - name: Byte-compile backend sources
-              run: python -m compileall apps/backend/app
+      - name: Byte-compile backend sources
+        run: python -m compileall apps/backend/app

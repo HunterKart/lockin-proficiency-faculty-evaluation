@@ -12,7 +12,7 @@ GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 USE_LOCAL_ALEMBIC ?= 0
 
-.PHONY: help setup env-bootstrap bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker repo-sanity infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
+.PHONY: help setup env-bootstrap bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -111,7 +111,7 @@ alembic-upgrade-debug: ## Run Alembic upgrade head with error raising enabled
 migrate: ## Run Alembic migrations locally
 	cd apps/backend && .venv/bin/python -m alembic upgrade head
 
-ci: fmt-check lint typecheck test alembic-check ## Run the CI suite locally
+ci: repo-sanity secret-scan fmt-check lint typecheck test alembic-check ## Run the CI suite locally
 
 build: ## Build/update Docker dev images
 	docker compose -f $(COMPOSE_DEV) build
@@ -143,8 +143,17 @@ migrate-dc: ## Run Alembic migrations inside Docker dev backend
 infra-check: ## Validate Dokploy env examples, service mappings, and supported compose files
 	python3 scripts/infra_check.py
 
-repo-sanity: ## Validate repo-local environment layout and reject misplaced .venv paths
+repo-sanity: ## Validate tracked layout plus repo-local .venv placement
 	python3 scripts/repo_sanity.py
+
+workspace-doctor: ## Detect stale ignored files left behind by switching layout families
+	python3 scripts/repo_sanity.py workspace-doctor
+
+workspace-doctor-clean: ## Remove only stale ignored files from the opposite layout family
+	python3 scripts/repo_sanity.py workspace-doctor --clean-stale-layout
+
+secret-scan: ## Scan tracked files for likely real secrets
+	python3 scripts/secret_scan.py
 
 db-tz-load: ## Load timezone data into the Docker MySQL instance
 	docker compose -f $(COMPOSE_DEV) exec db bash -lc "mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql -uroot -p'$(MYSQL_ROOT_PASSWORD)' mysql"

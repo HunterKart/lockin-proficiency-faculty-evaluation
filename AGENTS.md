@@ -3,6 +3,7 @@
 This file is the repo-wide guide for contributors and coding agents. It should be sufficient for repo-root and cross-app work. When a task stays inside one app, use this file plus the nearest scoped `AGENTS.md`.
 
 Scope policy:
+
 - This root file applies everywhere in the repository.
 - If you are working inside `apps/backend` or `apps/frontend`, read this file first and then the nearest scoped `AGENTS.md`.
 - For cross-app work, use this file plus both scoped guides.
@@ -58,7 +59,7 @@ Read the scoped guides as soon as the task shape is clear:
 - Setup: `make bootstrap`, `make setup`, `make env-bootstrap`, `make repo-sanity`
 - Dev servers: `make dev-backend`, `make dev-frontend`
 - Docker dev stack: `make dc-start`, `make build`, `make up`, `make down`, `make clean`, `make migrate-dc`
-- Checks: `make fmt-check`, `make lint`, `make typecheck`, `make test`, `make ci`
+- Checks: `make repo-sanity`, `make workspace-doctor`, `make secret-scan`, `make fmt-check`, `make lint`, `make typecheck`, `make test`, `make ci`
 - Frontend test tiers: `npm --prefix apps/frontend run test:unit`, `npm --prefix apps/frontend run test:integration`
 - Frontend build: `npm --prefix apps/frontend run build`
 - Alembic graph: `make alembic-check`
@@ -99,6 +100,7 @@ Do:
 - Design shared behavior to be reusable across roles; put policy differences in configuration and permissions rather than duplicated code.
 - Keep errors user-safe and traceable with a `requestId`.
 - Use environment variables and `.env` files; update the relevant `.env.example` file when settings change.
+- Use `git worktree` or a clean rebase for pre-`apps/` legacy branches; do not expect one working tree to safely carry both layouts.
 - Use RQ for long-running or heavy work rather than blocking request handlers or ad hoc background work.
 - Keep active "how to run it" docs current when commands, paths, CI behavior, environment variables, or runtime behavior change.
 - Keep the repo-local backend virtual environment at `apps/backend/.venv`; treat other repo-local `.venv` paths as invalid and remove them rather than teaching tools to support multiple locations.
@@ -136,7 +138,10 @@ Treat this as the local ready-to-merge routine:
 2. `make ci`
 3. `cd apps/frontend && npm run build`
 
+`make ci` now includes `make repo-sanity` and `make secret-scan`, so layout drift and likely tracked secrets fail before the rest of the gate.
+
 Run the full gate before handing work off or marking it ready when you change:
+
 - build, lint, typecheck, test, or compose tooling
 - auth, session, routing, or shared client behavior
 - database schema, Alembic config, or migration history
@@ -158,6 +163,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 - Make targets and dev workflow: update `README.md`, this file, and `DEVELOPER-SETUP.md` when setup steps change.
 - CI pins or commands: treat `.github/workflows/ci.yml` as the source of truth.
 - Environment variables and settings: update the relevant `.env.example` files and any quickstart docs that repeat the keys.
+- Branch-switching, worktree, repo-sanity, or secret-scan workflow changes: update `README.md`, `DEVELOPER-SETUP.md`, `docs/README.md`, and the relevant runbook together.
 - Auth, session, and navigation flows: update this file, the relevant scoped `AGENTS.md`, and `helpful-standards/testing-guidelines.md` when new guardrails emerge.
 - Shared theme switching, color-mode motion, or shell-level presentation rules: update `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md` together.
 - Codex UI/UX guardrails: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and the doc-index files when the frontend skill policy or fallback rules change.
@@ -165,7 +171,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 ## Tooling and infra notes
 
 - `make fmt` uses Ruff format for the backend and Prettier for the frontend in write mode. `make fmt-check` performs the corresponding checks without modifying files.
-- The main CI pipeline is `.github/workflows/ci.yml` and runs the same lint, typecheck, and test surface as `make ci`, with extra CI-only checks such as the frontend build, Alembic migrations against a temporary MySQL instance, and backend byte-compilation.
+- The main CI pipeline is `.github/workflows/ci.yml` and runs the same lint, typecheck, and test surface as `make ci`, with extra CI-only checks such as tracked-layout validation, secret scanning, the frontend build, Alembic migrations against a temporary MySQL instance, and backend byte-compilation.
 - Keep `pip==25.0.1` and `pip-tools==7.5.1` together for local setup and CI until they are intentionally upgraded together. Changing only one side breaks `pip-sync`.
 
 ## Scoped guides

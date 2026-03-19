@@ -12,7 +12,7 @@ description: Project-specific development guidelines for Proficiency covering ba
 - Python: 3.12.x (image `python:3.12.10-slim`, see `apps/backend/Dockerfile`).
 - Node: `>=24.12.0` (see `apps/frontend/package.json` engines).
 - Prefer `Makefile` tasks:
-  - Format/lint/test/typecheck: `make fmt-check`, `make lint`, `make test`, `make typecheck`, or `make ci`.
+  - Repo guards + quality gate: `make repo-sanity`, `make workspace-doctor`, `make secret-scan`, `make fmt-check`, `make lint`, `make test`, `make typecheck`, or `make ci`.
   - Dev servers: `make dev-backend`, `make dev-frontend`.
   - Docker dev stack: `make build` (after Dockerfile/requirements changes), then `make up` / `make down` / `make clean`; then `make migrate-dc`.
 
@@ -27,10 +27,12 @@ description: Project-specific development guidelines for Proficiency covering ba
 ## Configuration & Environments
 
 - .env files are mandatory; never commit secrets.
+- Keep only `.env.example` and `.template` env files tracked. Real `.env` / `.env.docker` files stay local and ignored.
 - Backend env keys align with `app/core/config.py` (e.g., `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `REDIS_*`, `CORS_ORIGINS`, `FRONTEND_BASE_URL`).
 - Frontend reads `VITE_API_BASE_URL` (defaults to `http://localhost:8000`).
 - Keep `REDIS_PASSWORD` consistent across `infra/.env`, `apps/backend/.env(.docker)`, and Compose files; Compose derives `REDIS_URL`.
 - CORS: define explicit origins in `CORS_ORIGINS` (JSON list or comma-separated) for non-local hosts.
+- Prefer `git worktree` over repeated branch switching when you need both legacy `backend/frontend` branches and the `apps/` layout checked out locally.
 
 ## Backend (FastAPI, SQLAlchemy, Redis/RQ)
 
@@ -111,4 +113,5 @@ description: Project-specific development guidelines for Proficiency covering ba
 - Backend deps (dev): `apps/backend/requirements-dev.txt`
 - Frontend scripts & engines: `apps/frontend/package.json`
 - Make targets: `Makefile`
+
 ---

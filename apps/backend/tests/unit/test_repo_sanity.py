@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ MODULE_SPEC = importlib.util.spec_from_file_location('repo_sanity', MODULE_PATH)
 assert MODULE_SPEC is not None
 assert MODULE_SPEC.loader is not None
 repo_sanity = importlib.util.module_from_spec(MODULE_SPEC)
+sys.modules[MODULE_SPEC.name] = repo_sanity
 MODULE_SPEC.loader.exec_module(repo_sanity)
 
 
@@ -60,3 +62,69 @@ def test_find_unexpected_venvs_flags_symlink_named_venv(tmp_path: Path) -> None:
         pytest.skip(f'symlink creation is not available: {exc}')
 
     assert repo_sanity.find_unexpected_venvs(tmp_path) == [symlink]
+
+
+def test_tracked_layout_rejects_legacy_roots_and_real_env_files() -> None:
+    tracked_paths = ['apps/backend/app/main.py', 'backend/.env', 'frontend/src/App.tsx']
+    roots = {'apps', 'backend', 'frontend'}
+
+    findings = repo_sanity.tracked_layout_findings(tracked_paths, roots)
+
+    assert any(
+        'Tracked layout must use apps/backend and apps/frontend only' in finding
+        for finding in findings
+    )
+    assert any('Tracked environment file detected' in finding for finding in findings)
+    assert any(
+        'Legacy tracked root is not allowed anymore: backend/' in finding for finding in findings
+    )
+
+
+def test_tracked_layout_rejects_misplaced_frontend_code() -> None:
+    tracked_paths = [
+        'apps/backend/app/main.py',
+        'apps/frontend/src/App.tsx',
+        'scripts/oops.ts',
+    ]
+    roots = {'apps'}
+
+    findings = repo_sanity.tracked_layout_findings(tracked_paths, roots)
+
+    assert findings == ['Frontend code files must live under apps/frontend/: scripts/oops.ts']
+
+
+def test_existing_stale_paths_detects_opposite_layout_artifacts(tmp_path: Path) -> None:
+    (tmp_path / 'backend').mkdir()
+    (tmp_path / 'backend/.env').write_text('SECRET_KEY=abc', encoding='utf-8')
+    (tmp_path / 'frontend').mkdir()
+    (tmp_path / 'frontend/node_modules').mkdir()
+
+    stale_paths = repo_sanity.existing_stale_paths(repo_sanity.APPS_LAYOUT, root=tmp_path)
+
+    assert [path.relative_to(tmp_path).as_posix() for path in stale_paths] == [
+        'backend/.env',
+        'frontend/node_modules',
+    ]
+
+
+def test_cleanup_stale_paths_removes_only_ignored_targets(tmp_path: Path) -> None:
+    stale_file = tmp_path / 'backend/.env'
+    stale_dir = tmp_path / 'frontend/node_modules'
+
+    stale_file.parent.mkdir(parents=True, exist_ok=True)
+    stale_file.write_text('SECRET_KEY=abc', encoding='utf-8')
+    stale_dir.mkdir(parents=True, exist_ok=True)
+
+    removed, skipped = repo_sanity.cleanup_stale_paths(
+        [stale_file, stale_dir],
+        root=tmp_path,
+        ignore_checker=lambda path: path == 'backend/.env',
+    )
+
+    assert removed == ['backend/.env']
+    assert skipped == ['frontend/node_modules']
+    assert not stale_file.exists()
+    assert stale_dir.exists()
+
+    stale_dir.rmdir()
+    stale_dir.parent.rmdir()

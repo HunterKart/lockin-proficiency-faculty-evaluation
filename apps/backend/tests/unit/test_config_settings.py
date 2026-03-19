@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from app.core.config import Settings
 
 
@@ -29,3 +30,28 @@ def test_settings_reads_mail_transport_flags(monkeypatch) -> None:
 
     assert settings.use_credentials is False
     assert settings.validate_certs is False
+
+
+def test_settings_rejects_placeholder_secret_in_production_like_environment(monkeypatch) -> None:
+    monkeypatch.setenv('ENVIRONMENT', 'production')
+    monkeypatch.setenv('SECRET_KEY', 'change-me-locally')
+
+    with pytest.raises(ValueError, match='SECRET_KEY must be changed'):
+        Settings(_env_file=None)
+
+
+def test_settings_rejects_placeholder_secret_in_staging(monkeypatch) -> None:
+    monkeypatch.setenv('ENVIRONMENT', 'staging')
+    monkeypatch.setenv('SECRET_KEY', 'change-me')
+
+    with pytest.raises(ValueError, match='SECRET_KEY must be changed'):
+        Settings(_env_file=None)
+
+
+def test_settings_allows_placeholder_secret_in_local_development(monkeypatch) -> None:
+    monkeypatch.setenv('ENVIRONMENT', 'development')
+    monkeypatch.setenv('SECRET_KEY', 'change-me-locally')
+
+    settings = Settings(_env_file=None)
+
+    assert settings.secret_key == 'change-me-locally'
