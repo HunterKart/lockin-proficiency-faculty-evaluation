@@ -827,7 +827,7 @@ describe('TemplateWizard import mode', () => {
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
     await advanceImportWizardToReview(user)
-    expect(screen.getByRole('heading', { name: /Template summary/i })).toBeVisible()
+    expect(screen.getByRole('heading', { name: /^Evaluation For$/i, level: 3 })).toBeVisible()
     expect(screen.queryByText(/Import review/i)).not.toBeInTheDocument()
   })
 
@@ -875,7 +875,10 @@ describe('TemplateWizard import mode', () => {
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
     await advanceImportWizardToReview(user)
-    const summaryHeading = await screen.findByRole('heading', { name: /Template summary/i })
+    const summaryHeading = await screen.findByRole('heading', {
+      name: /^Evaluation For$/i,
+      level: 3,
+    })
     const warningsHeading = await screen.findByText(/Import review/i)
     const warningsBlock = screen.getByRole('group', { name: /Import review/i })
     const relation = summaryHeading.compareDocumentPosition(warningsHeading)
@@ -974,7 +977,7 @@ describe('TemplateWizard import mode', () => {
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
     await advanceImportWizardToReview(user)
-    expect(screen.getByRole('heading', { name: /Template summary/i })).toBeVisible()
+    expect(screen.getByRole('heading', { name: /^Evaluation For$/i, level: 3 })).toBeVisible()
     expect(screen.queryByText(/Import review/i)).not.toBeInTheDocument()
   }, 30000)
 
@@ -1687,7 +1690,7 @@ describe('TemplateWizard preview rendering', () => {
 
     const expectedLabels = scaleLabelsByExpected[expected as 4 | 5 | 7]
     expectedLabels.forEach((label, index) => {
-      expect(within(row).getByText(label)).toBeInTheDocument()
+      expect(within(firstCriterion).getByText(label)).toBeInTheDocument()
       expect(within(row).getByText(String(index + 1))).toBeInTheDocument()
     })
   })

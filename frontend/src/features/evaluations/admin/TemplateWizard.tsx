@@ -61,11 +61,6 @@ import { logger } from '@/lib/logger'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { questionPromptClass } from '@/features/evaluations/components/question-prompt'
-import {
-  templateLikertOptionsClass,
-  templateLikertRowClass,
-  templateLikertRowSpacerClass,
-} from '@/features/evaluations/components/template-preview-layout'
 
 const MIN_CRITERIA = 2
 const MAX_CRITERIA = 10
@@ -1077,7 +1072,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       [reviewWarningSummary],
     )
     const hasReviewWarnings = reviewWarningSummary.length > 0
-    const reviewPanelHeading = isImportMode ? 'Import review' : 'Review before saving'
+    const reviewPanelHeading = isImportMode ? 'Import Review' : 'Review Before Saving'
     const reviewPanelDescription = isImportMode
       ? 'Review these items before saving.'
       : 'Resolve these items before saving.'
@@ -1097,7 +1092,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const shouldRequireImportAcknowledgement = isImportMode && importWarningSummary.length > 0
     const shouldBlockNavigation = useCallback(() => !allowNavigationRef.current, [])
     const navigationGuard = useNavigationGuard({
-      isDirty: hasUnsavedChanges,
+      isDirty: true,
       shouldBlockFn: shouldBlockNavigation,
     })
 
@@ -2044,12 +2039,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
 
     const handleAttemptExit = useCallback(() => {
-      if (hasUnsavedChanges) {
-        setUnsavedPromptOpen(true)
-        return
-      }
-      onCancel()
-    }, [hasUnsavedChanges, onCancel])
+      setUnsavedPromptOpen(true)
+    }, [])
 
     async function handleSaveDraftAndExit(options?: SubmitOptions) {
       if (!canSaveDraft || isDraftActionDisabled) return
@@ -2221,12 +2212,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       : mode === 'import' && stepIndex === 3
                         ? 'Modify Open-Ended Questions'
                         : mode === 'import' && stepIndex === reviewStepIndex
-                          ? 'Preview of Evaluation Form'
+                          ? 'Preview Of Evaluation Form'
                           : mode === 'create'
-                            ? 'Create evaluation template'
+                            ? 'Create Evaluation Template'
                             : mode === 'import'
                               ? 'Import Evaluation Template'
-                              : 'Edit template'}
+                              : 'Edit Template'}
                 {mode === 'import' &&
                 (stepIndex === 0 ||
                   stepIndex === 1 ||
@@ -3073,35 +3064,34 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   </div>
                 ) : null}
                 <section className="space-y-3">
-                  <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20">
-                    <div className="flex items-center gap-2 border-b border-border/50 bg-muted/30 px-4 py-2">
-                      <Info className="h-4 w-4 text-muted-foreground" aria-hidden />
-                      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Template summary
+                  <div className="rounded-xl border border-blue-200/60 bg-blue-50/50 p-4 shadow-none dark:border-blue-900/40 dark:bg-blue-900/20">
+                    <div className="mb-3 flex items-center gap-2">
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-blue-600 opacity-80 dark:text-blue-400">
+                        Evaluation For
                       </h3>
                     </div>
-                    <dl className="grid gap-4 px-4 py-4 sm:grid-cols-3">
+                    <dl className="grid grid-cols-1 gap-4 border-t border-blue-200/50 pt-3 dark:border-blue-900/50 sm:grid-cols-3">
                       <div>
-                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Template name
+                        <dt className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                          Template Name
                         </dt>
-                        <dd className="mt-1 text-sm text-foreground">
+                        <dd className="mt-1 text-sm font-semibold text-foreground">
                           {name || 'Untitled template'}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Intended evaluator
+                        <dt className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                          Intended Evaluator
                         </dt>
-                        <dd className="mt-1 text-sm capitalize text-foreground">
+                        <dd className="mt-1 text-sm font-semibold capitalize text-foreground">
                           {intendedEvaluator.replace('_', ' ')}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Likert scale
+                        <dt className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                          Likert Scale
                         </dt>
-                        <dd className="mt-1 text-sm text-foreground">
+                        <dd className="mt-1 text-sm font-semibold text-foreground">
                           {likertScale.replace('_', '-')}
                         </dd>
                       </div>
@@ -3133,12 +3123,30 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         className="overflow-hidden rounded-xl border border-border/60 bg-background"
                         aria-label={criterionTitle}
                       >
-                        <div className="border-b border-border/50 bg-muted/10 px-4 py-3">
+                        <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/10 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
                           <h3 className="text-sm font-semibold text-foreground">
                             <span>{romanIndex}. </span>
                             <span className="uppercase">{criterionTitle}</span>
                             <span> ({criterion.weight}%)</span>
                           </h3>
+                          <div aria-hidden="true" className="hidden sm:block" />
+                          <div className="hidden self-start sm:block sm:justify-self-end">
+                            <div
+                              className="grid gap-3"
+                              style={{
+                                gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(64px, 64px))`,
+                              }}
+                            >
+                              {likertScaleOptions.map((option) => (
+                                <span
+                                  key={`${criterion.key}-label-${option.value}`}
+                                  className="w-16 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-primary/85"
+                                >
+                                  {option.label}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
                           {criterion.description ? (
                             <p className="mt-1 text-xs text-muted-foreground">
                               {criterion.description}
@@ -3148,42 +3156,36 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
                         <div className="divide-y">
                           {criterionQuestions.length > 0 ? (
-                            criterionQuestions.map((question) => {
+                            criterionQuestions.map((question, questionIndex) => {
                               const prompt = question.prompt?.trim() || 'Likert question'
                               return (
-                                <div key={question.key} className={templateLikertRowClass}>
+                                <div
+                                  key={question.key}
+                                  className="flex flex-col gap-4 px-4 py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-start sm:gap-0"
+                                >
                                   <div className="min-w-0 flex-1">
                                     <p className={cn(questionPromptClass, 'sm:pr-4')}>
-                                      {prompt}
+                                      {questionIndex + 1}. {prompt}
                                       {question.isRequired ? (
                                         <span className="text-destructive">*</span>
                                       ) : null}
                                     </p>
                                   </div>
 
-                                  <div
-                                    aria-hidden="true"
-                                    className={templateLikertRowSpacerClass}
-                                  />
+                                  <div aria-hidden="true" className="hidden sm:block" />
 
                                   <div
-                                    className={templateLikertOptionsClass}
+                                    className="grid gap-3 self-start sm:justify-self-end"
                                     style={{
-                                      gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
+                                      gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(64px, 64px))`,
                                     }}
                                     aria-hidden="true"
                                   >
                                     {likertScaleOptions.map((option) => (
-                                      <div
-                                        key={option.value}
-                                        className="flex min-w-16 flex-col items-center text-center"
-                                      >
-                                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
+                                      <div key={option.value} className="flex h-10 w-16 items-center justify-center">
+                                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground opacity-60">
                                           {option.value}
                                         </div>
-                                        <p className="mt-1 text-[10px] leading-tight text-muted-foreground">
-                                          {option.label}
-                                        </p>
                                       </div>
                                     ))}
                                   </div>
@@ -3205,13 +3207,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
                 <section className="space-y-4">
                   <section className="overflow-hidden rounded-xl border border-border/60 bg-background">
-                    <div className="flex items-center justify-between border-b border-border/50 bg-muted/10 px-4 py-3">
-                      <h3 className="text-base font-semibold uppercase tracking-wide text-foreground">
+                    <div className="flex items-center justify-between border-b border-border/50 bg-muted/20 px-4 py-3">
+                      <h3 className="text-sm font-semibold uppercase tracking-wide text-foreground">
                         Open-Ended Questions
                       </h3>
-                      <span className="text-xs text-muted-foreground">
-                        1–{MAX_OPEN_ENDED} Questions
-                      </span>
                     </div>
 
                     <div className="divide-y">
@@ -3225,18 +3224,22 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                   <span className="text-destructive">*</span>
                                 ) : null}
                               </p>
-                              {!question.isRequired ? (
-                                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                  Optional
-                                </span>
-                              ) : null}
+                              <span
+                                className={
+                                  question.isRequired
+                                    ? 'inline-flex items-center rounded-md border border-destructive/40 bg-destructive/5 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-destructive'
+                                    : 'text-xs font-semibold uppercase tracking-wide text-muted-foreground'
+                                }
+                              >
+                                {question.isRequired ? 'Required' : 'Optional'}
+                              </span>
                             </div>
                             <Textarea
                               value=""
                               readOnly
                               disabled
                               aria-label={question.prompt?.trim() || 'Open-ended question'}
-                              placeholder="Feel free to share your thoughts or experiences."
+                              placeholder="Share your overall feedback about the teacher."
                               className="mt-3 min-h-[120px] rounded-lg border border-border bg-background placeholder:text-muted-foreground disabled:bg-background disabled:opacity-100"
                             />
                           </div>
@@ -3607,7 +3610,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           open={unsavedPromptOpen || navigationGuard.isBlocked}
           onOpenChange={handleUnsavedPromptOpenChange}
           title="Leave the template builder?"
-          description="You have unsaved changes. Save them as a draft or leave without saving to discard your edits. Your progress will be preserved only if you save a draft."
+          description={
+            hasUnsavedChanges
+              ? 'You have unsaved changes. Save them as a draft or leave without saving to discard your edits. Your progress will be preserved only if you save a draft.'
+              : 'You are in the template builder. Leave now to exit this process, or continue editing your evaluation form setup.'
+          }
           continueLabel="Continue editing"
           saveLabel="Save as Draft"
           savingLabel="Saving draft…"

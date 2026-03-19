@@ -517,6 +517,34 @@ describe('Evaluation template wizard routing', () => {
     })
   })
 
+  it('blocks sidebar navigation from the wizard even before edits', async () => {
+    vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
+    mockUniversityAdminSession()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createBrowserHistoryWithEntry(
+      '/university-admin/dashboard?view=evaluation_form&templateMode=create',
+    )
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: /new evaluation template/i }, { timeout: 5000 })
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('link', { name: /evaluation assignment/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /leave the template builder/i })
+    expect(dialog).toBeVisible()
+    expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+      view: 'evaluation_form',
+      templateMode: 'create',
+    })
+  })
+
   it('saves draft and navigates to the originally clicked destination', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockUniversityAdminSession()

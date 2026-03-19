@@ -61,8 +61,8 @@ describe('TemplatePreviewAndArchive', () => {
     )
 
     const dialog = screen.getByRole('dialog', { name: baseTemplate.name })
-    expect(dialog.className).toContain('sm:max-w-6xl')
-    expect(dialog.className).toContain('max-h-[90vh]')
+    expect(dialog.className).toContain('max-w-[1100px]')
+    expect(dialog.className).toContain('max-h-[88vh]')
     expect(screen.getByText(/intended evaluator/i)).toBeVisible()
     expect(screen.getByText(/\(100%\)/i)).toBeVisible()
     expect(screen.getByText(/open-ended questions/i)).toBeVisible()

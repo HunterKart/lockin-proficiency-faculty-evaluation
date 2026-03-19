@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react'
 import { useMemo, useState } from 'react'
+import { Info, X } from 'lucide-react'
 
 import type { TemplateDetail } from '@/api/evaluations/templates'
 import { Button } from '@/components/ui/button'
@@ -16,11 +17,6 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { questionPromptClass } from '@/features/evaluations/components/question-prompt'
 import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
-import {
-  templateLikertOptionsClass,
-  templateLikertRowClass,
-  templateLikertRowSpacerClass,
-} from '@/features/evaluations/components/template-preview-layout'
 
 type TemplatePreviewAndArchiveProps = {
   previewTemplate: TemplateDetail | null
@@ -77,24 +73,48 @@ export function TemplatePreviewAndArchive({
   return (
     <>
       <Dialog open={previewOpen} onOpenChange={(open) => !open && onClosePreview()}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
-          <DialogHeader className="text-left">
-            <div className="flex items-start justify-between gap-4 pr-14">
-              <DialogTitle className="text-2xl">
+        <DialogContent
+          className="flex max-h-[88vh] w-[92vw] max-w-[1100px] flex-col gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl sm:max-w-[1100px] [&>button]:hidden"
+          onInteractOutside={(event) => event.preventDefault()}
+        >
+          <div className="flex items-center justify-between border-b bg-background px-6 py-4">
+            <div>
+              <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
                 {previewTemplate?.name ?? 'Loading template…'}
               </DialogTitle>
+              {previewTemplate ? (
+                <DialogDescription className="mt-1 text-sm text-muted-foreground">
+                  Preview how evaluators will experience this template.
+                </DialogDescription>
+              ) : null}
             </div>
+            <button
+              type="button"
+              onClick={onClosePreview}
+              className="cursor-pointer rounded-full p-2 text-muted-foreground transition-colors hover:bg-muted"
+              aria-label="Close preview"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6 pb-8">
             {previewTemplate ? (
-              <DialogDescription>
-                Preview how evaluators will experience this template.
-              </DialogDescription>
-            ) : null}
-          </DialogHeader>
-          {previewTemplate ? (
-            <TemplatePreviewDetails template={previewTemplate} />
-          ) : (
-            <p className="text-sm text-muted-foreground">Loading template details…</p>
-          )}
+              <TemplatePreviewDetails template={previewTemplate} />
+            ) : (
+              <p className="text-sm text-muted-foreground">Loading template details…</p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end border-t bg-muted/10 px-6 py-4">
+            <Button
+              type="button"
+              onClick={onClosePreview}
+              className="min-w-[100px] cursor-pointer font-medium"
+            >
+              Close
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -217,13 +237,14 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
 
   return (
     <div className="space-y-6 text-sm">
-      <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20">
-        <div className="border-b border-border/50 bg-muted/30 px-4 py-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Template summary
-          </h3>
+      <div className="rounded-xl border border-blue-200/60 bg-blue-50/50 p-4 shadow-none dark:border-blue-900/40 dark:bg-blue-900/20">
+        <div className="mb-3 flex items-center gap-2">
+          <Info className="h-4 w-4 text-blue-500" />
+          <span className="text-xs font-semibold uppercase tracking-wide text-blue-600 opacity-80 dark:text-blue-400">
+            Template Summary
+          </span>
         </div>
-        <dl className="grid gap-4 px-4 py-4 sm:grid-cols-2">
+        <dl className="grid grid-cols-1 gap-3 border-t border-blue-200/50 pt-3 dark:border-blue-900/50 sm:grid-cols-[1.35fr_1fr_1fr_0.75fr] sm:gap-4">
           <div>
             <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Intended evaluator
@@ -244,13 +265,17 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
             <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Status
             </dt>
-            <dd className="mt-1 text-sm capitalize text-foreground">{template.status}</dd>
+            <dd className="mt-1 text-sm capitalize text-foreground">
+              {template.status}
+            </dd>
           </div>
           <div>
             <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Version
             </dt>
-            <dd className="mt-1 text-sm text-foreground">v{template.version}</dd>
+            <dd className="mt-1 text-sm text-foreground">
+              v{template.version}
+            </dd>
           </div>
         </dl>
       </div>
@@ -267,12 +292,30 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
               className="overflow-hidden rounded-xl border border-border/60 bg-background"
               aria-label={criterionTitle}
             >
-              <div className="border-b border-border/50 bg-muted/10 px-4 py-3">
+              <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/10 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
                 <h3 className="text-sm font-semibold text-foreground">
                   <span>{romanIndex}. </span>
                   <span className="uppercase">{criterionTitle}</span>
                   <span> ({criterion.weight_pct}%)</span>
                 </h3>
+                <div aria-hidden="true" className="hidden sm:block" />
+                <div className="hidden self-start sm:block sm:justify-self-end">
+                  <div
+                    className="grid gap-3"
+                    style={{
+                      gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(64px, 64px))`,
+                    }}
+                  >
+                    {likertScaleOptions.map((option) => (
+                      <span
+                        key={`${criterion.id}-label-${option.value}`}
+                        className="w-16 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-primary/85"
+                      >
+                        {option.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
                 {criterion.description ? (
                   <p className="mt-1 text-xs text-muted-foreground">{criterion.description}</p>
                 ) : null}
@@ -281,7 +324,10 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
               <div className="divide-y">
                 {criterionQuestions.length > 0 ? (
                   criterionQuestions.map((question) => (
-                    <div key={question.id} className={templateLikertRowClass}>
+                    <div
+                      key={question.id}
+                      className="flex flex-col gap-4 px-4 py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-start sm:gap-0"
+                    >
                       <div className="min-w-0 flex-1">
                         <p className={`${questionPromptClass} sm:pr-4`}>
                           {question.prompt}
@@ -291,26 +337,23 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
                         </p>
                       </div>
 
-                      <div aria-hidden="true" className={templateLikertRowSpacerClass} />
+                      <div aria-hidden="true" className="hidden sm:block" />
 
                       <div
-                        className={templateLikertOptionsClass}
+                        className="grid gap-3 self-start sm:justify-self-end"
                         style={{
-                          gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
+                          gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(64px, 64px))`,
                         }}
                         aria-hidden="true"
                       >
                         {likertScaleOptions.map((option) => (
                           <div
                             key={option.value}
-                            className="flex min-w-[64px] flex-col items-center text-center"
+                            className="flex h-10 w-16 items-center justify-center"
                           >
-                            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
+                            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground opacity-60">
                               {option.value}
                             </div>
-                            <p className="mt-1 text-[10px] leading-tight text-muted-foreground">
-                              {option.label}
-                            </p>
                           </div>
                         ))}
                       </div>
@@ -327,10 +370,13 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
         })}
       </div>
       <section className="overflow-hidden rounded-xl border border-border/60 bg-background">
-        <div className="flex items-center justify-between border-b border-border/50 bg-muted/10 px-4 py-3">
-          <h3 className="text-base font-semibold uppercase tracking-wide text-foreground">
+        <div className="flex items-center justify-between border-b border-border/50 bg-muted/20 px-4 py-3">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-foreground">
             Open-Ended Questions
           </h3>
+          <span className="rounded bg-blue-100/50 px-2 py-1 text-[10px] font-bold uppercase tracking-widest text-blue-600">
+            {openEndedQuestions.length} Question{openEndedQuestions.length === 1 ? '' : 's'}
+          </span>
         </div>
 
         <div className="divide-y">
@@ -338,15 +384,16 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
             openEndedQuestions.map((question) => (
               <div key={question.id} className="px-4 py-4">
                 <div className="flex items-start justify-between gap-4">
-                  <p className={questionPromptClass}>
-                    {question.prompt?.trim() || 'Open-ended question'}
-                    {question.is_required ? <span className="text-destructive">*</span> : null}
-                  </p>
-                  {!question.is_required ? (
-                    <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Optional
-                    </span>
-                  ) : null}
+                  <p className={questionPromptClass}>{question.prompt?.trim() || 'Open-ended question'}</p>
+                  <span
+                    className={
+                      question.is_required
+                        ? 'text-xs font-semibold uppercase tracking-wide text-destructive'
+                        : 'text-xs font-semibold uppercase tracking-wide text-muted-foreground'
+                    }
+                  >
+                    {question.is_required ? 'Required' : 'Optional'}
+                  </span>
                 </div>
                 <Textarea
                   value=""
