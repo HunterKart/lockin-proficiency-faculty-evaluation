@@ -570,11 +570,6 @@ export default function EvaluateFacultyForm({
                               {criterionIndex + 1}. {criterion.text}{' '}
                               <span className="font-medium text-destructive">*</span>
                             </p>
-                            {shouldShowCriterionError ? (
-                              <p className="mt-1 text-xs font-medium text-destructive">
-                                Required rating
-                              </p>
-                            ) : null}
                           </div>
 
                           <div aria-hidden="true" className="hidden sm:block" />

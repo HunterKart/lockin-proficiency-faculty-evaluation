@@ -104,10 +104,11 @@ export default function DepartmentHeadDashboard() {
   const [evaluatingTeacher, setEvaluatingTeacher] = useState<DH_Teacher | null>(null)
   const [viewingEvaluation, setViewingEvaluation] = useState<DH_Teacher | null>(null)
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false)
-  const [evaluationHasPendingChanges, setEvaluationHasPendingChanges] = useState(false)
+  const [hasStartedEvaluationInputs, setHasStartedEvaluationInputs] = useState(false)
   const pendingLeaveActionRef = useRef<(() => void) | null>(null)
+  const shouldWarnBeforeLeaving = Boolean(evaluatingTeacher) && hasStartedEvaluationInputs
   const evaluationNavigationGuard = useNavigationGuard({
-    isDirty: Boolean(evaluatingTeacher) && evaluationHasPendingChanges,
+    isDirty: shouldWarnBeforeLeaving,
   })
 
   const totalRequired = evaluation_list.length
@@ -193,7 +194,7 @@ export default function DepartmentHeadDashboard() {
 
   const requestLeaveEvaluation = useCallback(
     (leaveAction: () => void) => {
-      if (!evaluationHasPendingChanges) {
+      if (!shouldWarnBeforeLeaving) {
         leaveAction()
         return
       }
@@ -201,7 +202,7 @@ export default function DepartmentHeadDashboard() {
       pendingLeaveActionRef.current = leaveAction
       setShowUnsavedDialog(true)
     },
-    [evaluationHasPendingChanges],
+    [shouldWarnBeforeLeaving],
   )
 
   useEffect(() => {
@@ -212,11 +213,17 @@ export default function DepartmentHeadDashboard() {
 
   useEffect(() => {
     if (!evaluatingTeacher) {
-      setEvaluationHasPendingChanges(false)
+      setHasStartedEvaluationInputs(false)
       setShowUnsavedDialog(false)
       pendingLeaveActionRef.current = null
     }
   }, [evaluatingTeacher])
+
+  const handlePendingChangesChange = useCallback((hasPendingChanges: boolean) => {
+    if (hasPendingChanges) {
+      setHasStartedEvaluationInputs(true)
+    }
+  }, [])
 
   if (evaluatingTeacher) {
     return (
@@ -227,10 +234,10 @@ export default function DepartmentHeadDashboard() {
           department={evaluatingTeacher.department}
           onBack={() => requestLeaveEvaluation(() => setEvaluatingTeacher(null))}
           onSubmit={() => {
-            setEvaluationHasPendingChanges(false)
+            setHasStartedEvaluationInputs(false)
             setEvaluatingTeacher(null)
           }}
-          onPendingChangesChange={setEvaluationHasPendingChanges}
+          onPendingChangesChange={handlePendingChangesChange}
         />
         <EvaluationUnsavedChangesDialog
           open={showUnsavedDialog || evaluationNavigationGuard.isBlocked}

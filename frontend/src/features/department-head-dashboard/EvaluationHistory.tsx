@@ -27,6 +27,7 @@ type DHEvaluationHistoryItem = DH_Teacher & {
   academic_year: string
   semester: string
   term: string
+  course_code?: string
   date_submitted: string
 }
 
@@ -38,6 +39,8 @@ const MOCK_DATA = {
       semester: '1st Semester',
       term: 'Midterm',
       faculty_name: 'Dr. Alexander Y. Bucol',
+      edp_code: '44760',
+      course_code: 'IT-CPSTONE40',
       date_submitted: 'Jan 10, 2026',
       faculty_avatar: '',
       status: 'Completed',
@@ -49,6 +52,8 @@ const MOCK_DATA = {
       semester: '2nd Semester',
       term: 'Final',
       faculty_name: 'Ms. Analou S. Cag-Ong',
+      edp_code: '44744',
+      course_code: 'IT-FREE EL 4',
       date_submitted: 'Feb 1, 2026',
       faculty_avatar: '',
       status: 'Completed',
@@ -60,6 +65,8 @@ const MOCK_DATA = {
       semester: '2nd Semester',
       term: 'Midterm',
       faculty_name: 'Ms. Jeseica C. Reyes',
+      edp_code: '44736',
+      course_code: 'IT-ELECT3',
       date_submitted: 'Mar 4, 2026',
       faculty_avatar: '',
       status: 'Completed',
@@ -71,6 +78,8 @@ const MOCK_DATA = {
       semester: '1st Semester',
       term: 'Final',
       faculty_name: 'Ms. Virginia Verdun',
+      edp_code: '44752',
+      course_code: 'LIT 11',
       date_submitted: 'Apr 30, 2026',
       faculty_avatar: '',
       status: 'Completed',
@@ -304,7 +313,9 @@ export default function EvaluationHistory() {
         isOpen={!!viewingEvaluation}
         onClose={() => setViewingEvaluation(null)}
         facultyName={viewingEvaluation?.faculty_name}
+        edpCode={viewingEvaluation?.edp_code}
         department={viewingEvaluation?.department}
+        submittedDate={viewingEvaluation?.date_submitted}
       />
     </div>
   )

@@ -303,6 +303,7 @@ export default function EvaluationHistory() {
         facultyName={viewingEvaluation?.faculty_name}
         edpCode={viewingEvaluation?.edp_code}
         courseCode={viewingEvaluation?.course_code}
+        submittedDate={viewingEvaluation?.date_submitted}
       />
     </div>
   )
