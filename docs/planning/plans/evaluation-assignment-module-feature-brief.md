@@ -1,5 +1,3 @@
-config: mode=thorough; questions_first=no; bundle=module
-
 # Evaluation Assignment Module Feature Brief
 
 ## 0. Current State
