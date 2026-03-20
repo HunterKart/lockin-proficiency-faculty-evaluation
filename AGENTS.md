@@ -202,3 +202,10 @@ When behavior changes, update the docs that describe current behavior so humans 
   - “Run `intent-guard` on the whole repo” without a bounded surface.
 - Poor-fit behavior: narrow the scope, identify the artifact to inspect, avoid invoking `intent-guard` on vague requests, and state plainly when a grounded `intent-guard` review is not appropriate yet.
 - Maintenance note: keep misuse prevention mainly in agent guidance and eval coverage. Do not keep bloating the core `intent-guard` skill to compensate for poor routing.
+
+## Active Technologies
+- Backend Python 3.12 (FastAPI); Frontend TypeScript 5.9 (React 19) + FastAPI (async), SQLAlchemy asyncio, Alembic, MySQL 8, Redis, RQ, slowapi, Pydantic v2; React 19, Vite, TanStack Router, TanStack Query, Axios, Zod, Tailwind CSS v4, shadcn/ui (009-evaluation-assignment)
+- MySQL 8 for operational data (`evaluation_periods`, `evaluation_period_templates`, `school_years`, `audit_logs`, `notifications`); Redis for queueing and rate-limit support (009-evaluation-assignment)
+
+## Recent Changes
+- 009-evaluation-assignment: Added Backend Python 3.12 (FastAPI); Frontend TypeScript 5.9 (React 19) + FastAPI (async), SQLAlchemy asyncio, Alembic, MySQL 8, Redis, RQ, slowapi, Pydantic v2; React 19, Vite, TanStack Router, TanStack Query, Axios, Zod, Tailwind CSS v4, shadcn/ui
