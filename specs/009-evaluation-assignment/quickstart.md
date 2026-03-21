@@ -145,6 +145,34 @@ Confirm:
 - no hidden scheduler or blueprint record is created
 - one invalid row blocks the entire batch with row-indexed feedback
 
+Row-scoped batch failure sample:
+
+```json
+{
+  "error": {
+    "code": "ASSIGNMENT_BATCH_VALIDATION_FAILED",
+    "message": "One or more assignment windows failed validation.",
+    "meta": {
+      "window_errors": [
+        {
+          "window_index": 1,
+          "field": "start_at",
+          "code": "ASSIGNMENT_WINDOW_OVERLAP",
+          "message": "This window overlaps an existing scheduled assignment."
+        }
+      ]
+    }
+  },
+  "requestId": "req_1234567890"
+}
+```
+
+Confirm:
+
+- `window_index` is zero-based and maps directly to the submitted `windows[]` array
+- row-scoped batch failures populate `error.meta.window_errors[]`
+- shared batch-context failures that are not attributable to a specific row may still return the generic `ErrorResponse` shape without `window_errors`
+
 Boundary-touching acceptance check:
 
 ```bash

@@ -43,12 +43,12 @@
 - [ ] T061 [P] Create the shared roster-backed eligibility resolver in `apps/backend/app/services/evaluations/eligibility.py` for student and department-head recipient/task selection, including same-university filters, role checks, null-department exclusions, and self-target exclusion
 - [ ] T011 Enforce University Admin-only backend access and contract-aligned list filters in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
 - [ ] T062 [P] Add tenant-only `/api/v1/academic/terms` planner-read coverage and `university_admin`-only academic-access regression checks in `apps/backend/tests/api/test_academic_references.py`
-- [ ] T063 Extend `apps/backend/app/api/v1/endpoints/academic.py` so `/api/v1/academic/terms` and the school-year manager stay tenant-owned after cutover and reject non-`university_admin` callers
+- [ ] T063 Extend `apps/backend/app/api/v1/endpoints/academic.py` so `/api/v1/academic/terms` stays tenant-owned after cutover, `/api/v1/academic/modalities` and planner reads reject non-`university_admin` callers, and the planner-read contract stays aligned with the admin-only Assignment surface
 - [ ] T012 [P] Restrict the evaluation-assignment dashboard view to `university_admin` in `apps/frontend/src/routes/app/dashboard-view-switch.tsx`
 - [ ] T013 [P] Keep the evaluation view registry aligned with the guarded assignment surface in `apps/frontend/src/features/evaluations/index.tsx`
 - [ ] T014 [P] Update route-guard regression coverage for the live assignment surface in `apps/frontend/src/test/evaluations/assignment-page-guard.test.tsx`
 
-**Checkpoint**: Schema, roster models, DTOs, shared eligibility services, academic planner/manager guardrails, and route guardrails are in place; story work can now proceed.
+**Checkpoint**: Schema, roster models, DTOs, shared eligibility services, academic planner-read guardrails, school-year manager foundations, and route guardrails are in place; story work can now proceed.
 
 ---
 
@@ -129,15 +129,15 @@
 
 ### Tests for User Story 4
 
-- [ ] T035 [P] [US4] Add atomic batch-create success and row-specific validation failure coverage, including boundary-touching window acceptance, in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
-- [ ] T036 [P] [US4] Cover multi-window planning review, PST-preserving schedule rows, row errors, and all-or-nothing behavior in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+- [ ] T035 [P] [US4] Add atomic batch-create success and row-specific validation failure coverage, including boundary-touching window acceptance and `error.meta.window_errors[]` assertions with zero-based `window_index`, in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
+- [ ] T036 [P] [US4] Cover multi-window planning review, PST-preserving schedule rows, row errors, and all-or-nothing behavior in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`, asserting zero-based `window_index` mapping from `error.meta.window_errors[]` to UI feedback
 
 ### Implementation for User Story 4
 
-- [ ] T037 [US4] Implement `POST /api/v1/evaluations/periods/batch` in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
-- [ ] T038 [P] [US4] Add transactional multi-window validation and batch-create orchestration in `apps/backend/app/services/evaluations/assignments.py`
-- [ ] T039 [P] [US4] Extend the assignment client with batch-create mutations in `apps/frontend/src/api/evaluations/periods.ts`
-- [ ] T040 [US4] Build the multi-window planning flow with shared context and row-level validation feedback in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [ ] T037 [US4] Implement `POST /api/v1/evaluations/periods/batch` in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`, returning `error.code = ASSIGNMENT_BATCH_VALIDATION_FAILED` plus `error.meta.window_errors[]` for row-scoped failures
+- [ ] T038 [P] [US4] Add transactional multi-window validation and batch-create orchestration in `apps/backend/app/services/evaluations/assignments.py`, emitting zero-based `window_index`, optional `field`, stable row `code`, and display-ready `message` for row-scoped failures while leaving shared batch-context failures on the generic `ErrorResponse` path
+- [ ] T039 [P] [US4] Extend the assignment client with batch-create mutations in `apps/frontend/src/api/evaluations/periods.ts`, preserving structured `error.meta.window_errors[]` data for UI mapping
+- [ ] T040 [US4] Build the multi-window planning flow with shared context and row-level validation feedback in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`, mapping zero-based `window_index` values from `error.meta.window_errors[]` back to the submitted rows
 
 **Checkpoint**: Multi-window planning creates ordinary assignments atomically and rejects partial failures with specific feedback.
 
@@ -201,6 +201,7 @@
 
 - T002 and T003 can run in parallel once T001 is understood
 - In Phase 2, T005-T010, T012-T014, and T062 can run in parallel after T004 starts, while T060 should be sequenced with the shared `apps/backend/app/models/academic.py` work and T011/T061/T063 wait for the contract/model surfaces they consume
+- In Phase 2, T063 owns only planner-read and academic-access guardrails; T025 remains the sole owner of school-year manager behavior, so do not split manager CRUD/search/version work back into T063
 - In US1, T015, T016, T018, T019, T020, and T022 can run in parallel while T017 is being finalized
 - In US2, T023, T024, T026, and T027 can run in parallel before T028 merges the UI
 - In US3, T029, T030, T032, and T033 can run in parallel before T034 lands the full detail flow

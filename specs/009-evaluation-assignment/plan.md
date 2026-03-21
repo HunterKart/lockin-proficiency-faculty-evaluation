@@ -177,6 +177,7 @@ The plan intentionally corrects the current branch where it drifts from feature 
 - **Scheduler topology**: at least one standard worker in both dev and Dokploy runs with `--with-scheduler`; manual ad hoc workers are not the accepted release path
 - **SC-003 validation scenario**: record 10 representative list search/filter interactions against a seeded single-university dataset with hundreds of assignment rows spanning supported states and assessment terms; at least 9 of 10 must settle within about 1 second end-to-end in the documented verification flow
 - **Template usage counts**: distinct assignment count per template and lifecycle state, never row-counts from shared-template dual bindings
+- **Batch validation error shape**: keep the repo-wide `ErrorResponse` envelope; row-scoped batch failures MUST return `error.code = ASSIGNMENT_BATCH_VALIDATION_FAILED` plus `error.meta.window_errors[]`, while shared batch-context failures that are not attributable to a specific row MAY return the generic `ErrorResponse` shape without `window_errors`
 
 ## Phase 0 – Research (output: `specs/009-evaluation-assignment/research.md`)
 
@@ -217,10 +218,12 @@ All of those decisions are captured in `research.md` with rationale and rejected
   - generic authenticated in-app notification list/acknowledge APIs
 - Keep the error envelope aligned with the repo-wide `requestId` format.
 - Keep evaluation endpoints on snake_case payloads to stay close to the existing assignment DTOs and client wiring, but expose a user-facing `template_setup` object rather than public role-row arrays; preserve the current academic pagination aliases (`pageSize`, `totalItems`, `totalPages`) for the school-year manager.
+- Keep admin-only management endpoints explicit about `403` responses in the OpenAPI contract, including assignment metadata, assignment CRUD/lifecycle routes, template usage, planner reads, modalities, and school-year manager routes.
 - Keep both `school_year_id` and `term_id` in assignment write payloads, require the server to reject mismatched pairs, and derive assignment read-model school-year fields from the persisted term relation.
 - Standardize pre-start assignment updates as full replacement `PUT /api/v1/evaluations/periods/{id}` with required `version`.
 - Keep typed `SCHEDULE` confirmation on one-off create and batch create only; ordinary pre-start replacement uses full-body review plus optimistic locking, not a second confirmation phrase.
 - Treat overlap checks for create, replace, and batch flows as half-open interval validation so boundary-touching windows remain valid.
+- For multi-window batch validation, document row-scoped failures through `error.meta.window_errors[]` with zero-based `window_index`, optional `field`, stable `code`, and display-ready `message`.
 - Document assignment read/write timestamp behavior as PST-preserving across API round-trips and UI flows.
 - Document transitional school-year compatibility metadata clearly while keeping Assignment-facing operational reads tenant-owned after cutover.
 
