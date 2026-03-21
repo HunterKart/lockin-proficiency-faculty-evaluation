@@ -229,6 +229,7 @@ CREATE TABLE `registration_codes` (
 CREATE TABLE `users` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `university_id` INT NOT NULL,
+    `department_id` INT NULL COMMENT 'Home department for faculty/department-head scoping and the direct department link when one applies.',
     `school_id` VARCHAR(100) NOT NULL COMMENT 'The university-issued ID.',
     `first_name` VARCHAR(100) NOT NULL,
     `last_name` VARCHAR(100) NOT NULL,
@@ -250,9 +251,10 @@ CREATE TABLE `users` (
     UNIQUE KEY `uq_users_university_username` (`university_id`, `username`),
     UNIQUE KEY `uq_users_email` (`email`),
     CONSTRAINT `fk_users_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
-    -- Note: fk_users_program_id will be added after Group 2 tables are defined.
+    -- Note: fk_users_department_id and fk_users_program_id will be added after Group 2 tables are defined.
     CONSTRAINT `fk_users_reg_code_id` FOREIGN KEY (`registration_code_id`) REFERENCES `registration_codes` (`id`) ON DELETE SET NULL,
-    INDEX `idx_users_status` (`status`)
+    INDEX `idx_users_status` (`status`),
+    INDEX `idx_users_department_id` (`department_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
@@ -276,6 +278,8 @@ CREATE TABLE `user_roles` (
 ### **Group 2: Academic Structure Tables**
 
 This group of tables defines the core academic hierarchy and relationships within an institution. It includes departments, programs, subjects, and the specific offerings for each term, forming the backbone of the evaluation system.
+
+Planned note: `subjects`, `subject_offerings`, and `enrollments` are described here as the intended repo-backed roster foundation for feature 009. The current Alembic history in this repository does not yet create those tables; treat them as planned until the corresponding migration lands.
 
 ```sql
 -- =================================================================
@@ -379,22 +383,12 @@ CREATE TABLE `modalities` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
--- Table: faculty_department_affiliations
--- Purpose: Manages the term-based relationship between a faculty and departments.
+-- Faculty home-department note
+-- Purpose: The current repo-backed model uses `users.department_id` as the
+--          single home-department source of truth for faculty and department
+--          heads. A separate `faculty_department_affiliations` table is not
+--          part of the current implemented schema.
 -- -----------------------------------------------------------------
-CREATE TABLE `faculty_department_affiliations` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `faculty_id` INT NOT NULL,
-    `department_id` INT NOT NULL,
-    `school_term_id` INT NOT NULL,
-    `is_home_department` BOOLEAN NOT NULL DEFAULT FALSE,
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_affiliations_faculty_id` FOREIGN KEY (`faculty_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_affiliations_department_id` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_affiliations_school_term_id` FOREIGN KEY (`school_term_id`) REFERENCES `school_terms` (`id`) ON DELETE CASCADE,
-    UNIQUE KEY `uk_faculty_department_term` (`faculty_id`, `department_id`, `school_term_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
 -- Table: subject_offerings

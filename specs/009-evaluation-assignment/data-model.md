@@ -145,7 +145,21 @@ Existing semester rows associated with a school year.
   - `Summer`
 - Feature 009 restricts the assignment `assessment_period`, not the term semester set.
 
-## 6. Assignment Audit Event
+## 6. Planned Roster Eligibility Foundation
+
+**Backed by**: planned repo-owned `subjects`, `subject_offerings`, `enrollments`
+
+Feature 009 owns the repo-backed roster schema required for student eligibility if those tables are not already present in Alembic history.
+
+### Relevant invariants
+
+- `subjects` are tenant-scoped academic catalog rows keyed by one university and one home department.
+- `subject_offerings` represent one faculty-taught offering for one subject, one university, one school term, and one optional modality.
+- `enrollments` link one student to one subject offering and stay unique per `(student_id, subject_offering_id)`.
+- Student eligibility uses only subject offerings that match the assignment `university_id`, `term_id`, and `modality_id`.
+- Feature 009 does not add a second source of truth for faculty department membership; student eligibility depends on roster tables, while department-head eligibility depends on roles plus `users.department_id`.
+
+## 7. Assignment Audit Event
 
 **Backed by**: `audit_logs`
 
@@ -172,7 +186,7 @@ Visible assignment activity shown in the assignment detail experience.
 - `EVALUATION_ASSIGNMENT_ARCHIVED`
 - `EVALUATION_ASSIGNMENT_RESTORED`
 
-## 7. Recipient Notification
+## 8. Recipient Notification
 
 **Backed by**: `notifications`
 
@@ -202,7 +216,7 @@ In-app notification delivered to affected student and department-head evaluators
 - Email delivery is tracked operationally through queued email jobs; it does not need a separate database table for this feature.
 - Notifications remain text-first. Deep-link payloads are not required by the spec.
 
-## 8. Evaluation Task and Submission (existing downstream guards)
+## 9. Evaluation Task and Submission (existing downstream guards)
 
 **Backed by**: `evaluation_tasks`, `evaluation_submissions`
 
@@ -213,8 +227,12 @@ Feature 009 does not redesign these tables, but they matter for restore rules an
 - Restoring an archived assignment is forbidden if any `evaluation_tasks` exist for the assignment.
 - Restoring is also forbidden if any `evaluation_submissions` exist for the assignment.
 - Activation-time task creation should reuse the same `template_version_id` pinned at assignment schedule time.
+- Student task materialization is derived from `enrollments` joined to `subject_offerings` that match the assignment's `university_id`, `term_id`, and `modality_id`, producing one task per unique `(period_id, evaluator_id, faculty_id, subject_id)` combination.
+- Department-head task materialization uses `users.department_id` as the only home-department source of truth for both the department head and the faculty member, requires the evaluator to hold the `department_head` role and the target to hold the `faculty` role, does not require a matching `subject_offering` or teaching-load row, and produces one task per unique `(period_id, evaluator_id, faculty_id)` combination with `subject_id = NULL`.
+- Faculty or department-head users without a home department are ineligible for department-head task creation and department-head notifications until their user record is corrected; feature 009 does not depend on a separate faculty-affiliation table.
+- Department-head tasks exclude self-target pairs where `evaluator_id == faculty_id`.
 
-## 9. Derived Read Models
+## 10. Derived Read Models
 
 These are contract-level projections, not new tables.
 
@@ -253,7 +271,7 @@ Includes:
 - `terms`
 - optional compatibility fields `owned_by_tenant` and `source`
 
-## 10. Relationships
+## 11. Relationships
 
 - `SchoolYear 1 -> many SchoolTerm`
 - `SchoolTerm 1 -> many EvaluationAssignment`
@@ -265,7 +283,7 @@ Includes:
 - `EvaluationTask 1 -> 0..1 EvaluationSubmission`
 - `Notification many -> 1 recipient user` (logical relationship)
 
-## 11. State Transitions
+## 12. State Transitions
 
 ### Evaluation Assignment
 

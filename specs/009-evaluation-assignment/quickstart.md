@@ -16,6 +16,8 @@ This quickstart describes the intended dev and smoke-test flow for the Evaluatio
   - one University Admin
   - at least one Student
   - at least one Department Head
+- At least one faculty user in the same university with a non-null home department
+- Planned roster seed data or fixtures that create at least one `subject`, one matching `subject_offering`, and one `enrollment` for the assignment term and modality
 - At least one eligible evaluation template for each required template mode
 
 ## Start the stack
@@ -43,9 +45,9 @@ cd /home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/apps/b
 rq worker --url "$REDIS_URL" --with-scheduler email default
 ```
 
-## Admin smoke-test via curl
+## Admin smoke-test via curl or Postman
 
-The API is session-based. Login through the UI first, then reuse the authenticated cookie jar in curl.
+The API is session-based. Login through the UI first, then reuse the authenticated cookie jar in curl or copy the same authenticated session into Postman.
 
 ### 1. Read assignment metadata
 
@@ -290,7 +292,60 @@ Confirm:
 - shared-template assignments are not double-counted
 - response includes enough filter context to open the Assignment page already scoped to the template
 
-### 10. Recipient notification inbox
+### 10. Activation-time evaluator-task materialization
+
+Use a dedicated smoke-test assignment for this step. Reuse the create endpoint above, but pick a `start_at` roughly 5 minutes in the future and an `end_at` at least 3 days later so the assignment satisfies the scheduling rules while still activating during the smoke test.
+
+Before `start_at`, confirm no evaluator tasks exist yet:
+
+```bash
+docker compose -f infra/docker-compose.dev.yml exec db sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT COUNT(*) AS task_count FROM evaluation_tasks WHERE period_id = 123;"'
+```
+
+Keep the scheduler-backed worker running, wait until after `start_at`, then inspect the worker output if needed:
+
+```bash
+docker compose -f infra/docker-compose.dev.yml logs --tail=100 worker
+```
+
+After activation, inspect the created evaluator tasks:
+
+```bash
+docker compose -f infra/docker-compose.dev.yml exec db sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT period_id, evaluator_id, evaluator_role, faculty_id, subject_id, status FROM evaluation_tasks WHERE period_id = 123 ORDER BY evaluator_role, evaluator_id, faculty_id, subject_id LIMIT 20;"'
+```
+
+For department-head tasks, confirm the evaluator and faculty share the same home department and that `subject_id` stays empty:
+
+```bash
+docker compose -f infra/docker-compose.dev.yml exec db sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT et.evaluator_id, evaluator.department_id AS evaluator_department_id, et.faculty_id, faculty.department_id AS faculty_home_department_id, et.subject_id FROM evaluation_tasks et JOIN users evaluator ON evaluator.id = et.evaluator_id JOIN users faculty ON faculty.id = et.faculty_id WHERE et.period_id = 123 AND et.evaluator_role = '\''department_head'\'' ORDER BY et.evaluator_id, et.faculty_id LIMIT 20;"'
+```
+
+Confirm self-target department-head rows are excluded:
+
+```bash
+docker compose -f infra/docker-compose.dev.yml exec db sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT COUNT(*) AS self_target_count FROM evaluation_tasks WHERE period_id = 123 AND evaluator_role = '\''department_head'\'' AND evaluator_id = faculty_id;"'
+```
+
+Then verify restore is blocked once downstream task rows exist:
+
+```bash
+curl -sS -X POST 'http://localhost:8000/api/v1/evaluations/periods/123/restore' \
+  -H 'content-type: application/json' \
+  -b cookies.txt \
+  -d '{ "version": 3 }' | jq .
+```
+
+Confirm:
+
+- no `evaluation_tasks` rows exist before `start_at`
+- student task rows appear after activation only for enrolled subject offerings that match the assignment term and modality
+- department-head task rows appear after activation only when the evaluator has the `department_head` role, the target has the `faculty` role, both share the same home department, and those rows keep `subject_id` empty
+- no department-head row exists when the evaluator and faculty are the same user
+- no student or department-head rows exist for negative roster or null-department cases that should be excluded
+- the assignment becomes non-restorable once persisted evaluator tasks exist
+- this backend behavior can be verified without any evaluator-facing UI
+
+### 11. Recipient notification inbox
 
 Login as a student or department head, then:
 
@@ -345,3 +400,16 @@ Then smoke-test:
 - legacy template-version backfill behavior
 - tenant school-year seed-and-cutover behavior
 - scheduler-backed reminder/start behavior using the supported worker topology
+
+## SC-003 validation scenario
+
+Use the documented single-university validation scenario for the assignment list:
+
+1. Seed or prepare one university with hundreds of assignment rows spanning supported lifecycle states and both assessment terms.
+2. From the Assignment workspace, perform 10 representative list interactions that cover text search, lifecycle-state filtering, assessment-term filtering, and clearing back to the default list.
+3. Record the end-to-end time from interaction to settled list update using browser DevTools timings or an equivalent verification harness.
+
+Confirm:
+
+- at least 9 of the 10 interactions settle within about 1 second
+- the measurements reflect the live server-backed list rather than local in-memory filtering

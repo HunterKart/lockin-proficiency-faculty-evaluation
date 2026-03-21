@@ -7,9 +7,9 @@
 
 ## Summary
 
-Rebuild the currently read-only Evaluation Assignment module into a working University Admin workflow that supports one-off scheduling, multi-window planning, school-year management, pre-start edits, archiving/restoring, template in-use visibility, and participant notifications without inventing a new domain model.
+Rebuild the currently read-only Evaluation Assignment module into a working University Admin workflow that supports one-off scheduling, multi-window planning, school-year management, pre-start edits, archiving/restoring, template in-use visibility, participant notifications, and backend activation-time evaluator-task materialization while using the existing `users.department_id` field as the faculty/department-head home-department source of truth and while owning the missing repo-backed roster foundation needed for student eligibility.
 
-The implementation reuses the existing evaluation stack where it already fits: `evaluation_periods`, `evaluation_period_templates`, template version snapshots, `audit_logs`, `notifications`, the RQ/email queue, and the current academic reference/catalog endpoints. The required work is to close the spec gaps on top of that baseline: add optimistic locking for assignments and school years, pin template versions at schedule time with a bridge migration for legacy rows, seed tenant-owned operational school years before Assignment stops depending on visible system rows, remove preview-only behaviors that conflict with the spec, harden access to University Admin only, make search/filtering query-backed instead of in-memory, add a persisted assignment audit feed, add an atomic batch-create flow for multi-window planning, keep the public assignment API user-facing instead of storage-shaped, and make scheduler-capable workers part of the standard runtime so timed notifications and lifecycle jobs actually run.
+The implementation reuses the existing evaluation stack where it already fits: `evaluation_periods`, `evaluation_period_templates`, template version snapshots, `evaluation_tasks`, `audit_logs`, `notifications`, the RQ/email queue, the current academic reference/catalog endpoints, and the existing user `department_id` relation for faculty home-department scoping. The required work is to close the spec gaps on top of that baseline: add optimistic locking for assignments and school years, pin template versions at schedule time with a bridge migration for legacy rows, seed tenant-owned operational school years before Assignment stops depending on visible system rows, add the missing roster tables and ORM access required for student eligibility, remove preview-only behaviors that conflict with the spec, harden access to University Admin only, make search/filtering query-backed instead of in-memory, add a persisted assignment audit feed, add an atomic batch-create flow for multi-window planning, keep the public assignment API user-facing instead of storage-shaped, add backend-side activation-time evaluator-task creation for eligible student and department-head evaluators, and make scheduler-capable workers part of the standard runtime so timed notifications, lifecycle jobs, and activation-time task materialization actually run.
 
 **Authority note**: `specs/009-evaluation-assignment/spec.md` is the behavioral source of truth for this feature. Repository code, `AGENTS.md`, `.specify/memory/constitution.md`, `helpful-standards/*`, `README.md`, `docs/database-schema.md`, `docs/evaluations/README.md`, and `docs/planning/plans/evaluation-assignment-module-analysis.md` were used to keep the plan technically accurate, but they do not override feature 009 when they conflict with it.
 
@@ -17,12 +17,12 @@ The implementation reuses the existing evaluation stack where it already fits: `
 
 **Language/Version**: Backend Python 3.12 (FastAPI); Frontend TypeScript 5.9 (React 19)
 **Primary Dependencies**: FastAPI (async), SQLAlchemy asyncio, Alembic, MySQL 8, Redis, RQ, slowapi, Pydantic v2; React 19, Vite, TanStack Router, TanStack Query, Axios, Zod, Tailwind CSS v4, shadcn/ui
-**Storage**: MySQL 8 for operational data (`evaluation_periods`, `evaluation_period_templates`, `school_years`, `audit_logs`, `notifications`); Redis for queueing and rate-limit support
+**Storage**: MySQL 8 for operational data (`evaluation_periods`, `evaluation_period_templates`, `school_years`, `audit_logs`, `notifications`, plus planned `subjects`, `subject_offerings`, and `enrollments` owned by this feature's backend foundation); Redis for queueing and rate-limit support
 **Testing**: Backend `pytest` + `pytest-asyncio` + `httpx.ASGITransport`; Frontend Vitest + Testing Library + MSW; contract verification by request/response regression tests against the planned DTOs
 **Target Platform**: Linux server runtime via Docker Compose; browser-based SPA for University Admin, Student, and Department Head shells
 **Project Type**: Monorepo web application with `apps/backend/` and `apps/frontend/`
 **Performance Goals**: For normal single-university workloads, assignment list search/filter changes should reflect new results within about 1 second (SC-003); list/detail and school-year manager requests should stay comfortably below ~500 ms p95 in dev-sized datasets; atomic multi-window creates of 2–10 rows should complete in one transaction without partial writes
-**Constraints**: Async-only I/O in FastAPI; Philippine Standard Time via `app.core.timezone`; no hard delete for assignments; University Admin-only management access; optimistic stale-write rejection for assignments and school years; notification targeting must reuse the same eligibility rules later used for evaluator task creation; username-only accounts may have `email: null`, so missing email must not break assignment saves or in-app notification delivery
+**Constraints**: Async-only I/O in FastAPI; Philippine Standard Time via `app.core.timezone`; no hard delete for assignments; University Admin-only management access; optimistic stale-write rejection for assignments and school years; notification targeting must reuse the same eligibility rules later used for evaluator task creation; 009 owns the repo-backed roster schema required for student eligibility if Alembic history does not already create it; student eligibility must come from assignment-matching `enrollments` plus `subject_offerings`; department-head eligibility must use `users.department_id` as the faculty home-department source of truth, require the `department_head` role on the evaluator and the `faculty` role on the target, and exclude self-target pairs; username-only accounts may have `email: null`, so missing email must not break assignment saves or in-app notification delivery
 **Scale/Scope**: Tenant-scoped admin workflows per university, with dozens of school years, hundreds of assignments, and potentially thousands of student/department-head recipients for immediate or scheduled notifications
 
 ## Constitution Check
@@ -33,10 +33,10 @@ Pre-design check: PASS.
 
 - **Principle I – Simplicity and Maintainability**: Reuse the existing evaluation period, template, audit, notification, and academic-reference foundations instead of introducing replacement tables or a separate scheduler domain.
 - **Principle II – Consistent and High-Quality UX**: Keep the current Assignment workspace layout as the baseline, remove preview-only drift (`summer` assessment option, delete flow, mismatch overrides), and continue using shadcn/ui + Tailwind tokens.
-- **Principle III – Rigorous Testing**: Plan includes backend integration coverage for create/update/archive/restore/batch/school-year version conflicts plus frontend integration coverage for admin flows and recipient notification shell behavior.
+- **Principle III – Rigorous Testing**: Plan includes backend integration coverage for create/update/archive/restore/batch/school-year version conflicts, activation-time evaluator-task materialization, and replay safety, plus frontend integration coverage for admin flows and recipient notification shell behavior; manual curl/Postman and console verification is also required for lifecycle behavior that has no evaluator UI in this feature.
 - **Principle IV – Secure and Configuration-Driven Development**: Access remains tenant-scoped; errors keep `requestId`; public-facing notification delivery skips missing-email recipients safely instead of leaking failures into UI responses.
 - **Principle V – Asynchronous and Performant Backend**: All database work remains async; scheduled notification and lifecycle work stays on RQ rather than blocking request handlers.
-- **Principle VI – Modular and Reusable Architecture**: Use one eligibility resolver for assignment notifications and later evaluator-task materialization; reuse the shell notification overlay for non-super-admin recipients instead of forking a second notification UI.
+- **Principle VI – Modular and Reusable Architecture**: Use one eligibility resolver for assignment notifications and activation-time evaluator-task materialization; reuse the shell notification overlay for non-super-admin recipients instead of forking a second notification UI.
 - **Principle VII – Prompt-Aware and Evidence-Based Planning**: Decisions below are grounded in the 009 spec, current repository inspection, Context7 RQ scheduling docs, and existing repo guardrails.
 
 Post-Phase-1 re-check: PASS. The design stays inside the current stack, adds no new frameworks, and keeps the implementation aligned with repo conventions and the feature spec.
@@ -73,7 +73,7 @@ apps/backend/app/
 │   ├── email_dispatch.py                  # Add assignment notification email jobs
 │   └── evaluations.py                     # New lifecycle/reminder/start jobs
 ├── models/
-│   ├── academic.py                        # Add school-year version
+│   ├── academic.py                        # Add school-year version + roster foundation models
 │   ├── audit_log.py                       # Reuse for assignment audit feed
 │   ├── evaluations.py                     # Add assignment version/template-mode/template-version pinning
 │   └── notification.py                    # Reuse existing in-app notification table
@@ -85,8 +85,10 @@ apps/backend/app/
 │   └── notifications.py                   # New recipient notification DTOs
 └── services/
     ├── evaluations/
-    │   ├── assignment_lifecycle.py        # Start/end transitions + task/materialization hooks
+    │   ├── assignment_lifecycle.py        # Start/end transitions + lifecycle guard/orchestration helpers
     │   ├── assignment_notifications.py    # Recipient resolution + in-app/email dispatch
+    │   ├── eligibility.py                 # Shared student + department-head eligibility resolver
+    │   ├── tasks.py                       # Activation-time evaluator-task materialization
     │   ├── assignment_usage.py            # Distinct assignment counts for template usage
     │   └── assignments.py                 # Core create/list/detail/update/archive/restore/batch logic
     └── notifications/
@@ -101,7 +103,7 @@ apps/backend/tests/
 │   ├── test_evaluation_periods.py         # Replace 501-path assertions with live behavior
 │   └── test_notifications.py             # New recipient notification API tests
 └── integration/
-    └── test_evaluation_assignment_module.py
+    └── test_evaluation_assignment_module.py # Assignment lifecycle, audit, batch, and activation/materialization coverage
 
 infra/
 ├── docker-compose.dev.yml                 # Standard dev worker must include scheduler support
@@ -133,8 +135,7 @@ apps/frontend/src/test/
 │   ├── assignment-page.test.tsx
 │   ├── assignment-page-guard.test.tsx
 │   └── assignment-notifications.test.tsx
-└── shell/
-    └── notifications-overlay.test.tsx
+└── notifications-overlay.test.tsx
 ```
 
 **Structure Decision**: Use the existing `apps/backend` + `apps/frontend` web-app layout. The backend remains service-first behind slim FastAPI endpoints, and the frontend keeps the existing admin assignment screen while replacing preview-only logic with contract-backed TanStack Query flows.
@@ -149,6 +150,7 @@ The plan intentionally corrects the current branch where it drifts from feature 
 - `school_years` already exists and is editable, but it is missing optimistic versioning and server-side search support.
 - The current academic reference endpoints still expose mixed system plus tenant school years, and the existing tests assert that compatibility behavior today; the feature plan therefore needs an explicit seed-and-cutover bridge instead of assuming tenant-only rows already exist everywhere.
 - The current assignment list search runs in Python after fetch; the planned implementation moves search and pagination into the database query.
+- The current Assignment routing/client surface does not yet preserve `template_id` filter context from Evaluation Form and does not provide the required no-valid-template recovery path, so the plan adds explicit consumer-side filter persistence and recovery wiring.
 - The current admin access check allows `SUPER_ADMIN`; the planned implementation narrows the module to `UNIVERSITY_ADMIN` only per FR-040 and adds an explicit frontend route guard.
 - The standard dev and Dokploy worker configs do not currently run with `rq worker --with-scheduler`, so timed reminder/start behavior will not execute unless runtime config becomes part of the implementation scope.
 - The current preview includes `summer` as an assessment term, cross-role mismatch warnings, a delete flow, and a local audit panel; all four conflict with the approved spec and are removed or replaced.
@@ -168,6 +170,7 @@ The plan intentionally corrects the current branch where it drifts from feature 
 - **School-year cutover**: seed tenant-owned operational school years before Assignment stops depending on visible system rows; keep system rows as transitional compatibility data only
 - **Assignment update semantics**: `PUT /api/v1/evaluations/periods/{id}` performs full replacement with required `version`; partial `PATCH` is not part of the approved assignment contract
 - **Scheduler topology**: at least one standard worker in both dev and Dokploy runs with `--with-scheduler`; manual ad hoc workers are not the accepted release path
+- **SC-003 validation scenario**: record 10 representative list search/filter interactions against a seeded single-university dataset with hundreds of assignment rows spanning supported states and assessment terms; at least 9 of 10 must settle within about 1 second end-to-end in the documented verification flow
 - **Template usage counts**: distinct assignment count per template and lifecycle state, never row-counts from shared-template dual bindings
 
 ## Phase 0 – Research (output: `specs/009-evaluation-assignment/research.md`)
@@ -216,7 +219,7 @@ All of those decisions are captured in `research.md` with rationale and rejected
 
 - Document the dev flow for running backend, frontend, and worker services.
 - Document that scheduled reminder/start notifications require standard dev and Dokploy worker configs to include at least one RQ worker started with scheduler support (`rq worker --with-scheduler` per upstream RQ docs); local manual workers remain a smoke-test fallback only.
-- Capture curl/UI smoke tests for one-off create, batch create, edit, archive/restore, school-year lifecycle, template usage, and recipient notifications.
+- Capture curl/Postman/UI smoke tests for one-off create, batch create, edit, archive/restore, school-year lifecycle, template usage, activation-time evaluator-task materialization, recipient notifications, and the SC-003 validation scenario, including console-level checks where no evaluator UI exists yet.
 
 ### Agent Context
 
@@ -227,20 +230,22 @@ All of those decisions are captured in `research.md` with rationale and rejected
 ### Backend workstreams
 
 1. Replace disabled evaluation-assignment endpoints with a dedicated service layer for list/detail/create/update/archive/restore and batch create.
-2. Add Alembic migrations for assignment versioning, template mode, notification preference, template version pinning, school-year versioning, supporting indexes, the legacy template-version backfill, and the tenant school-year seed-and-cutover bridge.
+2. Add Alembic migrations for assignment versioning, template mode, notification preference, template version pinning, school-year versioning, supporting indexes, the legacy template-version backfill, the tenant school-year seed-and-cutover bridge, and the planned `subjects`, `subject_offerings`, and `enrollments` roster foundation required for student eligibility.
 3. Implement assignment lifecycle helpers:
    - validate that submitted `term_id` belongs to submitted `school_year_id` while keeping `term_id` as the persisted academic relation
    - overlap detection with row-level locking for the relevant academic slice
    - create/update snapshotting
    - archive/restore guards
    - scheduled activation/end transitions
-   - shared recipient resolution used by notifications and future task creation
+   - extend the academic model layer and ORM metadata so `subjects`, `subject_offerings`, and `enrollments` are queryable through repo-managed async SQLAlchemy patterns
+   - shared recipient resolution used by notifications and activation-time evaluator-task creation, with students derived from `enrollments` joined to assignment-matching `subject_offerings` and department heads derived from `department_head`-role users whose `users.department_id` matches `faculty`-role users in the same university without requiring a subject-offering or teaching-load match
+   - idempotent activation-time evaluator-task materialization with one student task per unique `(period_id, evaluator_id, faculty_id, subject_id)` and one department-head task per unique `(period_id, evaluator_id, faculty_id)` with `subject_id = NULL`, excluding self-target pairs
 4. Extend notification handling:
    - immediate schedule/update notifications
    - scheduled reminder/start jobs
    - generic recipient inbox list/acknowledge endpoints
 5. Update the standard worker runtime config in `infra/docker-compose.dev.yml` and `infra/docker-compose.dokploy.yml` so scheduler-backed jobs run in the supported stack.
-6. Update tests for optimistic locking, no-partial batch failures, template eligibility, template usage counts, term/school-year mismatch rejection, notification opt-out behavior, legacy backfill/cutover behavior, and role restrictions.
+6. Update tests for optimistic locking, no-partial batch failures, template eligibility, template usage counts, term/school-year mismatch rejection, notification opt-out behavior, legacy backfill/cutover behavior, roster-backed student eligibility, department-head role restrictions, same-department faculty targeting, null-department exclusions, and self-target exclusions.
 
 ### Frontend workstreams
 
@@ -254,12 +259,12 @@ All of those decisions are captured in `research.md` with rationale and rejected
    - typed `SCHEDULE` confirmation for one-off and batch creation
    - keep school year as a first-class planner input while relying on server validation to ensure the selected term belongs to that year
 3. Wire the school-year manager to live search/filter/create/activate/retire APIs with version-aware stale-write handling and cutover-safe tenant-owned operational reads.
-4. Add real template-usage navigation from Evaluation Form into Assignment filter context.
+4. Add real template-usage navigation from Evaluation Form into Assignment filter context, including Assignment-side `template_id` handling, preserved route/search state, and the no-valid-template recovery path back to Evaluation Form.
 5. Reuse the existing shell notification overlay for student and department-head inboxes.
 6. Add route-level defense so manual URL entry cannot expose evaluation-assignment management to non-University-Admin roles.
 
 ### Validation expectations before implementation handoff
 
-- Backend: `make fmt`, focused backend pytest suites, then `make ci`
+- Backend: `make fmt`, focused backend pytest suites covering lifecycle/materialization/idempotency, then `make ci`
 - Frontend: targeted Vitest unit/integration runs, then `npm --prefix apps/frontend run build`
-- Cross-cutting: verify term/school-year mismatch rejection, verify the legacy backfill/cutover bridge, confirm the standard worker configs include scheduler support, and smoke-test the scheduler-backed reminder/start path in a dev environment that uses the supported worker topology
+- Cross-cutting: verify term/school-year mismatch rejection, verify the legacy backfill/cutover bridge, confirm the standard worker configs include scheduler support, smoke-test the scheduler-backed reminder/start path in a dev environment that uses the supported worker topology, and manually verify activation-time evaluator-task creation through curl/Postman plus database-console inspection, including student task grain, negative roster exclusions, department-head home-department matching, and self-target exclusion

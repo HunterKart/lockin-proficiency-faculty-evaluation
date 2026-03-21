@@ -197,7 +197,7 @@ Stored details should capture only the information needed for traceability and U
 
 ## Decision 8: Notifications reuse the current `notifications` table plus RQ/email, with recipient resolution performed by a shared eligibility service
 
-**Decision**: Use the existing `notifications` table for in-app records and the existing RQ/email infrastructure for email delivery. Notification orchestration will use one shared recipient-resolution service that is also suitable for later evaluator-task creation.
+**Decision**: Use the existing `notifications` table for in-app records and the existing RQ/email infrastructure for email delivery. Notification orchestration will use one shared recipient-resolution service that is also reused for activation-time evaluator-task creation.
 
 Notification behavior:
 
@@ -212,6 +212,9 @@ Recipient rules:
 
 - Only student and department-head evaluators are first-wave recipients.
 - Recipient resolution happens at send time, not by storing a frozen recipient list at schedule time.
+- Student recipients are derived from `enrollments` joined to assignment-matching `subject_offerings`.
+- Department-head recipients are derived from users with the `department_head` role whose `users.department_id` matches `faculty`-role users in the same university; feature 009 does not depend on a separate faculty-affiliation table, on `departments.head_user_id`, or on a matching subject offering for department-head selection.
+- Self-target department-head pairs are excluded from both task materialization and notifications.
 - In-app notification creation is always attempted for every eligible recipient.
 - Email is queued only for recipients with a deliverable email address; `email: null` must not fail the assignment write.
 
@@ -223,7 +226,9 @@ Operational requirement from RQ docs:
 **Rationale**:
 
 - FR-017 requires email plus in-app notifications, and the repo already has a notification table, email job patterns, and Redis/RQ.
-- Resolving recipients at send time keeps notifications aligned with the same eligibility rules later used for task materialization.
+- Resolving recipients at send time keeps notifications aligned with the same eligibility rules used for activation-time task materialization.
+- The current repo model already exposes `users.department_id`, which is a simpler and more grounded home-department source than the older affiliation-table concept that only appears in docs.
+- Current auth and route protection are role-based (`RoleName.DEPARTMENT_HEAD` / `RoleName.FACULTY`), while `departments.head_user_id` exists only as a department record attribute and is not part of the existing evaluator-flow authority model.
 - Reusing the shell overlay avoids creating a second inbox UI system for non-super-admin roles.
 - Upstream RQ docs require scheduler-enabled workers for delayed jobs and describe failover among idle schedulers only when those workers are also started with scheduler support.
 
@@ -231,8 +236,24 @@ Operational requirement from RQ docs:
 
 - Introduce a new notifications subsystem just for evaluations: rejected because the repo already has the primitives needed.
 - Compute and persist the full recipient list on assignment create: rejected because it goes stale as roster/eligibility data changes before reminder or start time.
+- Use `departments.head_user_id` as the department-head selector: rejected because it would bypass the repo's existing role-based user model and create a second competing source of evaluator identity.
 - Depend on opportunistic request-time checks for reminder/start notifications: rejected because users may not visit the assignment UI at the right time.
 - Treat `--with-scheduler` as an operator-only optional extra: rejected because the feature depends on timed jobs working in the standard stack.
+
+## Decision 8A: Feature 009 owns the missing roster schema required for student eligibility
+
+**Decision**: Feature 009 is responsible for adding the repo-backed `subjects`, `subject_offerings`, and `enrollments` tables and their ORM access surfaces if they are not already present in Alembic history.
+
+**Rationale**:
+
+- The current 009 contract now depends on roster-backed student eligibility, so leaving those tables as undocumented external prerequisites would keep implementation blocked.
+- Current Alembic history and ORM metadata do not yet provide repo-managed access to these tables.
+- The backend guide prefers ORM-backed async SQLAlchemy access over raw SQL, so 009 should add the missing model surfaces rather than treating roster reads as ad hoc queries.
+
+**Alternatives considered**:
+
+- Treat roster tables as an external prerequisite outside 009: rejected because it leaves CI/local implementation and testability unresolved.
+- Defer student eligibility from 009: rejected because it conflicts with the approved first-wave requirements.
 
 ## Decision 9: Lifecycle transitions require scheduler-backed jobs, not UI-only state changes
 
@@ -242,7 +263,7 @@ Operational requirement from RQ docs:
 - `active -> ended` at `end_at`
 - reminder notifications 3 days before `start_at`
 - start notifications at `start_at`
-- downstream evaluator-task materialization hook at activation time
+- activation-time evaluator-task materialization in the backend
 
 The request path still validates and persists the assignment, but actual time-driven transitions are performed by backend jobs rather than the admin UI.
 

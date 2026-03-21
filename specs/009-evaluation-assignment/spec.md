@@ -81,16 +81,18 @@ A University Admin creates several future assignment windows in one planning flo
 - How does the system handle an archive or restore attempt after downstream evaluation activity exists or after the assignment has already started?
 - What happens when notifications are turned off for an assignment and the assignment is later updated before it starts, given that recipient targeting follows the same eligibility rules that later create evaluator tasks for student and department-head evaluators?
 - How does the system handle out-of-date save attempts when another admin changes the same school year or assignment while the current admin still has an older view open?
+- What happens when the roster data required for student eligibility is missing, such as no matching `subject_offerings` or `enrollments` rows for the assignment term and modality?
+- What happens when a department head or faculty record has no home department, belongs to a different university, or would otherwise create a self-target department-head evaluation pair?
 
 ## Scope Boundaries
 
 **In scope for first wave**
 
-- Assignment listing, filtering, detail review, one-off scheduling, pre-start editing, archiving, restoration, multi-window planning, school-year management, template-linked validation, minimal assignment audit visibility, participant notification preferences, and template in-use visibility that links back into Assignment.
+- Assignment listing, filtering, detail review, one-off scheduling, pre-start editing, archiving, restoration, multi-window planning, school-year management, template-linked validation, minimal assignment audit visibility, participant notification preferences, template in-use visibility that links back into Assignment, and backend-side activation-time evaluator-task materialization for eligible student and department-head evaluators.
 
 **Out of scope for first wave**
 
-- Evaluator-facing submission flows, analytics or reporting, hard deletion of assignments, saved blueprint entities, recurring automation that silently creates live assignments, moving template authoring out of Evaluation Form, faculty-facing completion or result-release notifications, and expanding assignment scheduling beyond Midterm and Final.
+- Evaluator-facing pending-task UIs, submission flows, analytics or reporting, hard deletion of assignments, saved blueprint entities, recurring automation that silently creates live assignments, moving template authoring out of Evaluation Form, faculty-facing completion or result-release notifications, and expanding assignment scheduling beyond Midterm and Final.
 
 ## Requirements *(mandatory)*
 
@@ -112,9 +114,9 @@ A University Admin creates several future assignment windows in one planning flo
 - **FR-014**: The system MUST require the typed confirmation phrase `SCHEDULE` before a new assignment or multi-window planning run can be confirmed.
 - **FR-015**: The system MUST create a successful assignment as an ordinary scheduled record that immediately appears in the Assignment workspace and the assignment detail experience.
 - **FR-016**: The system MUST default participant notifications to enabled for new assignments and MUST allow the admin to opt out before saving.
-- **FR-017**: When notifications are enabled, the system MUST determine recipients using the same eligibility rules that later create evaluator tasks for the assignment and MUST send both email and in-app notifications for assignment scheduling or update actions, a reminder about 3 days before the assignment starts, and another notification when the assignment starts, covering affected student and department-head evaluators only.
+- **FR-017**: When notifications are enabled, the system MUST determine recipients using the same eligibility rules that later create evaluator tasks for the assignment and MUST send both email and in-app notifications for assignment scheduling or update actions, a reminder about 3 days before the assignment starts, and another notification when the assignment starts, covering affected student and department-head evaluators only, with student recipients derived from the assignment-matching enrolled subject offerings and department-head recipients derived from `department_head`-role users whose home department matches `faculty`-role users in the same university, excluding self-target pairs and without requiring a matching subject offering for department-head recipient selection.
 - **FR-018**: The system MUST provide an assignment detail experience that shows the academic context, lifecycle state, schedule window, assigned templates, and visible audit activity for the selected assignment.
-- **FR-019**: The system MUST use the assignment lifecycle states `scheduled`, `active`, `ended`, and `archived`.
+- **FR-019**: The system MUST use the assignment lifecycle states `scheduled`, `active`, `ended`, and `archived`, and when a scheduled assignment becomes `active`, the backend MUST materialize the persisted evaluator tasks required for that assignment as one student task per eligible student/faculty/subject combination derived from enrolled subject offerings that match the assignment university, term, and modality, plus one department-head task per eligible department-head/faculty combination where the evaluator has the `department_head` role, the faculty target has the `faculty` role, both users share the same home department within the same university, department-head eligibility does not depend on subject-offering or teaching-load matches, and `evaluator_id != faculty_id`, with `subject_id` left empty for department-head tasks.
 - **FR-020**: The system MUST allow ordinary edits only while an assignment remains in the `scheduled` state and has not yet started.
 - **FR-021**: The system MUST keep active and ended assignments viewable but read-only for ordinary admin management.
 - **FR-022**: The system MUST allow archiving only for scheduled assignments and MUST never hard-delete assignments as part of ordinary module behavior.
@@ -145,6 +147,8 @@ A University Admin creates several future assignment windows in one planning flo
 - **Template Setup**: The approved template configuration for an assignment, either one shared template for both evaluator groups or separate templates for students and department heads.
 - **Assignment Audit Event**: A visible history record describing a create, edit, archive, or restore action for a specific assignment.
 - **Multi-Window Planning Run**: One admin planning action that reuses one shared school year, one shared semester, one shared teaching modality, one approved template setup, and one shared notification preference to create several ordinary future assignments in a single review-and-confirm flow, where each window defines only its assessment term and schedule window.
+- **Evaluator Eligibility Rule**: The backend policy used for notifications and activation-time evaluator-task creation, where student eligibility comes from enrolled subject offerings that match the assignment term and modality, and department-head eligibility comes from matching `department_head`-role evaluators to `faculty`-role users in the same home department while excluding self-target pairs.
+- **Roster Eligibility Foundation**: The planned backend-owned subject, subject-offering, and enrollment tables and ORM access surfaces that 009 uses to derive student eligibility and keep lifecycle side effects implementable in repo-managed environments.
 
 ## Assumptions
 
@@ -153,8 +157,12 @@ A University Admin creates several future assignment windows in one planning flo
 - Non-overlapping windows for the same university and academic slice are allowed in first wave; only overlapping windows are treated as conflicts that must be blocked.
 - A multi-window planning run reuses one school year, one semester, one teaching modality, one template setup, and one notification preference across all windows in that run; each window chooses only its assessment term plus start and end date-times, and the run saves only when every window passes validation.
 - Notification targeting for scheduling, update, and reminder events follows the same eligibility rules that later create evaluator tasks for the assignment, so recipient matching stays consistent across assignment management and later evaluator work for student and department-head evaluators only.
+- Feature 009 owns the planned repo-backed roster foundation required for student eligibility: `subjects`, `subject_offerings`, and `enrollments` must be added to repo migration history and ORM metadata if they are not already present.
+- For feature 009, `users.department_id` is the source of truth for a faculty or department head's home department. Department-head evaluator eligibility is based only on users with the `department_head` role whose home department matches `faculty`-role users in the same university; `departments.head_user_id` is not part of the first-wave selector logic.
+- Student eligibility and activation-time student-task creation are derived from `enrollments` joined to `subject_offerings` that match the assignment university, term, and modality, producing one persisted student task per unique `(assignment, student, faculty, subject)` combination.
+- Department-head eligibility and activation-time department-head task creation are derived from matching home departments across `department_head`-role evaluators and `faculty`-role targets in the same university, producing one persisted department-head task per unique `(assignment, department_head, faculty)` combination with no subject attached, without requiring subject-offering or teaching-load matches, and with self-target pairs excluded.
 - Faculty or teacher recipients are treated as evaluatees rather than first-wave assignment-notification recipients, so faculty-facing completion, result-availability, or release notices remain follow-on work outside this module wave.
-- Scheduled assignments do not persist evaluator tasks before start; evaluator tasks are materialized when an assignment becomes active, so a pre-start archived assignment normally remains restorable unless persisted evaluator tasks or evaluation submissions already exist from exceptional historical states.
+- Scheduled assignments do not persist evaluator tasks before start; when an assignment becomes active, the backend materializes evaluator tasks for eligible student and department-head evaluators, so restore remains a pre-start action and is blocked once persisted evaluator tasks or evaluation submissions exist.
 - Existing mixed `system` plus `tenant` school-year data may remain during migration, but the delivered operational behavior and permission model for this module remain tenant-scoped.
 
 ## Success Criteria *(mandatory)*
@@ -163,7 +171,7 @@ A University Admin creates several future assignment windows in one planning flo
 
 - **SC-001**: University Admins can complete a standard one-off assignment in 5 minutes or less once the required school year and templates already exist.
 - **SC-002**: A newly added eligible school year becomes available for assignment planning within the same admin session and without leaving the Assignment module.
-- **SC-003**: At least 90% of assignment list searches and filter changes reflect updated results within about 1 second for normal single-university workloads.
+- **SC-003**: At least 90% of assignment list searches and filter changes reflect updated results within about 1 second when exercised against the documented single-university validation scenario for this feature.
 - **SC-004**: 100% of attempts that violate scheduling rules, template eligibility rules, or protection against out-of-date changes are blocked before an unsafe change is saved and return a clear recovery message.
 - **SC-005**: 100% of successful assignment create, edit, archive, and restore actions produce a visible audit entry in the assignment detail experience.
 - **SC-006**: Admins can create at least two future assignments in one planning run without recreating the template setup manually, and each created assignment appears as a normal assignment record immediately after confirmation.

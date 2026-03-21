@@ -1,0 +1,282 @@
+# Tasks: Evaluation Assignment Module
+
+**Input**: Design documents from `/specs/009-evaluation-assignment/`
+**Prerequisites**: `plan.md`, `spec.md`, `research.md`, `data-model.md`, `contracts/evaluation-assignment.openapi.yaml`, `quickstart.md`
+**Supporting Context**: `docs/planning/plans/evaluation-assignment-module-analysis.md`, `docs/planning/plans/evaluation-assignment-module-feature-brief.md` (supporting only; the feature artifacts above remain authoritative)
+
+**Tests**: Required by the constitution and explicitly covered in the feature artifacts. Each story includes backend and frontend regression work that should be written before or alongside implementation, and backend-only lifecycle behavior with no evaluator UI in this feature also requires documented manual verification in the quickstart.
+
+**Organization**: Tasks are grouped by user story so each story can be implemented and validated independently once Setup and Foundational work are complete.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel with other tasks in the same phase because it targets different files and does not depend on incomplete tasks in that phase
+- **[Story]**: User story label for traceability (`[US1]`, `[US2]`, `[US3]`, `[US4]`)
+- Every task names the concrete file path that should be created or updated
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: Put the shared config, test scaffolding, and fixture state in place before schema and story work starts.
+
+- [ ] T001 Add shared assignment scheduling defaults and reminder timing settings in `apps/backend/app/core/config.py`
+- [ ] T002 [P] Create the feature-wide backend workflow scaffold in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
+- [ ] T003 [P] Expand live assignment, school-year, and notification fixture state in `apps/frontend/src/test/api/evaluations.ts`
+
+**Checkpoint**: Shared config and test scaffolding are ready for schema and contract implementation.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Core backend/frontend prerequisites that must land before any user story can be completed safely.
+
+**⚠️ CRITICAL**: No user story is complete until this phase is done.
+
+- [ ] T004 Create Alembic revision `apps/backend/alembic/versions/0030_evaluation_assignment_module.py` for assignment versioning, template pinning, school-year versioning, supporting indexes, legacy template-version backfill, tenant school-year seed/cutover, and the planned `subjects`, `subject_offerings`, and `enrollments` roster tables required for student eligibility
+- [ ] T005 [P] Add assignment `template_mode`, `notification_enabled`, `version`, and template-version relationships in `apps/backend/app/models/evaluations.py`
+- [ ] T006 [P] Add school-year optimistic-locking fields in `apps/backend/app/models/academic.py`
+- [ ] T060 Add `Subject`, `SubjectOffering`, and `Enrollment` ORM models plus relationships in `apps/backend/app/models/academic.py` and register them in `apps/backend/app/db/base.py`
+- [ ] T007 [P] Replace read-only assignment DTOs with list/detail/create/replace/batch/audit contracts in `apps/backend/app/schemas/evaluations/assignments.py`
+- [ ] T008 [P] Add versioned school-year request and response schemas in `apps/backend/app/schemas/academic.py`
+- [ ] T009 Create shared assignment validation, overlap detection, template pinning, and summary-snapshot helpers in `apps/backend/app/services/evaluations/assignments.py`
+- [ ] T010 [P] Create lifecycle transition, audit, and restore-guard helpers in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
+- [ ] T061 [P] Create the shared roster-backed eligibility resolver in `apps/backend/app/services/evaluations/eligibility.py` for student and department-head recipient/task selection, including same-university filters, role checks, null-department exclusions, and self-target exclusion
+- [ ] T011 Enforce University Admin-only backend access and contract-aligned list filters in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
+- [ ] T012 [P] Restrict the evaluation-assignment dashboard view to `university_admin` in `apps/frontend/src/routes/app/dashboard-view-switch.tsx`
+- [ ] T013 [P] Keep the evaluation view registry aligned with the guarded assignment surface in `apps/frontend/src/features/evaluations/index.tsx`
+- [ ] T014 [P] Update route-guard regression coverage for the live assignment surface in `apps/frontend/src/test/evaluations/assignment-page-guard.test.tsx`
+
+**Checkpoint**: Schema, roster models, DTOs, shared eligibility services, and route guardrails are in place; story work can now proceed.
+
+---
+
+## Phase 3: User Story 1 - Schedule a Valid Assignment (Priority: P1) 🎯 MVP
+
+**Goal**: Let a University Admin create a valid future assignment, confirm it with `SCHEDULE`, and see it immediately in the Assignment workspace with correct template usage and list/search behavior.
+
+**Independent Test**: From the Assignment workspace, create a future Midterm or Final assignment with valid timing and eligible templates, confirm it with `SCHEDULE`, and verify that the scheduled record appears immediately with the correct academic slice, template setup, notification preference, template usage links, and preserved Assignment filter context when opened from Evaluation Form.
+
+### Tests for User Story 1
+
+- [ ] T015 [P] [US1] Replace disabled mutation assertions with live assignment meta/list/create coverage in `apps/backend/tests/api/test_evaluation_periods.py`
+- [ ] T016 [P] [US1] Cover one-off scheduling, live list refresh, template-usage navigation, and no-valid-template recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+
+### Implementation for User Story 1
+
+- [ ] T017 [US1] Implement assignment meta, list, create, and template-usage endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py` (depends on T009)
+- [ ] T018 [P] [US1] Implement template usage aggregation and Assignment filter-context responses in `apps/backend/app/services/evaluations/assignment_usage.py`
+- [ ] T019 [P] [US1] Replace preview-only assignment client types and mutations with live contract calls, including `template_id` list filtering, in `apps/frontend/src/api/evaluations/periods.ts`
+- [ ] T020 [P] [US1] Remove read-only mutation shims and export live assignment types in `apps/frontend/src/features/evaluations/admin/assignment-backend-disabled.ts`
+- [ ] T021 [US1] Rebuild the one-off scheduling flow, `SCHEDULE` confirmation step, query-backed workspace refresh, and no-valid-template recovery path in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [ ] T022 [P] [US1] Show distinct template in-use counts and Assignment deep links in `apps/frontend/src/features/evaluations/admin/TemplatesPage.tsx`
+- [ ] T056 [P] [US1] Preserve `template_id` filter context in Assignment routing and search state in `apps/frontend/src/routes/router.tsx`
+
+**Checkpoint**: One-off scheduling works end-to-end and the workspace reflects new assignments immediately.
+
+---
+
+## Phase 4: User Story 2 - Manage School Years for Planning (Priority: P1)
+
+**Goal**: Let a University Admin list, search, create, activate, and retire tenant-owned school years inside the module and use newly eligible years in the same session.
+
+**Independent Test**: Open the school-year manager, add a new year by entering only the starting year, confirm the derived range and status, and then use that year in the assignment planner without leaving the module.
+
+### Tests for User Story 2
+
+- [ ] T023 [P] [US2] Replace mixed-source school-year lifecycle assertions with tenant-only search and version-conflict coverage in `apps/backend/tests/api/test_academic_references.py`
+- [ ] T024 [P] [US2] Cover school-year manager create/search/activate/retire behavior in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+
+### Implementation for User Story 2
+
+- [ ] T025 [US2] Implement tenant-only school-year list/search/create/activate/retire behavior with optimistic locking in `apps/backend/app/api/v1/endpoints/academic.py`
+- [ ] T026 [P] [US2] Send `q`, `pageSize`, and `version` through the school-year client contract in `apps/frontend/src/api/academic.ts`
+- [ ] T027 [P] [US2] Preserve same-session school-year invalidation and search state in `apps/frontend/src/hooks/useAcademicReferences.ts`
+- [ ] T028 [US2] Rework the embedded school-year manager and planner selectors for tenant-only operational years in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+
+**Checkpoint**: School-year management is live, tenant-scoped, and immediately reflected in the planner during the same session.
+
+---
+
+## Phase 5: User Story 3 - Review and Revise a Pre-Start Assignment (Priority: P1)
+
+**Goal**: Let a University Admin open an assignment, review its persisted audit history, edit allowed fields before start, and archive or restore the record while enforcing lifecycle and stale-write rules.
+
+**Independent Test**: Open a scheduled assignment, change allowed fields before start, verify the saved update and audit entry, then archive and restore the same assignment while confirming that active/ended or stale versions are rejected.
+
+### Tests for User Story 3
+
+- [ ] T029 [P] [US3] Add backend detail, replace, archive, restore, downstream-activity restore blocking, audit, and stale-write coverage in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
+- [ ] T030 [P] [US3] Cover live detail, edit, archive, restore, and stale-write recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+
+### Implementation for User Story 3
+
+- [ ] T031 [US3] Implement assignment detail, full `PUT` replacement, archive, and restore endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
+- [ ] T032 [P] [US3] Persist assignment audit events and pre-start restore guards in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
+- [ ] T033 [P] [US3] Extend the assignment client with detail, replace, archive, and restore calls in `apps/frontend/src/api/evaluations/periods.ts`
+- [ ] T034 [US3] Replace the preview detail panel with live audit history and scheduled-only actions in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+
+**Checkpoint**: Assignment detail, edit, archive, and restore behavior is live and traceable through persisted audit history.
+
+---
+
+## Phase 6: User Story 4 - Plan Multiple Future Assignments in One Run (Priority: P2)
+
+**Goal**: Let a University Admin create several future assignments in one explicit batch flow that reuses one shared academic context, template setup, and notification preference while enforcing all-or-nothing validation.
+
+**Independent Test**: Start a multi-window planning flow, choose one shared school year, semester, teaching modality, template setup, and notification preference, add at least two valid future windows, confirm the batch, and verify that each created window appears as a normal scheduled assignment; then retry with one invalid row and verify that the batch is blocked with row-specific feedback.
+
+### Tests for User Story 4
+
+- [ ] T035 [P] [US4] Add atomic batch-create success and row-specific validation failure coverage in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
+- [ ] T036 [P] [US4] Cover multi-window planning review, row errors, and all-or-nothing behavior in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+
+### Implementation for User Story 4
+
+- [ ] T037 [US4] Implement `POST /api/v1/evaluations/periods/batch` in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
+- [ ] T038 [P] [US4] Add transactional multi-window validation and batch-create orchestration in `apps/backend/app/services/evaluations/assignments.py`
+- [ ] T039 [P] [US4] Extend the assignment client with batch-create mutations in `apps/frontend/src/api/evaluations/periods.ts`
+- [ ] T040 [US4] Build the multi-window planning flow with shared context and row-level validation feedback in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+
+**Checkpoint**: Multi-window planning creates ordinary assignments atomically and rejects partial failures with specific feedback.
+
+---
+
+## Phase 7: Required Lifecycle, Notifications & Validation
+
+**Purpose**: Complete the required notification, activation, scheduler, documentation, and validation work that spans multiple stories. This phase is mandatory before implementation handoff; it is not optional polish.
+
+- [ ] T041 [P] Add authenticated inbox DTOs in `apps/backend/app/schemas/notifications.py`
+- [ ] T042 [P] Implement assignment schedule/update/reminder/start notification orchestration in `apps/backend/app/services/evaluations/assignment_notifications.py`, reusing `apps/backend/app/services/evaluations/eligibility.py` so students come from assignment-matching `enrollments` plus `subject_offerings` and department heads come from `department_head`-role users matched to `faculty`-role users in the same home department without requiring subject-offering matches, excluding self-target pairs
+- [ ] T043 [P] Implement generic inbox list and acknowledge helpers in `apps/backend/app/services/notifications/inbox.py`
+- [ ] T044 Implement authenticated notification endpoints and router wiring in `apps/backend/app/api/v1/endpoints/notifications.py` and `apps/backend/app/api/v1/router.py`
+- [ ] T045 [P] Add assignment email dispatch helpers in `apps/backend/app/jobs/email_dispatch.py`
+- [ ] T046 [P] Add reminder/start lifecycle jobs and activation hooks in `apps/backend/app/jobs/evaluations.py`
+- [ ] T057 Implement activation-time evaluator-task materialization and idempotency guards in `apps/backend/app/services/evaluations/tasks.py` and `apps/backend/app/jobs/evaluations.py`, reusing `apps/backend/app/services/evaluations/eligibility.py` to create one student task per unique student/faculty/subject combination from assignment-matching `enrollments` and `subject_offerings`, plus one department-head task per unique department-head/faculty combination where the evaluator has the `department_head` role, the target has the `faculty` role, `users.department_id` matches, department-head selection does not require subject-offering matches, `subject_id` stays `NULL`, and `evaluator_id != faculty_id`
+- [ ] T047 Update worker commands to run with scheduler support in `infra/docker-compose.dev.yml` and `infra/docker-compose.dokploy.yml`
+- [ ] T048 [P] Add authenticated notification client calls in `apps/frontend/src/api/notifications.ts`
+- [ ] T049 [P] Populate the shared inbox trigger and overlay with live data in `apps/frontend/src/components/layout/AppShellLayout.tsx` and `apps/frontend/src/features/shell/NotificationsOverlay.tsx`
+- [ ] T050 [P] Add backend notification API coverage in `apps/backend/tests/api/test_notifications.py`
+- [ ] T051 [P] Add assignment notification delivery coverage in `apps/frontend/src/test/evaluations/assignment-notifications.test.tsx`
+- [ ] T052 [P] Update shared overlay behavior coverage in `apps/frontend/src/test/notifications-overlay.test.tsx`
+- [ ] T058 [P] Add backend activation/materialization coverage in `apps/backend/tests/integration/test_evaluation_assignment_module.py`, including student task creation from assignment-matching enrolled subject offerings, department-head task creation from matching `department_head`-role evaluators and same-department `faculty`-role targets with `subject_id = NULL` even when no subject-offering match exists for that faculty pair, replay safety, restore blocking once tasks exist, null-department exclusion, mismatched-role exclusion, and self-target exclusion
+- [ ] T053 Update live assignment and schema docs in `docs/evaluations/README.md` and `docs/database-schema.md`
+- [ ] T054 Update setup and runtime instructions for scheduler-backed workers in `README.md` and `DEVELOPER-SETUP.md`
+- [ ] T059 Update feature quickstart with scheduler-backed lifecycle, curl/Postman/console verification, the negative roster/department exclusion cases, self-target exclusion checks, and the SC-003 validation scenario in `specs/009-evaluation-assignment/quickstart.md`
+- [ ] T055 Run the feature smoke-test checklist in `specs/009-evaluation-assignment/quickstart.md`
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: Starts immediately
+- **Foundational (Phase 2)**: Depends on Setup and blocks all story completion
+- **User Story 1 (Phase 3)**: Depends on Foundational
+- **User Story 2 (Phase 4)**: Depends on Foundational
+- **User Story 3 (Phase 5)**: Depends on Foundational and builds on the live assignment aggregate introduced in User Story 1
+- **User Story 4 (Phase 6)**: Depends on Foundational and reuses the create/validation flow from User Story 1
+- **Required Lifecycle & Validation (Phase 7)**: Depends on the relevant story interfaces being complete and is mandatory before feature handoff
+
+### User Story Dependencies
+
+- **US1**: First deliverable MVP after Phase 2
+- **US2**: Can start after Phase 2; backend/client work can proceed alongside US1, but frontend work shares `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- **US3**: Starts after US1 establishes live assignment detail and persistence semantics
+- **US4**: Starts after US1 establishes shared create validation and the live planner shell
+- **Feature handoff**: Requires Phase 7; do not treat the feature as implementation-complete until the required lifecycle, activation, notification, and verification tasks are done
+
+### Within Each User Story
+
+- Write or update the listed regression tests before finalizing implementation
+- Backend contract/service work precedes the UI mutation flow that depends on it
+- Shared client and hook updates precede final `AssignmentPage.tsx` wiring
+- Complete and validate each story before moving to the next dependent story
+
+### Parallel Opportunities
+
+- T002 and T003 can run in parallel once T001 is understood
+- In Phase 2, T005-T010 and T012-T014 can run in parallel after T004 starts, while T060 should be sequenced with the shared `apps/backend/app/models/academic.py` work and T011/T061 wait for the contract/model surfaces they consume
+- In US1, T015, T016, T018, T019, T020, and T022 can run in parallel while T017 is being finalized
+- In US2, T023, T024, T026, and T027 can run in parallel before T028 merges the UI
+- In US3, T029, T030, T032, and T033 can run in parallel before T034 lands the full detail flow
+- In US4, T035, T036, T038, and T039 can run in parallel before T040 lands the batch UI
+- In Phase 7, T041-T043, T045-T046, T048, T050-T052, T058-T059, and the documentation tasks can be split across contributors once the target interfaces are settled; T057 should follow the shared lifecycle job interfaces because it also edits `apps/backend/app/jobs/evaluations.py` and depends on T061
+- Frontend work for US1-US4 converges on `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx` and `apps/frontend/src/test/evaluations/assignment-page.test.tsx`, so those merges should be sequenced carefully even when backend work is parallelized
+
+---
+
+## Parallel Example: User Story 1
+
+```bash
+# Backend and client prep after Phase 2:
+Task T015 - Replace disabled mutation assertions with live assignment meta/list/create coverage in apps/backend/tests/api/test_evaluation_periods.py
+Task T018 - Implement template usage aggregation and Assignment filter-context responses in apps/backend/app/services/evaluations/assignment_usage.py
+Task T019 - Replace preview-only assignment client types and mutations with live contract calls in apps/frontend/src/api/evaluations/periods.ts
+Task T020 - Remove read-only mutation shims and export live assignment types in apps/frontend/src/features/evaluations/admin/assignment-backend-disabled.ts
+Task T022 - Show distinct template in-use counts and Assignment deep links in apps/frontend/src/features/evaluations/admin/TemplatesPage.tsx
+```
+
+## Parallel Example: User Story 2
+
+```bash
+# School-year contract and cache work after Phase 2:
+Task T023 - Replace mixed-source school-year lifecycle assertions with tenant-only search and version-conflict coverage in apps/backend/tests/api/test_academic_references.py
+Task T026 - Send q, pageSize, and version through the school-year client contract in apps/frontend/src/api/academic.ts
+Task T027 - Preserve same-session school-year invalidation and search state in apps/frontend/src/hooks/useAcademicReferences.ts
+```
+
+## Parallel Example: User Story 3
+
+```bash
+# Detail/edit backend and client work after US1:
+Task T029 - Add backend detail, replace, archive, restore, audit, and stale-write coverage in apps/backend/tests/integration/test_evaluation_assignment_module.py
+Task T032 - Persist assignment audit events and pre-start restore guards in apps/backend/app/services/evaluations/assignment_lifecycle.py
+Task T033 - Extend the assignment client with detail, replace, archive, and restore calls in apps/frontend/src/api/evaluations/periods.ts
+```
+
+## Parallel Example: User Story 4
+
+```bash
+# Batch create backend and client work after US1:
+Task T035 - Add atomic batch-create success and row-specific validation failure coverage in apps/backend/tests/integration/test_evaluation_assignment_module.py
+Task T038 - Add transactional multi-window validation and batch-create orchestration in apps/backend/app/services/evaluations/assignments.py
+Task T039 - Extend the assignment client with batch-create mutations in apps/frontend/src/api/evaluations/periods.ts
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (User Story 1 Only)
+
+1. Complete Phase 1: Setup
+2. Complete Phase 2: Foundational
+3. Complete Phase 3: User Story 1
+4. Validate the one-off scheduling flow independently
+5. Demo or review the MVP internally before expanding the surface; do not treat this as feature handoff before Phase 7
+
+### Incremental Delivery
+
+1. Finish Setup + Foundational so schema, roster models, DTOs, and shared eligibility services are stable
+2. Ship US1 for live scheduling
+3. Ship US2 so planners can manage future school years without leaving the module
+4. Ship US3 for detail, edit, archive, restore, and visible auditability
+5. Ship US4 for multi-window planning
+6. Finish Phase 7 for required lifecycle activation, notifications, scheduler runtime, validation, and documentation alignment
+
+### Parallel Team Strategy
+
+1. One contributor owns the migration/model/schema foundation in Phase 2
+2. A second contributor can prepare frontend client/test updates once DTO shapes are stable
+3. After Phase 2, backend-heavy tasks for US1/US2 can proceed in parallel while frontend work is sequenced around the shared `AssignmentPage.tsx` surface
+4. Reserve a final integration pass for Phase 7 because notifications, scheduler topology, and docs cut across every delivered story
+
+---
+
+## Notes
+
+- `[P]` tasks assume different files and no unresolved dependency on another incomplete task in the same phase
+- `docs/planning/plans/evaluation-assignment-module-feature-brief.md` and `docs/planning/plans/evaluation-assignment-module-analysis.md` were used as supporting context; the spec, plan, research, data model, contract, and quickstart documents remain the authoritative implementation inputs for this task list
+- `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx` and `apps/frontend/src/test/evaluations/assignment-page.test.tsx` are the highest-conflict files across stories; sequence those edits carefully
+- Keep request failures user-safe with `requestId`, preserve Philippine Standard Time handling, and keep RQ-backed timed work out of request handlers
