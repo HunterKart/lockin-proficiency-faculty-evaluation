@@ -120,6 +120,8 @@ async def test_assignment_meta_returns_configured_limits(
         'min_window_days': 3,
         'max_window_days': 45,
         'max_start_lead_days': 365,
+        'allowed_assessment_periods': ['midterm', 'final'],
+        'default_notification_enabled': True,
     }
 
 

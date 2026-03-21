@@ -18,9 +18,9 @@
 
 **Purpose**: Put the shared config, test scaffolding, and fixture state in place before schema and story work starts.
 
-- [ ] T001 Add shared assignment scheduling defaults and reminder timing settings in `apps/backend/app/core/config.py`
-- [ ] T002 [P] Create the feature-wide backend workflow scaffold in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
-- [ ] T003 [P] Expand live assignment, school-year, and notification fixture state in `apps/frontend/src/test/api/evaluations.ts`
+- [X] T001 Add shared assignment scheduling defaults and reminder timing settings in `apps/backend/app/core/config.py`
+- [X] T002 [P] Create the feature-wide backend workflow scaffold in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
+- [X] T003 [P] Expand live assignment, school-year, and notification fixture state in `apps/frontend/src/test/api/evaluations.ts`
 
 **Checkpoint**: Shared config and test scaffolding are ready for schema and contract implementation.
 

@@ -211,6 +211,8 @@ async def get_period_meta(
         min_window_days=settings.evaluation_min_window_days,
         max_window_days=settings.evaluation_max_window_days,
         max_start_lead_days=settings.evaluation_max_start_lead_days,
+        allowed_assessment_periods=list(settings.evaluation_allowed_assessment_periods),
+        default_notification_enabled=settings.evaluation_default_notification_enabled,
     )
 
 

@@ -12,8 +12,9 @@ export type SchoolYearOption = {
   year_end: number
   label: string
   is_active: boolean
-  owned_by_tenant: boolean
-  source: 'system' | 'tenant'
+  version: number
+  owned_by_tenant: boolean | null
+  source: 'system' | 'tenant' | null
   terms: SchoolTermOption[]
 }
 
@@ -55,12 +56,16 @@ type AcademicSchoolYearsResponse = {
 
 export async function listSchoolYears(params?: {
   status?: 'active' | 'inactive' | 'all'
+  q?: string
   page?: number
   pageSize?: number
 }): Promise<AcademicSchoolYearsResponse> {
   const query: Record<string, string> = {}
   if (params?.status) {
     query.status = params.status
+  }
+  if (params?.q) {
+    query.q = params.q
   }
   if (typeof params?.page === 'number') {
     query.page = String(params.page)
@@ -80,15 +85,22 @@ export async function createSchoolYear(payload: { year_start: number; is_active?
   return response.data
 }
 
-export async function retireSchoolYear(id: number) {
+type SchoolYearStatusUpdate = {
+  id: number
+  version: number
+}
+
+export async function retireSchoolYear({ id, version }: SchoolYearStatusUpdate) {
   const response = await apiClient.patch<SchoolYearRecord>(`/api/v1/academic/school-years/${id}`, {
+    version,
     is_active: false,
   })
   return response.data
 }
 
-export async function activateSchoolYear(id: number) {
+export async function activateSchoolYear({ id, version }: SchoolYearStatusUpdate) {
   const response = await apiClient.patch<SchoolYearRecord>(`/api/v1/academic/school-years/${id}`, {
+    version,
     is_active: true,
   })
   return response.data

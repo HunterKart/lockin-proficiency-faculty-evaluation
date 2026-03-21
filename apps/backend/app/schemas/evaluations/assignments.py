@@ -54,3 +54,5 @@ class PeriodMetaResponse(BaseModel):
     min_window_days: int
     max_window_days: int
     max_start_lead_days: int
+    allowed_assessment_periods: list[Literal['midterm', 'final']]
+    default_notification_enabled: bool

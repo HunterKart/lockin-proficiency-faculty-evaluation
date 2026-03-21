@@ -75,7 +75,7 @@ describe('AssignmentPage (read-only backend mode)', () => {
 
     const searchInput = await screen.findByPlaceholderText(/search term, templates and etc/i)
     await user.clear(searchInput)
-    await user.type(searchInput, 'department head')
+    await user.type(searchInput, 'no-match-query')
 
     await waitFor(() => {
       expect(screen.getByText(/no assignments found/i)).toBeInTheDocument()

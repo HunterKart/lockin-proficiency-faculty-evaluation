@@ -9,25 +9,56 @@ export type EvaluationPeriodTemplateAssignment = {
   warnings?: string[]
 }
 
+export type EvaluationPeriodTemplateSummary = {
+  template_id: number
+  template_name: string
+  intended_evaluator: 'student' | 'department_head' | 'shared'
+  template_version_id: number
+  template_version_number: number
+}
+
+export type EvaluationPeriodTemplateSetup =
+  | {
+      mode: 'shared'
+      shared_template: EvaluationPeriodTemplateSummary
+    }
+  | {
+      mode: 'separate'
+      student_template: EvaluationPeriodTemplateSummary
+      department_head_template: EvaluationPeriodTemplateSummary
+    }
+
+export type EvaluationPeriodSummarySnapshot = {
+  school_year_label?: string
+  semester?: string
+  term_label: string
+  modality_label: string
+  assessment_period: 'midterm' | 'final'
+  start_at: string
+  end_at: string
+  notification_enabled?: boolean
+  template_setup?: EvaluationPeriodTemplateSetup
+  assignments: EvaluationPeriodTemplateAssignment[]
+}
+
 export type EvaluationPeriodSummary = {
   id: number
+  school_year_id: number
+  school_year_label: string
   term_id: number
+  semester: string
   term_label: string
   modality_id: number
   modality_label: string
-  assessment_period: string
+  assessment_period: 'midterm' | 'final'
   state: 'scheduled' | 'active' | 'ended' | 'archived'
+  notification_enabled: boolean
+  version: number
   start_at: string
   end_at: string
+  template_setup: EvaluationPeriodTemplateSetup
   template_assignments: EvaluationPeriodTemplateAssignment[]
-  summary_snapshot?: {
-    term_label: string
-    modality_label: string
-    assessment_period: string
-    start_at: string
-    end_at: string
-    assignments: EvaluationPeriodTemplateAssignment[]
-  } | null
+  summary_snapshot?: EvaluationPeriodSummarySnapshot | null
 }
 
 export type EvaluationPeriodListResponse = {
@@ -44,6 +75,8 @@ export type EvaluationPeriodMeta = {
   min_window_days: number
   max_window_days: number
   max_start_lead_days: number
+  allowed_assessment_periods: Array<'midterm' | 'final'>
+  default_notification_enabled: boolean
 }
 
 export type EvaluationTemplateUsage = {
