@@ -29,7 +29,7 @@ make dev-backend
 make dev-frontend
 ```
 
-The module also needs an RQ worker. Scheduled reminder/start behavior is part of the approved feature scope, so the supported runtime must include at least one standard worker started with scheduler support in both `infra/docker-compose.dev.yml` and `infra/docker-compose.dokploy.yml`.
+The module also needs an RQ worker. Scheduled reminder/start/end behavior is part of the approved feature scope, so the supported runtime must include at least one standard worker started with scheduler support in both `infra/docker-compose.dev.yml` and `infra/docker-compose.dokploy.yml`.
 
 Supported worker command shape:
 
@@ -105,6 +105,7 @@ Confirm:
 - `template_setup` includes pinned template version ids/numbers
 - `version` starts at `1`
 - the row is immediately visible in `GET /api/v1/evaluations/periods`
+- reading the same assignment back through list/detail preserves the intended Philippine Standard Time schedule window rather than drifting to the browser's local timezone
 - submitting a `term_id` that does not belong to the selected `school_year_id` returns a domain validation error instead of creating the assignment
 
 ### 4. Create a multi-window batch
@@ -143,6 +144,33 @@ Confirm:
 - each row is created as an ordinary assignment
 - no hidden scheduler or blueprint record is created
 - one invalid row blocks the entire batch with row-indexed feedback
+
+Boundary-touching acceptance check:
+
+```bash
+curl -sS -X POST 'http://localhost:8000/api/v1/evaluations/periods' \
+  -H 'content-type: application/json' \
+  -b cookies.txt \
+  -d '{
+    "school_year_id": 101,
+    "term_id": 301,
+    "modality_id": 2,
+    "assessment_period": "final",
+    "start_at": "2026-08-20T17:00:00+08:00",
+    "end_at": "2026-08-30T17:00:00+08:00",
+    "template_setup": {
+      "mode": "shared",
+      "shared_template_id": 15
+    },
+    "notification_enabled": true,
+    "confirmation_phrase": "SCHEDULE"
+  }' | jq .
+```
+
+Confirm:
+
+- a second assignment whose `start_at` exactly matches the first assignment's `end_at` is accepted
+- changing the second assignment so it starts before `2026-08-20T17:00:00+08:00` is rejected as a true overlap
 
 ### 5. Read assignment detail + audit history
 
@@ -234,6 +262,7 @@ Confirm:
 - archive is blocked for active or ended assignments
 - restore is blocked if tasks or submissions already exist
 - audit entries exist for both actions
+- templates referenced only by archived assignments are eligible to be released from the template `assigned` state once no scheduled or active assignment still references them
 
 ### 8. Manage school years
 
@@ -292,7 +321,7 @@ Confirm:
 - shared-template assignments are not double-counted
 - response includes enough filter context to open the Assignment page already scoped to the template
 
-### 10. Activation-time evaluator-task materialization
+### 10. Lifecycle automation and activation-time evaluator-task materialization
 
 Use a dedicated smoke-test assignment for this step. Reuse the create endpoint above, but pick a `start_at` roughly 5 minutes in the future and an `end_at` at least 3 days later so the assignment satisfies the scheduling rules while still activating during the smoke test.
 
@@ -306,6 +335,12 @@ Keep the scheduler-backed worker running, wait until after `start_at`, then insp
 
 ```bash
 docker compose -f infra/docker-compose.dev.yml logs --tail=100 worker
+```
+
+Confirm the assignment state after activation:
+
+```bash
+docker compose -f infra/docker-compose.dev.yml exec db sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT id, state, start_at, end_at FROM evaluation_periods WHERE id = 123;"'
 ```
 
 After activation, inspect the created evaluator tasks:
@@ -326,6 +361,12 @@ Confirm self-target department-head rows are excluded:
 docker compose -f infra/docker-compose.dev.yml exec db sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT COUNT(*) AS self_target_count FROM evaluation_tasks WHERE period_id = 123 AND evaluator_role = '\''department_head'\'' AND evaluator_id = faculty_id;"'
 ```
 
+Inspect the template states tied to the smoke-test assignment while it is still scheduled or active:
+
+```bash
+docker compose -f infra/docker-compose.dev.yml exec db sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT id, status FROM evaluation_templates WHERE id IN (11, 12, 15);"'
+```
+
 Then verify restore is blocked once downstream task rows exist:
 
 ```bash
@@ -337,13 +378,31 @@ curl -sS -X POST 'http://localhost:8000/api/v1/evaluations/periods/123/restore' 
 
 Confirm:
 
+- the assignment moves from `scheduled` to `active` after `start_at`
 - no `evaluation_tasks` rows exist before `start_at`
 - student task rows appear after activation only for enrolled subject offerings that match the assignment term and modality
 - department-head task rows appear after activation only when the evaluator has the `department_head` role, the target has the `faculty` role, both share the same home department, and those rows keep `subject_id` empty
 - no department-head row exists when the evaluator and faculty are the same user
 - no student or department-head rows exist for negative roster or null-department cases that should be excluded
 - the assignment becomes non-restorable once persisted evaluator tasks exist
+- templates referenced by the assignment remain in the protected `assigned` state while any scheduled or active assignment still uses them
 - this backend behavior can be verified without any evaluator-facing UI
+
+End-transition verification:
+
+Because the public API enforces a minimum 3-day window, verify `active -> ended` transitions with a disposable dev fixture or seeded assignment whose `end_at` is already near in a controlled test dataset rather than by creating an invalid short window through the API.
+
+After the fixture reaches `end_at`, inspect the period and template states again:
+
+```bash
+docker compose -f infra/docker-compose.dev.yml exec db sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT id, state, end_at FROM evaluation_periods WHERE id = 123;"'
+docker compose -f infra/docker-compose.dev.yml exec db sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT id, status FROM evaluation_templates WHERE id IN (11, 12, 15);"'
+```
+
+Confirm:
+
+- the assignment moves to `ended` after `end_at`
+- templates are released from `assigned` once no scheduled or active assignment still references them
 
 ### 11. Recipient notification inbox
 
@@ -366,6 +425,7 @@ Confirm:
 - schedule/update/start/reminder events appear in-app when notifications are enabled
 - opt-out assignments do not create new notifications
 - recipients without an email address still receive in-app notifications
+- notification execution and worker logs do not fail the flow merely because an eligible recipient has `email: null`
 
 ## UI smoke-test
 
@@ -380,6 +440,7 @@ Confirm:
    - one-off and batch flows both require typing `SCHEDULE`
    - the detail drawer/modal shows persisted audit history
    - shared mode uses one user-facing shared-template selection rather than mirrored role rows
+   - list, review, and detail schedule windows preserve Philippine Standard Time semantics
 4. Login as Student and Department Head users.
 5. Confirm:
    - the shell notification bell uses real data rather than placeholder copy
@@ -399,7 +460,11 @@ Then smoke-test:
 
 - legacy template-version backfill behavior
 - tenant school-year seed-and-cutover behavior
-- scheduler-backed reminder/start behavior using the supported worker topology
+- adjacent-window acceptance
+- PST round-trip behavior
+- null-email notification fallback
+- template lock while in use, then release after the final scheduled or active reference ends or is removed
+- scheduler-backed reminder/start/end behavior using the supported worker topology
 
 ## SC-003 validation scenario
 

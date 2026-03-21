@@ -98,7 +98,7 @@ Operationally, the workspace should remain responsive enough to behave like the 
 
 10. **Given** an assignment is created, edited, archived, or restored, **when** the action succeeds, **then** the system persists a corresponding audit event and keeps it visible from the assignment details experience.
 
-11. **Given** the notify option is enabled for a scheduled assignment, **when** the assignment is created or updated, reaches the `3`-day reminder point, or reaches its start time, **then** the system sends both email and in-app notifications to all affected student and department-head evaluators.
+11. **Given** the notify option is enabled for a scheduled assignment, **when** the assignment is created or updated, reaches the `3`-day reminder point, or reaches its start time, **then** the system sends in-app notifications to all affected student and department-head evaluators and sends email notifications for the same events only to recipients with a deliverable email address, without letting missing email break the assignment or notification flow.
 
 ## 10. Assumptions
 
@@ -108,7 +108,7 @@ Where the current repository already establishes a working default, this brief u
 
 This brief also assumes the intended school-year contract is tenant-specific even though the current branch still carries mixed `system` plus `tenant` school-year behavior as transitional repo reality. For planning purposes, that mixed model should be treated as compatibility or migration context rather than the desired end-state product rule.
 
-This brief also assumes MVP implementation should first complete one-off assignment writes and school-year management alongside the minimal first-wave audit, notification, and explicit multi-window planning contracts. In that first-wave notification contract, assignment lifecycle notifications target student and department-head evaluators only, while faculty-facing completion, result-availability, or release notices remain follow-on work. Broader planning capabilities may still evolve later, but they should not block the core write-enabled module from becoming functional.
+This brief also assumes MVP implementation should first complete one-off assignment writes and school-year management alongside the minimal first-wave audit, notification, and explicit multi-window planning contracts. In that first-wave notification contract, assignment lifecycle notifications target student and department-head evaluators only, in-app delivery applies to every eligible recipient, and email delivery is attempted only when the recipient has a deliverable email address, so username-only accounts with `email: null` do not break the assignment or queued-notification flow. Faculty-facing completion, result-availability, or release notices remain follow-on work. Broader planning capabilities may still evolve later, but they should not block the core write-enabled module from becoming functional.
 
 This brief also assumes the first-wave template-selection contract intentionally differs from the current preview baseline. The approved contract is an explicit shared-versus-separate mode, shared mode is limited to templates labeled `shared`, separate mode uses hard-filtered role-specific slots, and realtime collaboration behavior is not required for the first implementation wave.
 

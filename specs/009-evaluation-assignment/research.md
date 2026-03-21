@@ -216,7 +216,7 @@ Recipient rules:
 - Department-head recipients are derived from users with the `department_head` role whose `users.department_id` matches `faculty`-role users in the same university; feature 009 does not depend on a separate faculty-affiliation table, on `departments.head_user_id`, or on a matching subject offering for department-head selection.
 - Self-target department-head pairs are excluded from both task materialization and notifications.
 - In-app notification creation is always attempted for every eligible recipient.
-- Email is queued only for recipients with a deliverable email address; `email: null` must not fail the assignment write.
+- Email is queued only for recipients with a deliverable email address; `email: null` must not fail the assignment write or queued notification flow.
 
 Operational requirement from RQ docs:
 
@@ -225,7 +225,7 @@ Operational requirement from RQ docs:
 
 **Rationale**:
 
-- FR-017 requires email plus in-app notifications, and the repo already has a notification table, email job patterns, and Redis/RQ.
+- The approved notification contract uses the repo's existing notification table for every eligible recipient and the existing email job patterns only when a deliverable email address exists, which fits the repo's nullable-user-email reality and existing Redis/RQ infrastructure.
 - Resolving recipients at send time keeps notifications aligned with the same eligibility rules used for activation-time task materialization.
 - The current repo model already exposes `users.department_id`, which is a simpler and more grounded home-department source than the older affiliation-table concept that only appears in docs.
 - Current auth and route protection are role-based (`RoleName.DEPARTMENT_HEAD` / `RoleName.FACULTY`), while `departments.head_user_id` exists only as a department record attribute and is not part of the existing evaluator-flow authority model.
