@@ -7,6 +7,7 @@ from app.models.evaluations import (
     AssignmentState,
     EvaluationPeriod,
     EvaluationPeriodTemplate,
+    EvaluationTemplateVersion,
     IntendedEvaluator,
     PeriodState,
 )
@@ -33,6 +34,18 @@ async def _seed_periods(
         university=admin_context.university,
         intended=IntendedEvaluator.DEPARTMENT_HEAD,
     )
+    student_template_version = EvaluationTemplateVersion(
+        template_id=student_template.id,
+        version_number=student_template.version,
+        payload={'template_id': student_template.id, 'version': student_template.version},
+    )
+    department_template_version = EvaluationTemplateVersion(
+        template_id=department_template.id,
+        version_number=department_template.version,
+        payload={'template_id': department_template.id, 'version': department_template.version},
+    )
+    db_session.add_all([student_template_version, department_template_version])
+    await db_session.flush()
 
     now = datetime.now(tz=UTC)
     periods = [
@@ -46,6 +59,35 @@ async def _seed_periods(
             end_at=now + timedelta(days=24),
             created_by=admin_context.user.id,
             updated_by=admin_context.user.id,
+            summary_snapshot={
+                'assessment_period': 'midterm',
+                'assessment_period_label': 'Midterm',
+                'start_at': (now + timedelta(days=14)).isoformat(),
+                'end_at': (now + timedelta(days=24)).isoformat(),
+                'school_year_label': 'AY 2024 - 2025',
+                'semester': '1st Semester',
+                'notification_enabled': True,
+                'template_mode': 'separate',
+                'template_setup': {
+                    'mode': 'separate',
+                    'student_template': {
+                        'template_id': student_template.id,
+                        'template_name': student_template.name,
+                        'intended_evaluator': 'student',
+                        'template_version_id': student_template_version.id,
+                        'template_version_number': student_template.version,
+                        'legacy_backfill_used': True,
+                    },
+                    'department_head_template': {
+                        'template_id': department_template.id,
+                        'template_name': department_template.name,
+                        'intended_evaluator': 'department_head',
+                        'template_version_id': department_template_version.id,
+                        'template_version_number': department_template.version,
+                        'legacy_backfill_used': True,
+                    },
+                },
+            },
         ),
         EvaluationPeriod(
             university_id=admin_context.university.id,
@@ -78,6 +120,7 @@ async def _seed_periods(
             EvaluationPeriodTemplate(
                 period_id=periods[0].id,
                 template_id=student_template.id,
+                template_version_id=student_template_version.id,
                 evaluator_role=IntendedEvaluator.STUDENT,
                 assigned_state=AssignmentState.SCHEDULED,
                 assigned_by=admin_context.user.id,
@@ -86,6 +129,7 @@ async def _seed_periods(
             EvaluationPeriodTemplate(
                 period_id=periods[1].id,
                 template_id=department_template.id,
+                template_version_id=department_template_version.id,
                 evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
                 assigned_state=AssignmentState.ACTIVE,
                 assigned_by=admin_context.user.id,
@@ -94,6 +138,7 @@ async def _seed_periods(
             EvaluationPeriodTemplate(
                 period_id=periods[2].id,
                 template_id=student_template.id,
+                template_version_id=student_template_version.id,
                 evaluator_role=IntendedEvaluator.STUDENT,
                 assigned_state=AssignmentState.RELEASED,
                 assigned_by=admin_context.user.id,
@@ -154,6 +199,14 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     assert len(first_page_body['data']) == 2
     assert first_page_body['data'][0]['term_label'] == 'AY 2024 - 2025 · 1st Semester'
     assert first_page_body['data'][0]['template_assignments'][0]['role'] == 'student'
+    assert first_page_body['data'][0]['summary_snapshot']['assessment_period_label'] == 'Midterm'
+    assert first_page_body['data'][0]['summary_snapshot']['template_mode'] == 'separate'
+    assert (
+        first_page_body['data'][0]['summary_snapshot']['template_setup']['student_template'][
+            'legacy_backfill_used'
+        ]
+        is True
+    )
 
     second_page = await api_client.get(
         '/api/v1/evaluations/periods',

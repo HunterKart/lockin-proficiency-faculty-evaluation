@@ -79,10 +79,12 @@ async def test_retire_school_year(
     create = await api_client.post(
         '/api/v1/academic/school-years', json={'year_start': future_year}
     )
-    year_id = create.json()['id']
+    created_body = create.json()
+    year_id = created_body['id']
 
     retire = await api_client.patch(
-        f'/api/v1/academic/school-years/{year_id}', json={'is_active': False}
+        f'/api/v1/academic/school-years/{year_id}',
+        json={'version': created_body['version'], 'is_active': False},
     )
     assert retire.status_code == status.HTTP_200_OK, retire.text
     detail = retire.json()
@@ -90,7 +92,7 @@ async def test_retire_school_year(
 
     reactivate = await api_client.patch(
         f'/api/v1/academic/school-years/{year_id}',
-        json={'is_active': True},
+        json={'version': detail['version'], 'is_active': True},
     )
     assert reactivate.status_code == status.HTTP_200_OK
     assert reactivate.json()['is_active'] is True
@@ -103,7 +105,7 @@ async def test_retire_school_year(
     assert past_create.json()['is_active'] is False
     past_response = await api_client.patch(
         f'/api/v1/academic/school-years/{past_create.json()["id"]}',
-        json={'is_active': True},
+        json={'version': past_create.json()['version'], 'is_active': True},
     )
     assert past_response.status_code == status.HTTP_400_BAD_REQUEST
     assert past_response.json()['error']['code'] == 'SCHOOL_YEAR_PAST'
@@ -120,11 +122,12 @@ async def test_school_year_filters_by_status(
         '/api/v1/academic/school-years',
         json={'year_start': upcoming_year},
     )
-    year_id = created.json()['id']
+    created_body = created.json()
+    year_id = created_body['id']
 
     retire = await api_client.patch(
         f'/api/v1/academic/school-years/{year_id}',
-        json={'is_active': False},
+        json={'version': created_body['version'], 'is_active': False},
     )
     assert retire.status_code == status.HTTP_200_OK
 

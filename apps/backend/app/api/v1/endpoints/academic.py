@@ -64,6 +64,7 @@ def _serialize_school_year(
         year_end=year.year_end,
         label=year_label,
         is_active=bool(year.is_active),
+        version=year.version,
         owned_by_tenant=owned_by_tenant,
         source='tenant' if owned_by_tenant else 'system',
         terms=[

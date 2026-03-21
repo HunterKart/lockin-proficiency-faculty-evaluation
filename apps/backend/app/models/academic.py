@@ -1,13 +1,25 @@
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, SmallInteger, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy import (
     Enum as SAEnum,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.sql import func
 
 from app.db.base import Base
 
@@ -26,6 +38,13 @@ class ModalityName(StrEnum):
     HYBRID = 'Hybrid'
 
 
+class SubjectType(StrEnum):
+    STANDARD = 'Standard'
+    ELECTIVE = 'Elective'
+    LAB = 'Lab'
+    OTHER = 'Other'
+
+
 class SchoolYear(Base):
     __tablename__ = 'school_years'
     __table_args__ = (
@@ -34,6 +53,13 @@ class SchoolYear(Base):
             'year_start',
             'year_end',
             name='uq_school_year_university',
+        ),
+        Index(
+            'ix_school_years_university_active_years',
+            'university_id',
+            'is_active',
+            'year_start',
+            'year_end',
         ),
     )
 
@@ -48,6 +74,7 @@ class SchoolYear(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default='1'
     )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default='1')
 
     terms: Mapped[list[SchoolTerm]] = relationship(
         back_populates='school_year',
@@ -84,6 +111,10 @@ class SchoolTerm(Base):
         'EvaluationPeriod',
         back_populates='term',
     )
+    subject_offerings: Mapped[list[SubjectOffering]] = relationship(
+        back_populates='school_term',
+        cascade='all, delete-orphan',
+    )
 
 
 class Modality(Base):
@@ -104,7 +135,185 @@ class Modality(Base):
         'EvaluationPeriod',
         back_populates='modality',
     )
+    subject_offerings: Mapped[list[SubjectOffering]] = relationship(
+        back_populates='modality',
+    )
+
+
+class Subject(Base):
+    __tablename__ = 'subjects'
+    __table_args__ = (
+        UniqueConstraint(
+            'university_id',
+            'edp_code',
+            name='uq_subjects_university_edp_code',
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
+    university_id: Mapped[int] = mapped_column(
+        ForeignKey('universities.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    department_id: Mapped[int] = mapped_column(
+        ForeignKey('departments.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    edp_code: Mapped[str] = mapped_column(String(50), nullable=False)
+    subject_name_abbreviated: Mapped[str] = mapped_column(String(50), nullable=False)
+    subject_full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    subject_type: Mapped[SubjectType] = mapped_column(
+        SAEnum(
+            SubjectType,
+            name='subject_type',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    offerings: Mapped[list[SubjectOffering]] = relationship(
+        back_populates='subject',
+        cascade='all, delete-orphan',
+    )
+
+
+class SubjectOffering(Base):
+    __tablename__ = 'subject_offerings'
+    __table_args__ = (
+        Index(
+            'ix_subject_offerings_assignment_lookup',
+            'university_id',
+            'school_term_id',
+            'modality_id',
+        ),
+        Index(
+            'ix_subject_offerings_faculty_term',
+            'faculty_id',
+            'school_term_id',
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
+    university_id: Mapped[int] = mapped_column(
+        ForeignKey('universities.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    subject_id: Mapped[int] = mapped_column(
+        SQLBigInt,
+        ForeignKey('subjects.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    faculty_id: Mapped[int] = mapped_column(
+        ForeignKey('users.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    school_term_id: Mapped[int] = mapped_column(
+        SQLBigInt,
+        ForeignKey('school_terms.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    modality_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
+        ForeignKey('modalities.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    subject: Mapped[Subject] = relationship(back_populates='offerings')
+    faculty: Mapped[User] = relationship('User')
+    school_term: Mapped[SchoolTerm] = relationship(back_populates='subject_offerings')
+    modality: Mapped[Modality | None] = relationship(back_populates='subject_offerings')
+    enrollments: Mapped[list[Enrollment]] = relationship(
+        back_populates='subject_offering',
+        cascade='all, delete-orphan',
+    )
+
+
+class Enrollment(Base):
+    __tablename__ = 'enrollments'
+    __table_args__ = (
+        UniqueConstraint(
+            'student_id',
+            'subject_offering_id',
+            name='uq_enrollments_student_offering',
+        ),
+        Index(
+            'ix_enrollments_university_student',
+            'university_id',
+            'student_id',
+        ),
+        Index('ix_enrollments_subject_offering_id', 'subject_offering_id'),
+    )
+
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
+    university_id: Mapped[int] = mapped_column(
+        ForeignKey('universities.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    student_id: Mapped[int] = mapped_column(
+        ForeignKey('users.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    subject_offering_id: Mapped[int] = mapped_column(
+        SQLBigInt,
+        ForeignKey('subject_offerings.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    student: Mapped[User] = relationship('User')
+    subject_offering: Mapped[SubjectOffering] = relationship(back_populates='enrollments')
 
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.models.evaluations import EvaluationPeriod
+    from app.models.user import User
+
+
+__all__ = [
+    'Enrollment',
+    'Modality',
+    'ModalityName',
+    'SchoolTerm',
+    'SchoolYear',
+    'Subject',
+    'SubjectOffering',
+    'SubjectType',
+    'TermSemester',
+]

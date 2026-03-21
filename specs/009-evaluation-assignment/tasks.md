@@ -32,13 +32,13 @@
 
 **⚠️ CRITICAL**: No user story is complete until this phase is done.
 
-- [ ] T004 Create Alembic revision `apps/backend/alembic/versions/0030_eval_assignment_module.py` for assignment versioning, template pinning, school-year versioning, supporting indexes, legacy template-version backfill, tenant school-year seed/cutover, and the planned `subjects`, `subject_offerings`, and `enrollments` roster tables required for student eligibility
-- [ ] T005 [P] Add assignment `template_mode`, `notification_enabled`, `version`, and template-version relationships in `apps/backend/app/models/evaluations.py`
-- [ ] T006 [P] Add school-year optimistic-locking fields in `apps/backend/app/models/academic.py`
-- [ ] T060 Add `Subject`, `SubjectOffering`, and `Enrollment` ORM models plus relationships in `apps/backend/app/models/academic.py` and register them in `apps/backend/app/db/base.py`
-- [ ] T007 [P] Replace read-only assignment DTOs with list/detail/create/replace/batch/audit contracts in `apps/backend/app/schemas/evaluations/assignments.py`
-- [ ] T008 [P] Add versioned school-year request and response schemas in `apps/backend/app/schemas/academic.py`
-- [ ] T009 Create shared assignment validation, PST-aware normalization, half-open interval overlap detection with boundary-touching acceptance, template pinning, and summary-snapshot helpers in `apps/backend/app/services/evaluations/assignments.py`
+- [X] T004 Create Alembic revision `apps/backend/alembic/versions/0030_eval_assignment_module.py` for assignment versioning, template pinning, school-year versioning, supporting indexes, legacy template-version backfill, tenant school-year seed/cutover, and the planned `subjects`, `subject_offerings`, and `enrollments` roster tables required for student eligibility
+- [X] T005 [P] Add assignment `template_mode`, `notification_enabled`, `version`, and template-version relationships in `apps/backend/app/models/evaluations.py`
+- [X] T006 [P] Add school-year optimistic-locking fields in `apps/backend/app/models/academic.py`
+- [X] T060 Add `Subject`, `SubjectOffering`, and `Enrollment` ORM models plus relationships in `apps/backend/app/models/academic.py` and register them in `apps/backend/app/db/base.py`
+- [X] T007 [P] Replace read-only assignment DTOs with list/detail/create/replace/batch/audit contracts in `apps/backend/app/schemas/evaluations/assignments.py`
+- [X] T008 [P] Add versioned school-year request and response schemas in `apps/backend/app/schemas/academic.py`
+- [X] T009 Create shared assignment validation, PST-aware normalization, half-open interval overlap detection with boundary-touching acceptance, template pinning, and summary-snapshot helpers in `apps/backend/app/services/evaluations/assignments.py`
 - [ ] T010 [P] Create lifecycle transition, assignment-binding state, template lock/release recalculation, audit, and restore-guard helpers in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
 - [ ] T061 [P] Create the shared roster-backed eligibility resolver in `apps/backend/app/services/evaluations/eligibility.py` for student and department-head recipient/task selection, including same-university filters, role checks, null-department exclusions, and self-target exclusion
 - [ ] T011 Enforce University Admin-only backend access and contract-aligned list filters in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`

@@ -3,51 +3,45 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class SchoolTermRead(BaseModel):
+class SchoolTerm(BaseModel):
     id: int
     semester: str
     label: str
 
-    model_config = ConfigDict(use_enum_values=True)
+    model_config = ConfigDict(use_enum_values=True, from_attributes=True)
 
 
-class SchoolYearRead(BaseModel):
+class SchoolYearRecord(BaseModel):
     id: int
     year_start: int
     year_end: int
     label: str
     is_active: bool
-    owned_by_tenant: bool
-    source: str
-    terms: list[SchoolTermRead]
+    version: int
+    owned_by_tenant: bool | None = None
+    source: str | None = None
+    terms: list[SchoolTerm]
+
+    model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
 
 class AcademicTermsResponse(BaseModel):
-    data: list[SchoolYearRead]
+    data: list[SchoolYearRecord]
 
 
-class ModalityRead(BaseModel):
+class AcademicModality(BaseModel):
     id: int
     name: str
     label: str
 
-    model_config = ConfigDict(use_enum_values=True)
+    model_config = ConfigDict(use_enum_values=True, from_attributes=True)
 
 
 class AcademicModalitiesResponse(BaseModel):
-    data: list[ModalityRead]
+    data: list[AcademicModality]
 
 
-class SchoolYearCreateRequest(BaseModel):
-    year_start: int
-    is_active: bool = True
-
-
-class SchoolYearUpdateRequest(BaseModel):
-    is_active: bool
-
-
-class AcademicPaginationMeta(BaseModel):
+class SchoolYearPagination(BaseModel):
     page: int
     page_size: int = Field(..., alias='pageSize')
     total_items: int = Field(..., alias='totalItems')
@@ -56,6 +50,44 @@ class AcademicPaginationMeta(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
-class AcademicSchoolYearsResponse(BaseModel):
-    data: list[SchoolYearRead]
-    pagination: AcademicPaginationMeta
+class SchoolYearPage(BaseModel):
+    data: list[SchoolYearRecord]
+    pagination: SchoolYearPagination
+
+
+class SchoolYearCreateRequest(BaseModel):
+    year_start: int = Field(..., ge=1990)
+
+    @property
+    def is_active(self) -> bool:
+        return True
+
+
+class SchoolYearUpdateRequest(BaseModel):
+    version: int
+    is_active: bool
+
+
+SchoolTermRead = SchoolTerm
+SchoolYearRead = SchoolYearRecord
+ModalityRead = AcademicModality
+AcademicPaginationMeta = SchoolYearPagination
+AcademicSchoolYearsResponse = SchoolYearPage
+
+
+__all__ = [
+    'AcademicModalitiesResponse',
+    'AcademicModality',
+    'AcademicPaginationMeta',
+    'AcademicSchoolYearsResponse',
+    'AcademicTermsResponse',
+    'ModalityRead',
+    'SchoolTerm',
+    'SchoolTermRead',
+    'SchoolYearCreateRequest',
+    'SchoolYearPage',
+    'SchoolYearPagination',
+    'SchoolYearRead',
+    'SchoolYearRecord',
+    'SchoolYearUpdateRequest',
+]

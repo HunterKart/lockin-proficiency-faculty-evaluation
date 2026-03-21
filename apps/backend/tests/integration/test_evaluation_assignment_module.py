@@ -279,10 +279,14 @@ async def test_evaluation_assignment_workflow_scaffold_seeds_role_complete_templ
     assert len(template_ids) == 3
 
     templates = (
-        await db_session.execute(
-            select(EvaluationTemplate).where(EvaluationTemplate.id.in_(template_ids))
+        (
+            await db_session.execute(
+                select(EvaluationTemplate).where(EvaluationTemplate.id.in_(template_ids))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     assert {template.id for template in templates} == template_ids
     assert {template.university_id for template in templates} == {
