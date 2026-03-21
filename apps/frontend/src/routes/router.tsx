@@ -5,6 +5,7 @@ import { lazy } from 'react'
 
 import AppShell from '@/App'
 import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/auth'
+import { canAccessEvaluationView, hasEvaluationView } from '@/features/evaluations'
 import { getManualSignupDraft } from '@/lib/manual-signup/draft'
 import { getManualSignupDraftGuardNotice } from '@/lib/manual-signup/flow-state'
 import { publicPaths } from '@/routes/paths'
@@ -280,6 +281,16 @@ const dashboardRoute = new Route({
           to: dashboardRoute.to,
           params: { role: params.role },
           search: cleanedSearch,
+          replace: true,
+        })
+      }
+
+      if (hasEvaluationView(view) && !canAccessEvaluationView(view, session.role)) {
+        const cleanedSearch = pruneViewLocalSearch(currentSearch)
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: { ...cleanedSearch, view: 'home', notice: 'invalid_view' },
           replace: true,
         })
       }

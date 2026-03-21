@@ -107,8 +107,6 @@ const defaultSchoolYears: SchoolYearState[] = [
 ]
 
 let schoolYearState: SchoolYearState[] = JSON.parse(JSON.stringify(defaultSchoolYears))
-let nextSchoolYearId = 100
-let nextSchoolTermId = 7
 
 function cloneDefaultSchoolYears(): SchoolYearState[] {
   return JSON.parse(JSON.stringify(defaultSchoolYears))
@@ -116,34 +114,11 @@ function cloneDefaultSchoolYears(): SchoolYearState[] {
 
 function resetAcademicReferenceState(): void {
   schoolYearState = cloneDefaultSchoolYears()
-  nextSchoolYearId = 100
-  nextSchoolTermId = 7
 }
 
 function buildAcademicTermsResponse(): { data: SchoolYearState[] } {
   const activeYears = schoolYearState.filter((year) => year.is_active)
   return { data: activeYears }
-}
-
-function createTenantSchoolYear(yearStart: number, isActive: boolean): SchoolYearState {
-  const label = `AY ${yearStart} - ${yearStart + 1}`
-  const newYear: SchoolYearState = {
-    id: nextSchoolYearId++,
-    year_start: yearStart,
-    year_end: yearStart + 1,
-    label,
-    is_active: isActive,
-    version: 1,
-    owned_by_tenant: true,
-    source: 'tenant',
-    terms: [
-      { id: nextSchoolTermId++, semester: '1st Semester', label: '1st Semester' },
-      { id: nextSchoolTermId++, semester: '2nd Semester', label: '2nd Semester' },
-      { id: nextSchoolTermId++, semester: 'Summer', label: 'Summer' },
-    ],
-  }
-  schoolYearState.unshift(newYear)
-  return newYear
 }
 
 const academicModalities = [
@@ -1261,7 +1236,9 @@ export function getEvaluationHandlers(): HttpHandler[] {
       const termRecord = resolveTermRecord(payload.term_id)
       const templateAssignments = buildAssignmentsFromTemplateSetup(payload.template_setup)
       const serializedAssignments = templateAssignments.map((assignment) => {
-        const template = evaluationState.templates.find((item) => item.id === assignment.template_id)
+        const template = evaluationState.templates.find(
+          (item) => item.id === assignment.template_id,
+        )
         return {
           role: assignment.role,
           template_id: assignment.template_id,
@@ -1415,147 +1392,14 @@ export function getAcademicReferenceHandlers(): HttpHandler[] {
     http.get(`${API_BASE_URL}/academic/modalities`, () =>
       HttpResponse.json({ data: academicModalities }, { status: 200 }),
     ),
-    http.get(`${API_BASE_URL}/academic/school-years`, ({ request }) => {
-      const url = new URL(request.url)
-      const statusFilter = url.searchParams.get('status') ?? 'active'
-      const searchQuery = (url.searchParams.get('q') ?? '').trim().toLowerCase()
-      const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
-      const pageSize = Math.max(1, Number(url.searchParams.get('pageSize') ?? '25') || 25)
-      let data = [...schoolYearState]
-      if (statusFilter === 'active') {
-        data = data.filter((year) => year.is_active)
-      } else if (statusFilter === 'inactive') {
-        data = data.filter((year) => !year.is_active)
-      }
-      if (searchQuery) {
-        data = data.filter(
-          (year) =>
-            year.label.toLowerCase().includes(searchQuery) ||
-            String(year.year_start).includes(searchQuery) ||
-            String(year.year_end).includes(searchQuery),
-        )
-      }
-      const totalItems = data.length
-      const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize)
-      const start = (page - 1) * pageSize
-      const paged = data.slice(start, start + pageSize)
-      return HttpResponse.json(
-        {
-          data: paged,
-          pagination: {
-            page,
-            pageSize,
-            totalItems,
-            totalPages,
-          },
-        },
-        { status: 200 },
-      )
-    }),
-    http.post(`${API_BASE_URL}/academic/school-years`, async ({ request }) => {
-      const payload = (await request.json()) as { year_start: number; is_active?: boolean }
-      const duplicate = schoolYearState.find(
-        (year) => year.year_start === payload.year_start && year.owned_by_tenant,
-      )
-      if (duplicate) {
-        return HttpResponse.json(
-          {
-            error: {
-              code: 'SCHOOL_YEAR_DUPLICATE',
-              message: 'A school year with the same range already exists.',
-            },
-          },
-          { status: 409 },
-        )
-      }
-      const currentYear = new Date().getFullYear()
-      const isPast = payload.year_start <= currentYear - 2
-      const requestedActive = payload.is_active ?? true
-      const record = createTenantSchoolYear(payload.year_start, isPast ? false : requestedActive)
-      return HttpResponse.json(record, { status: 201 })
-    }),
-    http.patch(
-      `${API_BASE_URL}/academic/school-years/:schoolYearId`,
-      async ({ params, request }) => {
-        const payload = (await request.json()) as { is_active: boolean; version?: number }
-        const yearId = Number(params.schoolYearId)
-        const target = schoolYearState.find((year) => year.id === yearId)
-        if (!target) {
-          return HttpResponse.json(
-            { error: { code: 'SCHOOL_YEAR_NOT_FOUND', message: 'School year not found.' } },
-            { status: 404 },
-          )
-        }
-        if (!target.owned_by_tenant) {
-          return HttpResponse.json(
-            { error: { code: 'SCHOOL_YEAR_FORBIDDEN', message: 'Not editable' } },
-            { status: 403 },
-          )
-        }
-        if (typeof payload.version !== 'number') {
-          return HttpResponse.json(
-            {
-              error: {
-                code: 'SCHOOL_YEAR_INVALID_PATCH',
-                message: 'version is required.',
-              },
-            },
-            { status: 400 },
-          )
-        }
-        if (payload.version !== target.version) {
-          return HttpResponse.json(
-            {
-              error: {
-                code: 'SCHOOL_YEAR_VERSION_CONFLICT',
-                message: 'This school year has changed. Refresh and try again.',
-              },
-            },
-            { status: 409 },
-          )
-        }
-        const currentYear = new Date().getFullYear()
-        if (payload.is_active) {
-          if (target.is_active) {
-            return HttpResponse.json(
-              {
-                error: {
-                  code: 'SCHOOL_YEAR_INVALID_PATCH',
-                  message: 'No changes were requested.',
-                },
-              },
-              { status: 400 },
-            )
-          }
-          if (target.year_start <= currentYear - 2) {
-            return HttpResponse.json(
-              {
-                error: {
-                  code: 'SCHOOL_YEAR_PAST',
-                  message: 'Past school years cannot be reactivated.',
-                },
-              },
-              { status: 400 },
-            )
-          }
-          target.is_active = true
-        } else {
-          if (!target.is_active) {
-            return HttpResponse.json(
-              {
-                error: {
-                  code: 'SCHOOL_YEAR_INACTIVE',
-                  message: 'Inactive school years cannot be edited.',
-                },
-              },
-              { status: 409 },
-            )
-          }
-          target.is_active = false
-        }
-        target.version += 1
-        return HttpResponse.json(target, { status: 200 })
-      },
+    http.get(`${API_BASE_URL}/academic/school-years`, () =>
+      HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, { status: 404 }),
+    ),
+    http.post(`${API_BASE_URL}/academic/school-years`, () =>
+      HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, { status: 404 }),
+    ),
+    http.patch(`${API_BASE_URL}/academic/school-years/:schoolYearId`, () =>
+      HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, { status: 404 }),
     ),
   ]
 }

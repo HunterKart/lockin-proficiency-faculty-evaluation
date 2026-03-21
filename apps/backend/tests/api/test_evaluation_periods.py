@@ -15,7 +15,7 @@ from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .conftest import AdminContext, login_admin
+from .conftest import AdminContext, login_admin, login_context
 
 DISABLED_CODE = 'EVALUATION_ASSIGNMENT_DISABLED'
 
@@ -25,7 +25,7 @@ async def _seed_periods(
     db_session: AsyncSession,
     admin_context: AdminContext,
     evaluation_template_factory,
-) -> None:
+) -> dict[str, int]:
     student_template = await evaluation_template_factory(
         university=admin_context.university,
         intended=IntendedEvaluator.STUDENT,
@@ -148,6 +148,10 @@ async def _seed_periods(
         ]
     )
     await db_session.commit()
+    return {
+        'student_template_id': student_template.id,
+        'department_template_id': department_template.id,
+    }
 
 
 @pytest.mark.asyncio
@@ -178,7 +182,7 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     evaluation_template_factory,
 ) -> None:
     await login_admin(api_client, admin_context)
-    await _seed_periods(
+    seeded = await _seed_periods(
         db_session=db_session,
         admin_context=admin_context,
         evaluation_template_factory=evaluation_template_factory,
@@ -235,11 +239,32 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     assert by_search_body['pagination']['total_items'] == 1
     assert by_search_body['data'][0]['state'] == 'ended'
 
-    by_role = await api_client.get('/api/v1/evaluations/periods', params={'role': 'student'})
-    assert by_role.status_code == status.HTTP_200_OK
-    by_role_body = by_role.json()
-    assert by_role_body['pagination']['total_items'] == 2
-    assert {row['state'] for row in by_role_body['data']} == {'scheduled', 'ended'}
+    by_modality = await api_client.get(
+        '/api/v1/evaluations/periods',
+        params={'modality_id': 2},
+    )
+    assert by_modality.status_code == status.HTTP_200_OK
+    by_modality_body = by_modality.json()
+    assert by_modality_body['pagination']['total_items'] == 1
+    assert by_modality_body['data'][0]['modality_id'] == 2
+
+    by_assessment = await api_client.get(
+        '/api/v1/evaluations/periods',
+        params={'assessment_period': 'final'},
+    )
+    assert by_assessment.status_code == status.HTTP_200_OK
+    by_assessment_body = by_assessment.json()
+    assert by_assessment_body['pagination']['total_items'] == 1
+    assert by_assessment_body['data'][0]['assessment_period'] == 'final'
+
+    by_template = await api_client.get(
+        '/api/v1/evaluations/periods',
+        params={'template_id': seeded['student_template_id']},
+    )
+    assert by_template.status_code == status.HTTP_200_OK
+    by_template_body = by_template.json()
+    assert by_template_body['pagination']['total_items'] == 2
+    assert {row['state'] for row in by_template_body['data']} == {'scheduled', 'ended'}
 
     by_school_year = await api_client.get(
         '/api/v1/evaluations/periods',
@@ -280,6 +305,31 @@ async def test_assignment_mutation_endpoints_remain_disabled_for_admin(
     body = response.json()
     assert body['error']['code'] == DISABLED_CODE
     assert 'disabled' in body['error']['message'].lower()
+    assert body['requestId']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('method', 'path'),
+    [
+        ('get', '/api/v1/evaluations/periods/meta'),
+        ('get', '/api/v1/evaluations/periods'),
+        ('get', '/api/v1/evaluations/templates/1/usage'),
+    ],
+)
+async def test_assignment_endpoints_require_university_admin_role(
+    api_client: AsyncClient,
+    super_admin_context: AdminContext,
+    method: str,
+    path: str,
+) -> None:
+    await login_context(api_client, super_admin_context)
+
+    response = await api_client.request(method, path)
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    body = response.json()
+    assert body['error']['code'] == 'FORBIDDEN'
     assert body['requestId']
 
 

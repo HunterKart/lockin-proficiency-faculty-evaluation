@@ -16,7 +16,6 @@ from app.models.academic import SchoolTerm
 from app.models.evaluations import (
     EvaluationPeriod,
     EvaluationPeriodTemplate,
-    IntendedEvaluator,
     PeriodState,
 )
 from app.models.role import RoleName
@@ -67,7 +66,7 @@ async def _ensure_admin_access(
     user: User,
 ) -> Response | None:
     roles = await fetch_role_names(session, user.id)
-    if RoleName.UNIVERSITY_ADMIN not in roles and RoleName.SUPER_ADMIN not in roles:
+    if RoleName.UNIVERSITY_ADMIN not in roles:
         request_id = getattr(request.state, 'request_id', None)
         return error_response(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -161,6 +160,19 @@ def _matches_period_search(
 def _serialize_period(period: EvaluationPeriod) -> PeriodSummary:
     term_label = _format_term_label(period)
     modality_label = _format_modality_label(period)
+    semester = _enum_value(period.term.semester) if period.term is not None else None
+    school_year = period.term.school_year if period.term is not None else None
+    school_year_id = school_year.id if school_year is not None else None
+    school_year_label = (
+        f'AY {school_year.year_start} - {school_year.year_end}' if school_year is not None else None
+    )
+    snapshot = _serialize_snapshot(period.summary_snapshot)
+    if isinstance(snapshot, PeriodSummarySnapshot):
+        template_setup = snapshot.template_setup
+    elif isinstance(snapshot, dict):
+        template_setup = snapshot.get('template_setup')
+    else:
+        template_setup = None
     assignments = [
         PeriodTemplateAssignment(
             role=_enum_value(assignment.evaluator_role),
@@ -193,7 +205,13 @@ def _serialize_period(period: EvaluationPeriod) -> PeriodSummary:
         start_at=period.start_at,
         end_at=period.end_at,
         template_assignments=assignments,
-        summary_snapshot=_serialize_snapshot(period.summary_snapshot),
+        summary_snapshot=snapshot,
+        school_year_id=school_year_id,
+        school_year_label=school_year_label,
+        semester=semester,
+        notification_enabled=period.notification_enabled,
+        version=period.version,
+        template_setup=template_setup,
     )
 
 
@@ -224,12 +242,11 @@ async def list_periods(
         str,
         Query(pattern='^(scheduled|active|ended|archived|all)$'),
     ] = 'all',
-    role: Annotated[
-        str,
-        Query(pattern='^(student|department_head|all)$'),
-    ] = 'all',
     school_year_id: Annotated[int | None, Query(ge=1)] = None,
     term_id: Annotated[int | None, Query(ge=1)] = None,
+    modality_id: Annotated[int | None, Query(ge=1)] = None,
+    assessment_period: Annotated[str | None, Query(pattern='^(midterm|final)$')] = None,
+    template_id: Annotated[int | None, Query(ge=1)] = None,
     q: Annotated[str | None, Query(max_length=120)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -253,16 +270,18 @@ async def list_periods(
     )
     if state != 'all':
         stmt = stmt.where(EvaluationPeriod.state == PeriodState(state))
-    if role != 'all':
-        stmt = stmt.where(
-            EvaluationPeriod.assignments.any(
-                EvaluationPeriodTemplate.evaluator_role == IntendedEvaluator(role)
-            )
-        )
     if school_year_id is not None:
         stmt = stmt.join(EvaluationPeriod.term).where(SchoolTerm.school_year_id == school_year_id)
     if term_id is not None:
         stmt = stmt.where(EvaluationPeriod.term_id == term_id)
+    if modality_id is not None:
+        stmt = stmt.where(EvaluationPeriod.modality_id == modality_id)
+    if assessment_period is not None:
+        stmt = stmt.where(EvaluationPeriod.assessment_period == assessment_period)
+    if template_id is not None:
+        stmt = stmt.where(
+            EvaluationPeriod.assignments.any(EvaluationPeriodTemplate.template_id == template_id)
+        )
 
     periods = (await session.execute(stmt)).scalars().unique().all()
     serialized = [

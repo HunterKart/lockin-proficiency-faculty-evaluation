@@ -31,9 +31,6 @@ describe('AssignmentPage (read-only backend mode)', () => {
 
     expect(header).not.toBeNull()
     expect(
-      within(header as HTMLElement).getByRole('button', { name: /manage school year/i }),
-    ).toBeInTheDocument()
-    expect(
       within(header as HTMLElement).getByRole('button', { name: /new assignment/i }),
     ).toBeInTheDocument()
   })

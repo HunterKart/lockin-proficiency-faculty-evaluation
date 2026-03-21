@@ -108,25 +108,4 @@ describe('Evaluation Assignment Phase 1 contracts', () => {
     expect(response.data.template_setup).not.toHaveProperty('shared_template.name')
     expect(response.data.summary_snapshot.template_setup).not.toHaveProperty('shared_template.id')
   })
-
-  it('rejects school-year updates without version in the test harness', async () => {
-    const created = await apiClient.post('/api/v1/academic/school-years', {
-      year_start: 2027,
-    })
-
-    await expect(
-      apiClient.patch(`/api/v1/academic/school-years/${created.data.id}`, {
-        is_active: false,
-      }),
-    ).rejects.toMatchObject({
-      response: {
-        status: 400,
-        data: {
-          error: {
-            code: 'SCHOOL_YEAR_INVALID_PATCH',
-          },
-        },
-      },
-    })
-  })
 })

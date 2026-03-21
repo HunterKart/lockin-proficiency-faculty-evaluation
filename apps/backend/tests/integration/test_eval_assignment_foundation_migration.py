@@ -156,9 +156,9 @@ def _seed_0030_helper_state(engine: sa.Engine) -> None:
                 """
             )
         )
-        connection.execute(sa.text("INSERT INTO departments (id) VALUES (1)"))
-        connection.execute(sa.text("INSERT INTO users (id) VALUES (1)"))
-        connection.execute(sa.text("INSERT INTO modalities (id) VALUES (1)"))
+        connection.execute(sa.text('INSERT INTO departments (id) VALUES (1)'))
+        connection.execute(sa.text('INSERT INTO users (id) VALUES (1)'))
+        connection.execute(sa.text('INSERT INTO modalities (id) VALUES (1)'))
         connection.execute(
             sa.text(
                 """

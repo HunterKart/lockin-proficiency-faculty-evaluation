@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   CalendarDays,
-  Check,
   CheckCircle2,
   CircleDot,
   ChevronRight,
@@ -26,7 +25,6 @@ import {
 import { toast } from 'sonner'
 
 import type { TemplateSummary } from '@/api/evaluations/templates'
-import type { SchoolYearRecord } from '@/api/academic'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
@@ -45,7 +43,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -55,12 +52,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import {
-  useAcademicModalities,
-  useAcademicTerms,
-  useCreateSchoolYear,
-  useSchoolYears,
-} from '@/hooks/useAcademicReferences'
+import { useAcademicModalities, useAcademicTerms } from '@/hooks/useAcademicReferences'
 import { useEvaluationTemplates } from '@/hooks/useEvaluationTemplates'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useDelayedFlag } from '@/hooks/use-delayed-flag'
@@ -516,7 +508,6 @@ export default function AssignmentPage() {
   const [periodSearchInput, setPeriodSearchInput] = useState('')
   const [periodSearchTerm, setPeriodSearchTerm] = useState('')
   const [selectedPeriodIds, setSelectedPeriodIds] = useState<number[]>([])
-  const [showSchoolYearManager, setShowSchoolYearManager] = useState(false)
   const [periodPage, setPeriodPage] = useState(1)
   const [periodPageSize, setPeriodPageSize] = useState(5)
   const [detailsPeriod, setDetailsPeriod] = useState<PeriodSummary | null>(null)
@@ -993,26 +984,17 @@ export default function AssignmentPage() {
           title="Evaluation Assignment"
           description="Create reusable forms, keep assignments in sync, and archive templates safely."
           actions={
-            <>
-              <Button
-                variant="outline"
-                onClick={() => setShowSchoolYearManager(true)}
-                disabled={showSchoolYearManager}
-              >
-                Manage School Year
-              </Button>
-              <Button
-                onClick={() => {
-                  if (ASSIGNMENT_READ_ONLY_MODE) return
-                  resetForm()
-                  setShowAssignmentComposer(true)
-                }}
-                disabled={ASSIGNMENT_READ_ONLY_MODE}
-              >
-                <Plus className="mr-2 size-4" aria-hidden="true" />
-                New Assignment
-              </Button>
-            </>
+            <Button
+              onClick={() => {
+                if (ASSIGNMENT_READ_ONLY_MODE) return
+                resetForm()
+                setShowAssignmentComposer(true)
+              }}
+              disabled={ASSIGNMENT_READ_ONLY_MODE}
+            >
+              <Plus className="mr-2 size-4" aria-hidden="true" />
+              New Assignment
+            </Button>
           }
         />
 
@@ -1681,7 +1663,6 @@ export default function AssignmentPage() {
           onContinue={() => navigationGuard.reset?.()}
           onLeave={() => navigationGuard.proceed?.()}
         />
-        <SchoolYearManager open={showSchoolYearManager} onOpenChange={setShowSchoolYearManager} />
       </section>
     </>
   )
@@ -3444,499 +3425,6 @@ function MismatchDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
-}
-
-type SchoolYearStatusFilter = 'all' | 'active' | 'inactive' | 'archived'
-type SchoolYearStatus = Exclude<SchoolYearStatusFilter, 'all'>
-
-function resolveSchoolYearStatus(year: SchoolYearRecord, currentYear: number): SchoolYearStatus {
-  if (year.is_active) {
-    return 'active'
-  }
-  return year.year_start <= currentYear - 2 ? 'archived' : 'inactive'
-}
-
-function schoolYearStatusPillClass(status: SchoolYearStatus): string {
-  switch (status) {
-    case 'active':
-      return 'border-emerald-200 bg-emerald-100 text-emerald-700'
-    case 'archived':
-      return 'border-slate-300 bg-slate-200 text-slate-700'
-    default:
-      return 'border-slate-300 bg-slate-100 text-slate-600'
-  }
-}
-
-function SchoolYearManager({
-  open,
-  onOpenChange,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  const [searchInput, setSearchInput] = useState('')
-  const [statusFilter, setStatusFilter] = useState<SchoolYearStatusFilter>('all')
-  const [currentPage, setCurrentPage] = useState(1)
-  const [selectedSchoolYearId, setSelectedSchoolYearId] = useState<number | null>(null)
-  const [addModalOpen, setAddModalOpen] = useState(false)
-  const [yearStartInput, setYearStartInput] = useState('')
-  const [activeOnCreation, setActiveOnCreation] = useState(true)
-  const [yearStartError, setYearStartError] = useState<string | null>(null)
-  const searchInputRef = useRef<HTMLInputElement | null>(null)
-  const yearStartInputRef = useRef<HTMLInputElement | null>(null)
-  const debouncedSearch = useDebouncedValue(searchInput, 250)
-  const currentYear = new Date().getFullYear()
-  const pageSize = 5
-  const activeSchoolYearsQuery = useSchoolYears({
-    status: 'active',
-    page: 1,
-    pageSize: 100,
-  })
-  const inactiveSchoolYearsQuery = useSchoolYears({
-    status: 'inactive',
-    page: 1,
-    pageSize: 100,
-  })
-  const createMutation = useCreateSchoolYear()
-  const schoolYearRows = useMemo(() => {
-    const merged = [
-      ...(activeSchoolYearsQuery.data?.data ?? []),
-      ...(inactiveSchoolYearsQuery.data?.data ?? []),
-    ]
-    const uniqueById = new Map<number, SchoolYearRecord>()
-    merged.forEach((year) => uniqueById.set(year.id, year))
-    return Array.from(uniqueById.values())
-  }, [activeSchoolYearsQuery.data, inactiveSchoolYearsQuery.data])
-  const normalizedSearch = debouncedSearch.trim().toLowerCase()
-
-  const filteredRows = useMemo(() => {
-    const sortedRows = [...schoolYearRows].sort((left, right) => right.year_start - left.year_start)
-    return sortedRows.filter((year) => {
-      const resolvedStatus = resolveSchoolYearStatus(year, currentYear)
-      if (statusFilter !== 'all' && resolvedStatus !== statusFilter) {
-        return false
-      }
-      if (!normalizedSearch) {
-        return true
-      }
-      const searchableText = `${year.label} ${year.year_start} ${year.year_end}`.toLowerCase()
-      return searchableText.includes(normalizedSearch)
-    })
-  }, [schoolYearRows, currentYear, statusFilter, normalizedSearch])
-
-  const totalFiltered = filteredRows.length
-  const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize))
-  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages)
-  const pageStart = (safeCurrentPage - 1) * pageSize
-  const pageEnd = pageStart + pageSize
-  const pagedRows = filteredRows.slice(pageStart, pageEnd)
-  const resultsFrom = totalFiltered === 0 ? 0 : pageStart + 1
-  const resultsTo = totalFiltered === 0 ? 0 : Math.min(pageEnd, totalFiltered)
-  const showInitialSchoolYearsLoading =
-    activeSchoolYearsQuery.isLoading &&
-    !activeSchoolYearsQuery.data &&
-    inactiveSchoolYearsQuery.isLoading &&
-    !inactiveSchoolYearsQuery.data
-  const showSchoolYearsUpdating = useDelayedFlag(
-    (activeSchoolYearsQuery.isFetching || inactiveSchoolYearsQuery.isFetching) &&
-      schoolYearRows.length > 0,
-    250,
-  )
-  const showSchoolYearsError =
-    schoolYearRows.length === 0 &&
-    (activeSchoolYearsQuery.isError || inactiveSchoolYearsQuery.isError)
-
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [normalizedSearch, statusFilter])
-
-  useEffect(() => {
-    if (currentPage !== safeCurrentPage) {
-      setCurrentPage(safeCurrentPage)
-    }
-  }, [currentPage, safeCurrentPage])
-
-  useEffect(() => {
-    if (selectedSchoolYearId == null) return
-    const stillExists = schoolYearRows.some((year) => year.id === selectedSchoolYearId)
-    if (!stillExists) {
-      setSelectedSchoolYearId(null)
-    }
-  }, [selectedSchoolYearId, schoolYearRows])
-
-  useEffect(() => {
-    if (!open) {
-      setAddModalOpen(false)
-    }
-  }, [open])
-
-  function clearFilters() {
-    setSearchInput('')
-    setStatusFilter('all')
-    setCurrentPage(1)
-  }
-
-  function validateYearStart(value: string): string | null {
-    const normalized = value.trim()
-    if (!/^\d{4}$/.test(normalized)) {
-      return 'Enter a valid year (e.g., 2025).'
-    }
-    const yearStart = Number(normalized)
-    if (Number.isNaN(yearStart) || yearStart < 1990 || yearStart > currentYear + 10) {
-      return 'Enter a valid year (e.g., 2025).'
-    }
-    const duplicate = schoolYearRows.some((year) => year.year_start === yearStart)
-    if (duplicate) {
-      return 'This school year already exists.'
-    }
-    return null
-  }
-
-  function openAddSchoolYearModal() {
-    setYearStartInput('')
-    setActiveOnCreation(true)
-    setYearStartError(null)
-    setAddModalOpen(true)
-  }
-
-  async function handleCreateSchoolYear(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const validationError = validateYearStart(yearStartInput)
-    if (validationError) {
-      setYearStartError(validationError)
-      return
-    }
-    const parsedYearStart = Number(yearStartInput.trim())
-    try {
-      const created = await createMutation.mutateAsync({
-        year_start: parsedYearStart,
-        is_active: activeOnCreation,
-      })
-      setAddModalOpen(false)
-      setStatusFilter('all')
-      setSearchInput('')
-      setCurrentPage(1)
-      setSelectedSchoolYearId(created.id)
-      setYearStartError(null)
-      toast.success('School year created.')
-      await Promise.all([activeSchoolYearsQuery.refetch(), inactiveSchoolYearsQuery.refetch()])
-    } catch (error) {
-      const duplicate =
-        isAxiosError(error) && error.response?.data?.error?.code === 'SCHOOL_YEAR_DUPLICATE'
-      const message = duplicate
-        ? 'This school year already exists.'
-        : 'Unable to create the school year.'
-      setYearStartError(message)
-      toast.error(message)
-      logger.error({
-        error,
-        context: 'SchoolYearManager:create',
-      })
-    }
-  }
-
-  const noteYearStart = /^\d{4}$/.test(yearStartInput.trim())
-    ? Number(yearStartInput.trim())
-    : currentYear
-  const noteYearEnd = noteYearStart + 1
-  const yearStartIsValid = !validateYearStart(yearStartInput)
-
-  return (
-    <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent
-          id="manage_school_years_modal"
-          className="w-[min(96vw,900px)] !max-w-[900px] sm:!max-w-[900px] max-h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none"
-          onInteractOutside={(event) => event.preventDefault()}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            searchInputRef.current?.focus()
-          }}
-          aria-label="Manage academic years for this university"
-        >
-          <DialogHeader className="border-b border-border pb-4 text-left">
-            <DialogTitle>Manage academic years for this university</DialogTitle>
-            <DialogDescription>
-              Tenant-owned years are editable; global/system years remain read-only.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-1">
-            <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex w-full flex-col gap-2 sm:max-w-md sm:flex-row">
-                <div className="relative w-full">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    ref={searchInputRef}
-                    value={searchInput}
-                    onChange={(event) => setSearchInput(event.target.value)}
-                    placeholder="Search years..."
-                    className="h-10 bg-background pl-10"
-                  />
-                </div>
-                <select
-                  aria-label="Filter by Status"
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={statusFilter}
-                  onChange={(event) =>
-                    setStatusFilter(event.target.value as SchoolYearStatusFilter)
-                  }
-                >
-                  <option value="all">All</option>
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                  <option value="archived">Archived</option>
-                </select>
-              </div>
-
-              <Button type="button" onClick={openAddSchoolYearModal}>
-                <Plus className="mr-2 size-4" aria-hidden="true" />
-                Add School Year
-              </Button>
-            </section>
-
-            <section className="overflow-hidden rounded-xl border border-border bg-background">
-              {showInitialSchoolYearsLoading ? (
-                <div className="space-y-3 p-4">
-                  {Array.from({ length: pageSize }).map((_, index) => (
-                    <div
-                      key={`school-year-loading-${index}`}
-                      className="grid grid-cols-[40px_1fr_140px] gap-3"
-                    >
-                      <Skeleton className="h-5 w-5 rounded-full" />
-                      <Skeleton className="h-5 w-52" />
-                      <Skeleton className="h-5 w-24" />
-                    </div>
-                  ))}
-                </div>
-              ) : showSchoolYearsError ? (
-                <div className="p-4 text-sm text-destructive">
-                  Unable to load school years.
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="ml-1 h-auto p-0 align-baseline"
-                    onClick={() =>
-                      Promise.all([
-                        activeSchoolYearsQuery.refetch(),
-                        inactiveSchoolYearsQuery.refetch(),
-                      ])
-                    }
-                  >
-                    Retry
-                  </Button>
-                </div>
-              ) : totalFiltered === 0 ? (
-                <div className="flex flex-col items-center gap-2 p-8 text-center">
-                  <p className="font-semibold text-foreground">No school years found</p>
-                  <p className="text-sm text-muted-foreground">
-                    Try adjusting your search or filters.
-                  </p>
-                  <Button variant="outline" type="button" onClick={clearFilters}>
-                    Clear filters
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm" aria-label="School year records">
-                      <thead>
-                        <tr className="bg-muted/35">
-                          <th className="w-10 px-3 py-3 text-left" />
-                          <th className="px-3 py-3 text-left text-xs font-semibold uppercase text-primary">
-                            Year
-                          </th>
-                          <th className="w-[140px] px-3 py-3 text-right text-xs font-semibold uppercase text-primary">
-                            Status
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {pagedRows.map((year) => {
-                          const resolvedStatus = resolveSchoolYearStatus(year, currentYear)
-                          const rowSelected = selectedSchoolYearId === year.id
-                          return (
-                            <tr
-                              key={year.id}
-                              className={cn(
-                                'cursor-pointer border-t border-border/70 hover:bg-muted/30',
-                                rowSelected && 'bg-primary/5',
-                              )}
-                              onClick={() => setSelectedSchoolYearId(year.id)}
-                            >
-                              <td className="px-3 py-3">
-                                <input
-                                  type="radio"
-                                  name="selected-school-year"
-                                  aria-label={`Select ${year.label}`}
-                                  checked={rowSelected}
-                                  onChange={() => setSelectedSchoolYearId(year.id)}
-                                  className="size-4 accent-primary"
-                                />
-                              </td>
-                              <td className="px-3 py-3">
-                                <p className="font-semibold text-foreground">
-                                  AY {year.year_start} - {year.year_end}
-                                </p>
-                                {!year.owned_by_tenant ? (
-                                  <p className="text-xs text-muted-foreground">
-                                    System year (read-only)
-                                  </p>
-                                ) : null}
-                              </td>
-                              <td className="px-3 py-3 text-right">
-                                <span
-                                  className={cn(
-                                    'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold',
-                                    schoolYearStatusPillClass(resolvedStatus),
-                                  )}
-                                >
-                                  {resolvedStatus.charAt(0).toUpperCase() + resolvedStatus.slice(1)}
-                                </span>
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-border px-3 py-3 text-sm">
-                    <p className="text-muted-foreground">
-                      Showing {resultsFrom} to {resultsTo} of {totalFiltered} results
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-                        disabled={safeCurrentPage <= 1}
-                      >
-                        Previous
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
-                        disabled={safeCurrentPage >= totalPages}
-                      >
-                        Next
-                      </Button>
-                      {showSchoolYearsUpdating ? (
-                        <span className="text-xs text-muted-foreground">Updating...</span>
-                      ) : null}
-                    </div>
-                  </div>
-                </>
-              )}
-            </section>
-          </div>
-
-          <DialogFooter className="border-t border-border pt-4">
-            <Button type="button" onClick={() => onOpenChange(false)}>
-              Closed
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={addModalOpen} onOpenChange={setAddModalOpen}>
-        <DialogContent
-          id="add_school_year_modal"
-          className="w-[min(95vw,640px)] !max-w-[640px] sm:!max-w-[640px] max-h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none"
-          onInteractOutside={(event) => event.preventDefault()}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            yearStartInputRef.current?.focus()
-          }}
-          aria-label="Add School Year"
-        >
-          <form onSubmit={handleCreateSchoolYear} className="space-y-4">
-            <DialogHeader className="border-b border-border pb-4 text-left">
-              <DialogTitle>Add School Year</DialogTitle>
-              <DialogDescription>Define a new academic period for evaluations.</DialogDescription>
-            </DialogHeader>
-
-            <section className="space-y-2">
-              <Label htmlFor="add-year-start">YEAR START</Label>
-              <div className="relative">
-                <Input
-                  ref={yearStartInputRef}
-                  id="add-year-start"
-                  value={yearStartInput}
-                  onChange={(event) => {
-                    const sanitized = event.target.value.replace(/\D/g, '').slice(0, 4)
-                    setYearStartInput(sanitized)
-                    if (!sanitized) {
-                      setYearStartError(null)
-                      return
-                    }
-                    setYearStartError(validateYearStart(sanitized))
-                  }}
-                  placeholder="e.g., 2025"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  className={cn(
-                    'h-11 pr-10',
-                    yearStartError && 'border-destructive focus-visible:ring-destructive',
-                  )}
-                  aria-invalid={Boolean(yearStartError)}
-                />
-                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-                  <CalendarDays className="size-4" aria-hidden="true" />
-                </span>
-              </div>
-              {yearStartError ? (
-                <p className="text-xs text-destructive" role="alert">
-                  {yearStartError}
-                </p>
-              ) : null}
-
-              <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
-                <p className="inline-flex items-start gap-2">
-                  <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    Automatically creates{' '}
-                    <strong>
-                      AY {noteYearStart} - {noteYearEnd}
-                    </strong>{' '}
-                    with standard semesters based on your system configuration.
-                  </span>
-                </p>
-              </div>
-            </section>
-
-            <section className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-3">
-              <div>
-                <p className="font-semibold text-foreground">Active on creation</p>
-                <p className="text-sm text-muted-foreground">
-                  Make this year available for immediate assignment.
-                </p>
-              </div>
-              <Switch
-                checked={activeOnCreation}
-                onCheckedChange={setActiveOnCreation}
-                aria-label="Active on creation"
-              />
-            </section>
-
-            <DialogFooter className="border-t border-border pt-4">
-              <Button type="button" variant="outline" onClick={() => setAddModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={!yearStartIsValid || createMutation.isPending}>
-                <Check className="mr-2 size-4" aria-hidden="true" />
-                {createMutation.isPending ? 'Creating School Year...' : 'Create School Year'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
   )
 }
 

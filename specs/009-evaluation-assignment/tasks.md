@@ -39,14 +39,14 @@
 - [X] T007 [P] Replace read-only assignment DTOs with list/detail/create/replace/batch/audit contracts in `apps/backend/app/schemas/evaluations/assignments.py`
 - [X] T008 [P] Add versioned school-year request and response schemas in `apps/backend/app/schemas/academic.py`
 - [X] T009 Create shared assignment validation, PST-aware normalization, half-open interval overlap detection with boundary-touching acceptance, template pinning, and summary-snapshot helpers in `apps/backend/app/services/evaluations/assignments.py`
-- [ ] T010 [P] Create lifecycle transition, assignment-binding state, template lock/release recalculation, audit, and restore-guard helpers in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
-- [ ] T061 [P] Create the shared roster-backed eligibility resolver in `apps/backend/app/services/evaluations/eligibility.py` for student and department-head recipient/task selection, including same-university filters, role checks, null-department exclusions, and self-target exclusion
-- [ ] T011 Enforce University Admin-only backend access and contract-aligned list filters in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
-- [ ] T062 [P] Add tenant-only `/api/v1/academic/terms` planner-read coverage and `university_admin`-only academic-access regression checks in `apps/backend/tests/api/test_academic_references.py`
-- [ ] T063 Extend `apps/backend/app/api/v1/endpoints/academic.py` so `/api/v1/academic/terms` stays tenant-owned after cutover, `/api/v1/academic/modalities` and planner reads reject non-`university_admin` callers, and the planner-read contract stays aligned with the admin-only Assignment surface
-- [ ] T012 [P] Restrict the evaluation-assignment dashboard view to `university_admin` in `apps/frontend/src/routes/app/dashboard-view-switch.tsx`
-- [ ] T013 [P] Keep the evaluation view registry aligned with the guarded assignment surface in `apps/frontend/src/features/evaluations/index.tsx`
-- [ ] T014 [P] Update route-guard regression coverage for the live assignment surface in `apps/frontend/src/test/evaluations/assignment-page-guard.test.tsx`
+- [X] T010 [P] Create lifecycle transition, assignment-binding state, template lock/release recalculation, audit, and restore-guard helpers in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
+- [X] T061 [P] Create the shared roster-backed eligibility resolver in `apps/backend/app/services/evaluations/eligibility.py` for student and department-head recipient/task selection, including same-university filters, role checks, null-department exclusions, and self-target exclusion
+- [X] T011 Enforce University Admin-only backend access and contract-aligned list filters in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
+- [X] T062 [P] Add tenant-only `/api/v1/academic/terms` planner-read coverage and `university_admin`-only academic-access regression checks in `apps/backend/tests/api/test_academic_references.py`
+- [X] T063 Extend `apps/backend/app/api/v1/endpoints/academic.py` so `/api/v1/academic/terms` stays tenant-owned after cutover, `/api/v1/academic/modalities` and planner reads reject non-`university_admin` callers, and the planner-read contract stays aligned with the admin-only Assignment surface
+- [X] T012 [P] Restrict the evaluation-assignment dashboard view to `university_admin` in `apps/frontend/src/routes/app/dashboard-view-switch.tsx`
+- [X] T013 [P] Keep the evaluation view registry aligned with the guarded assignment surface in `apps/frontend/src/features/evaluations/index.tsx`
+- [X] T014 [P] Update route-guard regression coverage for the live assignment surface in `apps/frontend/src/test/evaluations/assignment-page-guard.test.tsx`
 
 **Checkpoint**: Schema, roster models, DTOs, shared eligibility services, academic planner-read guardrails, school-year manager foundations, and route guardrails are in place; story work can now proceed.
 

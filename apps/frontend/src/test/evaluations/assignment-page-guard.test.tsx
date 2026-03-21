@@ -5,7 +5,9 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { RoleName } from '@/api/auth'
 import { createAppRouter } from '@/routes/router'
+import { routeForRole } from '@/routes/role-route-map'
 import { getTestApiBase } from '@/test/api'
 
 import { resetServerState, server } from '../msw/server'
@@ -28,15 +30,15 @@ function createBrowserHistoryWithEntry(entry: string) {
   return createBrowserHistory()
 }
 
-function mockUniversityAdminSession() {
+function mockSession(role: RoleName) {
   server.use(
     http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
       HttpResponse.json(
         {
           userId: 1,
-          role: 'university_admin',
+          role,
           tenantId: 1,
-          redirectPath: '/university-admin/dashboard',
+          redirectPath: routeForRole(role),
         },
         { status: 200 },
       ),
@@ -53,7 +55,7 @@ describe('AssignmentPage navigation guard (read-only mode)', () => {
 
   it('does not block navigation away from evaluation assignment', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
-    mockUniversityAdminSession()
+    mockSession('university_admin')
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const history = createBrowserHistoryWithEntry(
@@ -78,7 +80,7 @@ describe('AssignmentPage navigation guard (read-only mode)', () => {
 
   it('keeps navigation unblocked when write controls are disabled', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
-    mockUniversityAdminSession()
+    mockSession('university_admin')
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const history = createBrowserHistoryWithEntry(
@@ -104,5 +106,32 @@ describe('AssignmentPage navigation guard (read-only mode)', () => {
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({ view: 'home' })
     })
+  })
+
+  it.each([
+    ['super_admin', '/super-admin/dashboard?view=evaluation_assignment'],
+    ['department_head', '/department-head/dashboard?view=evaluation_assignment'],
+  ] as const)('redirects %s away from the assignment surface', async (role, entry) => {
+    mockSession(role)
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createBrowserHistoryWithEntry(entry)
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText(/showing home instead/i, {}, { timeout: 10000 })
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'home',
+        notice: 'invalid_view',
+      })
+    })
+    expect(screen.getByRole('heading', { name: /overview/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /new assignment/i })).not.toBeInTheDocument()
   })
 })
