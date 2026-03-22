@@ -34,6 +34,7 @@ from app.schemas.evaluations.assignments import (
     AssignmentPagination,
     AssignmentSummary,
     AssignmentTemplateRead,
+    AssignmentValidateRequest,
     TemplateUsageFilterContext,
     TemplateUsagePeriod,
     TemplateUsageResponse,
@@ -118,6 +119,42 @@ async def _ensure_admin_access(
             request_id=request_id,
         )
     return None
+
+
+async def _validate_assignment_payload(
+    *,
+    service: AssignmentsService,
+    university_id: int,
+    payload: AssignmentValidateRequest,
+    lock_overlap: bool,
+) -> tuple[SchoolTerm, Modality, Any, Any]:
+    term = await service.validate_school_year_term(
+        university_id=university_id,
+        school_year_id=payload.school_year_id,
+        term_id=payload.term_id,
+    )
+    modality = await service.validate_modality(modality_id=payload.modality_id)
+    window = service.normalize_window(start_at=payload.start_at, end_at=payload.end_at)
+    pinned_template_setup = await service.pin_template_setup(
+        university_id=university_id,
+        template_setup=payload.template_setup,
+    )
+    overlapping_period = await service.find_overlapping_period(
+        university_id=university_id,
+        term_id=payload.term_id,
+        modality_id=payload.modality_id,
+        assessment_period=payload.assessment_period,
+        start_at=window.start_at,
+        end_at=window.end_at,
+        lock=lock_overlap,
+    )
+    if overlapping_period is not None:
+        raise AssignmentConflictError(
+            'This schedule overlaps an existing scheduled or active assignment.',
+            code='ASSIGNMENT_WINDOW_OVERLAP',
+            meta={'conflicting_period_id': overlapping_period.id},
+        )
+    return term, modality, window, pinned_template_setup
 
 
 def _disabled_response(request: Request) -> Response:
@@ -467,10 +504,57 @@ async def get_period_meta(
     return AssignmentMetaResponse(
         min_window_days=settings.evaluation_min_window_days,
         max_window_days=settings.evaluation_max_window_days,
-        max_start_lead_days=settings.evaluation_max_start_lead_days,
         allowed_assessment_periods=list(settings.evaluation_allowed_assessment_periods),
         default_notification_enabled=settings.evaluation_default_notification_enabled,
     )
+
+
+@periods_router.post('/validate', status_code=status.HTTP_204_NO_CONTENT)
+async def validate_period(
+    request: Request,
+    user: SessionUser,
+    payload: AssignmentValidateRequest,
+    service: AssignmentsService = Depends(get_assignments_service),  # noqa: B008
+) -> Response:
+    access_denied = await _ensure_admin_access(request=request, session=service.session, user=user)
+    if access_denied is not None:
+        return access_denied
+
+    request_id = getattr(request.state, 'request_id', None)
+
+    try:
+        await _validate_assignment_payload(
+            service=service,
+            university_id=user.university_id,
+            payload=payload,
+            lock_overlap=False,
+        )
+    except AssignmentTemplateEligibilityError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentConflictError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @periods_router.get('', response_model=AssignmentPage)
@@ -588,32 +672,12 @@ async def create_period(
         )
 
     try:
-        term = await service.validate_school_year_term(
+        term, modality, window, pinned_template_setup = await _validate_assignment_payload(
+            service=service,
             university_id=user.university_id,
-            school_year_id=payload.school_year_id,
-            term_id=payload.term_id,
+            payload=payload,
+            lock_overlap=True,
         )
-        modality = await service.validate_modality(modality_id=payload.modality_id)
-        window = service.normalize_window(start_at=payload.start_at, end_at=payload.end_at)
-        pinned_template_setup = await service.pin_template_setup(
-            university_id=user.university_id,
-            template_setup=payload.template_setup,
-        )
-        overlapping_period = await service.find_overlapping_period(
-            university_id=user.university_id,
-            term_id=payload.term_id,
-            modality_id=payload.modality_id,
-            assessment_period=payload.assessment_period,
-            start_at=window.start_at,
-            end_at=window.end_at,
-            lock=True,
-        )
-        if overlapping_period is not None:
-            raise AssignmentConflictError(
-                'This schedule overlaps an existing scheduled or active assignment.',
-                code='ASSIGNMENT_WINDOW_OVERLAP',
-                meta={'conflicting_period_id': overlapping_period.id},
-            )
     except AssignmentTemplateEligibilityError as exc:
         return error_response(
             status_code=status.HTTP_409_CONFLICT,

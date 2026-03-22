@@ -93,6 +93,35 @@ function renderAssignmentRoute(entry: string) {
   return { router }
 }
 
+async function fillAcademicSlice(dialog: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
+  await user.selectOptions(within(dialog).getByLabelText(/^School year$/i), '2')
+  await user.selectOptions(within(dialog).getByLabelText(/^Semester$/i), '4')
+  await user.selectOptions(within(dialog).getByLabelText(/^Modality$/i), '2')
+}
+
+function fillScheduleWindow(
+  dialog: HTMLElement,
+  values: {
+    startDate: string
+    startTime: string
+    endDate: string
+    endTime: string
+  },
+) {
+  fireEvent.change(within(dialog).getByLabelText(/start date/i), {
+    target: { value: values.startDate },
+  })
+  fireEvent.change(within(dialog).getByLabelText(/start time/i), {
+    target: { value: values.startTime },
+  })
+  fireEvent.change(within(dialog).getByLabelText(/end date/i), {
+    target: { value: values.endDate },
+  })
+  fireEvent.change(within(dialog).getByLabelText(/end time/i), {
+    target: { value: values.endTime },
+  })
+}
+
 describe('AssignmentPage US1', () => {
   beforeEach(() => {
     resetServerState()
@@ -139,7 +168,8 @@ describe('AssignmentPage US1', () => {
         },
       },
     ]
-    const requests: Array<Record<string, unknown>> = []
+    const validateRequests: Array<Record<string, unknown>> = []
+    const createRequests: Array<Record<string, unknown>> = []
 
     server.use(
       http.get(`${API_BASE_URL}/api/v1/evaluations/periods`, ({ request }) => {
@@ -186,9 +216,14 @@ describe('AssignmentPage US1', () => {
           summary: buildAssignmentSummary(periods),
         })
       }),
+      http.post(`${API_BASE_URL}/api/v1/evaluations/periods/validate`, async ({ request }) => {
+        const payload = (await request.json()) as Record<string, unknown>
+        validateRequests.push(payload)
+        return new HttpResponse(null, { status: 204 })
+      }),
       http.post(`${API_BASE_URL}/api/v1/evaluations/periods`, async ({ request }) => {
         const payload = (await request.json()) as Record<string, unknown>
-        requests.push(payload)
+        createRequests.push(payload)
 
         const newPeriod = {
           id: 100,
@@ -258,28 +293,38 @@ describe('AssignmentPage US1', () => {
       name: /schedule one-off assignment/i,
     })
 
-    await user.selectOptions(within(composerDialog).getByLabelText(/^School year$/i), '2')
-    await user.selectOptions(within(composerDialog).getByLabelText(/^Semester$/i), '4')
-    await user.selectOptions(within(composerDialog).getByLabelText(/^Modality$/i), '2')
+    expect(within(composerDialog).getByText(/academic slice/i)).toBeVisible()
+    expect(within(composerDialog).queryByText(/schedule window/i)).not.toBeInTheDocument()
+    expect(within(composerDialog).queryByText(/template specification/i)).not.toBeInTheDocument()
+
+    await fillAcademicSlice(composerDialog, user)
     await user.selectOptions(
       within(composerDialog).getByLabelText(/^Assessment period$/i),
       'midterm',
     )
-    fireEvent.change(within(composerDialog).getByLabelText(/start date/i), {
-      target: { value: '2026-06-15' },
+    expect(await within(composerDialog).findByText(/schedule window/i)).toBeVisible()
+    expect(within(composerDialog).queryByText(/template specification/i)).not.toBeInTheDocument()
+
+    fillScheduleWindow(composerDialog, {
+      startDate: '2027-06-15',
+      startTime: '09:00',
+      endDate: '2027-06-18',
+      endTime: '17:30',
     })
-    fireEvent.change(within(composerDialog).getByLabelText(/start time/i), {
-      target: { value: '09:00' },
-    })
-    fireEvent.change(within(composerDialog).getByLabelText(/end date/i), {
-      target: { value: '2026-06-18' },
-    })
-    fireEvent.change(within(composerDialog).getByLabelText(/end time/i), {
-      target: { value: '17:30' },
-    })
-    await user.selectOptions(within(composerDialog).getByLabelText(/student template/i), '1')
+
+    expect(await within(composerDialog).findByText(/template specification/i)).toBeVisible()
+    expect(
+      within(composerDialog).queryByLabelText(/^Student template$/i, { selector: 'select' }),
+    ).not.toBeInTheDocument()
+    await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
     await user.selectOptions(
-      within(composerDialog).getByLabelText(/department head template/i),
+      within(composerDialog).getByLabelText(/^Student template$/i, { selector: 'select' }),
+      '1',
+    )
+    await user.selectOptions(
+      within(composerDialog).getByLabelText(/^Department Head template$/i, {
+        selector: 'select',
+      }),
       '2',
     )
 
@@ -288,8 +333,8 @@ describe('AssignmentPage US1', () => {
     const summaryDialog = await screen.findByRole('dialog', {
       name: /review assignment schedule/i,
     })
-    expect(within(summaryDialog).getByText(/Jun 15, 2026, 9:00 AM PST/i)).toBeVisible()
-    expect(within(summaryDialog).getByText(/Jun 18, 2026, 5:30 PM PST/i)).toBeVisible()
+    expect(within(summaryDialog).getByText(/Jun 15, 2027, 9:00 AM PST/i)).toBeVisible()
+    expect(within(summaryDialog).getByText(/Jun 18, 2027, 5:30 PM PST/i)).toBeVisible()
 
     const confirmButton = within(summaryDialog).getByRole('button', { name: /confirm schedule/i })
     expect(confirmButton).toBeDisabled()
@@ -298,10 +343,27 @@ describe('AssignmentPage US1', () => {
     await user.click(confirmButton)
 
     await waitFor(() => {
-      expect(requests).toHaveLength(1)
+      expect(validateRequests).toHaveLength(1)
+      expect(createRequests).toHaveLength(1)
     })
 
-    expect(requests[0]).toMatchObject({
+    expect(validateRequests[0]).toMatchObject({
+      school_year_id: 2,
+      term_id: 4,
+      modality_id: 2,
+      assessment_period: 'midterm',
+      notification_enabled: true,
+      template_setup: {
+        mode: 'separate',
+        student_template_id: 1,
+        department_head_template_id: 2,
+      },
+      start_at: '2027-06-15T01:00:00.000Z',
+      end_at: '2027-06-18T09:30:00.000Z',
+    })
+    expect(validateRequests[0]).not.toHaveProperty('confirmation_phrase')
+
+    expect(createRequests[0]).toMatchObject({
       school_year_id: 2,
       term_id: 4,
       modality_id: 2,
@@ -313,14 +375,14 @@ describe('AssignmentPage US1', () => {
         student_template_id: 1,
         department_head_template_id: 2,
       },
-      start_at: '2026-06-15T01:00:00.000Z',
-      end_at: '2026-06-18T09:30:00.000Z',
+      start_at: '2027-06-15T01:00:00.000Z',
+      end_at: '2027-06-18T09:30:00.000Z',
     })
 
     await waitFor(() => {
-      expect(screen.getByText(/Jun 15, 2026 - Jun 18, 2026/i)).toBeInTheDocument()
+      expect(screen.getByText(/Jun 15, 2027 - Jun 18, 2027/i)).toBeInTheDocument()
     })
-    const refreshedRow = screen.getByText(/Jun 15, 2026 - Jun 18, 2026/i).closest('tr')
+    const refreshedRow = screen.getByText(/Jun 15, 2027 - Jun 18, 2027/i).closest('tr')
     expect(refreshedRow).not.toBeNull()
     expect(within(refreshedRow as HTMLElement).getByText(/Notifications enabled/i)).toBeVisible()
     expect(within(refreshedRow as HTMLElement).getByText(/^Student$/)).toBeVisible()
@@ -662,6 +724,10 @@ describe('AssignmentPage US1', () => {
           ),
         }),
       ),
+      http.post(
+        `${API_BASE_URL}/api/v1/evaluations/periods/validate`,
+        () => new HttpResponse(null, { status: 204 }),
+      ),
       http.post(`${API_BASE_URL}/api/v1/evaluations/periods`, async ({ request }) => {
         const payload = (await request.json()) as Record<string, unknown>
         requests.push(payload)
@@ -716,26 +782,20 @@ describe('AssignmentPage US1', () => {
       name: /schedule one-off assignment/i,
     })
 
-    await user.selectOptions(within(composerDialog).getByLabelText(/^School year$/i), '2')
-    await user.selectOptions(within(composerDialog).getByLabelText(/^Semester$/i), '4')
-    await user.selectOptions(within(composerDialog).getByLabelText(/^Modality$/i), '2')
+    await fillAcademicSlice(composerDialog, user)
     await user.selectOptions(within(composerDialog).getByLabelText(/^Assessment period$/i), 'final')
-    await user.click(within(composerDialog).getByRole('button', { name: /shared template/i }))
-    await user.selectOptions(within(composerDialog).getByLabelText(/shared template/i), '30')
+    fillScheduleWindow(composerDialog, {
+      startDate: '2027-09-01',
+      startTime: '08:00',
+      endDate: '2027-09-06',
+      endTime: '17:00',
+    })
+    await user.click(within(composerDialog).getByRole('radio', { name: /shared template/i }))
+    await user.selectOptions(
+      within(composerDialog).getByLabelText(/^Shared template$/i, { selector: 'select' }),
+      '30',
+    )
     await user.click(within(composerDialog).getByLabelText(/notify participants/i))
-
-    fireEvent.change(within(composerDialog).getByLabelText(/start date/i), {
-      target: { value: '2026-09-01' },
-    })
-    fireEvent.change(within(composerDialog).getByLabelText(/start time/i), {
-      target: { value: '08:00' },
-    })
-    fireEvent.change(within(composerDialog).getByLabelText(/end date/i), {
-      target: { value: '2026-09-06' },
-    })
-    fireEvent.change(within(composerDialog).getByLabelText(/end time/i), {
-      target: { value: '17:00' },
-    })
 
     await user.click(within(composerDialog).getByRole('button', { name: /review schedule/i }))
     const summaryDialog = await screen.findByRole('dialog', {
@@ -758,7 +818,7 @@ describe('AssignmentPage US1', () => {
       },
     })
 
-    const refreshedRow = await screen.findByText(/Sep 1, 2026 - Sep 6, 2026/i)
+    const refreshedRow = await screen.findByText(/Sep 1, 2027 - Sep 6, 2027/i)
     const row = refreshedRow.closest('tr')
     expect(row).not.toBeNull()
     expect(within(row as HTMLElement).getByText(/Notifications disabled/i)).toBeVisible()
@@ -821,11 +881,23 @@ describe('AssignmentPage US1', () => {
       name: /schedule one-off assignment/i,
     })
 
+    await fillAcademicSlice(composerDialog, user)
+    fillScheduleWindow(composerDialog, {
+      startDate: '2027-07-01',
+      startTime: '08:00',
+      endDate: '2027-07-04',
+      endTime: '08:00',
+    })
+    await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
+
     expect(
-      within(composerDialog).queryByText(/no eligible templates are available for scheduling/i),
-    ).not.toBeInTheDocument()
-    expect(await within(composerDialog).findByLabelText(/student template/i)).toBeVisible()
-    expect(await within(composerDialog).findByLabelText(/department head template/i)).toBeVisible()
+      await within(composerDialog).findByLabelText(/^Student template$/i, { selector: 'select' }),
+    ).toBeVisible()
+    expect(
+      await within(composerDialog).findByLabelText(/^Department Head template$/i, {
+        selector: 'select',
+      }),
+    ).toBeVisible()
     expect(
       within(composerDialog).getByRole('option', { name: /imported student template/i }),
     ).toBeVisible()
@@ -916,18 +988,29 @@ describe('AssignmentPage US1', () => {
       name: /schedule one-off assignment/i,
     })
 
-    expect(
-      within(composerDialog).queryByText(/no eligible templates are available for scheduling/i),
-    ).not.toBeInTheDocument()
+    await fillAcademicSlice(composerDialog, user)
+    fillScheduleWindow(composerDialog, {
+      startDate: '2027-07-10',
+      startTime: '08:00',
+      endDate: '2027-07-13',
+      endTime: '08:00',
+    })
+    await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
 
-    expect(await within(composerDialog).findByLabelText(/student template/i)).toBeVisible()
-    expect(await within(composerDialog).findByLabelText(/department head template/i)).toBeVisible()
+    expect(
+      await within(composerDialog).findByLabelText(/^Student template$/i, { selector: 'select' }),
+    ).toBeVisible()
+    expect(
+      await within(composerDialog).findByLabelText(/^Department Head template$/i, {
+        selector: 'select',
+      }),
+    ).toBeVisible()
     expect(
       within(composerDialog).queryByRole('button', { name: /go to evaluation form/i }),
     ).not.toBeInTheDocument()
   })
 
-  it('keeps separate mode selected and names the missing counterpart template when only one role-specific template is eligible', async () => {
+  it('names the missing counterpart template when neither template mode is currently selectable', async () => {
     mockUniversityAdminSession()
 
     server.use(
@@ -970,20 +1053,134 @@ describe('AssignmentPage US1', () => {
       name: /schedule one-off assignment/i,
     })
 
-    expect(
-      within(composerDialog).queryByText(/no eligible templates are available for scheduling/i),
-    ).not.toBeInTheDocument()
+    await fillAcademicSlice(composerDialog, user)
+    fillScheduleWindow(composerDialog, {
+      startDate: '2027-07-20',
+      startTime: '08:00',
+      endDate: '2027-07-23',
+      endTime: '08:00',
+    })
+
     expect(
       await within(composerDialog).findByText(
         /separate mode needs one eligible department-head template/i,
       ),
     ).toBeVisible()
-    expect(within(composerDialog).getByRole('button', { name: /separate templates/i })).toHaveClass(
-      'border-primary',
-    )
+    expect(
+      within(composerDialog).getByRole('radio', { name: /separate templates/i }),
+    ).toBeDisabled()
+    expect(within(composerDialog).getByRole('radio', { name: /shared template/i })).toBeDisabled()
     expect(within(composerDialog).getByRole('button', { name: /review schedule/i })).toBeDisabled()
     expect(
       within(composerDialog).getByRole('button', { name: /go to evaluation form/i }),
+    ).toBeVisible()
+  })
+
+  it('blocks overlap before review, keeps the summary closed, and clears the confirmation field after a failed save', async () => {
+    mockUniversityAdminSession()
+
+    let createAttempts = 0
+
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/evaluations/periods/validate`, () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_WINDOW_OVERLAP',
+              message: 'This schedule overlaps an existing scheduled or active assignment.',
+              details: null,
+            },
+            requestId: 'req-overlap',
+          },
+          { status: 409 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await fillAcademicSlice(composerDialog, user)
+    fillScheduleWindow(composerDialog, {
+      startDate: '2027-08-10',
+      startTime: '09:00',
+      endDate: '2027-08-13',
+      endTime: '09:00',
+    })
+    await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
+    await user.selectOptions(
+      within(composerDialog).getByLabelText(/^Student template$/i, { selector: 'select' }),
+      '1',
+    )
+    await user.selectOptions(
+      within(composerDialog).getByLabelText(/^Department Head template$/i, {
+        selector: 'select',
+      }),
+      '2',
+    )
+
+    await user.click(within(composerDialog).getByRole('button', { name: /review schedule/i }))
+
+    expect(
+      await within(composerDialog).findByText(
+        /this schedule overlaps an existing scheduled or active assignment/i,
+      ),
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('dialog', { name: /review assignment schedule/i }),
+    ).not.toBeInTheDocument()
+
+    server.use(
+      http.post(
+        `${API_BASE_URL}/api/v1/evaluations/periods/validate`,
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+      http.post(`${API_BASE_URL}/api/v1/evaluations/periods`, async () => {
+        createAttempts += 1
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_WINDOW_OVERLAP',
+              message: 'This schedule overlaps an existing scheduled or active assignment.',
+              details: null,
+            },
+            requestId: 'req-create-overlap',
+          },
+          { status: 409 },
+        )
+      }),
+    )
+
+    await user.click(within(composerDialog).getByRole('button', { name: /review schedule/i }))
+
+    const summaryDialog = await screen.findByRole('dialog', {
+      name: /review assignment schedule/i,
+    })
+    const confirmationField = within(summaryDialog).getByLabelText(/type SCHEDULE to confirm/i)
+    await user.type(confirmationField, 'SCHEDULE')
+    await user.click(within(summaryDialog).getByRole('button', { name: /confirm schedule/i }))
+
+    await waitFor(() => {
+      expect(createAttempts).toBe(1)
+    })
+    await waitFor(() => {
+      expect((confirmationField as HTMLInputElement).value).toBe('')
+    })
+    expect(
+      within(summaryDialog).getByText(
+        /this schedule overlaps an existing scheduled or active assignment/i,
+      ),
     ).toBeVisible()
   })
 
@@ -1075,12 +1272,25 @@ describe('AssignmentPage US1', () => {
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await fillAcademicSlice(composerDialog, user)
+    fillScheduleWindow(composerDialog, {
+      startDate: '2027-09-10',
+      startTime: '09:00',
+      endDate: '2027-09-13',
+      endTime: '09:00',
+    })
 
     expect(
-      await screen.findByText(/no eligible templates are available for scheduling/i),
+      await within(composerDialog).findByText(
+        /no eligible templates are available for scheduling/i,
+      ),
     ).toBeVisible()
 
-    await user.click(screen.getByRole('button', { name: /go to evaluation form/i }))
+    await user.click(within(composerDialog).getByRole('button', { name: /go to evaluation form/i }))
 
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({

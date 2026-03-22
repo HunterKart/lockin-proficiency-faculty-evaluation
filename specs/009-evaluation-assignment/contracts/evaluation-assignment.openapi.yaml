@@ -16,6 +16,33 @@ paths:
                 $ref: "#/components/schemas/AssignmentMetaResponse"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/evaluations/periods/validate:
+    post:
+      summary: Validate a one-off scheduled assignment before review
+      tags: [Evaluation Assignments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignmentValidateRequest"
+      responses:
+        "204":
+          description: Assignment draft is valid for review
+        "409":
+          description: Overlap or template eligibility conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Domain validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/evaluations/periods:
     get:
       summary: List evaluation assignments
@@ -137,7 +164,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/AssignmentBatchValidationErrorResponse"
         "422":
-          description: Shared batch-context validation failure, such as an invalid academic slice or template setup, or a row-scoped batch validation failure that must also return `error.meta.window_errors`
+          description: Shared batch-context validation failure, such as an invalid academic slice or template specification, or a row-scoped batch validation failure that must also return `error.meta.window_errors`
           content:
             application/json:
               schema:
@@ -486,15 +513,12 @@ components:
       required:
         - min_window_days
         - max_window_days
-        - max_start_lead_days
         - allowed_assessment_periods
         - default_notification_enabled
       properties:
         min_window_days:
           type: integer
         max_window_days:
-          type: integer
-        max_start_lead_days:
           type: integer
         allowed_assessment_periods:
           type: array
@@ -759,6 +783,10 @@ components:
             confirmation_phrase:
               type: string
               enum: [SCHEDULE]
+    AssignmentValidateRequest:
+      allOf:
+        - $ref: "#/components/schemas/AssignmentWriteBaseRequest"
+      description: Non-mutating pre-review validation payload for one-off scheduling.
     AssignmentReplaceRequest:
       allOf:
         - $ref: "#/components/schemas/AssignmentWriteBaseRequest"

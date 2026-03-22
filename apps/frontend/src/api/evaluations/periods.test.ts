@@ -6,8 +6,10 @@ import { apiClient } from '@/api/client'
 import {
   getEvaluationPeriodMeta,
   listEvaluationPeriods,
+  validateEvaluationPeriod,
   type EvaluationPeriodMeta,
   type EvaluationPeriodSummary,
+  type ValidateEvaluationPeriodPayload,
 } from '@/api/evaluations/periods'
 
 describe('evaluation periods client', () => {
@@ -18,8 +20,7 @@ describe('evaluation periods client', () => {
   it('reads the Phase 1 assignment meta fields from the backend contract', async () => {
     const meta: EvaluationPeriodMeta = {
       min_window_days: 3,
-      max_window_days: 45,
-      max_start_lead_days: 365,
+      max_window_days: 365,
       allowed_assessment_periods: ['midterm', 'final'],
       default_notification_enabled: true,
     }
@@ -31,6 +32,27 @@ describe('evaluation periods client', () => {
 
     expect(result).toEqual(meta)
     expect(getSpy).toHaveBeenCalledWith('/api/v1/evaluations/periods/meta')
+  })
+
+  it('calls the pre-review validation endpoint without a confirmation phrase', async () => {
+    const payload: ValidateEvaluationPeriodPayload = {
+      school_year_id: 2,
+      term_id: 4,
+      modality_id: 2,
+      assessment_period: 'midterm',
+      start_at: '2026-06-15T01:00:00.000Z',
+      end_at: '2026-06-18T01:00:00.000Z',
+      notification_enabled: true,
+      template_setup: {
+        mode: 'shared',
+        shared_template_id: 8,
+      },
+    }
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({} as AxiosResponse)
+
+    await validateEvaluationPeriod(payload)
+
+    expect(postSpy).toHaveBeenCalledWith('/api/v1/evaluations/periods/validate', payload)
   })
 
   it('preserves the live Phase 1 assignment summary shape and list query params', async () => {

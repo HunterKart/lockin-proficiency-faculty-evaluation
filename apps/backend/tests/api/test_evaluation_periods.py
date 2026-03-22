@@ -15,7 +15,7 @@ from app.models.evaluations import (
 )
 from fastapi import status
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import AdminContext, login_admin, login_context
@@ -288,11 +288,98 @@ async def test_assignment_meta_returns_configured_limits(
 
     assert body == {
         'min_window_days': 3,
-        'max_window_days': 45,
-        'max_start_lead_days': 365,
+        'max_window_days': 365,
         'allowed_assessment_periods': ['midterm', 'final'],
         'default_notification_enabled': True,
     }
+
+
+@pytest.mark.asyncio
+async def test_assignment_validate_prechecks_without_persisting_and_returns_contract_errors(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    fixed_now = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: fixed_now)
+
+    student_template = await evaluation_template_factory(
+        university=admin_context.university,
+        intended=IntendedEvaluator.STUDENT,
+        status=TemplateStatus.ACTIVE,
+    )
+    department_template = await evaluation_template_factory(
+        university=admin_context.university,
+        intended=IntendedEvaluator.DEPARTMENT_HEAD,
+        status=TemplateStatus.ACTIVE,
+    )
+    await db_session.commit()
+
+    school_year_id, term_id = await _get_tenant_assignment_slice(
+        db_session=db_session,
+        admin_context=admin_context,
+    )
+    online_modality_id = await _get_modality_id(
+        db_session=db_session,
+        modality_name=ModalityName.ONLINE,
+    )
+    start_at = fixed_now + timedelta(minutes=5)
+    end_at = start_at + timedelta(days=3)
+    payload = {
+        key: value
+        for key, value in _build_assignment_create_payload(
+            school_year_id=school_year_id,
+            term_id=term_id,
+            modality_id=online_modality_id,
+            student_template_id=student_template.id,
+            department_template_id=department_template.id,
+            start_at=start_at,
+            end_at=end_at,
+        ).items()
+        if key != 'confirmation_phrase'
+    }
+
+    count_before = await db_session.scalar(select(func.count()).select_from(EvaluationPeriod))
+    validate_response = await api_client.post('/api/v1/evaluations/periods/validate', json=payload)
+    count_after = await db_session.scalar(select(func.count()).select_from(EvaluationPeriod))
+
+    assert validate_response.status_code == status.HTTP_204_NO_CONTENT
+    assert validate_response.content == b''
+    assert count_before == count_after == 0
+
+    too_long_response = await api_client.post(
+        '/api/v1/evaluations/periods/validate',
+        json={
+            **payload,
+            'end_at': (start_at + timedelta(days=366)).isoformat(),
+        },
+    )
+    assert too_long_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert too_long_response.json()['error']['code'] == 'ASSIGNMENT_WINDOW_TOO_LONG'
+
+    overlapping_period = EvaluationPeriod(
+        university_id=admin_context.university.id,
+        term_id=term_id,
+        modality_id=online_modality_id,
+        assessment_period='midterm',
+        state=PeriodState.SCHEDULED,
+        start_at=start_at,
+        end_at=end_at,
+        created_by=admin_context.user.id,
+        updated_by=admin_context.user.id,
+    )
+    db_session.add(overlapping_period)
+    await db_session.commit()
+
+    overlap_response = await api_client.post('/api/v1/evaluations/periods/validate', json=payload)
+    assert overlap_response.status_code == status.HTTP_409_CONFLICT
+    overlap_body = overlap_response.json()
+    assert overlap_body['error']['code'] == 'ASSIGNMENT_WINDOW_OVERLAP'
+    assert overlap_body['requestId']
 
 
 @pytest.mark.asyncio
@@ -709,22 +796,11 @@ async def test_assignment_create_rejects_reachable_validation_failures(
         json={
             **base_payload,
             'start_at': (now + timedelta(days=21)).isoformat(),
-            'end_at': (now + timedelta(days=67)).isoformat(),
+            'end_at': (now + timedelta(days=387)).isoformat(),
         },
     )
     assert too_long_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert too_long_response.json()['error']['code'] == 'ASSIGNMENT_WINDOW_TOO_LONG'
-
-    too_far_response = await api_client.post(
-        '/api/v1/evaluations/periods',
-        json={
-            **base_payload,
-            'start_at': (now + timedelta(days=366)).isoformat(),
-            'end_at': (now + timedelta(days=371)).isoformat(),
-        },
-    )
-    assert too_far_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-    assert too_far_response.json()['error']['code'] == 'ASSIGNMENT_START_TOO_FAR'
 
     past_start_response = await api_client.post(
         '/api/v1/evaluations/periods',

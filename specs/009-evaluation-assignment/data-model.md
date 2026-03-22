@@ -14,24 +14,24 @@ Represents one ordinary scheduled evaluation assignment for one university and o
 
 ### Fields
 
-| Field | Type | Source | Notes |
-| --- | --- | --- | --- |
-| `id` | bigint/int | existing | Primary key |
-| `university_id` | FK -> `universities.id` | existing | Tenant scope |
-| `term_id` | FK -> `school_terms.id` | existing | Semester within one school year |
-| `modality_id` | FK -> `modalities.id` | existing | Online / Face-to-Face / Hybrid |
-| `assessment_period` | string(32) | existing | Constrained by service/config to `midterm` or `final` for this module |
-| `state` | enum | existing | `scheduled`, `active`, `ended`, `archived` |
-| `start_at` | datetime(tz) | existing | Persisted in PST-compatible timezone-aware form |
-| `end_at` | datetime(tz) | existing | Persisted in PST-compatible timezone-aware form |
-| `summary_snapshot` | JSON nullable | existing | Snapshot for stable display/audit summaries |
-| `created_by` | FK -> `users.id` | existing | Creator |
-| `updated_by` | FK -> `users.id` nullable | existing | Last human updater |
-| `created_at` | datetime(tz) | existing | Audit stamp |
-| `updated_at` | datetime(tz) | existing | Audit stamp |
-| `template_mode` | enum/string | new | `shared` or `separate` |
-| `notification_enabled` | boolean | new | Defaults to `true` |
-| `version` | integer | new | Optimistic locking counter; starts at `1` |
+| Field                  | Type                      | Source   | Notes                                                                 |
+| ---------------------- | ------------------------- | -------- | --------------------------------------------------------------------- |
+| `id`                   | bigint/int                | existing | Primary key                                                           |
+| `university_id`        | FK -> `universities.id`   | existing | Tenant scope                                                          |
+| `term_id`              | FK -> `school_terms.id`   | existing | Semester within one school year                                       |
+| `modality_id`          | FK -> `modalities.id`     | existing | Online / Face-to-Face / Hybrid                                        |
+| `assessment_period`    | string(32)                | existing | Constrained by service/config to `midterm` or `final` for this module |
+| `state`                | enum                      | existing | `scheduled`, `active`, `ended`, `archived`                            |
+| `start_at`             | datetime(tz)              | existing | Persisted in PST-compatible timezone-aware form                       |
+| `end_at`               | datetime(tz)              | existing | Persisted in PST-compatible timezone-aware form                       |
+| `summary_snapshot`     | JSON nullable             | existing | Snapshot for stable display/audit summaries                           |
+| `created_by`           | FK -> `users.id`          | existing | Creator                                                               |
+| `updated_by`           | FK -> `users.id` nullable | existing | Last human updater                                                    |
+| `created_at`           | datetime(tz)              | existing | Audit stamp                                                           |
+| `updated_at`           | datetime(tz)              | existing | Audit stamp                                                           |
+| `template_mode`        | enum/string               | new      | `shared` or `separate`                                                |
+| `notification_enabled` | boolean                   | new      | Defaults to `true`                                                    |
+| `version`              | integer                   | new      | Optimistic locking counter; starts at `1`                             |
 
 ### Invariants
 
@@ -40,9 +40,8 @@ Represents one ordinary scheduled evaluation assignment for one university and o
 - Every create/update/batch request supplies both `school_year_id` and `term_id`, and the selected term must belong to the selected school year.
 - Persisted school-year identity is derived from `term.school_year_id`; assignment storage does not duplicate a second `school_year_id` foreign key.
 - `start_at < end_at`.
-- `start_at` must be in the future when creating.
-- Duration must be between 3 and 45 days inclusive.
-- `start_at` must be no more than 365 days ahead of create/update time.
+- `start_at` may be on the current PST day but must not be earlier than the current PST time when creating.
+- Duration must be between 3 and 365 days inclusive.
 - Overlaps are forbidden only against other `scheduled` or `active` assignments with the same `(university_id, term_id, modality_id, assessment_period)`.
 - Boundary-touching windows are valid: `existing.end_at == new.start_at` is not an overlap.
 
@@ -68,16 +67,16 @@ Represents the template binding for one evaluator role within one assignment.
 
 ### Fields
 
-| Field | Type | Source | Notes |
-| --- | --- | --- | --- |
-| `period_id` | FK -> `evaluation_periods.id` | existing | Parent assignment |
-| `evaluator_role` | enum | existing | `student` or `department_head` in first-wave bindings |
-| `template_id` | FK -> `evaluation_templates.id` | existing | Selected template |
-| `assigned_state` | enum | existing | `scheduled`, `active`, `released` |
-| `assigned_at` | datetime(tz) nullable | existing | When the template became bound |
-| `released_at` | datetime(tz) nullable | existing | When the binding stopped being active |
-| `assigned_by` | FK -> `users.id` | existing | Admin who made the binding |
-| `template_version_id` | FK -> `evaluation_template_versions.id` | new | Pinned immutable version snapshot |
+| Field                 | Type                                    | Source   | Notes                                                 |
+| --------------------- | --------------------------------------- | -------- | ----------------------------------------------------- |
+| `period_id`           | FK -> `evaluation_periods.id`           | existing | Parent assignment                                     |
+| `evaluator_role`      | enum                                    | existing | `student` or `department_head` in first-wave bindings |
+| `template_id`         | FK -> `evaluation_templates.id`         | existing | Selected template                                     |
+| `assigned_state`      | enum                                    | existing | `scheduled`, `active`, `released`                     |
+| `assigned_at`         | datetime(tz) nullable                   | existing | When the template became bound                        |
+| `released_at`         | datetime(tz) nullable                   | existing | When the binding stopped being active                 |
+| `assigned_by`         | FK -> `users.id`                        | existing | Admin who made the binding                            |
+| `template_version_id` | FK -> `evaluation_template_versions.id` | new      | Pinned immutable version snapshot                     |
 
 ### Invariants
 
@@ -101,14 +100,14 @@ Tenant-scoped operational year used for assignment planning.
 
 ### Fields
 
-| Field | Type | Source | Notes |
-| --- | --- | --- | --- |
-| `id` | bigint/int | existing | Primary key |
+| Field           | Type                             | Source   | Notes                                            |
+| --------------- | -------------------------------- | -------- | ------------------------------------------------ |
+| `id`            | bigint/int                       | existing | Primary key                                      |
 | `university_id` | FK -> `universities.id` nullable | existing | Tenant owner; legacy global rows may have `null` |
-| `year_start` | smallint | existing | Input field for create |
-| `year_end` | smallint | existing | Always derived as `year_start + 1` |
-| `is_active` | boolean | existing | Only lifecycle state persisted for this feature |
-| `version` | integer | new | Optimistic locking counter; starts at `1` |
+| `year_start`    | smallint                         | existing | Input field for create                           |
+| `year_end`      | smallint                         | existing | Always derived as `year_start + 1`               |
+| `is_active`     | boolean                          | existing | Only lifecycle state persisted for this feature  |
+| `version`       | integer                          | new      | Optimistic locking counter; starts at `1`        |
 
 ### Invariants
 
@@ -167,17 +166,17 @@ Visible assignment activity shown in the assignment detail experience.
 
 ### Stored shape
 
-| Field | Type | Source | Notes |
-| --- | --- | --- | --- |
-| `id` | bigint/int | existing | Primary key |
-| `university_id` | FK -> `universities.id` nullable | existing | Tenant scope |
-| `actor_user_id` | FK -> `users.id` nullable | existing | Admin actor or `null` for system events if ever needed |
-| `action` | string | existing | Standardized assignment action code |
-| `target_entity` | string | existing | `evaluation_period` |
-| `target_id` | int | existing | Assignment id |
-| `details` | JSON nullable | existing | Change summary for UI |
-| `ip_address` | string | existing | Request IP, or `0.0.0.0` for system events if any are later added |
-| `timestamp` | datetime(tz) | existing | Event timestamp |
+| Field           | Type                             | Source   | Notes                                                             |
+| --------------- | -------------------------------- | -------- | ----------------------------------------------------------------- |
+| `id`            | bigint/int                       | existing | Primary key                                                       |
+| `university_id` | FK -> `universities.id` nullable | existing | Tenant scope                                                      |
+| `actor_user_id` | FK -> `users.id` nullable        | existing | Admin actor or `null` for system events if ever needed            |
+| `action`        | string                           | existing | Standardized assignment action code                               |
+| `target_entity` | string                           | existing | `evaluation_period`                                               |
+| `target_id`     | int                              | existing | Assignment id                                                     |
+| `details`       | JSON nullable                    | existing | Change summary for UI                                             |
+| `ip_address`    | string                           | existing | Request IP, or `0.0.0.0` for system events if any are later added |
+| `timestamp`     | datetime(tz)                     | existing | Event timestamp                                                   |
 
 ### Visible first-wave actions
 
@@ -194,21 +193,21 @@ In-app notification delivered to affected student and department-head evaluators
 
 ### Fields
 
-| Field | Type | Source | Notes |
-| --- | --- | --- | --- |
-| `id` | integer | existing | Primary key |
-| `university_id` | FK -> `universities.id` nullable | existing | Tenant scope |
-| `recipient_id` | integer | existing | User id |
-| `recipient_type` | string | existing | Role label, for example `Student` or `DepartmentHead` |
-| `actor_id` | integer nullable | existing | University Admin or system actor |
-| `actor_type` | string nullable | existing | Actor label |
-| `action_type` | string | existing | Assignment notification type |
-| `content` | text | existing | Human-readable inbox message |
-| `delivery_methods` | JSON list[str] | existing | Expected values include `IN_APP` and `EMAIL` |
-| `status` | enum/string | existing | `unread`, `read`, `archived` |
-| `read_at` | datetime(tz) nullable | existing | Acknowledgement timestamp |
-| `created_at` | datetime(tz) | existing | Delivery timestamp |
-| `updated_at` | datetime(tz) | existing | Delivery timestamp |
+| Field              | Type                             | Source   | Notes                                                 |
+| ------------------ | -------------------------------- | -------- | ----------------------------------------------------- |
+| `id`               | integer                          | existing | Primary key                                           |
+| `university_id`    | FK -> `universities.id` nullable | existing | Tenant scope                                          |
+| `recipient_id`     | integer                          | existing | User id                                               |
+| `recipient_type`   | string                           | existing | Role label, for example `Student` or `DepartmentHead` |
+| `actor_id`         | integer nullable                 | existing | University Admin or system actor                      |
+| `actor_type`       | string nullable                  | existing | Actor label                                           |
+| `action_type`      | string                           | existing | Assignment notification type                          |
+| `content`          | text                             | existing | Human-readable inbox message                          |
+| `delivery_methods` | JSON list[str]                   | existing | Expected values include `IN_APP` and `EMAIL`          |
+| `status`           | enum/string                      | existing | `unread`, `read`, `archived`                          |
+| `read_at`          | datetime(tz) nullable            | existing | Acknowledgement timestamp                             |
+| `created_at`       | datetime(tz)                     | existing | Delivery timestamp                                    |
+| `updated_at`       | datetime(tz)                     | existing | Delivery timestamp                                    |
 
 ### Notes
 

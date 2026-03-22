@@ -65,7 +65,7 @@ class AssignmentConflictError(AssignmentError):
 
 
 class AssignmentTemplateEligibilityError(AssignmentValidationError):
-    """Raised when the selected template setup is not eligible."""
+    """Raised when the selected template specification is not eligible."""
 
 
 @dataclass(slots=True, frozen=True)
@@ -322,19 +322,14 @@ class AssignmentsService(BaseEvaluationService):
                 code='ASSIGNMENT_WINDOW_TOO_LONG',
             )
 
-        current_time = normalize_assignment_datetime(reference_time or now())
-        if require_future_start and normalized_start <= current_time:
+        current_time = normalize_assignment_datetime(reference_time or now()).replace(
+            second=0,
+            microsecond=0,
+        )
+        if require_future_start and normalized_start < current_time:
             raise AssignmentValidationError(
-                'Assignments must start in the future.',
+                'Assignments cannot start in the past.',
                 code='ASSIGNMENT_START_IN_PAST',
-            )
-
-        max_lead = timedelta(days=self.settings.evaluation_max_start_lead_days)
-        if normalized_start - current_time > max_lead:
-            raise AssignmentValidationError(
-                'Assignments cannot start more than '
-                f'{self.settings.evaluation_max_start_lead_days} days ahead.',
-                code='ASSIGNMENT_START_TOO_FAR',
             )
 
         return window

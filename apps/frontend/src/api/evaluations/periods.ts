@@ -85,7 +85,6 @@ export type EvaluationPeriodListResponse = {
 export type EvaluationPeriodMeta = {
   min_window_days: number
   max_window_days: number
-  max_start_lead_days: number
   allowed_assessment_periods: AssessmentPeriod[]
   default_notification_enabled: boolean
 }
@@ -145,6 +144,11 @@ export type CreateEvaluationPeriodPayload = {
       }
 }
 
+export type ValidateEvaluationPeriodPayload = Omit<
+  CreateEvaluationPeriodPayload,
+  'confirmation_phrase'
+>
+
 export async function getEvaluationPeriodMeta(): Promise<EvaluationPeriodMeta> {
   const response = await apiClient.get<EvaluationPeriodMeta>('/api/v1/evaluations/periods/meta')
   return response.data
@@ -202,6 +206,12 @@ export async function createEvaluationPeriod(
     payload,
   )
   return response.data
+}
+
+export async function validateEvaluationPeriod(
+  payload: ValidateEvaluationPeriodPayload,
+): Promise<void> {
+  await apiClient.post('/api/v1/evaluations/periods/validate', payload)
 }
 
 export async function getTemplateUsage(templateId: number): Promise<EvaluationTemplateUsage> {

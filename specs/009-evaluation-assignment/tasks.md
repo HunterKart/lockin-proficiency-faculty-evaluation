@@ -18,9 +18,9 @@
 
 **Purpose**: Put the shared config, test scaffolding, and fixture state in place before schema and story work starts.
 
-- [X] T001 Add shared assignment scheduling defaults and reminder timing settings in `apps/backend/app/core/config.py`
-- [X] T002 [P] Create the feature-wide backend workflow scaffold in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
-- [X] T003 [P] Expand live assignment, school-year, and notification fixture state in `apps/frontend/src/test/api/evaluations.ts`
+- [x] T001 Add shared assignment scheduling defaults and reminder timing settings in `apps/backend/app/core/config.py`
+- [x] T002 [P] Create the feature-wide backend workflow scaffold in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
+- [x] T003 [P] Expand live assignment, school-year, and notification fixture state in `apps/frontend/src/test/api/evaluations.ts`
 
 **Checkpoint**: Shared config and test scaffolding are ready for schema and contract implementation.
 
@@ -32,21 +32,21 @@
 
 **⚠️ CRITICAL**: No user story is complete until this phase is done.
 
-- [X] T004 Create Alembic revision `apps/backend/alembic/versions/0030_eval_assignment_module.py` for assignment versioning, template pinning, school-year versioning, supporting indexes, legacy template-version backfill, tenant school-year seed/cutover, and the planned `subjects`, `subject_offerings`, and `enrollments` roster tables required for student eligibility
-- [X] T005 [P] Add assignment `template_mode`, `notification_enabled`, `version`, and template-version relationships in `apps/backend/app/models/evaluations.py`
-- [X] T006 [P] Add school-year optimistic-locking fields in `apps/backend/app/models/academic.py`
-- [X] T060 Add `Subject`, `SubjectOffering`, and `Enrollment` ORM models plus relationships in `apps/backend/app/models/academic.py` and register them in `apps/backend/app/db/base.py`
-- [X] T007 [P] Replace read-only assignment DTOs with list/detail/create/replace/batch/audit contracts in `apps/backend/app/schemas/evaluations/assignments.py`
-- [X] T008 [P] Add versioned school-year request and response schemas in `apps/backend/app/schemas/academic.py`
-- [X] T009 Create shared assignment validation, PST-aware normalization, half-open interval overlap detection with boundary-touching acceptance, template pinning, and summary-snapshot helpers in `apps/backend/app/services/evaluations/assignments.py`
-- [X] T010 [P] Create lifecycle transition, assignment-binding state, template lock/release recalculation, audit, and restore-guard helpers in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
-- [X] T061 [P] Create the shared roster-backed eligibility resolver in `apps/backend/app/services/evaluations/eligibility.py` for student and department-head recipient/task selection, including same-university filters, role checks, null-department exclusions, and self-target exclusion
-- [X] T011 Enforce University Admin-only backend access and contract-aligned list filters in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
-- [X] T062 [P] Add tenant-only `/api/v1/academic/terms` planner-read coverage and `university_admin`-only academic-access regression checks in `apps/backend/tests/api/test_academic_references.py`
-- [X] T063 Extend `apps/backend/app/api/v1/endpoints/academic.py` so `/api/v1/academic/terms` stays tenant-owned after cutover, `/api/v1/academic/modalities` and planner reads reject non-`university_admin` callers, and the planner-read contract stays aligned with the admin-only Assignment surface
-- [X] T012 [P] Restrict the evaluation-assignment dashboard view to `university_admin` in `apps/frontend/src/routes/app/dashboard-view-switch.tsx`
-- [X] T013 [P] Keep the evaluation view registry aligned with the guarded assignment surface in `apps/frontend/src/features/evaluations/index.tsx`
-- [X] T014 [P] Update route-guard regression coverage for the live assignment surface in `apps/frontend/src/test/evaluations/assignment-page-guard.test.tsx`
+- [x] T004 Create Alembic revision `apps/backend/alembic/versions/0030_eval_assignment_module.py` for assignment versioning, template pinning, school-year versioning, supporting indexes, legacy template-version backfill, tenant school-year seed/cutover, and the planned `subjects`, `subject_offerings`, and `enrollments` roster tables required for student eligibility
+- [x] T005 [P] Add assignment `template_mode`, `notification_enabled`, `version`, and template-version relationships in `apps/backend/app/models/evaluations.py`
+- [x] T006 [P] Add school-year optimistic-locking fields in `apps/backend/app/models/academic.py`
+- [x] T060 Add `Subject`, `SubjectOffering`, and `Enrollment` ORM models plus relationships in `apps/backend/app/models/academic.py` and register them in `apps/backend/app/db/base.py`
+- [x] T007 [P] Replace read-only assignment DTOs with list/detail/create/replace/batch/audit contracts in `apps/backend/app/schemas/evaluations/assignments.py`
+- [x] T008 [P] Add versioned school-year request and response schemas in `apps/backend/app/schemas/academic.py`
+- [x] T009 Create shared assignment validation, PST-aware normalization, half-open interval overlap detection with boundary-touching acceptance, template pinning, and summary-snapshot helpers in `apps/backend/app/services/evaluations/assignments.py`
+- [x] T010 [P] Create lifecycle transition, assignment-binding state, template lock/release recalculation, audit, and restore-guard helpers in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
+- [x] T061 [P] Create the shared roster-backed eligibility resolver in `apps/backend/app/services/evaluations/eligibility.py` for student and department-head recipient/task selection, including same-university filters, role checks, null-department exclusions, and self-target exclusion
+- [x] T011 Enforce University Admin-only backend access and contract-aligned list filters in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
+- [x] T062 [P] Add tenant-only `/api/v1/academic/terms` planner-read coverage and `university_admin`-only academic-access regression checks in `apps/backend/tests/api/test_academic_references.py`
+- [x] T063 Extend `apps/backend/app/api/v1/endpoints/academic.py` so `/api/v1/academic/terms` stays tenant-owned after cutover, `/api/v1/academic/modalities` and planner reads reject non-`university_admin` callers, and the planner-read contract stays aligned with the admin-only Assignment surface
+- [x] T012 [P] Restrict the evaluation-assignment dashboard view to `university_admin` in `apps/frontend/src/routes/app/dashboard-view-switch.tsx`
+- [x] T013 [P] Keep the evaluation view registry aligned with the guarded assignment surface in `apps/frontend/src/features/evaluations/index.tsx`
+- [x] T014 [P] Update route-guard regression coverage for the live assignment surface in `apps/frontend/src/test/evaluations/assignment-page-guard.test.tsx`
 
 **Checkpoint**: Schema, roster models, DTOs, shared eligibility services, academic planner-read guardrails, school-year manager foundations, and route guardrails are in place; story work can now proceed.
 
@@ -54,24 +54,30 @@
 
 ## Phase 3: User Story 1 - Schedule a Valid Assignment (Priority: P1) 🎯 MVP
 
-**Goal**: Let a University Admin create a valid future assignment, confirm it with `SCHEDULE`, and see it immediately in the Assignment workspace with correct template usage and list/search behavior.
+**Goal**: Let a University Admin create a valid future assignment through a progressively disclosed composer, confirm it with `SCHEDULE`, and see it immediately in the Assignment workspace with correct template usage and list/search behavior.
 
-**Independent Test**: From the Assignment workspace, create a future Midterm or Final assignment with valid timing and eligible templates, confirm it with `SCHEDULE`, and verify that the scheduled record appears immediately with the correct academic slice, template setup, notification preference, template usage links, and preserved Assignment filter context when opened from Evaluation Form.
+**Independent Test**: From the Assignment workspace, create a future Midterm or Final assignment by completing the academic slice first, then the schedule window, then the template specification, confirm it with `SCHEDULE`, and verify that invalid overlaps are blocked before review, the scheduled record appears immediately with the correct academic slice, template specification, notification preference, template usage links, and preserved Assignment filter context when opened from Evaluation Form.
 
 ### Tests for User Story 1
 
-- [X] T015 [P] [US1] Replace disabled mutation assertions with live assignment meta/list/create coverage, including boundary-touching window acceptance and overlap rejection, in `apps/backend/tests/api/test_evaluation_periods.py`
-- [X] T016 [P] [US1] Cover one-off scheduling, PST round-trip behavior, live list refresh, template-usage navigation, and no-valid-template recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+- [x] T015 [P] [US1] Replace disabled mutation assertions with live assignment meta/list/create coverage, including boundary-touching window acceptance and overlap rejection, in `apps/backend/tests/api/test_evaluation_periods.py`
+- [x] T016 [P] [US1] Cover one-off scheduling, PST round-trip behavior, live list refresh, template-usage navigation, and no-valid-template recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
 
 ### Implementation for User Story 1
 
-- [X] T017 [US1] Implement assignment meta, list, create, and template-usage endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py` (depends on T009)
-- [X] T018 [P] [US1] Implement template usage aggregation and Assignment filter-context responses in `apps/backend/app/services/evaluations/assignment_usage.py`
-- [X] T019 [P] [US1] Replace preview-only assignment client types and mutations with live contract calls, including `template_id` list filtering, in `apps/frontend/src/api/evaluations/periods.ts`
-- [X] T020 [P] [US1] Remove read-only mutation shims and export live assignment types in `apps/frontend/src/features/evaluations/admin/assignment-backend-disabled.ts`
-- [X] T021 [US1] Rebuild the one-off scheduling flow, `SCHEDULE` confirmation step, query-backed workspace refresh, and no-valid-template recovery path in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
-- [X] T022 [P] [US1] Show distinct template in-use counts and Assignment deep links in `apps/frontend/src/features/evaluations/admin/TemplatesPage.tsx`
-- [X] T056 [P] [US1] Preserve `template_id` filter context in Assignment routing and search state in `apps/frontend/src/routes/router.tsx`
+- [x] T017 [US1] Implement assignment meta, list, create, and template-usage endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py` (depends on T009)
+- [x] T018 [P] [US1] Implement template usage aggregation and Assignment filter-context responses in `apps/backend/app/services/evaluations/assignment_usage.py`
+- [x] T019 [P] [US1] Replace preview-only assignment client types and mutations with live contract calls, including `template_id` list filtering, in `apps/frontend/src/api/evaluations/periods.ts`
+- [x] T020 [P] [US1] Remove read-only mutation shims and export live assignment types in `apps/frontend/src/features/evaluations/admin/assignment-backend-disabled.ts`
+- [x] T021 [US1] Rebuild the one-off scheduling flow, `SCHEDULE` confirmation step, query-backed workspace refresh, and no-valid-template recovery path in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [x] T022 [P] [US1] Show distinct template in-use counts and Assignment deep links in `apps/frontend/src/features/evaluations/admin/TemplatesPage.tsx`
+- [x] T056 [P] [US1] Preserve `template_id` filter context in Assignment routing and search state in `apps/frontend/src/routes/router.tsx`
+- [x] T066 [P] [US1] Add pre-review validation coverage and revise one-off timing defaults and metadata shape in `apps/backend/tests/api/test_evaluation_periods.py`, `apps/backend/tests/integration/test_evaluation_assignment_module.py`, and `apps/backend/tests/unit/test_config_settings.py`
+- [x] T067 [P] [US1] Extend the live assignment client and MSW fixtures with `POST /api/v1/evaluations/periods/validate`, the revised metadata contract, and validation-state plumbing in `apps/frontend/src/api/evaluations/periods.ts`, `apps/frontend/src/api/evaluations/periods.test.ts`, `apps/frontend/src/features/evaluations/admin/assignment-backend-disabled.ts`, and `apps/frontend/src/test/api/evaluations.ts`
+- [x] T068 [US1] Harden the one-off composer into a cumulative progressive flow with section-owned inline errors, pre-review server validation, and `SCHEDULE` reset handling in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [x] T069 [P] [US1] Standardize one-off planner form controls with shared `NativeSelect` and radio-style template-mode primitives, remove duplicate picker icons, and fix the template-mode indicator styling in `apps/frontend/src/components/ui/native-select.tsx`, `apps/frontend/src/components/ui/radio-group.tsx`, and `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [x] T070 [P] [US1] Add regression coverage for progressive disclosure, pre-review overlap blocking, confirmation reset, and template-mode control consistency in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+- [x] T071 [P] [US1] Refresh the US1 hardening artifacts and docs for progressive disclosure, template specification wording, validate-before-review behavior, and revised timing rules in `specs/009-evaluation-assignment/spec.md`, `specs/009-evaluation-assignment/plan.md`, `specs/009-evaluation-assignment/research.md`, `specs/009-evaluation-assignment/data-model.md`, `specs/009-evaluation-assignment/quickstart.md`, `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md`
 
 **Checkpoint**: One-off scheduling works end-to-end and the workspace reflects new assignments immediately.
 
@@ -123,9 +129,9 @@
 
 ## Phase 6: User Story 4 - Plan Multiple Future Assignments in One Run (Priority: P2)
 
-**Goal**: Let a University Admin create several future assignments in one explicit batch flow that reuses one shared academic context, template setup, and notification preference while enforcing all-or-nothing validation.
+**Goal**: Let a University Admin create several future assignments in one explicit batch flow that reuses one shared academic context, template specification, and notification preference while enforcing all-or-nothing validation.
 
-**Independent Test**: Start a multi-window planning flow, choose one shared school year, semester, teaching modality, template setup, and notification preference, add at least two valid future windows, confirm the batch, and verify that each created window appears as a normal scheduled assignment; then retry with one invalid row and verify that the batch is blocked with row-specific feedback.
+**Independent Test**: Start a multi-window planning flow, choose one shared school year, semester, teaching modality, template specification, and notification preference, add at least two valid future windows, confirm the batch, and verify that each created window appears as a normal scheduled assignment; then retry with one invalid row and verify that the batch is blocked with row-specific feedback.
 
 ### Tests for User Story 4
 

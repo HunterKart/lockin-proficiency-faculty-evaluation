@@ -30,6 +30,7 @@ import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import {
   Dialog,
   DialogContent,
@@ -40,6 +41,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -55,6 +58,7 @@ import {
   getAssignmentTemplateRows,
   type AssignmentAssessmentPeriod,
   type AssignmentTemplateSetupInput,
+  type AssignmentValidationInput,
   type EvaluatorRole,
   type PeriodListSummary,
   type PeriodSummary,
@@ -113,6 +117,7 @@ type TemplateMode = 'shared' | 'separate'
 type PeriodStatusFilter = 'all' | PeriodState
 type PeriodRoleFilter = 'all' | EvaluatorRole
 type PeriodSchoolYearFilter = 'all' | `${number}`
+type ComposerSection = 'academic' | 'schedule' | 'template'
 
 type AssignmentRouteSearch = {
   view?: string
@@ -132,7 +137,7 @@ type AssignmentFormState = {
   assessmentPeriod: AssignmentAssessmentPeriod
   startAt: string
   endAt: string
-  templateMode: TemplateMode
+  templateMode: TemplateMode | null
   sharedTemplateId: string
   studentTemplateId: string
   departmentHeadTemplateId: string
@@ -151,6 +156,8 @@ type ReviewSnapshot = {
   templateMode: TemplateMode
   assignments: ReviewTemplateRow[]
 }
+
+type ComposerSectionErrors = Record<ComposerSection, string | null>
 
 const PERIOD_STATUS_OPTIONS: Array<{ value: PeriodStatusFilter; label: string }> = [
   { value: 'all', label: 'All' },
@@ -182,6 +189,27 @@ const TEMPLATE_MODE_OPTIONS: Array<{
     description: 'Use one shared template for both evaluator groups.',
   },
 ]
+
+const EMPTY_SECTION_ERRORS: ComposerSectionErrors = {
+  academic: null,
+  schedule: null,
+  template: null,
+}
+
+const ACADEMIC_ERROR_CODES = new Set([
+  'ASSIGNMENT_ACADEMIC_SLICE_INVALID',
+  'ASSIGNMENT_TERM_SCHOOL_YEAR_MISMATCH',
+  'ASSIGNMENT_ACADEMIC_SLICE_FORBIDDEN',
+  'ASSIGNMENT_MODALITY_INVALID',
+  'ASSIGNMENT_ASSESSMENT_PERIOD_INVALID',
+])
+
+const TEMPLATE_ERROR_CODES = new Set([
+  'ASSIGNMENT_TEMPLATE_NOT_FOUND',
+  'ASSIGNMENT_TEMPLATE_FORBIDDEN',
+  'ASSIGNMENT_TEMPLATE_INTENDED_EVALUATOR_MISMATCH',
+  'ASSIGNMENT_TEMPLATE_NOT_ELIGIBLE',
+])
 
 function defaultPeriodKpiSummary(): PeriodListSummary {
   return {
@@ -476,20 +504,7 @@ function getTemplateAvailabilityNotice(
   }
 }
 
-function resolveInitialTemplateMode(
-  hasSeparateTemplates: boolean,
-  hasSharedTemplates: boolean,
-): TemplateMode {
-  if (hasSeparateTemplates) {
-    return 'separate'
-  }
-  if (hasSharedTemplates) {
-    return 'shared'
-  }
-  return 'separate'
-}
-
-function buildInitialFormState(templateMode: TemplateMode, defaultNotificationEnabled: boolean) {
+function buildInitialFormState(defaultNotificationEnabled: boolean) {
   return {
     formState: {
       schoolYearId: '',
@@ -498,7 +513,7 @@ function buildInitialFormState(templateMode: TemplateMode, defaultNotificationEn
       assessmentPeriod: 'midterm' as const,
       startAt: '',
       endAt: '',
-      templateMode,
+      templateMode: null,
       sharedTemplateId: '',
       studentTemplateId: '',
       departmentHeadTemplateId: '',
@@ -538,55 +553,50 @@ function TemplateModeSelector({
   hasSharedTemplates,
   onChange,
 }: {
-  value: TemplateMode
+  value: TemplateMode | null
   hasSeparateTemplates: boolean
   hasSharedTemplates: boolean
   onChange: (value: TemplateMode) => void
 }) {
   return (
-    <div className="grid gap-3 md:grid-cols-2">
+    <RadioGroup
+      value={value ?? ''}
+      onValueChange={(nextValue) => onChange(nextValue as TemplateMode)}
+      className="grid gap-3 md:grid-cols-2"
+    >
       {TEMPLATE_MODE_OPTIONS.map((option) => {
         const unavailable =
           option.value === 'separate' ? !hasSeparateTemplates : !hasSharedTemplates
-        const disabled = unavailable && value !== option.value
+        const disabled = unavailable
+        const selected = value === option.value
         return (
-          <button
+          <label
             key={option.value}
-            type="button"
+            htmlFor={`template-mode-${option.value}`}
             className={cn(
-              'rounded-2xl border px-4 py-4 text-left transition-colors',
-              value === option.value
-                ? 'border-primary bg-primary/5 shadow-sm'
+              'flex items-start justify-between gap-4 rounded-xl border px-4 py-4 transition-colors',
+              selected
+                ? 'border-primary bg-primary/5'
                 : 'border-border bg-background hover:bg-muted/30',
-              disabled && 'cursor-not-allowed opacity-50',
+              disabled && 'cursor-not-allowed opacity-50 hover:bg-background',
             )}
-            onClick={() => {
-              if (!disabled) {
-                onChange(option.value)
-              }
-            }}
-            disabled={disabled}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-semibold text-foreground">{option.label}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{option.description}</p>
-              </div>
-              <span
-                className={cn(
-                  'mt-0.5 inline-flex size-5 items-center justify-center rounded-full border',
-                  value === option.value
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-background',
-                )}
-              >
-                {value === option.value ? <CheckCircle2 className="size-3.5" /> : null}
-              </span>
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">{option.label}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{option.description}</p>
             </div>
-          </button>
+            <div className="flex shrink-0 items-start pt-0.5">
+              <RadioGroupItem
+                id={`template-mode-${option.value}`}
+                value={option.value}
+                disabled={disabled}
+                aria-label={option.label}
+              />
+            </div>
+          </label>
         )
       })}
-    </div>
+    </RadioGroup>
   )
 }
 
@@ -610,20 +620,79 @@ function TemplateSelect({
       <Label htmlFor={id} className="text-sm font-medium">
         {label}
       </Label>
-      <select
+      <NativeSelect
         id={id}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="h-11 text-sm"
       >
-        <option value="">{placeholder}</option>
+        <NativeSelectOption value="">{placeholder}</NativeSelectOption>
         {templates.map((template) => (
-          <option key={template.id} value={template.id}>
+          <NativeSelectOption key={template.id} value={template.id}>
             {template.name} ({template.status})
-          </option>
+          </NativeSelectOption>
         ))}
-      </select>
+      </NativeSelect>
     </div>
+  )
+}
+
+function mapAssignmentErrorToSection(code: string | undefined): ComposerSection {
+  if (code && ACADEMIC_ERROR_CODES.has(code)) {
+    return 'academic'
+  }
+  if (code && TEMPLATE_ERROR_CODES.has(code)) {
+    return 'template'
+  }
+  return 'schedule'
+}
+
+function renderSectionHeading(title: string) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <CircleDot className="size-3" aria-hidden="true" />
+      </span>
+      <h3 className="text-lg font-semibold text-foreground">{title}</h3>
+    </div>
+  )
+}
+
+function renderSectionError(message: string | null) {
+  if (!message) {
+    return null
+  }
+
+  return (
+    <div
+      role="alert"
+      className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+    >
+      {message}
+    </div>
+  )
+}
+
+function SectionReveal({
+  open,
+  className,
+  children,
+}: {
+  open: boolean
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <Collapsible open={open}>
+      <CollapsibleContent
+        className={cn(
+          'overflow-hidden transition-opacity duration-[var(--motion-normal)] ease-[var(--motion-ease-out)] data-[state=open]:animate-collapsible-down data-[state=closed]:animate-collapsible-up data-[state=open]:opacity-100 data-[state=closed]:opacity-0 motion-reduce:animate-none motion-reduce:transition-none',
+          className,
+        )}
+      >
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -859,26 +928,22 @@ function TemplateUsageSummary({
 function SummaryDialog({
   open,
   snapshot,
+  confirmationValue,
   errorMessage,
   isSubmitting,
   onOpenChange,
+  onConfirmationChange,
   onConfirm,
 }: {
   open: boolean
   snapshot: ReviewSnapshot | null
+  confirmationValue: string
   errorMessage: string | null
   isSubmitting: boolean
   onOpenChange: (open: boolean) => void
+  onConfirmationChange: (value: string) => void
   onConfirm: () => Promise<void>
 }) {
-  const [confirmationValue, setConfirmationValue] = useState('')
-
-  useEffect(() => {
-    if (!open) {
-      setConfirmationValue('')
-    }
-  }, [open])
-
   const canConfirm =
     Boolean(snapshot) && confirmationValue.trim() === SUMMARY_CONFIRM_PHRASE && !isSubmitting
 
@@ -888,8 +953,8 @@ function SummaryDialog({
         <DialogHeader>
           <DialogTitle>Review assignment schedule</DialogTitle>
           <DialogDescription>
-            Confirm the academic slice, schedule window, and template setup before the assignment is
-            saved.
+            Confirm the academic slice, schedule window, and template specification before the
+            assignment is saved.
           </DialogDescription>
         </DialogHeader>
         {snapshot ? (
@@ -944,7 +1009,7 @@ function SummaryDialog({
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Template setup
+                    Template specification
                   </p>
                   <p className="mt-1 text-sm font-semibold text-foreground">
                     {snapshot.templateMode === 'shared' ? 'Shared template' : 'Separate templates'}
@@ -979,9 +1044,10 @@ function SummaryDialog({
               <Input
                 id="assignment-confirmation"
                 value={confirmationValue}
-                onChange={(event) => setConfirmationValue(event.target.value)}
+                onChange={(event) => onConfirmationChange(event.target.value)}
                 placeholder={SUMMARY_CONFIRM_PHRASE}
                 className="mt-2"
+                sensitive
               />
               <p className="mt-2 text-xs text-amber-900/80">
                 The assignment will be scheduled immediately after confirmation.
@@ -1039,8 +1105,9 @@ export default function AssignmentPage() {
   const [showAssignmentComposer, setShowAssignmentComposer] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [summarySnapshot, setSummarySnapshot] = useState<ReviewSnapshot | null>(null)
+  const [summaryConfirmationValue, setSummaryConfirmationValue] = useState('')
   const [summaryError, setSummaryError] = useState<string | null>(null)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [sectionErrors, setSectionErrors] = useState<ComposerSectionErrors>(EMPTY_SECTION_ERRORS)
   const [usageTemplateId, setUsageTemplateId] = useState<number | null>(null)
   const [optimisticKpisHidden, setOptimisticKpisHidden] = useState<boolean | null>(null)
   const [formState, setFormState] = useState<AssignmentFormState>({
@@ -1050,7 +1117,7 @@ export default function AssignmentPage() {
     assessmentPeriod: 'midterm',
     startAt: '',
     endAt: '',
-    templateMode: 'separate',
+    templateMode: null,
     sharedTemplateId: '',
     studentTemplateId: '',
     departmentHeadTemplateId: '',
@@ -1127,7 +1194,14 @@ export default function AssignmentPage() {
   const selectedPeriodSchoolYearId =
     periodSchoolYearFilter === 'all' ? undefined : Number(periodSchoolYearFilter)
 
-  const { periodsQuery, periodMetaQuery, createPeriod, isSaving } = useEvaluationAssignments({
+  const {
+    periodsQuery,
+    periodMetaQuery,
+    createPeriod,
+    validatePeriod,
+    isSaving,
+    isValidatingSchedule,
+  } = useEvaluationAssignments({
     state: periodStatusFilter,
     role: periodRoleFilter,
     schoolYearId: selectedPeriodSchoolYearId,
@@ -1181,19 +1255,12 @@ export default function AssignmentPage() {
     hasSharedTemplates,
     hasSeparateTemplates,
   } = templateAvailability
-  const showGenericTemplateRecovery = schedulingTemplatesQuery.isSuccess && !hasAnyEligibleTemplates
-  const defaultTemplateMode = resolveInitialTemplateMode(hasSeparateTemplates, hasSharedTemplates)
   const selectedTemplateModeNotice = useMemo(() => {
-    if (!schedulingTemplatesQuery.isSuccess || showGenericTemplateRecovery) {
+    if (!schedulingTemplatesQuery.isSuccess || formState.templateMode == null) {
       return null
     }
     return getTemplateAvailabilityNotice(formState.templateMode, templateAvailability)
-  }, [
-    formState.templateMode,
-    schedulingTemplatesQuery.isSuccess,
-    showGenericTemplateRecovery,
-    templateAvailability,
-  ])
+  }, [formState.templateMode, schedulingTemplatesQuery.isSuccess, templateAvailability])
 
   const schoolYears = useMemo(() => termsQuery.data ?? [], [termsQuery.data])
   const modalities = useMemo(() => modalitiesQuery.data ?? [], [modalitiesQuery.data])
@@ -1207,7 +1274,7 @@ export default function AssignmentPage() {
     (template) => template.id === periodTemplateFilter,
   )
 
-  const minStartInputValue = useMemo(() => formatDateTimeForPstInput(new Date()), [])
+  const minStartInputValue = formatDateTimeForPstInput(new Date())
   const minStartDate = minStartInputValue.slice(0, 10)
   const minStartTime = minStartInputValue.slice(11, 16)
   const startInputParts = splitDateTimeInput(formState.startAt)
@@ -1296,15 +1363,16 @@ export default function AssignmentPage() {
 
   const resetComposer = () => {
     const initial = buildInitialFormState(
-      defaultTemplateMode,
       periodMetaQuery.data?.default_notification_enabled ?? true,
     )
     setFormState(initial.formState)
     setNotifyParticipants(initial.notificationEnabled)
     setUsageTemplateId(null)
-    setFormError(null)
+    setSectionErrors(EMPTY_SECTION_ERRORS)
+    setSummaryConfirmationValue('')
     setSummaryError(null)
     setSummarySnapshot(null)
+    setSummaryOpen(false)
   }
 
   const openComposer = () => {
@@ -1312,12 +1380,35 @@ export default function AssignmentPage() {
     setShowAssignmentComposer(true)
   }
 
+  const clearSectionErrors = useCallback((...sections: ComposerSection[]) => {
+    if (sections.length === 0) {
+      return
+    }
+    setSectionErrors((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const section of sections) {
+        if (next[section] !== null) {
+          next[section] = null
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [])
+
   const updateForm = <K extends keyof AssignmentFormState>(
     field: K,
     value: AssignmentFormState[K],
   ) => {
-    setFormError(null)
     setSummaryError(null)
+    if (field === 'schoolYearId' || field === 'termId' || field === 'modalityId') {
+      clearSectionErrors('academic', 'schedule', 'template')
+    } else if (field === 'startAt' || field === 'endAt') {
+      clearSectionErrors('schedule', 'template')
+    } else {
+      clearSectionErrors('template')
+    }
     setFormState((prev) => {
       if (field === 'schoolYearId') {
         return {
@@ -1342,6 +1433,20 @@ export default function AssignmentPage() {
     })
   }
 
+  const handleSummaryOpenChange = (open: boolean) => {
+    setSummaryOpen(open)
+    if (!open) {
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+    }
+  }
+
+  const handleNotifyParticipantsChange = (checked: boolean) => {
+    setNotifyParticipants(checked)
+    setSummaryError(null)
+    clearSectionErrors('template')
+  }
+
   const handleDateTimePartChange = (
     field: 'startAt' | 'endAt',
     part: 'date' | 'time',
@@ -1353,7 +1458,65 @@ export default function AssignmentPage() {
     updateForm(field, mergeDateTimeInput(nextDate, nextTime))
   }
 
+  const startAtDate = parseInputAsPst(formState.startAt)
+  const endAtDate = parseInputAsPst(formState.endAt)
+  const minWindowDays = periodMetaQuery.data?.min_window_days ?? 3
+  const maxWindowDays = periodMetaQuery.data?.max_window_days ?? 365
+  const minEndInputValue = startAtDate
+    ? formatDateTimeForPstInput(
+        new Date(startAtDate.getTime() + minWindowDays * 24 * 60 * 60 * 1000),
+      )
+    : ''
+  const maxEndInputValue = startAtDate
+    ? formatDateTimeForPstInput(
+        new Date(startAtDate.getTime() + maxWindowDays * 24 * 60 * 60 * 1000),
+      )
+    : ''
+  const minEndDate = minEndInputValue.slice(0, 10)
+  const minEndTime = minEndInputValue.slice(11, 16)
+  const maxEndDate = maxEndInputValue.slice(0, 10)
+  const maxEndTime = maxEndInputValue.slice(11, 16)
+  const academicSliceComplete = Boolean(
+    formState.schoolYearId &&
+      formState.termId &&
+      formState.modalityId &&
+      formState.assessmentPeriod,
+  )
+  const scheduleWindowComplete = Boolean(formState.startAt && formState.endAt)
+
+  useEffect(() => {
+    if (academicSliceComplete) {
+      return
+    }
+    setFormState((prev) => {
+      if (
+        !prev.startAt &&
+        !prev.endAt &&
+        prev.templateMode == null &&
+        !prev.sharedTemplateId &&
+        !prev.studentTemplateId &&
+        !prev.departmentHeadTemplateId
+      ) {
+        return prev
+      }
+      return {
+        ...prev,
+        startAt: '',
+        endAt: '',
+        templateMode: null,
+        sharedTemplateId: '',
+        studentTemplateId: '',
+        departmentHeadTemplateId: '',
+      }
+    })
+    clearSectionErrors('schedule', 'template')
+  }, [academicSliceComplete, clearSectionErrors])
+
   const resolveSelectedTemplates = (): ReviewTemplateRow[] => {
+    if (formState.templateMode == null) {
+      return []
+    }
+
     if (formState.templateMode === 'shared') {
       const template = sharedTemplates.find(
         (item) => item.id === Number(formState.sharedTemplateId),
@@ -1401,18 +1564,12 @@ export default function AssignmentPage() {
     ]
   }
 
-  const validateForm = (): string | null => {
-    if (termsQuery.isLoading || modalitiesQuery.isLoading || schedulingTemplatesQuery.isLoading) {
-      return 'Scheduling references are still loading. Please wait a moment and try again.'
+  const academicValidationError = (): string | null => {
+    if (termsQuery.isLoading || modalitiesQuery.isLoading) {
+      return 'Academic scheduling references are still loading. Please wait a moment and try again.'
     }
-    if (termsQuery.isError || modalitiesQuery.isError || schedulingTemplatesQuery.isError) {
-      return 'Unable to load the scheduling references. Retry before scheduling.'
-    }
-    if (showGenericTemplateRecovery) {
-      return 'No eligible templates are available for scheduling.'
-    }
-    if (selectedTemplateModeNotice) {
-      return selectedTemplateModeNotice.title
+    if (termsQuery.isError || modalitiesQuery.isError) {
+      return 'Unable to load school years, semesters, or modalities. Retry before scheduling.'
     }
     if (!formState.schoolYearId) {
       return 'Select a school year before scheduling.'
@@ -1423,42 +1580,93 @@ export default function AssignmentPage() {
     if (!formState.modalityId) {
       return 'Select a modality before scheduling.'
     }
-    const start = parseInputAsPst(formState.startAt)
-    const end = parseInputAsPst(formState.endAt)
-    if (!start || !end) {
+    if (!selectedYear || !selectedTerm || !selectedModality) {
+      return 'The selected academic references could not be resolved.'
+    }
+    return null
+  }
+
+  const scheduleValidationError = (): string | null => {
+    if (periodMetaQuery.isLoading) {
+      return 'Scheduling rules are still loading. Please wait a moment and try again.'
+    }
+    if (periodMetaQuery.isError) {
+      return 'Unable to load scheduling rules. Retry before scheduling.'
+    }
+    if (!formState.startAt || !formState.endAt) {
       return 'Enter both start and end date-times.'
     }
-    if (end.getTime() <= start.getTime()) {
+    if (!startAtDate || !endAtDate) {
+      return 'Enter both start and end date-times.'
+    }
+    if (endAtDate.getTime() <= startAtDate.getTime()) {
       return 'End date must be later than the start date.'
     }
-    const now = Date.now()
-    if (start.getTime() <= now) {
-      return 'Start date must be in the future.'
+    const currentMinute = new Date()
+    currentMinute.setSeconds(0, 0)
+    if (startAtDate.getTime() < currentMinute.getTime()) {
+      return 'Start date cannot be in the past.'
     }
-    const minWindowDays = periodMetaQuery.data?.min_window_days ?? 3
-    const maxWindowDays = periodMetaQuery.data?.max_window_days ?? 45
-    const maxStartLeadDays = periodMetaQuery.data?.max_start_lead_days ?? 365
-    const durationDays = (end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)
-    const leadDays = (start.getTime() - now) / (24 * 60 * 60 * 1000)
+    const durationDays = (endAtDate.getTime() - startAtDate.getTime()) / (24 * 60 * 60 * 1000)
     if (durationDays < minWindowDays) {
       return `Evaluation windows must run for at least ${minWindowDays} days.`
     }
     if (durationDays > maxWindowDays) {
       return `Evaluation windows cannot exceed ${maxWindowDays} days.`
     }
-    if (leadDays > maxStartLeadDays) {
-      return `Evaluation windows cannot start more than ${maxStartLeadDays} days in advance.`
+    return null
+  }
+
+  const templateSectionVisible = academicSliceComplete && scheduleValidationError() == null
+
+  useEffect(() => {
+    if (templateSectionVisible) {
+      return
+    }
+    setFormState((prev) => {
+      if (
+        prev.templateMode == null &&
+        !prev.sharedTemplateId &&
+        !prev.studentTemplateId &&
+        !prev.departmentHeadTemplateId
+      ) {
+        return prev
+      }
+      return {
+        ...prev,
+        templateMode: null,
+        sharedTemplateId: '',
+        studentTemplateId: '',
+        departmentHeadTemplateId: '',
+      }
+    })
+    clearSectionErrors('template')
+  }, [templateSectionVisible, clearSectionErrors])
+
+  const templateValidationError = (): string | null => {
+    if (schedulingTemplatesQuery.isLoading) {
+      return 'Eligible templates are still loading. Please wait a moment and try again.'
+    }
+    if (schedulingTemplatesQuery.isError) {
+      return 'Unable to load eligible templates right now.'
+    }
+    if (!hasAnyEligibleTemplates) {
+      return 'No eligible templates are available for scheduling.'
+    }
+    if (formState.templateMode == null) {
+      return 'Choose whether this assignment uses separate templates or a shared template.'
+    }
+    if (selectedTemplateModeNotice) {
+      return selectedTemplateModeNotice.title
     }
     if (formState.templateMode === 'shared' && !formState.sharedTemplateId) {
       return 'Select a shared template before scheduling.'
     }
-    if (formState.templateMode === 'separate') {
-      if (!formState.studentTemplateId) {
-        return 'Select a student template before scheduling.'
-      }
-      if (!formState.departmentHeadTemplateId) {
-        return 'Select a department-head template before scheduling.'
-      }
+    if (formState.templateMode === 'separate' && !formState.studentTemplateId) {
+      return 'Select a student template before scheduling.'
+    }
+    if (formState.templateMode === 'separate' && !formState.departmentHeadTemplateId) {
+      return 'Select a department-head template before scheduling.'
     }
     if (resolveSelectedTemplates().length === 0) {
       return 'Selected templates are no longer eligible. Refresh the page and try again.'
@@ -1466,41 +1674,27 @@ export default function AssignmentPage() {
     return null
   }
 
-  const handleReviewAssignment = () => {
-    const validationMessage = validateForm()
-    if (validationMessage) {
-      setFormError(validationMessage)
-      toast.error(validationMessage)
-      return
+  const reviewValidationFailure = (): { section: ComposerSection; message: string } | null => {
+    const academicError = academicValidationError()
+    if (academicError) {
+      return { section: 'academic', message: academicError }
     }
-
-    if (!selectedYear || !selectedTerm || !selectedModality) {
-      setFormError('The selected academic references could not be resolved.')
-      return
+    const scheduleError = scheduleValidationError()
+    if (scheduleError) {
+      return { section: 'schedule', message: scheduleError }
     }
-
-    setSummarySnapshot({
-      schoolYearLabel: selectedYear.label,
-      semesterLabel: selectedTerm.label,
-      modalityLabel: selectedModality.label,
-      assessmentLabel: formatAssessmentLabel(formState.assessmentPeriod),
-      startAt: parseInputAsPst(formState.startAt)?.toISOString() ?? '',
-      endAt: parseInputAsPst(formState.endAt)?.toISOString() ?? '',
-      notificationEnabled: notifyParticipants,
-      templateMode: formState.templateMode,
-      assignments: resolveSelectedTemplates(),
-    })
-    setSummaryError(null)
-    setSummaryOpen(true)
+    const templateError = templateValidationError()
+    if (templateError) {
+      return { section: 'template', message: templateError }
+    }
+    return null
   }
 
-  const submitPeriodSchedule = async () => {
-    const startAt = parseInputAsPst(formState.startAt)
-    const endAt = parseInputAsPst(formState.endAt)
+  const canReviewSchedule = !reviewValidationFailure() && !isSaving && !isValidatingSchedule
 
-    if (!startAt || !endAt) {
-      setSummaryError('The schedule window could not be parsed. Please review the inputs again.')
-      return
+  const buildValidationPayload = (): AssignmentValidationInput | null => {
+    if (!startAtDate || !endAtDate || formState.templateMode == null) {
+      return null
     }
 
     let templateSetup: AssignmentTemplateSetupInput
@@ -1517,20 +1711,96 @@ export default function AssignmentPage() {
       }
     }
 
+    return {
+      school_year_id: Number(formState.schoolYearId),
+      term_id: Number(formState.termId),
+      modality_id: Number(formState.modalityId),
+      assessment_period: formState.assessmentPeriod,
+      start_at: startAtDate.toISOString(),
+      end_at: endAtDate.toISOString(),
+      notification_enabled: notifyParticipants,
+      template_setup: templateSetup,
+    }
+  }
+
+  const handleReviewAssignment = async () => {
+    const validationFailure = reviewValidationFailure()
+    if (validationFailure) {
+      setSectionErrors({
+        ...EMPTY_SECTION_ERRORS,
+        [validationFailure.section]: validationFailure.message,
+      })
+      toast.error(validationFailure.message)
+      return
+    }
+
+    const payload = buildValidationPayload()
+    if (
+      !payload ||
+      !selectedYear ||
+      !selectedTerm ||
+      !selectedModality ||
+      formState.templateMode == null
+    ) {
+      const message = 'The selected assignment details could not be prepared for review.'
+      setSectionErrors({ ...EMPTY_SECTION_ERRORS, academic: message })
+      toast.error(message)
+      return
+    }
+
+    try {
+      await validatePeriod(payload)
+      setSectionErrors(EMPTY_SECTION_ERRORS)
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+      setSummarySnapshot({
+        schoolYearLabel: selectedYear.label,
+        semesterLabel: selectedTerm.label,
+        modalityLabel: selectedModality.label,
+        assessmentLabel: formatAssessmentLabel(formState.assessmentPeriod),
+        startAt: payload.start_at,
+        endAt: payload.end_at,
+        notificationEnabled: notifyParticipants,
+        templateMode: formState.templateMode,
+        assignments: resolveSelectedTemplates(),
+      })
+      setSummaryOpen(true)
+    } catch (error) {
+      const code =
+        isAxiosError(error) && typeof error.response?.data?.error?.code === 'string'
+          ? error.response.data.error.code
+          : undefined
+      const message =
+        isAxiosError(error) && error.response?.data?.error?.message
+          ? error.response.data.error.message
+          : 'Unable to validate the schedule. Please review the draft and try again.'
+      const section = mapAssignmentErrorToSection(code)
+      setSummaryOpen(false)
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+      setSectionErrors({ ...EMPTY_SECTION_ERRORS, [section]: message })
+      toast.error(message)
+      logger.error({
+        error,
+        context: 'AssignmentPage:validatePeriod',
+      })
+    }
+  }
+
+  const submitPeriodSchedule = async () => {
+    const payload = buildValidationPayload()
+    if (!payload) {
+      setSummaryConfirmationValue('')
+      setSummaryError('The schedule window could not be parsed. Please review the inputs again.')
+      return
+    }
+
     try {
       await createPeriod({
-        school_year_id: Number(formState.schoolYearId),
-        term_id: Number(formState.termId),
-        modality_id: Number(formState.modalityId),
-        assessment_period: formState.assessmentPeriod,
-        start_at: startAt.toISOString(),
-        end_at: endAt.toISOString(),
-        notification_enabled: notifyParticipants,
+        ...payload,
         confirmation_phrase: SUMMARY_CONFIRM_PHRASE,
-        template_setup: templateSetup,
       })
       toast.success('Evaluation assignment scheduled.')
-      setSummaryOpen(false)
       setShowAssignmentComposer(false)
       resetComposer()
     } catch (error) {
@@ -1538,6 +1808,7 @@ export default function AssignmentPage() {
         isAxiosError(error) && error.response?.data?.error?.message
           ? error.response.data.error.message
           : 'Unable to schedule the assignment. Please try again.'
+      setSummaryConfirmationValue('')
       setSummaryError(message)
       toast.error(message)
       logger.error({
@@ -1548,17 +1819,15 @@ export default function AssignmentPage() {
   }
 
   const selectedTemplateIdForUsage =
-    formState.templateMode === 'shared'
-      ? Number(formState.sharedTemplateId || '0') || null
-      : Number(formState.studentTemplateId || formState.departmentHeadTemplateId || '0') || null
+    formState.templateMode == null
+      ? null
+      : formState.templateMode === 'shared'
+        ? Number(formState.sharedTemplateId || '0') || null
+        : Number(formState.studentTemplateId || formState.departmentHeadTemplateId || '0') || null
 
   useEffect(() => {
     setUsageTemplateId(selectedTemplateIdForUsage)
   }, [selectedTemplateIdForUsage])
-
-  const scheduleError =
-    formError && /(date|window|start|end|time)/i.test(formError) ? formError : null
-  const generalFormError = formError && !scheduleError ? formError : null
 
   const handlePeriodSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -1843,9 +2112,7 @@ export default function AssignmentPage() {
         onOpenChange={(open) => {
           setShowAssignmentComposer(open)
           if (!open) {
-            setSummaryOpen(false)
-            setFormError(null)
-            setSummaryError(null)
+            resetComposer()
           }
         }}
       >
@@ -1879,336 +2146,333 @@ export default function AssignmentPage() {
 
             <div className="flex-1 overflow-y-auto px-6 py-6">
               <div className="space-y-6">
-                {showGenericTemplateRecovery ? (
-                  <TemplateAvailabilityNotice onOpenTemplates={openEvaluationTemplates} />
-                ) : (
-                  <>
-                    <section className="space-y-3">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
-                          <CircleDot className="size-3" aria-hidden="true" />
-                        </span>
-                        <h3 className="text-lg font-semibold text-foreground">Academic slice</h3>
-                      </div>
-                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-                        <div className="space-y-1.5">
-                          <Label htmlFor="school-year" className="text-sm font-medium">
-                            School year
-                          </Label>
-                          <select
-                            id="school-year"
-                            className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                            value={formState.schoolYearId}
-                            onChange={(event) => updateForm('schoolYearId', event.target.value)}
-                          >
-                            <option value="">Select a school year</option>
-                            {schoolYears.map((year) => (
-                              <option key={year.id} value={year.id}>
-                                {year.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                <section className="space-y-3">
+                  {renderSectionHeading('Academic slice')}
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="school-year" className="text-sm font-medium">
+                        School year
+                      </Label>
+                      <NativeSelect
+                        id="school-year"
+                        value={formState.schoolYearId}
+                        onChange={(event) => updateForm('schoolYearId', event.target.value)}
+                        className="h-11 text-sm"
+                        aria-invalid={sectionErrors.academic ? true : undefined}
+                      >
+                        <NativeSelectOption value="">Select a school year</NativeSelectOption>
+                        {schoolYears.map((year) => (
+                          <NativeSelectOption key={year.id} value={year.id}>
+                            {year.label}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </div>
 
-                        <div className="space-y-1.5">
-                          <Label htmlFor="term-id" className="text-sm font-medium">
-                            Semester
-                          </Label>
-                          <select
-                            id="term-id"
-                            className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                            value={formState.termId}
-                            onChange={(event) => updateForm('termId', event.target.value)}
-                            disabled={!selectedYear}
-                          >
-                            <option value="">Select a semester</option>
-                            {termOptions.map((term) => (
-                              <option key={term.id} value={term.id}>
-                                {term.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="term-id" className="text-sm font-medium">
+                        Semester
+                      </Label>
+                      <NativeSelect
+                        id="term-id"
+                        value={formState.termId}
+                        onChange={(event) => updateForm('termId', event.target.value)}
+                        disabled={!selectedYear}
+                        className="h-11 text-sm"
+                        aria-invalid={sectionErrors.academic ? true : undefined}
+                      >
+                        <NativeSelectOption value="">Select a semester</NativeSelectOption>
+                        {termOptions.map((term) => (
+                          <NativeSelectOption key={term.id} value={term.id}>
+                            {term.label}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </div>
 
-                        <div className="space-y-1.5">
-                          <Label htmlFor="modality-id" className="text-sm font-medium">
-                            Modality
-                          </Label>
-                          <select
-                            id="modality-id"
-                            className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                            value={formState.modalityId}
-                            onChange={(event) => updateForm('modalityId', event.target.value)}
-                          >
-                            <option value="">Select a modality</option>
-                            {modalities.map((modality) => (
-                              <option key={modality.id} value={modality.id}>
-                                {modality.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="modality-id" className="text-sm font-medium">
+                        Modality
+                      </Label>
+                      <NativeSelect
+                        id="modality-id"
+                        value={formState.modalityId}
+                        onChange={(event) => updateForm('modalityId', event.target.value)}
+                        className="h-11 text-sm"
+                        aria-invalid={sectionErrors.academic ? true : undefined}
+                      >
+                        <NativeSelectOption value="">Select a modality</NativeSelectOption>
+                        {modalities.map((modality) => (
+                          <NativeSelectOption key={modality.id} value={modality.id}>
+                            {modality.label}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </div>
 
-                        <div className="space-y-1.5">
-                          <Label htmlFor="assessment-period" className="text-sm font-medium">
-                            Assessment period
-                          </Label>
-                          <select
-                            id="assessment-period"
-                            className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                            value={formState.assessmentPeriod}
-                            onChange={(event) =>
-                              updateForm(
-                                'assessmentPeriod',
-                                event.target.value as AssignmentAssessmentPeriod,
-                              )
-                            }
-                          >
-                            {ASSESSMENT_PERIOD_OPTIONS.map((option) => (
-                              <option key={option.value} value={option.value}>
-                                {option.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    </section>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="assessment-period" className="text-sm font-medium">
+                        Assessment period
+                      </Label>
+                      <NativeSelect
+                        id="assessment-period"
+                        value={formState.assessmentPeriod}
+                        onChange={(event) =>
+                          updateForm(
+                            'assessmentPeriod',
+                            event.target.value as AssignmentAssessmentPeriod,
+                          )
+                        }
+                        className="h-11 text-sm"
+                      >
+                        {ASSESSMENT_PERIOD_OPTIONS.map((option) => (
+                          <NativeSelectOption key={option.value} value={option.value}>
+                            {option.label}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </div>
+                  </div>
+                  {renderSectionError(
+                    sectionErrors.academic ||
+                      (termsQuery.isError || modalitiesQuery.isError
+                        ? academicValidationError()
+                        : null),
+                  )}
+                </section>
 
-                    <section className="space-y-3 border-t border-border pt-5">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
-                          <CircleDot className="size-3" aria-hidden="true" />
-                        </span>
-                        <h3 className="text-lg font-semibold text-foreground">Schedule window</h3>
-                      </div>
-                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        <div className="space-y-1.5">
-                          <p className="text-sm font-semibold text-foreground/90">
-                            Start date & time
-                          </p>
-                          <div className="grid grid-cols-2 gap-2">
-                            <div className="relative">
-                              <Input
-                                id="start-date"
-                                type="date"
-                                aria-label="Start date"
-                                value={startInputParts.date}
-                                min={minStartDate}
-                                className={cn(
-                                  'h-11 pr-10',
-                                  scheduleError &&
-                                    'border-destructive focus-visible:ring-destructive',
-                                )}
-                                onChange={(event) =>
-                                  handleDateTimePartChange('startAt', 'date', event.target.value)
-                                }
-                              />
-                              <CalendarDays className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                            </div>
-                            <div className="relative">
-                              <Input
-                                id="start-time"
-                                type="time"
-                                aria-label="Start time"
-                                value={startInputParts.time}
-                                min={
-                                  startInputParts.date === minStartDate ? minStartTime : undefined
-                                }
-                                className={cn(
-                                  'h-11 pr-10',
-                                  scheduleError &&
-                                    'border-destructive focus-visible:ring-destructive',
-                                )}
-                                onChange={(event) =>
-                                  handleDateTimePartChange('startAt', 'time', event.target.value)
-                                }
-                              />
-                              <Clock3 className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                            </div>
-                          </div>
-                          <p
+                <SectionReveal open={academicSliceComplete} className="border-t border-border pt-5">
+                  <section className="space-y-3">
+                    {renderSectionHeading('Schedule window')}
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <p className="text-sm font-semibold text-foreground/90">
+                          Start date & time
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            id="start-date"
+                            type="date"
+                            aria-label="Start date"
+                            value={startInputParts.date}
+                            min={minStartDate}
                             className={cn(
-                              'min-h-5 text-xs',
-                              scheduleError ? 'text-destructive' : 'text-muted-foreground',
+                              'h-11',
+                              sectionErrors.schedule &&
+                                'border-destructive focus-visible:ring-destructive',
                             )}
-                          >
-                            {scheduleError ||
-                              'Times are preserved and reviewed in Philippines Standard Time.'}
-                          </p>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <p className="text-sm font-semibold text-foreground/90">
-                            End date & time
-                          </p>
-                          <div className="grid grid-cols-2 gap-2">
-                            <div className="relative">
-                              <Input
-                                id="end-date"
-                                type="date"
-                                aria-label="End date"
-                                value={endInputParts.date}
-                                min={startInputParts.date || minStartDate}
-                                className={cn(
-                                  'h-11 pr-10',
-                                  scheduleError &&
-                                    'border-destructive focus-visible:ring-destructive',
-                                )}
-                                onChange={(event) =>
-                                  handleDateTimePartChange('endAt', 'date', event.target.value)
-                                }
-                              />
-                              <CalendarDays className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                            </div>
-                            <div className="relative">
-                              <Input
-                                id="end-time"
-                                type="time"
-                                aria-label="End time"
-                                value={endInputParts.time}
-                                min={
-                                  endInputParts.date && endInputParts.date === startInputParts.date
-                                    ? startInputParts.time || undefined
-                                    : undefined
-                                }
-                                className={cn(
-                                  'h-11 pr-10',
-                                  scheduleError &&
-                                    'border-destructive focus-visible:ring-destructive',
-                                )}
-                                onChange={(event) =>
-                                  handleDateTimePartChange('endAt', 'time', event.target.value)
-                                }
-                              />
-                              <Clock3 className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                            </div>
-                          </div>
-                          <p className="min-h-5 text-xs text-muted-foreground">
-                            Boundary-touching windows are allowed; overlapping windows are rejected.
-                          </p>
-                        </div>
-                      </div>
-                    </section>
-
-                    <section className="space-y-3 border-t border-border pt-5">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
-                          <CircleDot className="size-3" aria-hidden="true" />
-                        </span>
-                        <h3 className="text-lg font-semibold text-foreground">Template setup</h3>
-                      </div>
-                      {schedulingTemplatesQuery.isLoading ? (
-                        <div className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
-                          Loading eligible templates for scheduling.
-                        </div>
-                      ) : schedulingTemplatesQuery.isError ? (
-                        <div className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
-                          Unable to load eligible templates right now.
-                        </div>
-                      ) : (
-                        <>
-                          <TemplateModeSelector
-                            value={formState.templateMode}
-                            hasSeparateTemplates={hasSeparateTemplates}
-                            hasSharedTemplates={hasSharedTemplates}
-                            onChange={(value) => updateForm('templateMode', value)}
+                            onChange={(event) =>
+                              handleDateTimePartChange('startAt', 'date', event.target.value)
+                            }
                           />
+                          <Input
+                            id="start-time"
+                            type="time"
+                            aria-label="Start time"
+                            value={startInputParts.time}
+                            min={startInputParts.date === minStartDate ? minStartTime : undefined}
+                            className={cn(
+                              'h-11',
+                              sectionErrors.schedule &&
+                                'border-destructive focus-visible:ring-destructive',
+                            )}
+                            onChange={(event) =>
+                              handleDateTimePartChange('startAt', 'time', event.target.value)
+                            }
+                          />
+                        </div>
+                        <p className="min-h-5 text-xs text-muted-foreground">
+                          Times are preserved and reviewed in Philippines Standard Time.
+                        </p>
+                      </div>
 
-                          {formState.templateMode === 'shared' ? (
-                            hasSharedTemplates ? (
-                              <TemplateSelect
-                                id="shared-template"
-                                label="Shared template"
-                                value={formState.sharedTemplateId}
-                                templates={sharedTemplates}
-                                onChange={(value) => updateForm('sharedTemplateId', value)}
-                                placeholder="Select a shared template"
-                              />
-                            ) : (
-                              <TemplateAvailabilityNotice
-                                onOpenTemplates={openEvaluationTemplates}
-                                title={
-                                  selectedTemplateModeNotice?.title ??
-                                  'Shared mode needs one eligible shared template.'
-                                }
-                                description={
-                                  selectedTemplateModeNotice?.description ??
-                                  'Create or activate a shared Evaluation Form template, then return here to schedule with shared mode.'
-                                }
-                              />
-                            )
-                          ) : hasSeparateTemplates ? (
-                            <div className="grid gap-3 md:grid-cols-2">
-                              <TemplateSelect
-                                id="student-template"
-                                label="Student template"
-                                value={formState.studentTemplateId}
-                                templates={studentTemplates}
-                                onChange={(value) => updateForm('studentTemplateId', value)}
-                                placeholder="Select a student template"
-                              />
-                              <TemplateSelect
-                                id="department-head-template"
-                                label="Department Head template"
-                                value={formState.departmentHeadTemplateId}
-                                templates={departmentHeadTemplates}
-                                onChange={(value) => updateForm('departmentHeadTemplateId', value)}
-                                placeholder="Select a department-head template"
-                              />
-                            </div>
-                          ) : (
-                            <TemplateAvailabilityNotice
-                              onOpenTemplates={openEvaluationTemplates}
-                              title={
-                                selectedTemplateModeNotice?.title ??
-                                'Separate mode needs one eligible student template and one eligible department-head template.'
-                              }
-                              description={
-                                selectedTemplateModeNotice?.description ??
-                                'Create or activate the missing role-specific Evaluation Form templates, then return here to schedule in separate mode.'
-                              }
-                            />
-                          )}
-                        </>
-                      )}
-                    </section>
+                      <div className="space-y-1.5">
+                        <p className="text-sm font-semibold text-foreground/90">End date & time</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            id="end-date"
+                            type="date"
+                            aria-label="End date"
+                            value={endInputParts.date}
+                            min={minEndDate || undefined}
+                            max={maxEndDate || undefined}
+                            className={cn(
+                              'h-11',
+                              sectionErrors.schedule &&
+                                'border-destructive focus-visible:ring-destructive',
+                            )}
+                            onChange={(event) =>
+                              handleDateTimePartChange('endAt', 'date', event.target.value)
+                            }
+                          />
+                          <Input
+                            id="end-time"
+                            type="time"
+                            aria-label="End time"
+                            value={endInputParts.time}
+                            min={
+                              endInputParts.date === minEndDate
+                                ? minEndTime || undefined
+                                : undefined
+                            }
+                            max={
+                              endInputParts.date === maxEndDate
+                                ? maxEndTime || undefined
+                                : undefined
+                            }
+                            className={cn(
+                              'h-11',
+                              sectionErrors.schedule &&
+                                'border-destructive focus-visible:ring-destructive',
+                            )}
+                            onChange={(event) =>
+                              handleDateTimePartChange('endAt', 'time', event.target.value)
+                            }
+                          />
+                        </div>
+                        <p className="min-h-5 text-xs text-muted-foreground">
+                          Boundary-touching windows are allowed; overlapping windows are rejected.
+                        </p>
+                      </div>
+                    </div>
+                    {renderSectionError(
+                      sectionErrors.schedule ||
+                        (scheduleWindowComplete ? scheduleValidationError() : null),
+                    )}
+                  </section>
+                </SectionReveal>
 
-                    <section className="rounded-2xl border border-border bg-muted/20 p-4">
-                      <label className="flex items-start gap-3">
-                        <Checkbox
-                          className="mt-1"
-                          checked={notifyParticipants}
-                          onChange={(event) => setNotifyParticipants(event.target.checked)}
-                          aria-label="Notify participants"
-                        />
-                        <span>
-                          <span className="block text-sm font-medium text-foreground">
-                            Notify participants
-                          </span>
-                          <span className="mt-1 block text-sm text-muted-foreground">
-                            Keep the notification preference on the scheduled assignment. Lifecycle
-                            jobs are out of scope for this slice, but the saved preference is live.
-                          </span>
-                        </span>
-                      </label>
-                    </section>
-
-                    <TemplateUsageSummary
-                      usage={usageQuery.data}
-                      isLoading={usageQuery.isLoading}
-                      onOpenAssignment={openAssignmentTemplateFilter}
+                <SectionReveal
+                  open={templateSectionVisible}
+                  className="border-t border-border pt-5"
+                >
+                  <section className="space-y-3">
+                    {renderSectionHeading('Template specification')}
+                    <TemplateModeSelector
+                      value={formState.templateMode}
+                      hasSeparateTemplates={hasSeparateTemplates}
+                      hasSharedTemplates={hasSharedTemplates}
+                      onChange={(value) => updateForm('templateMode', value)}
                     />
 
-                    {generalFormError ? (
-                      <div
-                        role="alert"
-                        className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-                      >
-                        {generalFormError}
+                    {schedulingTemplatesQuery.isLoading ? (
+                      <div className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+                        Loading eligible templates for scheduling.
                       </div>
                     ) : null}
-                  </>
-                )}
+
+                    {schedulingTemplatesQuery.isError ? (
+                      <div className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+                        Unable to load eligible templates right now.
+                      </div>
+                    ) : null}
+
+                    {!schedulingTemplatesQuery.isLoading &&
+                    !schedulingTemplatesQuery.isError &&
+                    !hasAnyEligibleTemplates ? (
+                      <TemplateAvailabilityNotice onOpenTemplates={openEvaluationTemplates} />
+                    ) : null}
+
+                    {!schedulingTemplatesQuery.isLoading &&
+                    !schedulingTemplatesQuery.isError &&
+                    hasAnyEligibleTemplates &&
+                    !hasSharedTemplates &&
+                    !hasSeparateTemplates ? (
+                      <TemplateAvailabilityNotice
+                        onOpenTemplates={openEvaluationTemplates}
+                        title={
+                          getTemplateAvailabilityNotice('separate', templateAvailability)?.title ??
+                          'Separate mode needs one eligible student template and one eligible department-head template.'
+                        }
+                        description={
+                          getTemplateAvailabilityNotice('separate', templateAvailability)
+                            ?.description ??
+                          'Create or activate the missing role-specific Evaluation Form templates, then return here to schedule in separate mode.'
+                        }
+                      />
+                    ) : null}
+
+                    <SectionReveal open={formState.templateMode != null}>
+                      <div className="space-y-3 pt-1">
+                        {formState.templateMode === 'shared' && !selectedTemplateModeNotice ? (
+                          <TemplateSelect
+                            id="shared-template"
+                            label="Shared template"
+                            value={formState.sharedTemplateId}
+                            templates={sharedTemplates}
+                            onChange={(value) => updateForm('sharedTemplateId', value)}
+                            placeholder="Select a shared template"
+                          />
+                        ) : null}
+
+                        {formState.templateMode === 'separate' && !selectedTemplateModeNotice ? (
+                          <div className="grid gap-3 md:grid-cols-2">
+                            <TemplateSelect
+                              id="student-template"
+                              label="Student template"
+                              value={formState.studentTemplateId}
+                              templates={studentTemplates}
+                              onChange={(value) => updateForm('studentTemplateId', value)}
+                              placeholder="Select a student template"
+                            />
+                            <TemplateSelect
+                              id="department-head-template"
+                              label="Department Head template"
+                              value={formState.departmentHeadTemplateId}
+                              templates={departmentHeadTemplates}
+                              onChange={(value) => updateForm('departmentHeadTemplateId', value)}
+                              placeholder="Select a department-head template"
+                            />
+                          </div>
+                        ) : null}
+
+                        {selectedTemplateModeNotice ? (
+                          <TemplateAvailabilityNotice
+                            onOpenTemplates={openEvaluationTemplates}
+                            title={selectedTemplateModeNotice.title}
+                            description={selectedTemplateModeNotice.description}
+                          />
+                        ) : null}
+
+                        {!selectedTemplateModeNotice ? (
+                          <section className="rounded-2xl border border-border bg-muted/20 p-4">
+                            <label className="flex items-start gap-3">
+                              <Checkbox
+                                className="mt-1"
+                                checked={notifyParticipants}
+                                onChange={(event) =>
+                                  handleNotifyParticipantsChange(event.target.checked)
+                                }
+                                aria-label="Notify participants"
+                              />
+                              <span>
+                                <span className="block text-sm font-medium text-foreground">
+                                  Notify participants
+                                </span>
+                                <span className="mt-1 block text-sm text-muted-foreground">
+                                  Keep the notification preference on the scheduled assignment.
+                                  Lifecycle jobs are out of scope for this slice, but the saved
+                                  preference is live.
+                                </span>
+                              </span>
+                            </label>
+                          </section>
+                        ) : null}
+
+                        {!selectedTemplateModeNotice &&
+                        (selectedTemplateIdForUsage != null || usageQuery.isLoading) ? (
+                          <TemplateUsageSummary
+                            usage={usageQuery.data}
+                            isLoading={usageQuery.isLoading}
+                            onOpenAssignment={openAssignmentTemplateFilter}
+                          />
+                        ) : null}
+                      </div>
+                    </SectionReveal>
+
+                    {renderSectionError(sectionErrors.template)}
+                  </section>
+                </SectionReveal>
               </div>
             </div>
 
@@ -2223,18 +2487,13 @@ export default function AssignmentPage() {
                 </Button>
                 <Button
                   className="w-full sm:w-auto"
-                  onClick={handleReviewAssignment}
-                  disabled={
-                    showGenericTemplateRecovery ||
-                    Boolean(selectedTemplateModeNotice) ||
-                    schedulingTemplatesQuery.isLoading ||
-                    isSaving
-                  }
+                  onClick={() => void handleReviewAssignment()}
+                  disabled={!canReviewSchedule}
                 >
-                  {isSaving ? (
+                  {isValidatingSchedule ? (
                     <span className="inline-flex items-center">
                       <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                      Scheduling...
+                      Checking schedule...
                     </span>
                   ) : (
                     'Review schedule'
@@ -2249,9 +2508,11 @@ export default function AssignmentPage() {
       <SummaryDialog
         open={summaryOpen}
         snapshot={summarySnapshot}
+        confirmationValue={summaryConfirmationValue}
         errorMessage={summaryError}
         isSubmitting={isSaving}
-        onOpenChange={setSummaryOpen}
+        onOpenChange={handleSummaryOpenChange}
+        onConfirmationChange={setSummaryConfirmationValue}
         onConfirm={submitPeriodSchedule}
       />
     </section>

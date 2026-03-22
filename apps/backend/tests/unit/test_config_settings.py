@@ -60,6 +60,8 @@ def test_settings_allows_placeholder_secret_in_local_development(monkeypatch) ->
 def test_settings_exposes_evaluation_assignment_phase_one_defaults() -> None:
     settings = Settings(_env_file=None)
 
+    assert settings.evaluation_min_window_days == 3
+    assert settings.evaluation_max_window_days == 365
     assert settings.evaluation_allowed_assessment_periods == ('midterm', 'final')
     assert settings.evaluation_default_notification_enabled is True
     assert settings.evaluation_assignment_confirmation_phrase == 'SCHEDULE'

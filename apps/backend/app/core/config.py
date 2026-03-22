@@ -166,8 +166,7 @@ class Settings(BaseSettings):
     evaluation_low_variance_threshold: float = 0.0
     evaluation_reused_text_min_similarity: float = 0.85
     evaluation_min_window_days: int = 3
-    evaluation_max_window_days: int = 45
-    evaluation_max_start_lead_days: int = 365
+    evaluation_max_window_days: int = 365
     evaluation_allowed_assessment_periods: tuple[str, ...] = ('midterm', 'final')
     evaluation_default_notification_enabled: bool = True
     evaluation_assignment_confirmation_phrase: str = 'SCHEDULE'

@@ -4,18 +4,19 @@ This note summarizes how evaluation periods are keyed and validated after the 00
 
 ## Current Implementation Status
 
-- Evaluation Assignment remains in a partial backend-read / backend-write-disabled state while the module is being rebuilt.
+- Evaluation Assignment is live for one-off scheduling while later assignment-detail and lifecycle stories remain disabled.
 - The following endpoints are implemented and currently serve normal responses:
   - `GET /api/v1/evaluations/periods`
   - `GET /api/v1/evaluations/periods/meta`
-- The following endpoints currently return `501` with code `EVALUATION_ASSIGNMENT_DISABLED`:
+  - `POST /api/v1/evaluations/periods/validate`
   - `POST /api/v1/evaluations/periods`
+  - `GET /api/v1/evaluations/templates/{templateId}/usage`
+- The following endpoints currently return `501` with code `EVALUATION_ASSIGNMENT_DISABLED`:
   - `GET /api/v1/evaluations/periods/{periodId}`
   - `PATCH /api/v1/evaluations/periods/{periodId}`
   - `DELETE /api/v1/evaluations/periods/{periodId}`
-  - `GET /api/v1/evaluations/templates/{templateId}/usage`
-- The Evaluation Assignment page and navigation entry remain visible in the frontend; list, filtering, pagination, and metadata reads use the active backend endpoints, while create/edit/delete and usage actions remain disabled.
-- Existing database schema/migrations for evaluation periods are intentionally unchanged in this phase.
+- The Evaluation Assignment page and navigation entry remain visible in the frontend; one-off create, list, filtering, pagination, metadata reads, template-usage navigation, and pre-review validation use the active backend endpoints, while detail/edit/delete actions remain disabled for later stories.
+- Existing database schema/migrations for evaluation periods now support the live one-off scheduling path.
 
 ## Template Import / Export
 
@@ -37,15 +38,17 @@ This note summarizes how evaluation periods are keyed and validated after the 00
 
 ## Current Read Metadata
 
-- `GET /api/v1/evaluations/periods/meta` exposes the configured window limits from `app.core.config` (defaults: min 3 days, max 45 days, max lead 365 days) so the frontend can stay aligned with active backend settings.
+- `GET /api/v1/evaluations/periods/meta` exposes the configured window limits from `app.core.config` (defaults: min 3 days, max 365 days) so the frontend can stay aligned with active backend settings.
 
-## Historical Write-Path Notes
+## Current One-Off Scheduling Notes
 
-- The items below are retained as historical reference for the disabled create/update flow. Confirm them against current code before treating them as active behavior.
-- Window limits are configurable in `app.core.config` (defaults: min 3 days, max 45 days, max lead 365 days).
+- Window limits are configurable in `app.core.config` (defaults: min 3 days, max 365 days).
+- The one-off modal uses cumulative progressive disclosure: `Academic slice` appears first, `Schedule window` appears after the academic slice is complete, and `Template specification` appears only after the proposed schedule window is locally valid.
+- `POST /api/v1/evaluations/periods/validate` is the non-mutating pre-review gate used by the composer. Overlap or eligibility failures keep the modal open and surface both toast and inline section feedback before the final review can open.
 - Admins select an active school year, semester, and modality before scheduling; inactive years are hidden unless the manager filter switches to `Inactive` or `All`.
-- The summary dialog shows the derived label (`AY YYYY - YYYY · Semester · Modality`) and requires typing `SCHEDULE` before locking templates.
+- The summary dialog shows the derived label (`AY YYYY - YYYY · Semester · Modality`) and requires typing `SCHEDULE` before locking templates. The confirmation input is cleared on open, close, and failed save attempts.
 - Date/time pickers always interpret entries as Philippine Standard Time (UTC+08:00). Helper copy beside the inputs and summary dialog reinforce this, and serialization converts the pseudo-local values to ISO UTC using a fixed +08 offset.
+- Scheduling allows a same-day start only when the selected PST time is not already in the past, requires at least 3 full days between start and end, and caps the total assignment window at 365 days.
 - Assessment-period selections are restricted to the configured allow-list (currently Midterms and Finals) at both schema and service layers. Attempts to submit `prelim`/`custom` payloads return `PERIOD_CONFIGURATION_INVALID`.
 - `evaluation_periods.modality_id` no longer carries a server default; missing modality IDs fail validation rather than silently defaulting to Face-to-Face.
 - `_ensure_no_overlaps` now selects conflicting slices with `FOR UPDATE` to avoid race conditions when two admins try to schedule identical term/modality/assessment windows concurrently.

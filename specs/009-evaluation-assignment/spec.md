@@ -5,7 +5,7 @@
 **Status**: Ready for implementation
 **Input**: User description: "Fully specify the Evaluation Assignment module, using the approved feature brief as primary authority and the current-state analysis as supporting context, so the currently semi-integrated frontend and disabled backend can be rebuilt into a complete, functional module."
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Schedule a Valid Assignment (Priority: P1)
 
@@ -13,7 +13,7 @@ A University Admin creates a scheduled evaluation assignment for a specific scho
 
 **Why this priority**: One-off assignment scheduling is the core operational value of the module and the prerequisite for downstream evaluation flows.
 
-**Independent Test**: From the Assignment workspace, create a future Midterm or Final assignment with valid timing and valid templates, confirm it with the required phrase, and verify that it immediately appears as a scheduled record with the correct academic slice, template setup, notification preference, and status.
+**Independent Test**: From the Assignment workspace, create a future Midterm or Final assignment by completing the academic slice first, then the schedule window, then the template specification, confirm it with the required phrase, and verify that invalid overlaps are blocked before the review opens and that the scheduled record immediately appears with the correct academic slice, template specification, notification preference, and status.
 
 **Acceptance Scenarios**:
 
@@ -21,6 +21,7 @@ A University Admin creates a scheduled evaluation assignment for a specific scho
 2. **Given** an admin chooses shared-template mode and a valid shared template is available, **When** they review and confirm the assignment, **Then** the system saves one scheduled assignment that applies the shared template to both evaluator groups.
 3. **Given** the selected template mode has no valid templates available, **When** the admin tries to proceed, **Then** the system blocks scheduling, explains what is missing, and provides a clear path back to Evaluation Form.
 4. **Given** a template is already used by one or more assignments, **When** an admin reviews template summaries and follows the related assignment link, **Then** the system shows assigned counts and opens the Assignment workspace with the relevant assignment context already filtered.
+5. **Given** an admin finishes the academic slice and schedule inputs but the proposed window overlaps an existing assignment, **When** they click `Review schedule`, **Then** the system keeps the composer open, shows inline schedule feedback plus a toast, and blocks the review step until the conflict is resolved.
 
 ---
 
@@ -62,15 +63,15 @@ A University Admin opens an existing assignment, reviews its details and visible
 
 ### User Story 4 - Plan Multiple Future Assignments in One Run (Priority: P2)
 
-A University Admin creates several future assignment windows in one planning flow for one shared school year, semester, and teaching modality, reuses one approved template setup and one notification preference across the full run, reviews every window before confirmation, and saves the result as ordinary assignments rather than hidden automation.
+A University Admin creates several future assignment windows in one planning flow for one shared school year, semester, and teaching modality, reuses one approved template specification and one notification preference across the full run, reviews every window before confirmation, and saves the result as ordinary assignments rather than hidden automation.
 
 **Why this priority**: Universities often follow repeatable evaluation rhythms, so planning several future windows at once materially reduces repetitive work while preserving transparency.
 
-**Independent Test**: Start a multi-window planning flow, choose one shared school year, semester, teaching modality, template setup, and notification preference, add at least two future windows whose rows each specify Midterm or Final plus their own timing, confirm the batch, and verify that each created window appears as its own scheduled assignment; then attempt the same flow with one invalid window and verify the batch is blocked with specific feedback.
+**Independent Test**: Start a multi-window planning flow, choose one shared school year, semester, teaching modality, template specification, and notification preference, add at least two future windows whose rows each specify Midterm or Final plus their own timing, confirm the batch, and verify that each created window appears as its own scheduled assignment; then attempt the same flow with one invalid window and verify the batch is blocked with specific feedback.
 
 **Acceptance Scenarios**:
 
-1. **Given** an admin configures multiple valid future windows for one shared school year, semester, teaching modality, template setup, and notification preference, **When** they review and confirm the batch, **Then** the system creates a set of ordinary scheduled assignments whose rows each keep the shared batch context while applying that row's chosen Midterm or Final term and schedule window.
+1. **Given** an admin configures multiple valid future windows for one shared school year, semester, teaching modality, template specification, and notification preference, **When** they review and confirm the batch, **Then** the system creates a set of ordinary scheduled assignments whose rows each keep the shared batch context while applying that row's chosen Midterm or Final term and schedule window.
 2. **Given** one window in the batch violates timing, eligibility, duplicate, or conflict rules, **When** the admin attempts to confirm the batch, **Then** the system blocks the run, identifies the affected window, and requires correction before any assignments are created.
 
 ### Edge Cases
@@ -97,7 +98,7 @@ A University Admin creates several future assignment windows in one planning flo
 
 - Evaluator-facing pending-task UIs, submission flows, analytics or reporting, hard deletion of assignments, saved blueprint entities, recurring automation that silently creates live assignments, moving template authoring out of Evaluation Form, faculty-facing completion or result-release notifications, and expanding assignment scheduling beyond Midterm and Final.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -105,7 +106,7 @@ A University Admin creates several future assignment windows in one planning flo
 - **FR-002**: The system MUST let University Admins create a one-off evaluation assignment by selecting a school year, semester, teaching modality, supported assessment term, start date-time, end date-time, template configuration, and notification preference.
 - **FR-003**: The system MUST support Midterm and Final as the only assessment terms available for first-wave assignment scheduling.
 - **FR-004**: The system MUST interpret and display assignment schedule times in Philippine Standard Time.
-- **FR-005**: The system MUST require every new assignment to start in the future, end after it starts, last at least 3 days, last no more than 45 days, and start no more than 365 days in advance.
+- **FR-005**: The system MUST require every new assignment to start no earlier than the current Philippine Standard Time, end after it starts, last at least 3 full days, and last no more than 365 days.
 - **FR-006**: The system MUST block creation or update of an assignment whose window overlaps an existing scheduled or active assignment for the same university, school year and semester, teaching modality, and assessment term.
 - **FR-007**: The system MUST allow non-overlapping future windows for the same university and academic slice, including boundary-touching windows where one assignment ends exactly when the next begins.
 - **FR-008**: The system MUST require an explicit template mode choice for each assignment: shared-template mode or separate-template mode.
@@ -113,7 +114,7 @@ A University Admin creates several future assignment windows in one planning flo
 - **FR-010**: In separate-template mode, the system MUST require one student template and one department-head template and MUST show only templates eligible for that evaluator role in each slot.
 - **FR-011**: The system MUST allow active templates and currently assigned templates to be selected for new assignments when they are otherwise eligible, MUST prevent archived templates from being selected for new assignments, and MUST keep currently assigned templates protected from ordinary edit and archive actions while they remain in use.
 - **FR-012**: The system MUST block the scheduling flow when no valid templates exist for the chosen mode and MUST provide a clear route to Evaluation Form so the admin can create or activate what is missing.
-- **FR-013**: The system MUST present a final review step that summarizes the academic context, schedule window, template setup, and notification preference before the assignment is saved.
+- **FR-013**: The system MUST present a final review step that summarizes the academic context, schedule window, template specification, and notification preference before the assignment is saved, and it MUST open that review only after local and pre-review server validation pass.
 - **FR-014**: The system MUST require the typed confirmation phrase `SCHEDULE` before a new assignment or multi-window planning run can be confirmed.
 - **FR-015**: The system MUST create a successful assignment as an ordinary scheduled record that immediately appears in the Assignment workspace and the assignment detail experience.
 - **FR-016**: The system MUST default participant notifications to enabled for new assignments and MUST allow the admin to opt out before saving.
@@ -126,10 +127,10 @@ A University Admin creates several future assignment windows in one planning flo
 - **FR-023**: The system MUST allow restoration only for archived assignments that are still pre-start and have no downstream evaluation activity, where downstream evaluation activity for first wave means persisted evaluator tasks or evaluation submissions, and restoring such an assignment MUST return it to the `scheduled` state.
 - **FR-024**: The system MUST persist and display assignment audit events for create, edit, archive, and restore actions.
 - **FR-025**: The system MUST attach a version number to assignment and school-year records used for later edits or lifecycle actions, MUST reject an assignment or school-year save when the submitted version is no longer current because another admin changed that same record first, and MUST require refresh or re-review before retrying.
-- **FR-026**: The system MUST provide an explicit multi-window planning flow that lets an admin define multiple future windows in one run while reusing one shared school year, one shared semester, one shared teaching modality, one approved template setup, and one shared notification preference.
+- **FR-026**: The system MUST provide an explicit multi-window planning flow that lets an admin define multiple future windows in one run while reusing one shared school year, one shared semester, one shared teaching modality, one approved template specification, and one shared notification preference.
 - **FR-027**: The system MUST require each window in a multi-window planning run to define only its assessment term plus start and end date-times, and MUST validate every window against the same timing, eligibility, duplicate, and conflict rules as one-off scheduling.
 - **FR-028**: The system MUST identify the specific window or windows that fail validation in a multi-window planning run and MUST prevent the run from creating partial hidden results.
-- **FR-029**: The system MUST save a successful multi-window planning run as a set of ordinary assignments rather than as hidden automation or saved blueprint entities, with each created assignment inheriting the run's shared school year, semester, teaching modality, template setup, and notification preference plus that window's specific assessment term and schedule window.
+- **FR-029**: The system MUST save a successful multi-window planning run as a set of ordinary assignments rather than as hidden automation or saved blueprint entities, with each created assignment inheriting the run's shared school year, semester, teaching modality, template specification, and notification preference plus that window's specific assessment term and schedule window.
 - **FR-030**: The system MUST keep active and past assignments tied to the template version selected when they were scheduled, and later template changes MUST not silently alter those assignments.
 - **FR-031**: The system MUST expose template in-use visibility through assigned counts in template summaries and a direct way to open Evaluation Assignment with relevant filter context from Evaluation Form.
 - **FR-032**: The system MUST provide a school-year manager within the Assignment module so University Admins can list, search, filter, create, activate, and retire school years for their own university without leaving the workspace.
@@ -142,14 +143,14 @@ A University Admin creates several future assignment windows in one planning flo
 - **FR-039**: The system MUST make newly created or reactivated eligible school years available for assignment planning within the same admin session.
 - **FR-040**: The system MUST restrict management actions in this module to University Admins for their own university, while other roles may receive notifications or later participate in evaluations but cannot manage assignments here.
 
-### Key Entities *(include if feature involves data)*
+### Key Entities _(include if feature involves data)_
 
 - **Evaluation Assignment**: A scheduled evaluation window for one university and one academic slice, containing its lifecycle state, schedule window, template mode, selected template version references, notification preference, and version number used to block stale writes.
 - **Academic Slice**: The combination of school year, semester, teaching modality, and assessment term that determines where an assignment applies and how conflict rules are evaluated.
 - **School Year**: A tenant-scoped academic year defined by a starting year, derived ending year, active or inactive status, associated semester options used for planning, and a version number used to block stale writes.
-- **Template Setup**: The approved template configuration for an assignment, either one shared template for both evaluator groups or separate templates for students and department heads.
+- **Template Specification**: The approved template configuration for an assignment, either one shared template for both evaluator groups or separate templates for students and department heads.
 - **Assignment Audit Event**: A visible history record describing a create, edit, archive, or restore action for a specific assignment.
-- **Multi-Window Planning Run**: One admin planning action that reuses one shared school year, one shared semester, one shared teaching modality, one approved template setup, and one shared notification preference to create several ordinary future assignments in a single review-and-confirm flow, where each window defines only its assessment term and schedule window.
+- **Multi-Window Planning Run**: One admin planning action that reuses one shared school year, one shared semester, one shared teaching modality, one approved template specification, and one shared notification preference to create several ordinary future assignments in a single review-and-confirm flow, where each window defines only its assessment term and schedule window.
 - **Evaluator Eligibility Rule**: The backend policy used for notifications and activation-time evaluator-task creation, where student eligibility comes from enrolled subject offerings that match the assignment term and modality, and department-head eligibility comes from matching `department_head`-role evaluators to `faculty`-role users in the same home department while excluding self-target pairs.
 - **Roster Eligibility Foundation**: The planned backend-owned subject, subject-offering, and enrollment tables and ORM access surfaces that 009 uses to derive student eligibility and keep lifecycle side effects implementable in repo-managed environments.
 
@@ -158,7 +159,7 @@ A University Admin creates several future assignment windows in one planning flo
 - Evaluation Form remains the source of truth for template authoring, activation, archival, preview, and version history; Evaluation Assignment consumes eligible templates and controls when and where they are used.
 - The current frontend preview remains the interaction baseline only where it does not conflict with the approved first-wave contract; the approved contract overrides preview behaviors such as assignment hard delete, ordinary cross-role mismatch overrides, and archived school-year labels.
 - Non-overlapping windows for the same university and academic slice are allowed in first wave; only overlapping windows are treated as conflicts that must be blocked.
-- A multi-window planning run reuses one school year, one semester, one teaching modality, one template setup, and one notification preference across all windows in that run; each window chooses only its assessment term plus start and end date-times, and the run saves only when every window passes validation.
+- A multi-window planning run reuses one school year, one semester, one teaching modality, one template specification, and one notification preference across all windows in that run; each window chooses only its assessment term plus start and end date-times, and the run saves only when every window passes validation.
 - Notification targeting for scheduling, update, reminder, and start events follows the same eligibility rules that later create evaluator tasks for the assignment, so recipient matching stays consistent across assignment management and later evaluator work for student and department-head evaluators only.
 - Feature 009 owns the planned repo-backed roster foundation required for student eligibility: `subjects`, `subject_offerings`, and `enrollments` must be added to repo migration history and ORM metadata if they are not already present.
 - For feature 009, `users.department_id` is the source of truth for a faculty or department head's home department. Department-head evaluator eligibility is based only on users with the `department_head` role whose home department matches `faculty`-role users in the same university; `departments.head_user_id` is not part of the first-wave selector logic.
@@ -168,13 +169,15 @@ A University Admin creates several future assignment windows in one planning flo
 - Scheduled assignments do not persist evaluator tasks before start; when an assignment becomes active, the backend materializes evaluator tasks for eligible student and department-head evaluators, so restore remains a pre-start action and is blocked once persisted evaluator tasks or evaluation submissions exist.
 - Existing mixed `system` plus `tenant` school-year data may remain during migration, but the delivered operational behavior and permission model for this module remain tenant-scoped.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
 - **SC-001**: University Admins can complete a standard one-off assignment in 5 minutes or less once the required school year and templates already exist.
 - **SC-002**: A newly added eligible school year becomes available for assignment planning within the same admin session and without leaving the Assignment module.
 - **SC-003**: At least 90% of assignment list searches and filter changes reflect updated results within about 1 second when exercised against the documented single-university validation scenario for this feature.
-- **SC-004**: 100% of attempts that violate scheduling rules, template eligibility rules, or protection against out-of-date changes are blocked before an unsafe change is saved and return a clear recovery message.
+- **SC-004**: 100% of attempts that violate scheduling rules, template eligibility rules, or protection against out-of-date changes are blocked before an unsafe review or save is allowed and return a clear recovery message.
 - **SC-005**: 100% of successful assignment create, edit, archive, and restore actions produce a visible audit entry in the assignment detail experience.
-- **SC-006**: Admins can create at least two future assignments in one planning run without recreating the template setup manually, and each created assignment appears as a normal assignment record immediately after confirmation.
+- **SC-006**: Admins can create at least two future assignments in one planning run without recreating the template specification manually, and each created assignment appears as a normal assignment record immediately after confirmation.
+- **FR-041**: The system MUST use cumulative progressive disclosure for one-off scheduling so the composer shows `Academic slice` first, reveals `Schedule window` only after the academic slice is complete, and reveals `Template specification` only after the schedule window is locally complete and valid.
+- **FR-042**: The system MUST treat one-off pre-review validation as a blocking gate: if local validation or server-side overlap or template-eligibility validation fails, the system MUST keep the composer open and show both inline section feedback and a toast instead of opening the final review.

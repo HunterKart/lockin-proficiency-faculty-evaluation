@@ -5,6 +5,7 @@ import {
   getEvaluationPeriodMeta,
   getTemplateUsage,
   listEvaluationPeriods,
+  validateEvaluationPeriod,
   type AssessmentPeriod,
   type AssignmentRole,
   type CreateEvaluationPeriodPayload,
@@ -14,6 +15,7 @@ import {
   type EvaluationPeriodSummary,
   type EvaluationTemplateUsage,
   type IntendedEvaluator,
+  type ValidateEvaluationPeriodPayload,
 } from '@/api/evaluations/periods'
 
 export type EvaluatorRole = AssignmentRole
@@ -24,6 +26,7 @@ export type PeriodListSummary = EvaluationPeriodListSummary
 export type TemplateUsage = EvaluationTemplateUsage
 export type AssignmentTemplateSetupInput = CreateEvaluationPeriodPayload['template_setup']
 export type AssignmentAssessmentPeriod = AssessmentPeriod
+export type AssignmentValidationInput = ValidateEvaluationPeriodPayload
 export type AssignmentTemplateDisplayRow = {
   id: string
   templateId: number
@@ -143,12 +146,17 @@ export function useEvaluationAssignments(params?: ListParams) {
       queryClient.invalidateQueries({ queryKey: ['evaluations', 'templates'] })
     },
   })
+  const validateMutation = useMutation({
+    mutationFn: (payload: ValidateEvaluationPeriodPayload) => validateEvaluationPeriod(payload),
+  })
 
   return {
     periodsQuery,
     periodMetaQuery,
     createPeriod: createMutation.mutateAsync,
+    validatePeriod: validateMutation.mutateAsync,
     isSaving: createMutation.isPending,
+    isValidatingSchedule: validateMutation.isPending,
   }
 }
 

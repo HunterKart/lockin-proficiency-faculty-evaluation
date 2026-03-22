@@ -59,8 +59,7 @@ curl -sS 'http://localhost:8000/api/v1/evaluations/periods/meta' \
 Confirm:
 
 - `min_window_days = 3`
-- `max_window_days = 45`
-- `max_start_lead_days = 365`
+- `max_window_days = 365`
 - allowed assessment terms are `midterm` and `final`
 
 ### 2. List assignments with filters/search
@@ -76,7 +75,35 @@ Confirm:
 - pagination reflects the filtered total
 - list rows include version, notification preference, and `template_setup`
 
-### 3. Create a one-off assignment
+### 3. Validate a one-off assignment before review
+
+```bash
+curl -i -X POST 'http://localhost:8000/api/v1/evaluations/periods/validate' \
+  -H 'content-type: application/json' \
+  -b cookies.txt \
+  -d '{
+    "school_year_id": 101,
+    "term_id": 301,
+    "modality_id": 2,
+    "assessment_period": "midterm",
+    "start_at": "2026-08-10T08:00:00+08:00",
+    "end_at": "2026-08-20T17:00:00+08:00",
+    "template_setup": {
+      "mode": "separate",
+      "student_template_id": 11,
+      "department_head_template_id": 12
+    },
+    "notification_enabled": true
+  }'
+```
+
+Confirm:
+
+- the endpoint returns `204 No Content` for a review-ready draft
+- overlapping or template-ineligible drafts return the same user-safe `409` or `422` error envelope used by create
+- the UI should keep the composer open and block the review dialog when this pre-review validation fails
+
+### 4. Create a one-off assignment
 
 ```bash
 curl -sS -X POST 'http://localhost:8000/api/v1/evaluations/periods' \
@@ -105,10 +132,11 @@ Confirm:
 - `template_setup` includes pinned template version ids/numbers
 - `version` starts at `1`
 - the row is immediately visible in `GET /api/v1/evaluations/periods`
+- one-off scheduling permits a same-day start only when the submitted PST time is not already in the past
 - reading the same assignment back through list/detail preserves the intended Philippine Standard Time schedule window rather than drifting to the browser's local timezone
 - submitting a `term_id` that does not belong to the selected `school_year_id` returns a domain validation error instead of creating the assignment
 
-### 4. Create a multi-window batch
+### 5. Create a multi-window batch
 
 ```bash
 curl -sS -X POST 'http://localhost:8000/api/v1/evaluations/periods/batch' \
@@ -200,7 +228,7 @@ Confirm:
 - a second assignment whose `start_at` exactly matches the first assignment's `end_at` is accepted
 - changing the second assignment so it starts before `2026-08-20T17:00:00+08:00` is rejected as a true overlap
 
-### 5. Read assignment detail + audit history
+### 6. Read assignment detail + audit history
 
 ```bash
 curl -sS 'http://localhost:8000/api/v1/evaluations/periods/123' \
@@ -212,7 +240,7 @@ Confirm:
 - detail includes academic slice labels, lifecycle state, notification preference, version, `template_setup`, and audit events
 - `can_edit`, `can_archive`, and `can_restore` reflect the current state correctly
 
-### 6. Replace a scheduled pre-start assignment
+### 7. Replace a scheduled pre-start assignment
 
 ```bash
 curl -sS -X PUT 'http://localhost:8000/api/v1/evaluations/periods/123' \

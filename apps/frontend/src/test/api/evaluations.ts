@@ -808,13 +808,16 @@ export function getEvaluationHandlers(): HttpHandler[] {
       HttpResponse.json(
         {
           min_window_days: 3,
-          max_window_days: 45,
-          max_start_lead_days: 365,
+          max_window_days: 365,
           allowed_assessment_periods: ['midterm', 'final'],
           default_notification_enabled: true,
         },
         { status: 200 },
       ),
+    ),
+    http.post(
+      `${API_BASE_URL}/evaluations/periods/validate`,
+      () => new HttpResponse(null, { status: 204 }),
     ),
     http.get(`${API_BASE_URL}/evaluations/templates/import/example`, ({ request }) => {
       const url = new URL(request.url)

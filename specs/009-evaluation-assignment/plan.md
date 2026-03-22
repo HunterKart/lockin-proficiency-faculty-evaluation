@@ -179,6 +179,16 @@ The plan intentionally corrects the current branch where it drifts from feature 
 - **Template usage counts**: distinct assignment count per template and lifecycle state, never row-counts from shared-template dual bindings
 - **Batch validation error shape**: keep the repo-wide `ErrorResponse` envelope; row-scoped batch failures MUST return `error.code = ASSIGNMENT_BATCH_VALIDATION_FAILED` plus `error.meta.window_errors[]`, while shared batch-context failures that are not attributable to a specific row MAY return the generic `ErrorResponse` shape without `window_errors`
 
+## US1 Hardening Addendum
+
+The initial US1 MVP is further hardened before later stories proceed:
+
+- one-off scheduling uses cumulative progressive disclosure so the admin completes `Academic slice`, then `Schedule window`, then `Template specification`
+- `POST /api/v1/evaluations/periods/validate` performs non-mutating pre-review validation and blocks the summary dialog until overlap and eligibility checks pass
+- one-off timing rules are revised to allow starting today in Asia/Manila, forbid past starts, require at least 3 full days, and cap total duration at 365 days
+- the template specification step is mode-first, uses radio semantics for the shared-vs-separate choice, reveals template selectors only after mode selection, and keeps the notification preference with that revealed content
+- one-off planner selects use the shared form-select primitive and the date/time fields rely on native interactive picker affordances without duplicate decorative icons
+
 ## Phase 0 – Research (output: `specs/009-evaluation-assignment/research.md`)
 
 Phase 0 resolves the implementation decisions that were ambiguous or drifted on the current branch:

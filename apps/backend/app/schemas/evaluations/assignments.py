@@ -12,7 +12,6 @@ from app.schemas.common import ErrorDetail, ErrorResponse
 class AssignmentMetaResponse(BaseModel):
     min_window_days: int
     max_window_days: int
-    max_start_lead_days: int
     allowed_assessment_periods: list[Literal['midterm', 'final']]
     default_notification_enabled: bool
 
@@ -131,6 +130,10 @@ class AssignmentWriteBaseRequest(BaseModel):
 
 class AssignmentCreateRequest(AssignmentWriteBaseRequest):
     confirmation_phrase: Literal['SCHEDULE']
+
+
+class AssignmentValidateRequest(AssignmentWriteBaseRequest):
+    pass
 
 
 class AssignmentReplaceRequest(AssignmentWriteBaseRequest):
@@ -290,6 +293,7 @@ __all__ = [
     'AssignmentTemplateRead',
     'AssignmentTemplateSetupRead',
     'AssignmentTemplateSetupWrite',
+    'AssignmentValidateRequest',
     'AssignmentWriteBaseRequest',
     'PeriodMetaResponse',
     'PeriodPage',

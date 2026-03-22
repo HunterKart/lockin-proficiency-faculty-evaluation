@@ -211,8 +211,7 @@ async def test_evaluation_assignment_workflow_scaffold_exposes_phase_one_default
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == {
         'min_window_days': 3,
-        'max_window_days': 45,
-        'max_start_lead_days': 365,
+        'max_window_days': 365,
         'allowed_assessment_periods': ['midterm', 'final'],
         'default_notification_enabled': True,
     }

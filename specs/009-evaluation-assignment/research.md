@@ -375,3 +375,35 @@ No editing of the year range, no delete, and no extra lifecycle states beyond `a
 **Alternatives considered**:
 
 - Add year-range editing or deletion because the manager already exists: rejected because the spec does not require it and it increases migration and audit complexity.
+
+## Decision 14: Harden one-off scheduling with progressive disclosure and a non-mutating pre-review validator
+
+**Decision**: The one-off Assignment composer should shift from rendering every section at once to a cumulative progressive flow:
+
+- show `Academic slice` on fresh open
+- reveal `Schedule window` only after the academic slice is complete
+- reveal `Template specification` only after the proposed schedule is locally complete and valid
+- reveal template selectors and the notification preference only after the admin chooses shared or separate template mode
+- block the review dialog behind a new non-mutating `POST /api/v1/evaluations/periods/validate` check that reuses create-path overlap, timing, academic-slice, and template-eligibility validation
+
+The same hardening pass also revises one-off timing constraints to:
+
+- allow `start_at` on the current PST day so long as it is not already in the past
+- require `end_at` to be at least 3 full days after `start_at`
+- cap total duration at 365 days
+
+The modal should standardize on shared form controls, use radio semantics for the template-mode choice, and remove duplicate non-interactive picker icons from the date and time inputs.
+
+**Rationale**:
+
+- The current all-at-once modal creates unnecessary cognitive load for the first-wave admin workflow.
+- The overlap bug is materially worse when the admin is allowed into the confirmation dialog before server-side validation runs.
+- Reusing the same create-path validation rules through a non-mutating validator keeps review gating consistent without persisting partial state.
+- Radio semantics match the actual interaction: shared vs separate is a single mutually exclusive choice, not a checkbox state.
+- Shared select primitives and native picker affordances reduce visual drift and remove misleading non-interactive icons.
+
+**Alternatives considered**:
+
+- Keep the current single-screen modal and only restyle it: rejected because the main issue is sequencing and review gating, not only field cosmetics.
+- Run only local validation before review and leave overlap detection until the final create call: rejected because it preserves the existing false-progress bug.
+- Convert the composer into a full one-section-at-a-time wizard: rejected because admins still need to revisit earlier sections without losing context.
