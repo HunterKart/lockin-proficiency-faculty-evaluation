@@ -1214,6 +1214,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
           page,
           pageSize,
         }),
+        summary: buildPeriodListSummary(evaluationState.periods),
         requestId: 'mock-evaluations-periods',
       })
     }),
@@ -1498,6 +1499,16 @@ function serializePeriodDetail(period: PeriodStub) {
     can_archive: period.can_archive ?? true,
     can_restore: period.can_restore ?? false,
     audit_events: period.audit_events ?? [],
+  }
+}
+
+function buildPeriodListSummary(periods: PeriodStub[]) {
+  return {
+    total: periods.length,
+    scheduled: periods.filter((period) => period.state === 'scheduled').length,
+    active: periods.filter((period) => period.state === 'active').length,
+    ended: periods.filter((period) => period.state === 'ended').length,
+    archived: periods.filter((period) => period.state === 'archived').length,
   }
 }
 

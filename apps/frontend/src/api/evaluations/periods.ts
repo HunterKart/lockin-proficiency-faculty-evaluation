@@ -63,6 +63,14 @@ export type EvaluationPeriodDetail = EvaluationPeriodSummary & {
   audit_events: EvaluationPeriodAuditEvent[]
 }
 
+export type EvaluationPeriodListSummary = {
+  total: number
+  scheduled: number
+  active: number
+  ended: number
+  archived: number
+}
+
 export type EvaluationPeriodListResponse = {
   data: EvaluationPeriodSummary[]
   pagination: {
@@ -71,6 +79,7 @@ export type EvaluationPeriodListResponse = {
     total_items: number
     total_pages: number
   }
+  summary: EvaluationPeriodListSummary
 }
 
 export type EvaluationPeriodMeta = {

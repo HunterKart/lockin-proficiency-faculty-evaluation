@@ -24,6 +24,14 @@ class AssignmentPagination(BaseModel):
     total_pages: int
 
 
+class AssignmentListSummary(BaseModel):
+    total: int
+    scheduled: int
+    active: int
+    ended: int
+    archived: int
+
+
 class AssignmentTemplateRead(BaseModel):
     template_id: int
     template_name: str
@@ -148,6 +156,7 @@ class AssignmentBatchCreateRequest(BaseModel):
 class AssignmentPage(BaseModel):
     data: list[AssignmentSummary]
     pagination: AssignmentPagination
+    summary: AssignmentListSummary
 
 
 class AssignmentBatchCreateResponse(BaseModel):

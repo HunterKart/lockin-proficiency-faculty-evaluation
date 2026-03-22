@@ -321,6 +321,13 @@ async def test_assignment_list_supports_pagination_filters_and_search(
         'total_items': 3,
         'total_pages': 2,
     }
+    assert first_page_body['summary'] == {
+        'total': 3,
+        'scheduled': 1,
+        'active': 1,
+        'ended': 1,
+        'archived': 0,
+    }
     assert len(first_page_body['data']) == 2
     assert first_page_body['data'][0]['school_year_label'] == 'AY 2024 - 2025'
     assert first_page_body['data'][0]['semester'] == '1st Semester'
@@ -343,6 +350,13 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     assert by_state.status_code == status.HTTP_200_OK
     by_state_body = by_state.json()
     assert by_state_body['pagination']['total_items'] == 1
+    assert by_state_body['summary'] == {
+        'total': 3,
+        'scheduled': 1,
+        'active': 1,
+        'ended': 1,
+        'archived': 0,
+    }
     assert by_state_body['data'][0]['state'] == 'active'
 
     by_student_role = await api_client.get(
@@ -503,6 +517,13 @@ async def test_assignment_create_returns_live_detail_and_refreshes_list(
         'page_size': 20,
         'total_items': 1,
         'total_pages': 1,
+    }
+    assert list_body['summary'] == {
+        'total': 1,
+        'scheduled': 1,
+        'active': 0,
+        'ended': 0,
+        'archived': 0,
     }
     assert len(list_body['data']) == 1
     assert list_body['data'][0]['template_setup']['mode'] == 'separate'

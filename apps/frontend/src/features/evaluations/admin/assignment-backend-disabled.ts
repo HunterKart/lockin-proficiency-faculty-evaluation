@@ -9,6 +9,7 @@ import {
   type AssignmentRole,
   type CreateEvaluationPeriodPayload,
   type EvaluationPeriodDetail,
+  type EvaluationPeriodListSummary,
   type EvaluationPeriodMeta,
   type EvaluationPeriodSummary,
   type EvaluationTemplateUsage,
@@ -19,6 +20,7 @@ export type EvaluatorRole = AssignmentRole
 export type PeriodState = EvaluationPeriodSummary['state']
 export type PeriodSummary = EvaluationPeriodSummary
 export type PeriodRead = EvaluationPeriodDetail
+export type PeriodListSummary = EvaluationPeriodListSummary
 export type TemplateUsage = EvaluationTemplateUsage
 export type AssignmentTemplateSetupInput = CreateEvaluationPeriodPayload['template_setup']
 export type AssignmentAssessmentPeriod = AssessmentPeriod

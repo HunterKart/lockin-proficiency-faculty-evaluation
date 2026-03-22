@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { isAxiosError } from 'axios'
 import {
   AlertTriangle,
+  Archive,
   CalendarDays,
   CheckCircle2,
   CircleDot,
@@ -16,8 +18,13 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
 import type { TemplateSummary } from '@/api/evaluations/templates'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import {
+  KpiHiddenInlineNotice,
+  KpiVisibilityToggleButton,
+} from '@/components/common/KpiVisibilityControls'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
@@ -49,6 +56,7 @@ import {
   type AssignmentAssessmentPeriod,
   type AssignmentTemplateSetupInput,
   type EvaluatorRole,
+  type PeriodListSummary,
   type PeriodSummary,
   type PeriodState,
   type TemplateUsage,
@@ -65,6 +73,8 @@ import { logger } from '@/lib/logger'
 const SUMMARY_CONFIRM_PHRASE = 'SCHEDULE'
 const PERIOD_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 const ASSIGNMENT_TABLE_ROW_SKELETON_COUNT = 5
+const ASSIGNMENT_KPI_PREF_SECTION_KEY = 'evaluation_assignment'
+const ASSIGNMENT_KPI_PREF_HIDDEN_KEY = 'kpis_hidden'
 const MANILA_TIME_ZONE = 'Asia/Manila'
 const PST_UTC_OFFSET_HOURS = 8
 const PST_UTC_OFFSET_MS = PST_UTC_OFFSET_HOURS * 60 * 60 * 1000
@@ -172,6 +182,96 @@ const TEMPLATE_MODE_OPTIONS: Array<{
     description: 'Use one shared template for both evaluator groups.',
   },
 ]
+
+function defaultPeriodKpiSummary(): PeriodListSummary {
+  return {
+    total: 0,
+    scheduled: 0,
+    active: 0,
+    ended: 0,
+    archived: 0,
+  }
+}
+
+function readAssignmentKpisHidden(preferences: UserPreferences | undefined): boolean {
+  const adminGroupState = preferences?.admin_group_state
+  if (!adminGroupState || typeof adminGroupState !== 'object') return false
+  const section = adminGroupState[ASSIGNMENT_KPI_PREF_SECTION_KEY]
+  if (!section || typeof section !== 'object') return false
+  return (section as Record<string, unknown>)[ASSIGNMENT_KPI_PREF_HIDDEN_KEY] === true
+}
+
+function buildAdminGroupStateWithAssignmentKpiVisibility(
+  adminGroupState: Record<string, unknown> | null | undefined,
+  hidden: boolean,
+): Record<string, unknown> {
+  const nextState =
+    adminGroupState && typeof adminGroupState === 'object' ? { ...adminGroupState } : {}
+  const existingSection = nextState[ASSIGNMENT_KPI_PREF_SECTION_KEY]
+  const nextSection =
+    existingSection && typeof existingSection === 'object'
+      ? { ...(existingSection as Record<string, unknown>) }
+      : {}
+  nextSection[ASSIGNMENT_KPI_PREF_HIDDEN_KEY] = hidden
+  nextState[ASSIGNMENT_KPI_PREF_SECTION_KEY] = nextSection
+  return nextState
+}
+
+function AssignmentKpiCard({
+  label,
+  value,
+  icon,
+  accentClass,
+  iconClass,
+  onClick,
+  ariaLabel,
+}: {
+  label: string
+  value: number
+  icon: ReactNode
+  accentClass: string
+  iconClass: string
+  onClick?: () => void
+  ariaLabel?: string
+}) {
+  const cardContent = (
+    <>
+      <div className={cn('h-1 w-full', accentClass)} />
+      <div className="p-4">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {label}
+          </p>
+          <span
+            className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md', iconClass)}
+          >
+            {icon}
+          </span>
+        </div>
+        <p className="mt-2 text-2xl font-semibold text-foreground">{value.toLocaleString()}</p>
+      </div>
+    </>
+  )
+
+  if (onClick == null) {
+    return (
+      <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+        {cardContent}
+      </div>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel ?? label}
+      className="w-full cursor-pointer overflow-hidden rounded-xl border border-border bg-background text-left shadow-sm transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {cardContent}
+    </button>
+  )
+}
 
 function resolvePeriodStatusFilter(value: unknown): PeriodStatusFilter {
   return PERIOD_STATUS_OPTIONS.some((option) => option.value === value)
@@ -920,6 +1020,7 @@ function SummaryDialog({
 
 export default function AssignmentPage() {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const location = useRouterState({ select: (state) => state.location })
   const routeSearch = location.search as AssignmentRouteSearch
 
@@ -941,6 +1042,7 @@ export default function AssignmentPage() {
   const [summaryError, setSummaryError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [usageTemplateId, setUsageTemplateId] = useState<number | null>(null)
+  const [optimisticKpisHidden, setOptimisticKpisHidden] = useState<boolean | null>(null)
   const [formState, setFormState] = useState<AssignmentFormState>({
     schoolYearId: '',
     termId: '',
@@ -956,6 +1058,31 @@ export default function AssignmentPage() {
   const [notifyParticipants, setNotifyParticipants] = useState(true)
 
   const debouncedPeriodSearchInput = useDebouncedValue(periodSearchInput, 300)
+
+  const { data: preferences } = useQuery<UserPreferences>({
+    queryKey: ['users', 'preferences'],
+    queryFn: getMyPreferences,
+  })
+
+  const saveKpiVisibilityPreference = useMutation({
+    mutationFn: async (hidden: boolean) => {
+      const latestPreferences =
+        queryClient.getQueryData<UserPreferences>(['users', 'preferences']) ?? preferences
+      const adminGroupState = buildAdminGroupStateWithAssignmentKpiVisibility(
+        latestPreferences?.admin_group_state ?? null,
+        hidden,
+      )
+      return updateMyPreferences({ admin_group_state: adminGroupState })
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['users', 'preferences'], updated)
+      setOptimisticKpisHidden(null)
+    },
+    onError: () => {
+      setOptimisticKpisHidden(null)
+      toast.error('Unable to save KPI visibility preference. Please try again.')
+    },
+  })
 
   const setRouteSearch = useCallback(
     (
@@ -1019,6 +1146,11 @@ export default function AssignmentPage() {
     periodsQuery.isFetching && Boolean(periodsQuery.data),
     250,
   )
+  const assignmentKpiSummary = useMemo<PeriodListSummary>(
+    () => periodsQuery.data?.summary ?? defaultPeriodKpiSummary(),
+    [periodsQuery.data?.summary],
+  )
+  const assignmentKpisHidden = optimisticKpisHidden ?? readAssignmentKpisHidden(preferences)
 
   useEffect(() => {
     if (periodPage !== safePeriodPage) {
@@ -1097,6 +1229,28 @@ export default function AssignmentPage() {
     periodSchoolYearFilter !== 'all' ||
     periodTemplateFilter != null ||
     periodSearchInput.trim().length > 0
+
+  const applyPeriodStatusFilter = useCallback(
+    (nextStatus: PeriodStatusFilter) => {
+      setRouteSearch(
+        (prev) => ({
+          ...prev,
+          assignmentStatus: nextStatus === 'all' ? undefined : nextStatus,
+          assignmentPage: '1',
+        }),
+        { replace: true },
+      )
+    },
+    [setRouteSearch],
+  )
+
+  const handleKpiVisibilityChange = useCallback(
+    (hidden: boolean) => {
+      setOptimisticKpisHidden(hidden)
+      saveKpiVisibilityPreference.mutate(hidden)
+    },
+    [saveKpiVisibilityPreference],
+  )
 
   const clearPeriodFilters = () => {
     setPeriodSearchInput('')
@@ -1426,12 +1580,78 @@ export default function AssignmentPage() {
         title="Evaluation Assignment"
         description="Schedule one-off evaluation windows, review template usage, and keep the workspace synced with live backend data."
         actions={
-          <Button onClick={openComposer}>
-            <Plus className="mr-2 size-4" aria-hidden="true" />
-            New Assignment
-          </Button>
+          <>
+            <Button onClick={openComposer}>
+              <Plus className="mr-2 size-4" aria-hidden="true" />
+              New Assignment
+            </Button>
+            {!assignmentKpisHidden ? (
+              <KpiVisibilityToggleButton
+                hidden={assignmentKpisHidden}
+                isPending={saveKpiVisibilityPreference.isPending}
+                onToggle={handleKpiVisibilityChange}
+                className="h-8 px-3 text-xs"
+                variant="ghost"
+              />
+            ) : null}
+          </>
         }
-      />
+      >
+        {assignmentKpisHidden ? (
+          <KpiHiddenInlineNotice
+            onShow={() => handleKpiVisibilityChange(false)}
+            isPending={saveKpiVisibilityPreference.isPending}
+          />
+        ) : (
+          <div className="grid gap-4 md:grid-cols-5">
+            <AssignmentKpiCard
+              label="Total Assignments"
+              value={assignmentKpiSummary.total}
+              icon={<FileText className="h-4 w-4" aria-hidden />}
+              accentClass="bg-violet-500/45"
+              iconClass="bg-violet-500/15 text-violet-700"
+              onClick={() => applyPeriodStatusFilter('all')}
+              ariaLabel="Show all assignment statuses"
+            />
+            <AssignmentKpiCard
+              label="Scheduled"
+              value={assignmentKpiSummary.scheduled}
+              icon={<CalendarDays className="h-4 w-4" aria-hidden />}
+              accentClass="bg-blue-500/45"
+              iconClass="bg-blue-500/15 text-blue-700"
+              onClick={() => applyPeriodStatusFilter('scheduled')}
+              ariaLabel="Filter assignments by scheduled status"
+            />
+            <AssignmentKpiCard
+              label="Active"
+              value={assignmentKpiSummary.active}
+              icon={<CheckCircle2 className="h-4 w-4" aria-hidden />}
+              accentClass="bg-emerald-500/50"
+              iconClass="bg-emerald-500/15 text-emerald-700"
+              onClick={() => applyPeriodStatusFilter('active')}
+              ariaLabel="Filter assignments by active status"
+            />
+            <AssignmentKpiCard
+              label="Closed"
+              value={assignmentKpiSummary.ended}
+              icon={<Clock3 className="h-4 w-4" aria-hidden />}
+              accentClass="bg-slate-500/50"
+              iconClass="bg-slate-500/15 text-slate-700"
+              onClick={() => applyPeriodStatusFilter('ended')}
+              ariaLabel="Filter assignments by closed status"
+            />
+            <AssignmentKpiCard
+              label="Archived"
+              value={assignmentKpiSummary.archived}
+              icon={<Archive className="h-4 w-4" aria-hidden />}
+              accentClass="bg-amber-500/50"
+              iconClass="bg-amber-500/15 text-amber-700"
+              onClick={() => applyPeriodStatusFilter('archived')}
+              ariaLabel="Filter assignments by archived status"
+            />
+          </div>
+        )}
+      </PageSectionIntro>
 
       {periodTemplateFilter != null ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-950 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-100">
@@ -1510,16 +1730,7 @@ export default function AssignmentPage() {
                 value={periodStatusFilter}
                 options={PERIOD_STATUS_OPTIONS}
                 allValue="all"
-                onValueChange={(value) =>
-                  setRouteSearch(
-                    (prev) => ({
-                      ...prev,
-                      assignmentStatus: value === 'all' ? undefined : value,
-                      assignmentPage: '1',
-                    }),
-                    { replace: true },
-                  )
-                }
+                onValueChange={applyPeriodStatusFilter}
                 triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
                 matchTriggerWidth
               />

@@ -505,7 +505,7 @@ components:
           type: boolean
     AssignmentPage:
       type: object
-      required: [data, pagination]
+      required: [data, pagination, summary]
       properties:
         data:
           type: array
@@ -513,6 +513,8 @@ components:
             $ref: "#/components/schemas/AssignmentSummary"
         pagination:
           $ref: "#/components/schemas/AssignmentPagination"
+        summary:
+          $ref: "#/components/schemas/AssignmentListSummary"
     AssignmentPagination:
       type: object
       required: [page, page_size, total_items, total_pages]
@@ -524,6 +526,20 @@ components:
         total_items:
           type: integer
         total_pages:
+          type: integer
+    AssignmentListSummary:
+      type: object
+      required: [total, scheduled, active, ended, archived]
+      properties:
+        total:
+          type: integer
+        scheduled:
+          type: integer
+        active:
+          type: integer
+        ended:
+          type: integer
+        archived:
           type: integer
     AssignmentSummary:
       type: object

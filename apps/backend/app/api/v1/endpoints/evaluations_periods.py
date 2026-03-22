@@ -4,7 +4,7 @@ import math
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import String, case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -28,6 +28,7 @@ from app.schemas.evaluations.assignments import (
     AssignmentAuditEvent,
     AssignmentCreateRequest,
     AssignmentDetail,
+    AssignmentListSummary,
     AssignmentMetaResponse,
     AssignmentPage,
     AssignmentPagination,
@@ -375,6 +376,32 @@ def _searchable_period_ids_stmt(
     return stmt
 
 
+async def _load_assignment_list_summary(
+    *,
+    session: AsyncSession,
+    university_id: int,
+) -> AssignmentListSummary:
+    summary_stmt = (
+        select(
+            func.count(EvaluationPeriod.id),
+            func.sum(case((EvaluationPeriod.state == PeriodState.SCHEDULED, 1), else_=0)),
+            func.sum(case((EvaluationPeriod.state == PeriodState.ACTIVE, 1), else_=0)),
+            func.sum(case((EvaluationPeriod.state == PeriodState.ENDED, 1), else_=0)),
+            func.sum(case((EvaluationPeriod.state == PeriodState.ARCHIVED, 1), else_=0)),
+        )
+        .select_from(EvaluationPeriod)
+        .where(EvaluationPeriod.university_id == university_id)
+    )
+    summary_row = (await session.execute(summary_stmt)).one()
+    return AssignmentListSummary(
+        total=int(summary_row[0] or 0),
+        scheduled=int(summary_row[1] or 0),
+        active=int(summary_row[2] or 0),
+        ended=int(summary_row[3] or 0),
+        archived=int(summary_row[4] or 0),
+    )
+
+
 async def _load_period(
     *,
     session: AsyncSession,
@@ -466,6 +493,10 @@ async def list_periods(
     if access_denied is not None:
         return access_denied
 
+    summary = await _load_assignment_list_summary(
+        session=session,
+        university_id=user.university_id,
+    )
     base_stmt = _searchable_period_ids_stmt(
         university_id=user.university_id,
         state=state,
@@ -501,6 +532,7 @@ async def list_periods(
                 total_items=total_items,
                 total_pages=total_pages,
             ),
+            summary=summary,
         )
 
     result = await session.execute(
@@ -528,6 +560,7 @@ async def list_periods(
             total_items=total_items,
             total_pages=total_pages,
         ),
+        summary=summary,
     )
 
 
