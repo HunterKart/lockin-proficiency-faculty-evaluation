@@ -13,7 +13,7 @@ A University Admin creates a scheduled evaluation assignment for a specific scho
 
 **Why this priority**: One-off assignment scheduling is the core operational value of the module and the prerequisite for downstream evaluation flows.
 
-**Independent Test**: From the Assignment workspace, create a future Midterm or Final assignment by completing the academic slice first, then the schedule window, then the template specification, confirm it with the required phrase, and verify that invalid overlaps are blocked before the review opens and that the scheduled record immediately appears with the correct academic slice, template specification, notification preference, and status.
+**Independent Test**: From the Assignment workspace, create a future Midterm or Final assignment by completing the `Academic Term` section first, then the schedule window, then the template specification, confirm it with the required phrase, and verify that invalid overlaps are blocked before the review opens and that the scheduled record immediately appears with the correct academic term details, template specification, notification preference, and status.
 
 **Acceptance Scenarios**:
 
@@ -21,7 +21,7 @@ A University Admin creates a scheduled evaluation assignment for a specific scho
 2. **Given** an admin chooses shared-template mode and a valid shared template is available, **When** they review and confirm the assignment, **Then** the system saves one scheduled assignment that applies the shared template to both evaluator groups.
 3. **Given** the selected template mode has no valid templates available, **When** the admin tries to proceed, **Then** the system blocks scheduling, explains what is missing, and provides a clear path back to Evaluation Form.
 4. **Given** a template is already used by one or more assignments, **When** an admin reviews template summaries and follows the related assignment link, **Then** the system shows assigned counts and opens the Assignment workspace with the relevant assignment context already filtered.
-5. **Given** an admin finishes the academic slice and schedule inputs but the proposed window overlaps an existing assignment, **When** they click `Review schedule`, **Then** the system keeps the composer open, shows inline schedule feedback plus a toast, and blocks the review step until the conflict is resolved.
+5. **Given** an admin finishes the `Academic Term` section and schedule inputs but the proposed window overlaps an existing assignment, **When** they click `Review schedule`, **Then** the system keeps the composer open, shows inline schedule feedback plus a toast, and blocks the review step until the conflict is resolved.
 
 ---
 
@@ -179,5 +179,5 @@ A University Admin creates several future assignment windows in one planning flo
 - **SC-004**: 100% of attempts that violate scheduling rules, template eligibility rules, or protection against out-of-date changes are blocked before an unsafe review or save is allowed and return a clear recovery message.
 - **SC-005**: 100% of successful assignment create, edit, archive, and restore actions produce a visible audit entry in the assignment detail experience.
 - **SC-006**: Admins can create at least two future assignments in one planning run without recreating the template specification manually, and each created assignment appears as a normal assignment record immediately after confirmation.
-- **FR-041**: The system MUST use cumulative progressive disclosure for one-off scheduling so the composer shows `Academic slice` first, reveals `Schedule window` only after the academic slice is complete, and reveals `Template specification` only after the schedule window is locally complete and valid.
+- **FR-041**: The system MUST use cumulative progressive disclosure for one-off scheduling so the composer shows `Academic Term` first, reveals `Schedule window` only after the academic term section is complete, and reveals `Template specification` only after the schedule window is locally complete and valid.
 - **FR-042**: The system MUST treat one-off pre-review validation as a blocking gate: if local validation or server-side overlap or template-eligibility validation fails, the system MUST keep the composer open and show both inline section feedback and a toast instead of opening the final review.

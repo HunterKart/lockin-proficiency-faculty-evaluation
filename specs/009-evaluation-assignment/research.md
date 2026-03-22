@@ -380,8 +380,8 @@ No editing of the year range, no delete, and no extra lifecycle states beyond `a
 
 **Decision**: The one-off Assignment composer should shift from rendering every section at once to a cumulative progressive flow:
 
-- show `Academic slice` on fresh open
-- reveal `Schedule window` only after the academic slice is complete
+- show `Academic Term` on fresh open
+- reveal `Schedule window` only after the academic term section is complete
 - reveal `Template specification` only after the proposed schedule is locally complete and valid
 - reveal template selectors and the notification preference only after the admin chooses shared or separate template mode
 - block the review dialog behind a new non-mutating `POST /api/v1/evaluations/periods/validate` check that reuses create-path overlap, timing, academic-slice, and template-eligibility validation

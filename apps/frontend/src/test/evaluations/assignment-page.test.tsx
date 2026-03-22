@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
-import { createTestQueryClient } from '@/test/utils'
+import { createTestQueryClient, selectOptionByLabel } from '@/test/utils'
 
 import { resetServerState, server } from '../msw/server'
 
@@ -94,13 +94,49 @@ function renderAssignmentRoute(entry: string) {
 }
 
 async function fillAcademicSlice(dialog: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
-  await user.selectOptions(within(dialog).getByLabelText(/^School year$/i), '2')
-  await user.selectOptions(within(dialog).getByLabelText(/^Semester$/i), '4')
-  await user.selectOptions(within(dialog).getByLabelText(/^Modality$/i), '2')
+  await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, dialog)
+  await selectOptionByLabel(user, /^Semester$/i, /1st Semester/i, dialog)
+  await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, dialog)
 }
 
-function fillScheduleWindow(
+async function pickComposerDate(
   dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+  label: RegExp,
+  value: string,
+) {
+  const [year, month, day] = value.split('-').map((segment) => Number(segment))
+  const monthLabel = new Date(year, month - 1, 1).toLocaleString('en-US', { month: 'short' })
+
+  await user.click(within(dialog).getByLabelText(label))
+
+  const calendarRoot = document.querySelector('[data-slot="calendar"]')
+  expect(calendarRoot).not.toBeNull()
+  const calendar = calendarRoot as HTMLElement
+  const calendarSurface = calendar.closest('[data-slot="popover-content"]')
+  expect(calendarSurface).not.toBeNull()
+
+  await selectOptionByLabel(
+    user,
+    'Choose the Month',
+    new RegExp(`^${monthLabel}$`, 'i'),
+    calendarSurface as HTMLElement,
+  )
+  await selectOptionByLabel(
+    user,
+    'Choose the Year',
+    new RegExp(`^${year}$`),
+    calendarSurface as HTMLElement,
+  )
+
+  const dayButton = calendar.querySelector(`button[data-day="${month}/${day}/${year}"]`)
+  expect(dayButton).not.toBeNull()
+  await user.click(dayButton as HTMLElement)
+}
+
+async function fillScheduleWindow(
+  dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
   values: {
     startDate: string
     startTime: string
@@ -108,18 +144,16 @@ function fillScheduleWindow(
     endTime: string
   },
 ) {
-  fireEvent.change(within(dialog).getByLabelText(/start date/i), {
-    target: { value: values.startDate },
-  })
-  fireEvent.change(within(dialog).getByLabelText(/start time/i), {
+  await pickComposerDate(dialog, user, /start date/i, values.startDate)
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /^Start time$/i }), {
     target: { value: values.startTime },
   })
-  fireEvent.change(within(dialog).getByLabelText(/end date/i), {
-    target: { value: values.endDate },
-  })
-  fireEvent.change(within(dialog).getByLabelText(/end time/i), {
+  fireEvent.blur(within(dialog).getByRole('textbox', { name: /^Start time$/i }))
+  await pickComposerDate(dialog, user, /end date/i, values.endDate)
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /^End time$/i }), {
     target: { value: values.endTime },
   })
+  fireEvent.blur(within(dialog).getByRole('textbox', { name: /^End time$/i }))
 }
 
 describe('AssignmentPage US1', () => {
@@ -293,19 +327,16 @@ describe('AssignmentPage US1', () => {
       name: /schedule one-off assignment/i,
     })
 
-    expect(within(composerDialog).getByText(/academic slice/i)).toBeVisible()
+    expect(within(composerDialog).getByText(/academic term/i)).toBeVisible()
     expect(within(composerDialog).queryByText(/schedule window/i)).not.toBeInTheDocument()
     expect(within(composerDialog).queryByText(/template specification/i)).not.toBeInTheDocument()
 
     await fillAcademicSlice(composerDialog, user)
-    await user.selectOptions(
-      within(composerDialog).getByLabelText(/^Assessment period$/i),
-      'midterm',
-    )
+    await selectOptionByLabel(user, /^Assessment period$/i, /^Midterm$/i, composerDialog)
     expect(await within(composerDialog).findByText(/schedule window/i)).toBeVisible()
     expect(within(composerDialog).queryByText(/template specification/i)).not.toBeInTheDocument()
 
-    fillScheduleWindow(composerDialog, {
+    await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-06-15',
       startTime: '09:00',
       endDate: '2027-06-18',
@@ -313,19 +344,19 @@ describe('AssignmentPage US1', () => {
     })
 
     expect(await within(composerDialog).findByText(/template specification/i)).toBeVisible()
-    expect(
-      within(composerDialog).queryByLabelText(/^Student template$/i, { selector: 'select' }),
-    ).not.toBeInTheDocument()
+    expect(within(composerDialog).queryByLabelText(/^Student template$/i)).not.toBeInTheDocument()
     await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
-    await user.selectOptions(
-      within(composerDialog).getByLabelText(/^Student template$/i, { selector: 'select' }),
-      '1',
+    await selectOptionByLabel(
+      user,
+      /^Student template$/i,
+      /Student Faculty Evaluation/i,
+      composerDialog,
     )
-    await user.selectOptions(
-      within(composerDialog).getByLabelText(/^Department Head template$/i, {
-        selector: 'select',
-      }),
-      '2',
+    await selectOptionByLabel(
+      user,
+      /^Department Head template$/i,
+      /Department Head Evaluation/i,
+      composerDialog,
     )
 
     await user.click(within(composerDialog).getByRole('button', { name: /review schedule/i }))
@@ -783,17 +814,19 @@ describe('AssignmentPage US1', () => {
     })
 
     await fillAcademicSlice(composerDialog, user)
-    await user.selectOptions(within(composerDialog).getByLabelText(/^Assessment period$/i), 'final')
-    fillScheduleWindow(composerDialog, {
+    await selectOptionByLabel(user, /^Assessment period$/i, /^Final$/i, composerDialog)
+    await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-09-01',
       startTime: '08:00',
       endDate: '2027-09-06',
       endTime: '17:00',
     })
     await user.click(within(composerDialog).getByRole('radio', { name: /shared template/i }))
-    await user.selectOptions(
-      within(composerDialog).getByLabelText(/^Shared template$/i, { selector: 'select' }),
-      '30',
+    await selectOptionByLabel(
+      user,
+      /^Shared template$/i,
+      /Shared Faculty Evaluation/i,
+      composerDialog,
     )
     await user.click(within(composerDialog).getByLabelText(/notify participants/i))
 
@@ -882,7 +915,7 @@ describe('AssignmentPage US1', () => {
     })
 
     await fillAcademicSlice(composerDialog, user)
-    fillScheduleWindow(composerDialog, {
+    await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-07-01',
       startTime: '08:00',
       endDate: '2027-07-04',
@@ -890,19 +923,20 @@ describe('AssignmentPage US1', () => {
     })
     await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
 
+    expect(await within(composerDialog).findByLabelText(/^Student template$/i)).toBeVisible()
     expect(
-      await within(composerDialog).findByLabelText(/^Student template$/i, { selector: 'select' }),
+      await within(composerDialog).findByLabelText(/^Department Head template$/i),
     ).toBeVisible()
+    await user.click(within(composerDialog).getByLabelText(/^Student template$/i))
+    let listbox = await screen.findByRole('listbox')
     expect(
-      await within(composerDialog).findByLabelText(/^Department Head template$/i, {
-        selector: 'select',
-      }),
+      within(listbox).getByRole('option', { name: /Imported Student Template/i }),
     ).toBeVisible()
+    await user.keyboard('{Escape}')
+    await user.click(within(composerDialog).getByLabelText(/^Department Head template$/i))
+    listbox = await screen.findByRole('listbox')
     expect(
-      within(composerDialog).getByRole('option', { name: /imported student template/i }),
-    ).toBeVisible()
-    expect(
-      within(composerDialog).getByRole('option', { name: /imported department head template/i }),
+      within(listbox).getByRole('option', { name: /Imported Department Head Template/i }),
     ).toBeVisible()
   })
 
@@ -989,7 +1023,7 @@ describe('AssignmentPage US1', () => {
     })
 
     await fillAcademicSlice(composerDialog, user)
-    fillScheduleWindow(composerDialog, {
+    await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-07-10',
       startTime: '08:00',
       endDate: '2027-07-13',
@@ -997,13 +1031,9 @@ describe('AssignmentPage US1', () => {
     })
     await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
 
+    expect(await within(composerDialog).findByLabelText(/^Student template$/i)).toBeVisible()
     expect(
-      await within(composerDialog).findByLabelText(/^Student template$/i, { selector: 'select' }),
-    ).toBeVisible()
-    expect(
-      await within(composerDialog).findByLabelText(/^Department Head template$/i, {
-        selector: 'select',
-      }),
+      await within(composerDialog).findByLabelText(/^Department Head template$/i),
     ).toBeVisible()
     expect(
       within(composerDialog).queryByRole('button', { name: /go to evaluation form/i }),
@@ -1054,7 +1084,7 @@ describe('AssignmentPage US1', () => {
     })
 
     await fillAcademicSlice(composerDialog, user)
-    fillScheduleWindow(composerDialog, {
+    await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-07-20',
       startTime: '08:00',
       endDate: '2027-07-23',
@@ -1112,22 +1142,24 @@ describe('AssignmentPage US1', () => {
     })
 
     await fillAcademicSlice(composerDialog, user)
-    fillScheduleWindow(composerDialog, {
+    await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-08-10',
       startTime: '09:00',
       endDate: '2027-08-13',
       endTime: '09:00',
     })
     await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
-    await user.selectOptions(
-      within(composerDialog).getByLabelText(/^Student template$/i, { selector: 'select' }),
-      '1',
+    await selectOptionByLabel(
+      user,
+      /^Student template$/i,
+      /Student Faculty Evaluation/i,
+      composerDialog,
     )
-    await user.selectOptions(
-      within(composerDialog).getByLabelText(/^Department Head template$/i, {
-        selector: 'select',
-      }),
-      '2',
+    await selectOptionByLabel(
+      user,
+      /^Department Head template$/i,
+      /Department Head Evaluation/i,
+      composerDialog,
     )
 
     await user.click(within(composerDialog).getByRole('button', { name: /review schedule/i }))
@@ -1277,7 +1309,7 @@ describe('AssignmentPage US1', () => {
     })
 
     await fillAcademicSlice(composerDialog, user)
-    fillScheduleWindow(composerDialog, {
+    await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-09-10',
       startTime: '09:00',
       endDate: '2027-09-13',

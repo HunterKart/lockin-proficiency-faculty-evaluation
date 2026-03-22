@@ -7,14 +7,15 @@ import {
   Archive,
   CalendarDays,
   CheckCircle2,
-  CircleDot,
   Clock3,
   FileText,
+  GraduationCap,
   Loader2,
   Plus,
   RotateCcw,
   Search,
   X,
+  type LucideIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -29,6 +30,7 @@ import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
+import { Calendar } from '@/components/ui/calendar'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import {
@@ -41,8 +43,9 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -118,6 +121,7 @@ type PeriodStatusFilter = 'all' | PeriodState
 type PeriodRoleFilter = 'all' | EvaluatorRole
 type PeriodSchoolYearFilter = 'all' | `${number}`
 type ComposerSection = 'academic' | 'schedule' | 'template'
+type ComposerPickerSurface = 'startDate' | 'endDate' | 'startTime' | 'endTime' | null
 
 type AssignmentRouteSearch = {
   view?: string
@@ -381,6 +385,92 @@ function mergeDateTimeInput(date: string, time: string): string {
   return `${date}T${time || '00:00'}`
 }
 
+function parseCalendarDateValue(value: string): Date | undefined {
+  if (!value) return undefined
+  const [year, month, day] = value.split('-').map((segment) => Number(segment))
+  if (
+    [year, month, day].some((segment) => Number.isNaN(segment)) ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return undefined
+  }
+  return new Date(year, month - 1, day)
+}
+
+function formatCalendarDateValue(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function formatCalendarDateLabel(value: string): string {
+  const date = parseCalendarDateValue(value)
+  if (!date) return value
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+function formatCalendarRangeLabel(startValue: string, endValue: string): string {
+  return `${formatCalendarDateLabel(startValue)} - ${formatCalendarDateLabel(endValue)}`
+}
+
+function parseTimeValue(value: string): { hour: number; minute: number } | null {
+  const match = value.trim().match(/^(\d{1,2}):(\d{2})$/)
+  if (!match) return null
+  const hour = Number(match[1])
+  const minute = Number(match[2])
+  if (
+    Number.isNaN(hour) ||
+    Number.isNaN(minute) ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59
+  ) {
+    return null
+  }
+  return { hour, minute }
+}
+
+function normalizeTypedTimeValue(value: string): string {
+  const parsed = parseTimeValue(value)
+  if (!parsed) {
+    return value.trim()
+  }
+  return `${String(parsed.hour).padStart(2, '0')}:${String(parsed.minute).padStart(2, '0')}`
+}
+
+function formatTimeInputLabel(value: string): string {
+  const parsed = parseTimeValue(value)
+  if (!parsed) return value
+  const hour = parsed.hour % 12 || 12
+  const period = parsed.hour >= 12 ? 'PM' : 'AM'
+  return `${hour}:${String(parsed.minute).padStart(2, '0')} ${period} PST`
+}
+
+function toTotalMinutes(value: string): number | null {
+  const parsed = parseTimeValue(value)
+  if (!parsed) return null
+  return parsed.hour * 60 + parsed.minute
+}
+
+function isTimeValueAllowed(value: string, min?: string, max?: string): boolean {
+  const target = toTotalMinutes(value)
+  if (target == null) return false
+  const minimum = min ? toTotalMinutes(min) : null
+  const maximum = max ? toTotalMinutes(max) : null
+  if (minimum != null && target < minimum) return false
+  if (maximum != null && target > maximum) return false
+  return true
+}
+
 function formatDateOnly(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
@@ -574,7 +664,7 @@ function TemplateModeSelector({
             key={option.value}
             htmlFor={`template-mode-${option.value}`}
             className={cn(
-              'flex items-start justify-between gap-4 rounded-xl border px-4 py-4 transition-colors',
+              'flex cursor-pointer items-start justify-between gap-4 rounded-xl border px-4 py-4 transition-colors',
               selected
                 ? 'border-primary bg-primary/5'
                 : 'border-border bg-background hover:bg-muted/30',
@@ -600,6 +690,39 @@ function TemplateModeSelector({
   )
 }
 
+function ComposerSelectField({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+  placeholder,
+  disabled,
+  ariaInvalid,
+}: {
+  id: string
+  label: string
+  value: string
+  options: SelectFieldOption[]
+  onChange: (value: string) => void
+  placeholder: string
+  disabled?: boolean
+  ariaInvalid?: boolean
+}) {
+  return (
+    <SelectField
+      id={id}
+      label={label}
+      value={value}
+      options={options}
+      onValueChange={onChange}
+      placeholder={placeholder}
+      disabled={disabled}
+      ariaInvalid={ariaInvalid}
+    />
+  )
+}
+
 function TemplateSelect({
   id,
   label,
@@ -616,23 +739,232 @@ function TemplateSelect({
   placeholder: string
 }) {
   return (
+    <ComposerSelectField
+      id={id}
+      label={label}
+      value={value}
+      options={templates.map((template) => ({
+        value: String(template.id),
+        label: `${template.name} (${template.status})`,
+      }))}
+      onChange={onChange}
+      placeholder={placeholder}
+    />
+  )
+}
+
+function ScheduleDateField({
+  id,
+  label,
+  value,
+  placeholder,
+  open,
+  onOpenChange,
+  onChange,
+  error,
+  disabled,
+  minDate,
+  maxDate,
+  rangeStart,
+  rangeEnd,
+}: {
+  id: string
+  label: string
+  value: string
+  placeholder: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onChange: (value: string) => void
+  error: boolean
+  disabled?: React.ComponentProps<typeof Calendar>['disabled']
+  minDate?: Date
+  maxDate?: Date
+  rangeStart: string
+  rangeEnd: string
+}) {
+  const selectedDate = parseCalendarDateValue(value)
+  const rangeStartDate = parseCalendarDateValue(rangeStart)
+  const rangeEndDate = parseCalendarDateValue(rangeEnd)
+  const showRangeMiddle =
+    rangeStartDate && rangeEndDate && rangeStartDate.getTime() < rangeEndDate.getTime()
+  const dropdownStartMonth = minDate ?? new Date(new Date().getFullYear(), 0, 1)
+  const dropdownEndMonth = maxDate ?? new Date((minDate ?? new Date()).getFullYear() + 10, 11, 31)
+
+  return (
     <div className="space-y-1.5">
       <Label htmlFor={id} className="text-sm font-medium">
         {label}
       </Label>
-      <NativeSelect
-        id={id}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-11 text-sm"
+      <Popover open={open} onOpenChange={onOpenChange}>
+        <PopoverTrigger asChild>
+          <Button
+            id={id}
+            type="button"
+            variant="outline"
+            aria-label={label}
+            className={cn(
+              'h-11 w-full justify-between rounded-md px-3 font-normal shadow-sm',
+              !value && 'text-muted-foreground',
+              error && 'border-destructive focus-visible:ring-destructive',
+            )}
+          >
+            <span>{value ? formatCalendarDateLabel(value) : placeholder}</span>
+            <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-auto p-0">
+          <div className="rounded-md bg-popover">
+            <Calendar
+              mode="single"
+              selected={selectedDate}
+              onSelect={(date) => {
+                if (!date) return
+                onChange(formatCalendarDateValue(date))
+                onOpenChange(false)
+              }}
+              disabled={disabled}
+              modifiers={{
+                range_start: rangeStartDate,
+                range_end: rangeEndDate,
+                range_middle:
+                  showRangeMiddle && rangeStartDate && rangeEndDate
+                    ? { after: rangeStartDate, before: rangeEndDate }
+                    : undefined,
+              }}
+              captionLayout="dropdown"
+              startMonth={dropdownStartMonth}
+              endMonth={dropdownEndMonth}
+              initialFocus
+            />
+            <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
+              {rangeStart && rangeEnd
+                ? `Selected range: ${formatCalendarRangeLabel(rangeStart, rangeEnd)}`
+                : 'Choose a schedule date.'}
+            </div>
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+}
+
+function ScheduleTimeField({
+  id,
+  label,
+  value,
+  open,
+  onOpenChange,
+  onChange,
+  onBlur,
+  error,
+  min,
+  max,
+}: {
+  id: string
+  label: string
+  value: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onChange: (value: string) => void
+  onBlur: () => void
+  error: boolean
+  min?: string
+  max?: string
+}) {
+  const parsed = parseTimeValue(value)
+  const fallback = parseTimeValue(min ?? max ?? '00:00') ?? { hour: 0, minute: 0 }
+  const pickerHour = String(parsed?.hour ?? fallback.hour).padStart(2, '0')
+  const pickerMinute = String(parsed?.minute ?? fallback.minute).padStart(2, '0')
+
+  const hourOptions = Array.from({ length: 24 }, (_, hour) => {
+    const hourValue = String(hour).padStart(2, '0')
+    const hasAvailableMinute = Array.from({ length: 60 }, (_, minute) =>
+      isTimeValueAllowed(`${hourValue}:${String(minute).padStart(2, '0')}`, min, max),
+    ).some(Boolean)
+
+    return {
+      value: hourValue,
+      label: hourValue,
+      disabled: !hasAvailableMinute,
+    }
+  })
+
+  const minuteOptions = Array.from({ length: 60 }, (_, minute) => {
+    const minuteValue = String(minute).padStart(2, '0')
+    return {
+      value: minuteValue,
+      label: minuteValue,
+      disabled: !isTimeValueAllowed(`${pickerHour}:${minuteValue}`, min, max),
+    }
+  })
+
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </Label>
+      <div
+        className={cn(
+          'flex h-11 items-center rounded-md border border-input bg-background shadow-sm transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50',
+          error &&
+            'border-destructive focus-within:border-destructive focus-within:ring-destructive/20',
+        )}
       >
-        <NativeSelectOption value="">{placeholder}</NativeSelectOption>
-        {templates.map((template) => (
-          <NativeSelectOption key={template.id} value={template.id}>
-            {template.name} ({template.status})
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+        <Input
+          id={id}
+          type="text"
+          aria-label={label}
+          placeholder="HH:MM"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={onBlur}
+          className="h-full border-0 bg-transparent px-3 shadow-none focus-visible:ring-0"
+        />
+        <Popover open={open} onOpenChange={onOpenChange}>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="mr-1 size-9 shrink-0 text-muted-foreground"
+              aria-label={`Open ${label.toLowerCase()} picker`}
+            >
+              <Clock3 className="size-4" aria-hidden="true" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-[20rem] space-y-3 p-4">
+            <div>
+              <p className="text-sm font-medium text-foreground">{label}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Type `HH:MM` or choose the hour and minute below.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <ComposerSelectField
+                id={`${id}-hour`}
+                label="Hour"
+                value={pickerHour}
+                options={hourOptions}
+                onChange={(nextHour) => onChange(`${nextHour}:${pickerMinute}`)}
+                placeholder="Hour"
+              />
+              <ComposerSelectField
+                id={`${id}-minute`}
+                label="Minute"
+                value={pickerMinute}
+                options={minuteOptions}
+                onChange={(nextMinute) => onChange(`${pickerHour}:${nextMinute}`)}
+                placeholder="Minute"
+              />
+            </div>
+            <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+              {value
+                ? `Current time: ${formatTimeInputLabel(value)}`
+                : 'Times are reviewed in PST.'}
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
     </div>
   )
 }
@@ -647,11 +979,11 @@ function mapAssignmentErrorToSection(code: string | undefined): ComposerSection 
   return 'schedule'
 }
 
-function renderSectionHeading(title: string) {
+function renderSectionHeading(title: string, Icon: LucideIcon) {
   return (
     <div className="flex items-center gap-2">
       <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <CircleDot className="size-3" aria-hidden="true" />
+        <Icon className="size-3.5" aria-hidden="true" />
       </span>
       <h3 className="text-lg font-semibold text-foreground">{title}</h3>
     </div>
@@ -953,51 +1285,41 @@ function SummaryDialog({
         <DialogHeader>
           <DialogTitle>Review assignment schedule</DialogTitle>
           <DialogDescription>
-            Confirm the academic slice, schedule window, and template specification before the
+            Confirm the academic term, schedule window, and template specification before the
             assignment is saved.
           </DialogDescription>
         </DialogHeader>
         {snapshot ? (
           <div className="space-y-5">
-            <section className="grid gap-3 rounded-2xl border border-border bg-muted/20 p-4 md:grid-cols-3">
+            <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-3">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  School year
-                </p>
+                <p className="text-sm font-medium text-muted-foreground">School year</p>
                 <p className="mt-1 font-semibold text-foreground">{snapshot.schoolYearLabel}</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Semester
-                </p>
+                <p className="text-sm font-medium text-muted-foreground">Semester</p>
                 <p className="mt-1 font-semibold text-foreground">{snapshot.semesterLabel}</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Modality
-                </p>
+                <p className="text-sm font-medium text-muted-foreground">Modality</p>
                 <p className="mt-1 font-semibold text-foreground">{snapshot.modalityLabel}</p>
               </div>
             </section>
 
-            <section className="rounded-2xl border border-border p-4">
+            <section className="rounded-xl border border-border p-4">
               <div className="flex items-center gap-2">
                 <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
                 <h3 className="font-semibold text-foreground">Schedule window</h3>
               </div>
               <div className="mt-3 grid gap-3 md:grid-cols-2">
                 <div className="rounded-xl border border-border bg-muted/20 p-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Starts
-                  </p>
+                  <p className="text-sm font-medium text-muted-foreground">Starts</p>
                   <p className="mt-1 text-sm font-semibold text-foreground">
                     {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.startAt))} PST
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-muted/20 p-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Ends
-                  </p>
+                  <p className="text-sm font-medium text-muted-foreground">Ends</p>
                   <p className="mt-1 text-sm font-semibold text-foreground">
                     {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.endAt))} PST
                   </p>
@@ -1005,10 +1327,10 @@ function SummaryDialog({
               </div>
             </section>
 
-            <section className="rounded-2xl border border-border p-4">
+            <section className="rounded-xl border border-border p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <p className="text-sm font-medium text-muted-foreground">
                     Template specification
                   </p>
                   <p className="mt-1 text-sm font-semibold text-foreground">
@@ -1037,7 +1359,7 @@ function SummaryDialog({
               </div>
             </section>
 
-            <section className="rounded-2xl border border-amber-300 bg-amber-50/70 p-4">
+            <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-4">
               <Label htmlFor="assignment-confirmation" className="font-semibold text-amber-950">
                 Type {SUMMARY_CONFIRM_PHRASE} to confirm
               </Label>
@@ -1110,6 +1432,7 @@ export default function AssignmentPage() {
   const [sectionErrors, setSectionErrors] = useState<ComposerSectionErrors>(EMPTY_SECTION_ERRORS)
   const [usageTemplateId, setUsageTemplateId] = useState<number | null>(null)
   const [optimisticKpisHidden, setOptimisticKpisHidden] = useState<boolean | null>(null)
+  const [activeComposerPicker, setActiveComposerPicker] = useState<ComposerPickerSurface>(null)
   const [formState, setFormState] = useState<AssignmentFormState>({
     schoolYearId: '',
     termId: '',
@@ -1270,6 +1593,22 @@ export default function AssignmentPage() {
   const selectedModality = modalities.find(
     (modality) => String(modality.id) === formState.modalityId,
   )
+  const schoolYearSelectOptions = schoolYears.map((year) => ({
+    value: String(year.id),
+    label: year.label,
+  }))
+  const termSelectOptions = termOptions.map((term) => ({
+    value: String(term.id),
+    label: term.label,
+  }))
+  const modalitySelectOptions = modalities.map((modality) => ({
+    value: String(modality.id),
+    label: modality.label,
+  }))
+  const assessmentPeriodSelectOptions = ASSESSMENT_PERIOD_OPTIONS.map((option) => ({
+    value: option.value,
+    label: option.label,
+  }))
   const currentTemplateFilter = schedulingTemplatesQuery.data?.find(
     (template) => template.id === periodTemplateFilter,
   )
@@ -1279,6 +1618,7 @@ export default function AssignmentPage() {
   const minStartTime = minStartInputValue.slice(11, 16)
   const startInputParts = splitDateTimeInput(formState.startAt)
   const endInputParts = splitDateTimeInput(formState.endAt)
+  const minStartCalendarDate = parseCalendarDateValue(minStartDate)
 
   const periodSchoolYearFilterOptions = useMemo<
     Array<{ value: PeriodSchoolYearFilter; label: string }>
@@ -1373,6 +1713,7 @@ export default function AssignmentPage() {
     setSummaryError(null)
     setSummarySnapshot(null)
     setSummaryOpen(false)
+    setActiveComposerPicker(null)
   }
 
   const openComposer = () => {
@@ -1458,6 +1799,14 @@ export default function AssignmentPage() {
     updateForm(field, mergeDateTimeInput(nextDate, nextTime))
   }
 
+  const handleTimeInputBlur = (field: 'startAt' | 'endAt') => {
+    const { date, time } = splitDateTimeInput(formState[field])
+    if (!time) return
+    const normalizedTime = normalizeTypedTimeValue(time)
+    if (normalizedTime === time) return
+    updateForm(field, mergeDateTimeInput(date, normalizedTime))
+  }
+
   const startAtDate = parseInputAsPst(formState.startAt)
   const endAtDate = parseInputAsPst(formState.endAt)
   const minWindowDays = periodMetaQuery.data?.min_window_days ?? 3
@@ -1476,6 +1825,19 @@ export default function AssignmentPage() {
   const minEndTime = minEndInputValue.slice(11, 16)
   const maxEndDate = maxEndInputValue.slice(0, 10)
   const maxEndTime = maxEndInputValue.slice(11, 16)
+  const minEndCalendarDate = parseCalendarDateValue(minEndDate)
+  const maxEndCalendarDate = parseCalendarDateValue(maxEndDate)
+  const selectedScheduleRangeLabel =
+    startInputParts.date && endInputParts.date
+      ? formatCalendarRangeLabel(startInputParts.date, endInputParts.date)
+      : null
+  const endDateDisabled =
+    minEndCalendarDate || maxEndCalendarDate
+      ? [
+          minEndCalendarDate ? { before: minEndCalendarDate } : null,
+          maxEndCalendarDate ? { after: maxEndCalendarDate } : null,
+        ].filter((rule): rule is { before: Date } | { after: Date } => rule != null)
+      : undefined
   const academicSliceComplete = Boolean(
     formState.schoolYearId &&
       formState.termId &&
@@ -1925,7 +2287,7 @@ export default function AssignmentPage() {
       {periodTemplateFilter != null ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-950 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-100">
           <div className="flex items-start gap-3">
-            <CircleDot className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <FileText className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <div>
               <p className="font-semibold">Filtered by template usage</p>
               <p className="text-blue-900/80 dark:text-blue-200/90">
@@ -2118,7 +2480,7 @@ export default function AssignmentPage() {
       >
         <DialogContent
           showCloseButton={false}
-          className="w-[min(92vw,920px)] !max-w-[920px] gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl"
+          className="w-[min(92vw,920px)] !max-w-[920px] gap-0 overflow-hidden rounded-xl p-0 shadow-xl"
         >
           <div className="flex max-h-[90vh] flex-col">
             <DialogHeader className="border-b border-border bg-background px-6 py-4 text-left">
@@ -2127,10 +2489,6 @@ export default function AssignmentPage() {
                   <DialogTitle className="text-2xl font-semibold text-foreground">
                     Schedule one-off assignment
                   </DialogTitle>
-                  <DialogDescription className="mt-1 text-sm text-muted-foreground">
-                    Configure one future Midterm or Final window and confirm it with{' '}
-                    {SUMMARY_CONFIRM_PHRASE}.
-                  </DialogDescription>
                 </div>
                 <Button
                   variant="ghost"
@@ -2147,91 +2505,46 @@ export default function AssignmentPage() {
             <div className="flex-1 overflow-y-auto px-6 py-6">
               <div className="space-y-6">
                 <section className="space-y-3">
-                  {renderSectionHeading('Academic slice')}
+                  {renderSectionHeading('Academic Term', GraduationCap)}
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="school-year" className="text-sm font-medium">
-                        School year
-                      </Label>
-                      <NativeSelect
-                        id="school-year"
-                        value={formState.schoolYearId}
-                        onChange={(event) => updateForm('schoolYearId', event.target.value)}
-                        className="h-11 text-sm"
-                        aria-invalid={sectionErrors.academic ? true : undefined}
-                      >
-                        <NativeSelectOption value="">Select a school year</NativeSelectOption>
-                        {schoolYears.map((year) => (
-                          <NativeSelectOption key={year.id} value={year.id}>
-                            {year.label}
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelect>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="term-id" className="text-sm font-medium">
-                        Semester
-                      </Label>
-                      <NativeSelect
-                        id="term-id"
-                        value={formState.termId}
-                        onChange={(event) => updateForm('termId', event.target.value)}
-                        disabled={!selectedYear}
-                        className="h-11 text-sm"
-                        aria-invalid={sectionErrors.academic ? true : undefined}
-                      >
-                        <NativeSelectOption value="">Select a semester</NativeSelectOption>
-                        {termOptions.map((term) => (
-                          <NativeSelectOption key={term.id} value={term.id}>
-                            {term.label}
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelect>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="modality-id" className="text-sm font-medium">
-                        Modality
-                      </Label>
-                      <NativeSelect
-                        id="modality-id"
-                        value={formState.modalityId}
-                        onChange={(event) => updateForm('modalityId', event.target.value)}
-                        className="h-11 text-sm"
-                        aria-invalid={sectionErrors.academic ? true : undefined}
-                      >
-                        <NativeSelectOption value="">Select a modality</NativeSelectOption>
-                        {modalities.map((modality) => (
-                          <NativeSelectOption key={modality.id} value={modality.id}>
-                            {modality.label}
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelect>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="assessment-period" className="text-sm font-medium">
-                        Assessment period
-                      </Label>
-                      <NativeSelect
-                        id="assessment-period"
-                        value={formState.assessmentPeriod}
-                        onChange={(event) =>
-                          updateForm(
-                            'assessmentPeriod',
-                            event.target.value as AssignmentAssessmentPeriod,
-                          )
-                        }
-                        className="h-11 text-sm"
-                      >
-                        {ASSESSMENT_PERIOD_OPTIONS.map((option) => (
-                          <NativeSelectOption key={option.value} value={option.value}>
-                            {option.label}
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelect>
-                    </div>
+                    <ComposerSelectField
+                      id="school-year"
+                      label="School year"
+                      value={formState.schoolYearId}
+                      options={schoolYearSelectOptions}
+                      onChange={(value) => updateForm('schoolYearId', value)}
+                      placeholder="Select a school year"
+                      ariaInvalid={sectionErrors.academic != null}
+                    />
+                    <ComposerSelectField
+                      id="term-id"
+                      label="Semester"
+                      value={formState.termId}
+                      options={termSelectOptions}
+                      onChange={(value) => updateForm('termId', value)}
+                      placeholder="Select a semester"
+                      disabled={!selectedYear}
+                      ariaInvalid={sectionErrors.academic != null}
+                    />
+                    <ComposerSelectField
+                      id="modality-id"
+                      label="Modality"
+                      value={formState.modalityId}
+                      options={modalitySelectOptions}
+                      onChange={(value) => updateForm('modalityId', value)}
+                      placeholder="Select a modality"
+                      ariaInvalid={sectionErrors.academic != null}
+                    />
+                    <ComposerSelectField
+                      id="assessment-period"
+                      label="Assessment period"
+                      value={formState.assessmentPeriod}
+                      options={assessmentPeriodSelectOptions}
+                      onChange={(value) =>
+                        updateForm('assessmentPeriod', value as AssignmentAssessmentPeriod)
+                      }
+                      placeholder="Select an assessment period"
+                    />
                   </div>
                   {renderSectionError(
                     sectionErrors.academic ||
@@ -2243,42 +2556,43 @@ export default function AssignmentPage() {
 
                 <SectionReveal open={academicSliceComplete} className="border-t border-border pt-5">
                   <section className="space-y-3">
-                    {renderSectionHeading('Schedule window')}
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <div className="space-y-1.5">
+                    {renderSectionHeading('Schedule window', CalendarDays)}
+                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                      <div className="space-y-3 rounded-xl border border-border bg-muted/15 p-4">
                         <p className="text-sm font-semibold text-foreground/90">
                           Start date & time
                         </p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <Input
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <ScheduleDateField
                             id="start-date"
-                            type="date"
-                            aria-label="Start date"
+                            label="Start date"
                             value={startInputParts.date}
-                            min={minStartDate}
-                            className={cn(
-                              'h-11',
-                              sectionErrors.schedule &&
-                                'border-destructive focus-visible:ring-destructive',
-                            )}
-                            onChange={(event) =>
-                              handleDateTimePartChange('startAt', 'date', event.target.value)
+                            placeholder="Pick a start date"
+                            open={activeComposerPicker === 'startDate'}
+                            onOpenChange={(open) =>
+                              setActiveComposerPicker(open ? 'startDate' : null)
                             }
+                            onChange={(value) => handleDateTimePartChange('startAt', 'date', value)}
+                            error={sectionErrors.schedule != null}
+                            disabled={
+                              minStartCalendarDate ? { before: minStartCalendarDate } : undefined
+                            }
+                            minDate={minStartCalendarDate}
+                            rangeStart={startInputParts.date}
+                            rangeEnd={endInputParts.date}
                           />
-                          <Input
+                          <ScheduleTimeField
                             id="start-time"
-                            type="time"
-                            aria-label="Start time"
+                            label="Start time"
                             value={startInputParts.time}
-                            min={startInputParts.date === minStartDate ? minStartTime : undefined}
-                            className={cn(
-                              'h-11',
-                              sectionErrors.schedule &&
-                                'border-destructive focus-visible:ring-destructive',
-                            )}
-                            onChange={(event) =>
-                              handleDateTimePartChange('startAt', 'time', event.target.value)
+                            open={activeComposerPicker === 'startTime'}
+                            onOpenChange={(open) =>
+                              setActiveComposerPicker(open ? 'startTime' : null)
                             }
+                            onChange={(value) => handleDateTimePartChange('startAt', 'time', value)}
+                            onBlur={() => handleTimeInputBlur('startAt')}
+                            error={sectionErrors.schedule != null}
+                            min={startInputParts.date === minStartDate ? minStartTime : undefined}
                           />
                         </div>
                         <p className="min-h-5 text-xs text-muted-foreground">
@@ -2286,30 +2600,37 @@ export default function AssignmentPage() {
                         </p>
                       </div>
 
-                      <div className="space-y-1.5">
+                      <div className="space-y-3 rounded-xl border border-border bg-muted/15 p-4">
                         <p className="text-sm font-semibold text-foreground/90">End date & time</p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <Input
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <ScheduleDateField
                             id="end-date"
-                            type="date"
-                            aria-label="End date"
+                            label="End date"
                             value={endInputParts.date}
-                            min={minEndDate || undefined}
-                            max={maxEndDate || undefined}
-                            className={cn(
-                              'h-11',
-                              sectionErrors.schedule &&
-                                'border-destructive focus-visible:ring-destructive',
-                            )}
-                            onChange={(event) =>
-                              handleDateTimePartChange('endAt', 'date', event.target.value)
+                            placeholder="Pick an end date"
+                            open={activeComposerPicker === 'endDate'}
+                            onOpenChange={(open) =>
+                              setActiveComposerPicker(open ? 'endDate' : null)
                             }
+                            onChange={(value) => handleDateTimePartChange('endAt', 'date', value)}
+                            error={sectionErrors.schedule != null}
+                            disabled={endDateDisabled}
+                            minDate={minEndCalendarDate}
+                            maxDate={maxEndCalendarDate}
+                            rangeStart={startInputParts.date}
+                            rangeEnd={endInputParts.date}
                           />
-                          <Input
+                          <ScheduleTimeField
                             id="end-time"
-                            type="time"
-                            aria-label="End time"
+                            label="End time"
                             value={endInputParts.time}
+                            open={activeComposerPicker === 'endTime'}
+                            onOpenChange={(open) =>
+                              setActiveComposerPicker(open ? 'endTime' : null)
+                            }
+                            onChange={(value) => handleDateTimePartChange('endAt', 'time', value)}
+                            onBlur={() => handleTimeInputBlur('endAt')}
+                            error={sectionErrors.schedule != null}
                             min={
                               endInputParts.date === minEndDate
                                 ? minEndTime || undefined
@@ -2320,14 +2641,6 @@ export default function AssignmentPage() {
                                 ? maxEndTime || undefined
                                 : undefined
                             }
-                            className={cn(
-                              'h-11',
-                              sectionErrors.schedule &&
-                                'border-destructive focus-visible:ring-destructive',
-                            )}
-                            onChange={(event) =>
-                              handleDateTimePartChange('endAt', 'time', event.target.value)
-                            }
                           />
                         </div>
                         <p className="min-h-5 text-xs text-muted-foreground">
@@ -2335,6 +2648,11 @@ export default function AssignmentPage() {
                         </p>
                       </div>
                     </div>
+                    {selectedScheduleRangeLabel ? (
+                      <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+                        Selected range: {selectedScheduleRangeLabel}
+                      </div>
+                    ) : null}
                     {renderSectionError(
                       sectionErrors.schedule ||
                         (scheduleWindowComplete ? scheduleValidationError() : null),
@@ -2347,7 +2665,7 @@ export default function AssignmentPage() {
                   className="border-t border-border pt-5"
                 >
                   <section className="space-y-3">
-                    {renderSectionHeading('Template specification')}
+                    {renderSectionHeading('Template specification', FileText)}
                     <TemplateModeSelector
                       value={formState.templateMode}
                       hasSeparateTemplates={hasSeparateTemplates}
@@ -2435,7 +2753,7 @@ export default function AssignmentPage() {
                         ) : null}
 
                         {!selectedTemplateModeNotice ? (
-                          <section className="rounded-2xl border border-border bg-muted/20 p-4">
+                          <section className="rounded-xl border border-border bg-muted/20 p-4">
                             <label className="flex items-start gap-3">
                               <Checkbox
                                 className="mt-1"

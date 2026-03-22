@@ -1,9 +1,53 @@
 import * as React from 'react'
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
-import { DayPicker, getDefaultClassNames, type DayButton } from 'react-day-picker'
+import {
+  DayPicker,
+  getDefaultClassNames,
+  type DayButton,
+  type DropdownProps,
+} from 'react-day-picker'
 
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { cn } from '@/lib/utils'
+
+function CalendarDropdown(props: DropdownProps) {
+  const { options, value, onChange, disabled, 'aria-label': ariaLabel } = props
+
+  const handleValueChange = (nextValue: string) => {
+    if (!onChange) return
+    onChange({
+      target: {
+        value: nextValue,
+      },
+    } as React.ChangeEvent<HTMLSelectElement>)
+  }
+
+  return (
+    <Select value={value?.toString() ?? ''} onValueChange={handleValueChange} disabled={disabled}>
+      <SelectTrigger
+        aria-label={ariaLabel}
+        size="sm"
+        className="h-8 min-w-[7rem] gap-1 rounded-md bg-background px-2.5 text-sm font-medium shadow-xs"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper" className="w-[var(--radix-select-trigger-width)]">
+        {options?.map((option) => (
+          <SelectItem key={option.value} value={option.value.toString()} disabled={option.disabled}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
 
 function Calendar({
   className,
@@ -127,6 +171,7 @@ function Calendar({
             </td>
           )
         },
+        Dropdown: CalendarDropdown,
         ...components,
       }}
       {...props}

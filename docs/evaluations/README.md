@@ -43,7 +43,7 @@ This note summarizes how evaluation periods are keyed and validated after the 00
 ## Current One-Off Scheduling Notes
 
 - Window limits are configurable in `app.core.config` (defaults: min 3 days, max 365 days).
-- The one-off modal uses cumulative progressive disclosure: `Academic slice` appears first, `Schedule window` appears after the academic slice is complete, and `Template specification` appears only after the proposed schedule window is locally valid.
+- The one-off modal uses cumulative progressive disclosure: `Academic Term` appears first, `Schedule window` appears after the academic term section is complete, and `Template specification` appears only after the proposed schedule window is locally valid.
 - `POST /api/v1/evaluations/periods/validate` is the non-mutating pre-review gate used by the composer. Overlap or eligibility failures keep the modal open and surface both toast and inline section feedback before the final review can open.
 - Admins select an active school year, semester, and modality before scheduling; inactive years are hidden unless the manager filter switches to `Inactive` or `All`.
 - The summary dialog shows the derived label (`AY YYYY - YYYY · Semester · Modality`) and requires typing `SCHEDULE` before locking templates. The confirmation input is cleared on open, close, and failed save attempts.
