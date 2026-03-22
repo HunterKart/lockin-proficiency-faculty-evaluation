@@ -1742,18 +1742,7 @@ export default function AccessCodesPage({
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between gap-3">
-                      <Label>Expiration Date</Label>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-muted-foreground">
-                          Enable expiry
-                        </span>
-                        <Switch
-                          checked={generateExpiryEnabled}
-                          onCheckedChange={setGenerateExpiryEnabled}
-                        />
-                      </div>
-                    </div>
+                    <Label>Expiration Date</Label>
                     <Popover
                       open={generateExpiryPickerOpen}
                       onOpenChange={setGenerateExpiryPickerOpen}
@@ -1804,6 +1793,18 @@ export default function AccessCodesPage({
                         {generateExpiryError}
                       </p>
                     ) : null}
+                    <div className="mt-3 flex items-start justify-between gap-3 rounded-md border border-border bg-muted/10 px-3 py-3">
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">Enable expiry</p>
+                        <p className="text-xs text-muted-foreground">
+                          Require redemption before the selected date.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={generateExpiryEnabled}
+                        onCheckedChange={setGenerateExpiryEnabled}
+                      />
+                    </div>
                   </div>
                 </div>
 
