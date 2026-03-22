@@ -362,11 +362,6 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     renderWithQueryClient(<AccessCodesPage />)
 
     const table = await screen.findByRole('table')
-    expect(within(table).queryByText('UCLM-STU-9A2K4M7P')).not.toBeInTheDocument()
-    expect(within(table).queryByText('UCLM-FAC-H8N4J2Q1')).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'Reveal all visible access codes' }))
-
     expect(within(table).getByText('UCLM-STU-9A2K4M7P')).toBeInTheDocument()
     expect(within(table).getByText('UCLM-FAC-H8N4J2Q1')).toBeInTheDocument()
     expect(
@@ -387,7 +382,6 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     renderWithQueryClient(<AccessCodesPage />)
 
     await screen.findByRole('table')
-    await user.click(screen.getByRole('button', { name: 'Reveal all visible access codes' }))
     await user.click(screen.getByText('UCLM-STU-9A2K4M7P'))
 
     const dialog = await screen.findByRole('dialog')

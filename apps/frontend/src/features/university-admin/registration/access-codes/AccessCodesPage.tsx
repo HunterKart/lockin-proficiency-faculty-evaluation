@@ -753,9 +753,13 @@ export default function AccessCodesPage({
     () => visibleAccessCodes.map((record) => record.id),
     [visibleAccessCodes],
   )
+  const isAccessCodeRevealed = useCallback(
+    (id: number) => revealedCodes[id] ?? true,
+    [revealedCodes],
+  )
   const allVisibleCodesRevealed =
     visibleAccessCodeIds.length > 0 &&
-    visibleAccessCodeIds.every((id) => revealedCodes[id] === true)
+    visibleAccessCodeIds.every((id) => isAccessCodeRevealed(id))
   const allVisibleSelected =
     visibleAccessCodeIds.length > 0 &&
     visibleAccessCodeIds.every((id) => selectedAccessCodeIds.includes(id))
@@ -1349,9 +1353,9 @@ export default function AccessCodesPage({
       const next = { ...prev }
       for (const id of ids) {
         if (revealed) {
-          next[id] = true
-        } else {
           delete next[id]
+        } else {
+          next[id] = false
         }
       }
       return next
@@ -1361,11 +1365,11 @@ export default function AccessCodesPage({
   const toggleAccessCodeReveal = useCallback((id: number) => {
     setRevealedCodes((prev) => {
       const next = { ...prev }
-      if (next[id]) {
-        delete next[id]
-      } else {
-        next[id] = true
+      if ((prev[id] ?? true) === true) {
+        next[id] = false
+        return next
       }
+      delete next[id]
       return next
     })
   }, [])
@@ -2236,7 +2240,7 @@ export default function AccessCodesPage({
               </TableHeader>
               <TableBody>
                 {(listQuery.data?.data ?? []).map((record) => {
-                  const isRevealed = revealedCodes[record.id] ?? false
+                  const isRevealed = isAccessCodeRevealed(record.id)
                   return (
                     <TableRow
                       key={record.id}
@@ -2408,7 +2412,7 @@ export default function AccessCodesPage({
                       <p className="text-xs font-semibold text-foreground">Secure Access Code</p>
                       <div className="mt-3 flex items-center justify-between gap-3 rounded-md border border-border bg-muted/10 px-4 py-3">
                         <p className="font-mono text-sm font-semibold tracking-widest text-foreground">
-                          {revealedCodes[selectedDetail.id]
+                          {isAccessCodeRevealed(selectedDetail.id)
                             ? selectedDetail.code
                             : maskSecureCodeDisplay()}
                         </p>
@@ -2419,13 +2423,13 @@ export default function AccessCodesPage({
                             size="icon"
                             className="h-8 w-8"
                             aria-label={
-                              revealedCodes[selectedDetail.id]
+                              isAccessCodeRevealed(selectedDetail.id)
                                 ? 'Hide access code'
                                 : 'Reveal access code'
                             }
                             onClick={() => toggleAccessCodeReveal(selectedDetail.id)}
                           >
-                            {revealedCodes[selectedDetail.id] ? (
+                            {isAccessCodeRevealed(selectedDetail.id) ? (
                               <EyeOff className="h-4 w-4" aria-hidden />
                             ) : (
                               <Eye className="h-4 w-4" aria-hidden />
