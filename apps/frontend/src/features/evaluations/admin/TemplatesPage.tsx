@@ -91,6 +91,13 @@ type TemplateFiltersSearch = {
   templateSearch?: string
   templateMode?: 'create' | 'edit' | 'import'
   templateId?: string
+  assignmentStatus?: string
+  assignmentRole?: string
+  assignmentSchoolYearId?: string
+  assignmentTemplateId?: string
+  assignmentSearch?: string
+  assignmentPage?: string
+  assignmentPageSize?: string
 }
 
 type TemplateKpiSummary = TemplateListResponse['summary']
@@ -220,6 +227,24 @@ function formatUpdatedDate(value: string): string {
 
 function resolveTemplateStatusFilter(value: unknown): TemplateStatusFilter {
   return STATUS_TABS.some((tab) => tab.value === value) ? (value as TemplateStatusFilter) : 'all'
+}
+
+function formatTemplateUsageLabel(template: TemplateSummary): string {
+  const active = template.assigned_counts?.active ?? 0
+  const scheduled = template.assigned_counts?.scheduled ?? 0
+  const total = active + scheduled
+  if (total === 0) {
+    return 'Not in use'
+  }
+
+  const parts: string[] = []
+  if (active > 0) {
+    parts.push(`${active} active`)
+  }
+  if (scheduled > 0) {
+    parts.push(`${scheduled} scheduled`)
+  }
+  return `${total} assignment${total === 1 ? '' : 's'} • ${parts.join(' • ')}`
 }
 
 export default function TemplatesPage() {
@@ -637,6 +662,21 @@ export default function TemplatesPage() {
     )
   }
 
+  function openAssignmentUsage(templateId: number) {
+    void router.navigate({
+      to: location.pathname,
+      search: (prev: TemplateFiltersSearch) => ({
+        ...prev,
+        view: 'evaluation_assignment',
+        assignmentTemplateId: String(templateId),
+        assignmentPage: '1',
+      }),
+    } as unknown as {
+      to: string
+      search: (prev: TemplateFiltersSearch) => TemplateFiltersSearch
+    })
+  }
+
   async function handleWizardSubmit(payload: TemplateUpsertPayload) {
     let detail: TemplateDetail
     if (templateMode === 'edit') {
@@ -994,6 +1034,23 @@ export default function TemplatesPage() {
                   <div>
                     <p className="font-medium">{template.name}</p>
                     <p className="text-xs text-muted-foreground">Code: {template.code}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        {formatTemplateUsageLabel(template)}
+                      </span>
+                      {(template.assigned_counts?.active ?? 0) +
+                        (template.assigned_counts?.scheduled ?? 0) >
+                      0 ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-auto px-0 text-xs font-medium"
+                          onClick={() => openAssignmentUsage(template.id)}
+                        >
+                          Open in Assignment
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                   <dl className="space-y-1 text-xs">
                     <div className="flex justify-between">
@@ -1116,6 +1173,23 @@ export default function TemplatesPage() {
                         <p className="truncate text-xs text-muted-foreground">
                           Code: {template.code}
                         </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <span className="text-xs text-muted-foreground">
+                            {formatTemplateUsageLabel(template)}
+                          </span>
+                          {(template.assigned_counts?.active ?? 0) +
+                            (template.assigned_counts?.scheduled ?? 0) >
+                          0 ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-auto px-0 text-xs font-medium"
+                              onClick={() => openAssignmentUsage(template.id)}
+                            >
+                              Open in Assignment
+                            </Button>
+                          ) : null}
+                        </div>
                       </div>
                     </TableCell>
                     <TableCell className="w-[15%] px-4 py-3 text-center align-middle">

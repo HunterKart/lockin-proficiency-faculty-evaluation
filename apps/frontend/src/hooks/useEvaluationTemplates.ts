@@ -27,10 +27,15 @@ import type {
   TemplateExportFormat,
   TemplateListParams,
   TemplateStatusFilter,
+  TemplateSummary,
   TemplateUpsertPayload,
 } from '@/api/evaluations/templates'
 
 const TEMPLATE_QUERY_KEY = ['evaluations', 'templates'] as const
+const ASSIGNMENT_SCHEDULING_TEMPLATE_QUERY_KEY = [
+  ...TEMPLATE_QUERY_KEY,
+  'assignment-scheduling',
+] as const
 
 export const templateListQueryOptions = (params: TemplateListParams) =>
   queryOptions({
@@ -205,6 +210,43 @@ export function useEvaluationTemplates(params: TemplateListParams) {
     ...mutations,
     ...batchMutations,
   }
+}
+
+export function useAssignmentSchedulingTemplates() {
+  return useQuery<TemplateSummary[]>({
+    queryKey: ASSIGNMENT_SCHEDULING_TEMPLATE_QUERY_KEY,
+    queryFn: async () => {
+      const firstPage = await listTemplates({
+        status: 'all',
+        page: 1,
+        page_size: 100,
+      })
+      if (firstPage.pagination.total_pages <= 1) {
+        return firstPage.data
+      }
+
+      const remainingPages = await Promise.all(
+        Array.from({ length: firstPage.pagination.total_pages - 1 }, (_, index) =>
+          listTemplates({
+            status: 'all',
+            page: index + 2,
+            page_size: 100,
+          }),
+        ),
+      )
+
+      const templatesById = new Map<number, TemplateSummary>()
+      for (const template of firstPage.data) {
+        templatesById.set(template.id, template)
+      }
+      for (const page of remainingPages) {
+        for (const template of page.data) {
+          templatesById.set(template.id, template)
+        }
+      }
+      return Array.from(templatesById.values())
+    },
+  })
 }
 
 export function useTemplateDetail(templateId: number | null) {

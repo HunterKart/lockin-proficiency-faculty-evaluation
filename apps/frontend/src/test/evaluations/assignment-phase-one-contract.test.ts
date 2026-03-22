@@ -4,15 +4,11 @@ import { apiClient } from '@/api/client'
 import { listEvaluationPeriods } from '@/api/evaluations/periods'
 
 describe('Evaluation Assignment Phase 1 contracts', () => {
-  it('uses the OpenAPI nested template summary shape for separate-mode read responses', async () => {
+  it('uses the live template_setup summary shape for separate-mode read responses', async () => {
     const result = await listEvaluationPeriods()
     const separatePeriod = result.data.find((period) => period.template_setup.mode === 'separate')
 
     expect(separatePeriod).toBeDefined()
-    expect(separatePeriod?.template_assignments.map((assignment) => assignment.role)).toEqual([
-      'student',
-      'department_head',
-    ])
     expect(separatePeriod?.template_setup).toMatchObject({
       mode: 'separate',
       student_template: {
@@ -28,22 +24,11 @@ describe('Evaluation Assignment Phase 1 contracts', () => {
         template_version_number: 1,
       },
     })
-    expect(separatePeriod?.summary_snapshot?.template_setup).toMatchObject({
-      mode: 'separate',
-      student_template: {
-        template_id: 1,
-        template_name: 'Student Faculty Evaluation',
-      },
-      department_head_template: {
-        template_id: 2,
-        template_name: 'Department Head Evaluation',
-      },
-    })
+    expect(separatePeriod?.notification_enabled).toBe(true)
+    expect(separatePeriod).not.toHaveProperty('template_assignments')
+    expect(separatePeriod).not.toHaveProperty('summary_snapshot')
     expect(separatePeriod?.template_setup).not.toHaveProperty('student_template.id')
     expect(separatePeriod?.template_setup).not.toHaveProperty('student_template.name')
-    expect(separatePeriod?.summary_snapshot?.template_setup).not.toHaveProperty(
-      'student_template.id',
-    )
   })
 
   it('rejects legacy period create payloads that omit template_setup', async () => {
@@ -61,17 +46,15 @@ describe('Evaluation Assignment Phase 1 contracts', () => {
       }),
     ).rejects.toMatchObject({
       response: {
-        status: 400,
+        status: 422,
         data: {
-          error: {
-            code: 'EVALUATION_ASSIGNMENT_INVALID_REQUEST',
-          },
+          detail: expect.any(Array),
         },
       },
     })
   })
 
-  it('uses the OpenAPI nested template summary shape for shared-mode create responses', async () => {
+  it('uses the live template_setup detail shape for shared-mode create responses', async () => {
     const response = await apiClient.post('/api/v1/evaluations/periods', {
       school_year_id: 2,
       term_id: 4,
@@ -97,15 +80,13 @@ describe('Evaluation Assignment Phase 1 contracts', () => {
         template_version_number: 1,
       },
     })
-    expect(response.data.summary_snapshot.template_setup).toMatchObject({
-      mode: 'shared',
-      shared_template: {
-        template_id: 1,
-        template_name: 'Student Faculty Evaluation',
-      },
-    })
+    expect(response.data.notification_enabled).toBe(true)
+    expect(response.data.created_at).toEqual(expect.any(String))
+    expect(response.data.updated_at).toEqual(expect.any(String))
+    expect(response.data.audit_events).toEqual(expect.any(Array))
+    expect(response.data).not.toHaveProperty('template_assignments')
+    expect(response.data).not.toHaveProperty('summary_snapshot')
     expect(response.data.template_setup).not.toHaveProperty('shared_template.id')
     expect(response.data.template_setup).not.toHaveProperty('shared_template.name')
-    expect(response.data.summary_snapshot.template_setup).not.toHaveProperty('shared_template.id')
   })
 })

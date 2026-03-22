@@ -276,6 +276,19 @@ class AssignmentsService(BaseEvaluationService):
             )
         return term
 
+    async def validate_modality(
+        self,
+        *,
+        modality_id: int,
+    ) -> Modality:
+        modality = await self.session.get(Modality, modality_id)
+        if modality is None:
+            raise AssignmentValidationError(
+                'The selected modality could not be found.',
+                code='ASSIGNMENT_MODALITY_INVALID',
+            )
+        return modality
+
     def normalize_window(
         self,
         *,

@@ -1,7 +1,7 @@
 import { createBrowserHistory, RouterProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -46,7 +46,7 @@ function mockSession(role: RoleName) {
   )
 }
 
-describe('AssignmentPage navigation guard (read-only mode)', () => {
+describe('AssignmentPage navigation guard', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
@@ -70,7 +70,9 @@ describe('AssignmentPage navigation guard (read-only mode)', () => {
     )
 
     await screen.findByRole('button', { name: /new assignment/i }, { timeout: 10000 })
-    history.push('/university-admin/dashboard?view=home')
+    await act(async () => {
+      history.push('/university-admin/dashboard?view=home')
+    })
 
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({ view: 'home' })
@@ -78,7 +80,7 @@ describe('AssignmentPage navigation guard (read-only mode)', () => {
     expect(screen.queryByRole('dialog', { name: /unsaved changes/i })).not.toBeInTheDocument()
   })
 
-  it('keeps navigation unblocked when write controls are disabled', async () => {
+  it('keeps navigation unblocked when the create dialog is opened', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockSession('university_admin')
 
@@ -96,10 +98,13 @@ describe('AssignmentPage navigation guard (read-only mode)', () => {
 
     const user = userEvent.setup()
     const newAssignmentButton = await screen.findByRole('button', { name: /new assignment/i })
-    expect(newAssignmentButton).toBeDisabled()
+    expect(newAssignmentButton).toBeEnabled()
     await user.click(newAssignmentButton)
+    await screen.findByRole('dialog', { name: /schedule one-off assignment/i })
 
-    history.push('/university-admin/dashboard?view=home')
+    await act(async () => {
+      history.push('/university-admin/dashboard?view=home')
+    })
 
     expect(screen.queryByRole('dialog', { name: /unsaved changes/i })).not.toBeInTheDocument()
 

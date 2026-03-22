@@ -1,18 +1,14 @@
 import { apiClient } from '@/api/client'
 
-export type EvaluationPeriodTemplateAssignment = {
-  role: string
-  template_id: number
-  template_name?: string | null
-  intended_evaluator?: string | null
-  state: string
-  warnings?: string[]
-}
+export type EvaluationPeriodState = 'scheduled' | 'active' | 'ended' | 'archived'
+export type AssignmentRole = 'student' | 'department_head'
+export type AssessmentPeriod = 'midterm' | 'final'
+export type IntendedEvaluator = AssignmentRole | 'shared'
 
 export type EvaluationPeriodTemplateSummary = {
   template_id: number
   template_name: string
-  intended_evaluator: 'student' | 'department_head' | 'shared'
+  intended_evaluator: IntendedEvaluator
   template_version_id: number
   template_version_number: number
 }
@@ -28,37 +24,43 @@ export type EvaluationPeriodTemplateSetup =
       department_head_template: EvaluationPeriodTemplateSummary
     }
 
-export type EvaluationPeriodSummarySnapshot = {
-  school_year_label?: string
-  semester?: string
-  term_label: string
-  modality_label: string
-  assessment_period: 'midterm' | 'final'
-  start_at: string
-  end_at: string
-  notification_enabled?: boolean
-  template_setup?: EvaluationPeriodTemplateSetup
-  assignments: EvaluationPeriodTemplateAssignment[]
-}
-
 export type EvaluationPeriodSummary = {
   id: number
   school_year_id: number
   school_year_label: string
   term_id: number
   semester: string
-  term_label: string
   modality_id: number
   modality_label: string
-  assessment_period: 'midterm' | 'final'
-  state: 'scheduled' | 'active' | 'ended' | 'archived'
+  assessment_period: AssessmentPeriod
+  state: EvaluationPeriodState
   notification_enabled: boolean
   version: number
   start_at: string
   end_at: string
   template_setup: EvaluationPeriodTemplateSetup
-  template_assignments: EvaluationPeriodTemplateAssignment[]
-  summary_snapshot?: EvaluationPeriodSummarySnapshot | null
+}
+
+export type EvaluationPeriodAuditEvent = {
+  id: number
+  action:
+    | 'EVALUATION_ASSIGNMENT_CREATED'
+    | 'EVALUATION_ASSIGNMENT_UPDATED'
+    | 'EVALUATION_ASSIGNMENT_ARCHIVED'
+    | 'EVALUATION_ASSIGNMENT_RESTORED'
+  label: string
+  actor_name?: string | null
+  happened_at: string
+  details?: Record<string, unknown> | null
+}
+
+export type EvaluationPeriodDetail = EvaluationPeriodSummary & {
+  created_at: string
+  updated_at: string
+  can_edit: boolean
+  can_archive: boolean
+  can_restore: boolean
+  audit_events: EvaluationPeriodAuditEvent[]
 }
 
 export type EvaluationPeriodListResponse = {
@@ -75,35 +77,63 @@ export type EvaluationPeriodMeta = {
   min_window_days: number
   max_window_days: number
   max_start_lead_days: number
-  allowed_assessment_periods: Array<'midterm' | 'final'>
+  allowed_assessment_periods: AssessmentPeriod[]
   default_notification_enabled: boolean
+}
+
+export type EvaluationTemplateUsagePeriod = {
+  period_id: number
+  school_year_label: string
+  semester: string
+  modality_label: string
+  assessment_period: AssessmentPeriod
+  state: EvaluationPeriodState
+  start_at: string
+  end_at: string
 }
 
 export type EvaluationTemplateUsage = {
   template_id: number
   active_count: number
   scheduled_count: number
-  periods: Array<{
-    period_id: number
-    term_label: string
-    modality_label: string
-    modality_id: number
-    assessment_period: string
-    state: string
-    evaluator_role: string
-    start_at: string
-    end_at: string
-  }>
+  periods: EvaluationTemplateUsagePeriod[]
+  filter_context: {
+    template_id: number
+  }
 }
 
 export type ListEvaluationPeriodsParams = {
-  state?: 'scheduled' | 'active' | 'ended' | 'archived' | 'all'
-  role?: 'student' | 'department_head' | 'all'
+  state?: EvaluationPeriodState | 'all'
+  role?: AssignmentRole | 'all'
   school_year_id?: number
   term_id?: number
+  modality_id?: number
+  assessment_period?: AssessmentPeriod
+  template_id?: number
   q?: string
   page?: number
   page_size?: number
+}
+
+export type CreateEvaluationPeriodPayload = {
+  school_year_id: number
+  term_id: number
+  modality_id: number
+  assessment_period: AssessmentPeriod
+  start_at: string
+  end_at: string
+  notification_enabled: boolean
+  confirmation_phrase: 'SCHEDULE'
+  template_setup:
+    | {
+        mode: 'shared'
+        shared_template_id: number
+      }
+    | {
+        mode: 'separate'
+        student_template_id: number
+        department_head_template_id: number
+      }
 }
 
 export async function getEvaluationPeriodMeta(): Promise<EvaluationPeriodMeta> {
@@ -127,6 +157,15 @@ export async function listEvaluationPeriods(
   if (typeof params.term_id === 'number') {
     query.term_id = String(params.term_id)
   }
+  if (typeof params.modality_id === 'number') {
+    query.modality_id = String(params.modality_id)
+  }
+  if (params.assessment_period) {
+    query.assessment_period = params.assessment_period
+  }
+  if (typeof params.template_id === 'number') {
+    query.template_id = String(params.template_id)
+  }
   if (params.q) {
     query.q = params.q
   }
@@ -142,6 +181,16 @@ export async function listEvaluationPeriods(
     {
       params: query,
     },
+  )
+  return response.data
+}
+
+export async function createEvaluationPeriod(
+  payload: CreateEvaluationPeriodPayload,
+): Promise<EvaluationPeriodDetail> {
+  const response = await apiClient.post<EvaluationPeriodDetail>(
+    '/api/v1/evaluations/periods',
+    payload,
   )
   return response.data
 }

@@ -27,6 +27,11 @@ paths:
             type: string
             enum: [scheduled, active, ended, archived, all]
         - in: query
+          name: role
+          schema:
+            type: string
+            enum: [student, department_head, all]
+        - in: query
           name: school_year_id
           schema:
             type: integer

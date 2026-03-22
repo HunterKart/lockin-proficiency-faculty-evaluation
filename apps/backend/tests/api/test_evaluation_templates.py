@@ -21,6 +21,7 @@ from .conftest import AdminContext, login_admin
 def build_template_payload(
     name: str = 'Faculty Evaluation',
     *,
+    intended_evaluator: str = 'student',
     criteria_weights: list[float] | None = None,
     likert_counts: list[int] | None = None,
     open_ended_questions: int = 1,
@@ -75,7 +76,7 @@ def build_template_payload(
 
     return {
         'name': name,
-        'intended_evaluator': 'student',
+        'intended_evaluator': intended_evaluator,
         'likert_scale': '5_point',
         'criteria': criteria,
         'questions': questions,
@@ -131,6 +132,75 @@ async def test_list_templates_filters_by_status(
         'assigned': 0,
         'archived': 0,
     }
+
+
+@pytest.mark.asyncio
+async def test_imported_active_templates_appear_in_list_and_role_filters(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    imported_student = build_template_payload(
+        name='Imported Student Template',
+        intended_evaluator='student',
+    )
+    imported_student['intent'] = 'activate'
+    imported_student['source'] = 'import'
+
+    imported_department_head = build_template_payload(
+        name='Imported Department Head Template',
+        intended_evaluator='department_head',
+    )
+    imported_department_head['intent'] = 'activate'
+    imported_department_head['source'] = 'import'
+
+    student_response = await api_client.post(
+        '/api/v1/evaluations/templates/import/confirm',
+        json=imported_student,
+    )
+    department_head_response = await api_client.post(
+        '/api/v1/evaluations/templates/import/confirm',
+        json=imported_department_head,
+    )
+
+    assert student_response.status_code == status.HTTP_201_CREATED
+    assert department_head_response.status_code == status.HTTP_201_CREATED
+
+    listed = await api_client.get(
+        '/api/v1/evaluations/templates',
+        params={'status': 'active', 'page_size': 100},
+    )
+    assert listed.status_code == status.HTTP_200_OK
+    listed_body = listed.json()
+
+    listed_templates = {row['name']: row for row in listed_body['data']}
+    assert listed_templates['Imported Student Template']['intended_evaluator'] == 'student'
+    assert listed_templates['Imported Department Head Template']['intended_evaluator'] == (
+        'department_head'
+    )
+    assert listed_templates['Imported Student Template']['status'] == 'active'
+    assert listed_templates['Imported Department Head Template']['status'] == 'active'
+
+    student_only = await api_client.get(
+        '/api/v1/evaluations/templates',
+        params={'intended_evaluator': 'student', 'status': 'active', 'page_size': 100},
+    )
+    department_head_only = await api_client.get(
+        '/api/v1/evaluations/templates',
+        params={
+            'intended_evaluator': 'department_head',
+            'status': 'active',
+            'page_size': 100,
+        },
+    )
+
+    assert student_only.status_code == status.HTTP_200_OK
+    assert department_head_only.status_code == status.HTTP_200_OK
+    assert [row['name'] for row in student_only.json()['data']] == ['Imported Student Template']
+    assert [row['name'] for row in department_head_only.json()['data']] == [
+        'Imported Department Head Template'
+    ]
 
 
 @pytest.mark.asyncio

@@ -1,277 +1,780 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import AssignmentPage from '@/features/evaluations/admin/AssignmentPage'
+import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
-import { server } from '@/test/msw/server'
-import { renderWithQueryClient } from '@/test/utils'
+import { createTestQueryClient } from '@/test/utils'
 
-vi.mock('@tanstack/react-router', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
-  return {
-    ...actual,
-    useBlocker: () => ({
-      status: 'unblocked',
-      proceed: vi.fn(),
-      reset: vi.fn(),
-    }),
+import { resetServerState, server } from '../msw/server'
+
+const API_BASE_URL = getTestApiBase()
+const ROUTING_STARTUP_TIMEOUT_MS = 10000
+
+function normalizeSearchValue(value: string) {
+  const trimmed = value.trim()
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown
+      if (typeof parsed === 'string') {
+        return parsed
+      }
+    } catch {
+      // Fall through to the raw value when the router search entry is not JSON-encoded.
+    }
   }
-})
+  return value
+}
 
-const API_BASE_URL = `${getTestApiBase()}/api/v1`
+function getSearchFromHref(href: string) {
+  const queryIndex = href.indexOf('?')
+  if (queryIndex === -1) return {}
+  const params = new URLSearchParams(href.slice(queryIndex + 1))
+  const result: Record<string, string> = {}
+  params.forEach((value, key) => {
+    result[key] = normalizeSearchValue(value)
+  })
+  return result
+}
 
-describe('AssignmentPage (read-only backend mode)', () => {
-  it('keeps the page title and top actions in the same header band', async () => {
-    renderWithQueryClient(<AssignmentPage />)
+function mockUniversityAdminSession() {
+  server.use(
+    http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+      HttpResponse.json(
+        {
+          userId: 1,
+          role: 'university_admin',
+          tenantId: 1,
+          redirectPath: '/university-admin/dashboard',
+        },
+        { status: 200 },
+      ),
+    ),
+  )
+}
 
-    const heading = await screen.findByRole('heading', { name: /evaluation assignment/i })
-    const header = heading.closest('header')
+function renderAssignmentRoute(entry: string) {
+  const queryClient = createTestQueryClient()
+  const history = createMemoryHistory({ initialEntries: [entry] })
+  const router = createAppRouter(queryClient, { history })
 
-    expect(header).not.toBeNull()
-    expect(
-      within(header as HTMLElement).getByRole('button', { name: /new assignment/i }),
-    ).toBeInTheDocument()
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+
+  return { router }
+}
+
+describe('AssignmentPage US1', () => {
+  beforeEach(() => {
+    resetServerState()
   })
 
-  it('shows read-only messaging and disables write actions', async () => {
-    renderWithQueryClient(<AssignmentPage />)
-
-    expect(await screen.findByText(/evaluation assignment read-only mode/i)).toBeInTheDocument()
-    expect(screen.getByText(/list\/search\/pagination are now backend-driven/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /new assignment/i })).toBeDisabled()
+  afterEach(() => {
+    resetServerState()
   })
 
-  it('renders backend data and supports status filtering', async () => {
-    const user = userEvent.setup()
-    renderWithQueryClient(<AssignmentPage />)
+  it('schedules a one-off assignment with PST-preserved values and refreshes the workspace', async () => {
+    mockUniversityAdminSession()
 
-    expect(await screen.findByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
-    expect(screen.getByText(/page 1 of 1 \(1 total\)/i)).toBeInTheDocument()
-    expect(screen.queryByText(/showing \d+ to \d+ of \d+ results/i)).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: /filter by status/i }))
-    await user.click(await screen.findByRole('menuitem', { name: /active/i }))
-
-    await waitFor(() => {
-      expect(screen.getByText(/no assignments found/i)).toBeInTheDocument()
-    })
-
-    await user.click(screen.getByRole('button', { name: /filter by status/i }))
-    await user.click(await screen.findByRole('menuitem', { name: /all statuses/i }))
-
-    await waitFor(() => {
-      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
-    })
-  })
-
-  it('applies server-side search and recovers when cleared', async () => {
-    const user = userEvent.setup()
-    renderWithQueryClient(<AssignmentPage />)
-
-    const searchInput = await screen.findByPlaceholderText(/search term, templates and etc/i)
-    await user.clear(searchInput)
-    await user.type(searchInput, 'no-match-query')
-
-    await waitFor(() => {
-      expect(screen.getByText(/no assignments found/i)).toBeInTheDocument()
-    })
-
-    await user.click(screen.getByRole('button', { name: /clear assignment search/i }))
-
-    await waitFor(() => {
-      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
-    })
-  })
-
-  it('supports role and school year filters and allows reset', async () => {
-    const user = userEvent.setup()
-    const requestedRoles: Array<string | null> = []
-    const requestedSchoolYears: Array<string | null> = []
     const periods = [
       {
-        id: 201,
-        term_id: 1,
-        term_label: 'AY 2024 - 2025 · 1st Semester',
+        id: 11,
+        school_year_id: 2,
+        school_year_label: 'AY 2025 - 2026',
+        term_id: 4,
+        semester: '1st Semester',
         modality_id: 2,
         modality_label: 'Face-to-Face',
         assessment_period: 'midterm',
         state: 'scheduled',
-        start_at: new Date(Date.now() + 86400000).toISOString(),
-        end_at: new Date(Date.now() + 86400000 * 3).toISOString(),
-        template_assignments: [
-          {
-            role: 'student',
+        notification_enabled: true,
+        version: 1,
+        start_at: '2026-05-01T01:00:00.000Z',
+        end_at: '2026-05-05T09:00:00.000Z',
+        template_setup: {
+          mode: 'separate',
+          student_template: {
             template_id: 1,
-            template_name: 'Student Template',
+            template_name: 'Student Faculty Evaluation',
             intended_evaluator: 'student',
-            state: 'scheduled',
+            template_version_id: 1001,
+            template_version_number: 1,
           },
-        ],
-        summary_snapshot: null,
-      },
-      {
-        id: 202,
-        term_id: 4,
-        term_label: 'AY 2025 - 2026 · 1st Semester',
-        modality_id: 2,
-        modality_label: 'Face-to-Face',
-        assessment_period: 'final',
-        state: 'active',
-        start_at: new Date(Date.now() + 86400000 * 2).toISOString(),
-        end_at: new Date(Date.now() + 86400000 * 6).toISOString(),
-        template_assignments: [
-          {
-            role: 'department_head',
+          department_head_template: {
             template_id: 2,
-            template_name: 'Department Head Template',
+            template_name: 'Department Head Evaluation',
             intended_evaluator: 'department_head',
-            state: 'active',
+            template_version_id: 1002,
+            template_version_number: 1,
           },
-        ],
-        summary_snapshot: null,
+        },
       },
     ]
-    const termToSchoolYear = new Map<number, number>([
-      [1, 1],
-      [4, 2],
-    ])
+    const requests: Array<Record<string, unknown>> = []
 
     server.use(
-      http.get(`${API_BASE_URL}/evaluations/periods`, ({ request }) => {
-        const url = new URL(request.url)
-        const role = url.searchParams.get('role')
-        const schoolYear = url.searchParams.get('school_year_id')
-        requestedRoles.push(role)
-        requestedSchoolYears.push(schoolYear)
-
-        let filtered = [...periods]
-        if (role && role !== 'all') {
-          filtered = filtered.filter((period) =>
-            period.template_assignments.some((assignment) => assignment.role === role),
-          )
-        }
-        if (schoolYear) {
-          const schoolYearId = Number(schoolYear)
-          filtered = filtered.filter(
-            (period) => termToSchoolYear.get(period.term_id) === schoolYearId,
-          )
-        }
-
-        return HttpResponse.json({
-          data: filtered,
-          pagination: {
-            page: 1,
-            page_size: 5,
-            total_items: filtered.length,
-            total_pages: filtered.length > 0 ? 1 : 0,
-          },
-        })
-      }),
-    )
-
-    renderWithQueryClient(<AssignmentPage />)
-
-    await screen.findByRole('heading', { name: /evaluation assignment/i })
-
-    const resetButton = screen.getByRole('button', { name: /reset/i })
-    expect(resetButton).toBeDisabled()
-
-    await user.click(screen.getByRole('button', { name: /filter by role/i }))
-    await user.click(await screen.findByRole('menuitem', { name: /department head/i }))
-
-    await waitFor(() => {
-      expect(requestedRoles).toContain('department_head')
-      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
-      expect(screen.queryByText(/ay 2024 - 2025 · 1st semester/i)).not.toBeInTheDocument()
-      expect(resetButton).toBeEnabled()
-    })
-
-    await user.click(screen.getByRole('button', { name: /filter by school year/i }))
-    await user.click(await screen.findByRole('menuitem', { name: /ay 2024 - 2025/i }))
-
-    await waitFor(() => {
-      expect(requestedSchoolYears).toContain('1')
-      expect(screen.getByText(/no assignments found/i)).toBeInTheDocument()
-    })
-
-    await user.click(resetButton)
-
-    await waitFor(() => {
-      expect(screen.getByText(/ay 2025 - 2026 · 1st semester/i)).toBeInTheDocument()
-      expect(screen.getByText(/ay 2024 - 2025 · 1st semester/i)).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /filter by role/i })).toHaveTextContent(
-        /filter by role/i,
-      )
-      expect(screen.getByRole('button', { name: /filter by school year/i })).toHaveTextContent(
-        /filter by school year/i,
-      )
-    })
-  })
-
-  it('keeps selected rows when changing pages and clears only on filter changes', async () => {
-    const periods = Array.from({ length: 6 }, (_, index) => ({
-      id: index + 1,
-      term_id: 100 + index,
-      term_label: `AY 2025 - 2026 · Section ${index + 1}`,
-      modality_id: 2,
-      modality_label: 'Face-to-Face',
-      assessment_period: 'midterm',
-      state: 'scheduled',
-      start_at: new Date(Date.now() + 86400000).toISOString(),
-      end_at: new Date(Date.now() + 86400000 * 7).toISOString(),
-      template_assignments: [
-        {
-          role: 'student',
-          template_id: 1,
-          template_name: `Template ${index + 1}`,
-          intended_evaluator: 'student',
-          state: 'scheduled',
-        },
-      ],
-      summary_snapshot: null,
-    }))
-
-    server.use(
-      http.get(`${API_BASE_URL}/evaluations/periods`, ({ request }) => {
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods`, ({ request }) => {
         const url = new URL(request.url)
         const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
         const pageSize = Math.max(1, Number(url.searchParams.get('page_size') ?? '5') || 5)
+        const templateIdParam = url.searchParams.get('template_id')
+        const templateId = templateIdParam ? Number(templateIdParam) : null
+        const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+
+        let filtered = [...periods]
+        if (templateId != null) {
+          filtered = filtered.filter((period) => {
+            if (period.template_setup.mode === 'shared') {
+              return period.template_setup.shared_template.template_id === templateId
+            }
+            return (
+              period.template_setup.student_template.template_id === templateId ||
+              period.template_setup.department_head_template.template_id === templateId
+            )
+          })
+        }
+        if (q) {
+          filtered = filtered.filter((period) =>
+            [
+              period.school_year_label,
+              period.semester,
+              period.modality_label,
+              period.assessment_period,
+            ].some((value) => value.toLowerCase().includes(q)),
+          )
+        }
+
         const start = (page - 1) * pageSize
-        const pagedData = periods.slice(start, start + pageSize)
+        const pageData = filtered.slice(start, start + pageSize)
         return HttpResponse.json({
-          data: pagedData,
+          data: pageData,
           pagination: {
             page,
             page_size: pageSize,
-            total_items: periods.length,
-            total_pages: Math.ceil(periods.length / pageSize),
+            total_items: filtered.length,
+            total_pages: filtered.length === 0 ? 0 : Math.ceil(filtered.length / pageSize),
           },
         })
       }),
+      http.post(`${API_BASE_URL}/api/v1/evaluations/periods`, async ({ request }) => {
+        const payload = (await request.json()) as Record<string, unknown>
+        requests.push(payload)
+
+        const newPeriod = {
+          id: 100,
+          school_year_id: Number(payload.school_year_id),
+          school_year_label: 'AY 2025 - 2026',
+          term_id: Number(payload.term_id),
+          semester: '1st Semester',
+          modality_id: Number(payload.modality_id),
+          modality_label: 'Face-to-Face',
+          assessment_period: payload.assessment_period as 'midterm' | 'final',
+          state: 'scheduled' as const,
+          notification_enabled: Boolean(payload.notification_enabled),
+          version: 1,
+          start_at: String(payload.start_at),
+          end_at: String(payload.end_at),
+          template_setup: {
+            mode: 'separate' as const,
+            student_template: {
+              template_id: 1,
+              template_name: 'Student Faculty Evaluation',
+              intended_evaluator: 'student' as const,
+              template_version_id: 1001,
+              template_version_number: 1,
+            },
+            department_head_template: {
+              template_id: 2,
+              template_name: 'Department Head Evaluation',
+              intended_evaluator: 'department_head' as const,
+              template_version_id: 1002,
+              template_version_number: 1,
+            },
+          },
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          can_edit: true,
+          can_archive: true,
+          can_restore: false,
+          audit_events: [
+            {
+              id: 1,
+              action: 'EVALUATION_ASSIGNMENT_CREATED',
+              label: 'Created',
+              actor_name: 'Ava Admin',
+              happened_at: new Date().toISOString(),
+              details: { notification_enabled: Boolean(payload.notification_enabled) },
+            },
+          ],
+        }
+        periods.unshift(newPeriod)
+        return HttpResponse.json(newPeriod, { status: 201 })
+      }),
+    )
+
+    const { router } = renderAssignmentRoute(
+      '/university-admin/dashboard?view=evaluation_assignment',
+    )
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
     )
 
     const user = userEvent.setup()
-    renderWithQueryClient(<AssignmentPage />)
-
-    const firstRowCheckbox = await screen.findByRole('checkbox', {
-      name: /select ay 2025 - 2026 · section 1/i,
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
     })
-    await user.click(firstRowCheckbox)
-    expect(screen.getByText(/selected 1 assignment/i)).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /go to next page/i }))
+    await user.selectOptions(within(composerDialog).getByLabelText(/^School year$/i), '2')
+    await user.selectOptions(within(composerDialog).getByLabelText(/^Semester$/i), '4')
+    await user.selectOptions(within(composerDialog).getByLabelText(/^Modality$/i), '2')
+    await user.selectOptions(
+      within(composerDialog).getByLabelText(/^Assessment period$/i),
+      'midterm',
+    )
+    fireEvent.change(within(composerDialog).getByLabelText(/start date/i), {
+      target: { value: '2026-06-15' },
+    })
+    fireEvent.change(within(composerDialog).getByLabelText(/start time/i), {
+      target: { value: '09:00' },
+    })
+    fireEvent.change(within(composerDialog).getByLabelText(/end date/i), {
+      target: { value: '2026-06-18' },
+    })
+    fireEvent.change(within(composerDialog).getByLabelText(/end time/i), {
+      target: { value: '17:30' },
+    })
+    await user.selectOptions(within(composerDialog).getByLabelText(/student template/i), '1')
+    await user.selectOptions(
+      within(composerDialog).getByLabelText(/department head template/i),
+      '2',
+    )
+
+    await user.click(within(composerDialog).getByRole('button', { name: /review schedule/i }))
+
+    const summaryDialog = await screen.findByRole('dialog', {
+      name: /review assignment schedule/i,
+    })
+    expect(within(summaryDialog).getByText(/Jun 15, 2026, 9:00 AM PST/i)).toBeVisible()
+    expect(within(summaryDialog).getByText(/Jun 18, 2026, 5:30 PM PST/i)).toBeVisible()
+
+    const confirmButton = within(summaryDialog).getByRole('button', { name: /confirm schedule/i })
+    expect(confirmButton).toBeDisabled()
+    await user.type(within(summaryDialog).getByLabelText(/type SCHEDULE to confirm/i), 'SCHEDULE')
+    expect(confirmButton).toBeEnabled()
+    await user.click(confirmButton)
+
     await waitFor(() => {
-      expect(screen.getByText(/page 2 of 2 \(6 total\)/i)).toBeInTheDocument()
+      expect(requests).toHaveLength(1)
     })
-    expect(screen.getByText(/selected 1 assignment/i)).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /go to previous page/i }))
-    await waitFor(() => {
-      expect(
-        screen.getByRole('checkbox', { name: /select ay 2025 - 2026 · section 1/i }),
-      ).toBeChecked()
+    expect(requests[0]).toMatchObject({
+      school_year_id: 2,
+      term_id: 4,
+      modality_id: 2,
+      assessment_period: 'midterm',
+      confirmation_phrase: 'SCHEDULE',
+      notification_enabled: true,
+      template_setup: {
+        mode: 'separate',
+        student_template_id: 1,
+        department_head_template_id: 2,
+      },
+      start_at: '2026-06-15T01:00:00.000Z',
+      end_at: '2026-06-18T09:30:00.000Z',
     })
+
+    await waitFor(() => {
+      expect(screen.getByText(/Jun 15, 2026 - Jun 18, 2026/i)).toBeInTheDocument()
+    })
+    const refreshedRow = screen.getByText(/Jun 15, 2026 - Jun 18, 2026/i).closest('tr')
+    expect(refreshedRow).not.toBeNull()
+    expect(within(refreshedRow as HTMLElement).getByText(/Notifications enabled/i)).toBeVisible()
+    expect(await screen.findAllByText(/AY 2025 - 2026 · 1st Semester/i)).not.toHaveLength(0)
+    expect(router.state.location.pathname).toBe('/university-admin/dashboard')
+  })
+
+  it('schedules a shared-template assignment and shows the saved notification preference in the workspace', async () => {
+    mockUniversityAdminSession()
+
+    const periods: Array<Record<string, unknown>> = []
+    const requests: Array<Record<string, unknown>> = []
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, ({ request }) => {
+        const url = new URL(request.url)
+        const page = Number(url.searchParams.get('page') ?? '1')
+
+        if (page !== 1) {
+          return HttpResponse.json(
+            {
+              data: [],
+              pagination: { page, page_size: 100, total_items: 1, total_pages: 1 },
+              summary: { total: 1, draft: 0, active: 1, assigned: 0, archived: 0 },
+            },
+            { status: 200 },
+          )
+        }
+
+        return HttpResponse.json(
+          {
+            data: [
+              {
+                id: 30,
+                code: 'TMP-030',
+                name: 'Shared Faculty Evaluation',
+                intended_evaluator: 'shared',
+                status: 'active',
+                likert_scale: '5_point',
+                version: 2,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 0, scheduled: 0 },
+              },
+            ],
+            pagination: { page: 1, page_size: 100, total_items: 1, total_pages: 1 },
+            summary: { total: 1, draft: 0, active: 1, assigned: 0, archived: 0 },
+          },
+          { status: 200 },
+        )
+      }),
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods`, () =>
+        HttpResponse.json({
+          data: periods,
+          pagination: { page: 1, page_size: 5, total_items: periods.length, total_pages: 1 },
+        }),
+      ),
+      http.post(`${API_BASE_URL}/api/v1/evaluations/periods`, async ({ request }) => {
+        const payload = (await request.json()) as Record<string, unknown>
+        requests.push(payload)
+
+        const newPeriod = {
+          id: 301,
+          school_year_id: Number(payload.school_year_id),
+          school_year_label: 'AY 2025 - 2026',
+          term_id: Number(payload.term_id),
+          semester: '1st Semester',
+          modality_id: Number(payload.modality_id),
+          modality_label: 'Face-to-Face',
+          assessment_period: payload.assessment_period as 'midterm' | 'final',
+          state: 'scheduled' as const,
+          notification_enabled: Boolean(payload.notification_enabled),
+          version: 1,
+          start_at: String(payload.start_at),
+          end_at: String(payload.end_at),
+          template_setup: {
+            mode: 'shared' as const,
+            shared_template: {
+              template_id: 30,
+              template_name: 'Shared Faculty Evaluation',
+              intended_evaluator: 'shared' as const,
+              template_version_id: 3002,
+              template_version_number: 2,
+            },
+          },
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          can_edit: true,
+          can_archive: true,
+          can_restore: false,
+          audit_events: [],
+        }
+        periods.unshift(newPeriod)
+        return HttpResponse.json(newPeriod, { status: 201 })
+      }),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await user.selectOptions(within(composerDialog).getByLabelText(/^School year$/i), '2')
+    await user.selectOptions(within(composerDialog).getByLabelText(/^Semester$/i), '4')
+    await user.selectOptions(within(composerDialog).getByLabelText(/^Modality$/i), '2')
+    await user.selectOptions(within(composerDialog).getByLabelText(/^Assessment period$/i), 'final')
+    await user.click(within(composerDialog).getByRole('button', { name: /shared template/i }))
+    await user.selectOptions(within(composerDialog).getByLabelText(/shared template/i), '30')
+    await user.click(within(composerDialog).getByLabelText(/notify participants/i))
+
+    fireEvent.change(within(composerDialog).getByLabelText(/start date/i), {
+      target: { value: '2026-09-01' },
+    })
+    fireEvent.change(within(composerDialog).getByLabelText(/start time/i), {
+      target: { value: '08:00' },
+    })
+    fireEvent.change(within(composerDialog).getByLabelText(/end date/i), {
+      target: { value: '2026-09-06' },
+    })
+    fireEvent.change(within(composerDialog).getByLabelText(/end time/i), {
+      target: { value: '17:00' },
+    })
+
+    await user.click(within(composerDialog).getByRole('button', { name: /review schedule/i }))
+    const summaryDialog = await screen.findByRole('dialog', {
+      name: /review assignment schedule/i,
+    })
+    await user.type(within(summaryDialog).getByLabelText(/type SCHEDULE to confirm/i), 'SCHEDULE')
+    await user.click(within(summaryDialog).getByRole('button', { name: /confirm schedule/i }))
+
+    await waitFor(() => {
+      expect(requests).toHaveLength(1)
+    })
+    expect(requests[0]).toMatchObject({
+      assessment_period: 'final',
+      notification_enabled: false,
+      template_setup: {
+        mode: 'shared',
+        shared_template_id: 30,
+      },
+    })
+
+    const refreshedRow = await screen.findByText(/Sep 1, 2026 - Sep 6, 2026/i)
+    const row = refreshedRow.closest('tr')
+    expect(row).not.toBeNull()
+    expect(within(row as HTMLElement).getByText(/Notifications disabled/i)).toBeVisible()
+    expect(within(row as HTMLElement).getAllByText(/Shared Faculty Evaluation/i)).toHaveLength(2)
+  })
+
+  it('treats imported active student and department-head templates as eligible for separate mode', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, () =>
+        HttpResponse.json(
+          {
+            data: [
+              {
+                id: 101,
+                code: 'TMP-101',
+                name: 'Imported Student Template',
+                intended_evaluator: 'student',
+                status: 'active',
+                likert_scale: '5_point',
+                version: 1,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 0, scheduled: 0 },
+              },
+              {
+                id: 102,
+                code: 'TMP-102',
+                name: 'Imported Department Head Template',
+                intended_evaluator: 'department_head',
+                status: 'active',
+                likert_scale: '5_point',
+                version: 1,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 0, scheduled: 0 },
+              },
+            ],
+            pagination: { page: 1, page_size: 100, total_items: 2, total_pages: 1 },
+            summary: { total: 2, draft: 0, active: 2, assigned: 0, archived: 0 },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    expect(
+      within(composerDialog).queryByText(/no eligible templates are available for scheduling/i),
+    ).not.toBeInTheDocument()
+    expect(await within(composerDialog).findByLabelText(/student template/i)).toBeVisible()
+    expect(await within(composerDialog).findByLabelText(/department head template/i)).toBeVisible()
+    expect(
+      within(composerDialog).getByRole('option', { name: /imported student template/i }),
+    ).toBeVisible()
+    expect(
+      within(composerDialog).getByRole('option', { name: /imported department head template/i }),
+    ).toBeVisible()
+  })
+
+  it('does not show the recovery path when eligible templates exist beyond the first template page', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, ({ request }) => {
+        const url = new URL(request.url)
+        const page = Number(url.searchParams.get('page') ?? '1')
+
+        if (page === 1) {
+          return HttpResponse.json(
+            {
+              data: [
+                {
+                  id: 90,
+                  code: 'TMP-090',
+                  name: 'Archived Student Template',
+                  intended_evaluator: 'student',
+                  status: 'archived',
+                  likert_scale: '5_point',
+                  version: 1,
+                  created_at: new Date().toISOString(),
+                  updated_at: new Date().toISOString(),
+                  assigned_counts: { active: 0, scheduled: 0 },
+                },
+              ],
+              pagination: { page: 1, page_size: 100, total_items: 102, total_pages: 2 },
+              summary: { total: 102, draft: 0, active: 2, assigned: 0, archived: 100 },
+            },
+            { status: 200 },
+          )
+        }
+
+        return HttpResponse.json(
+          {
+            data: [
+              {
+                id: 91,
+                code: 'TMP-091',
+                name: 'Eligible Student Template',
+                intended_evaluator: 'student',
+                status: 'active',
+                likert_scale: '5_point',
+                version: 1,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 0, scheduled: 0 },
+              },
+              {
+                id: 92,
+                code: 'TMP-092',
+                name: 'Eligible Department Template',
+                intended_evaluator: 'department_head',
+                status: 'active',
+                likert_scale: '5_point',
+                version: 1,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 0, scheduled: 0 },
+              },
+            ],
+            pagination: { page: 2, page_size: 100, total_items: 102, total_pages: 2 },
+            summary: { total: 102, draft: 0, active: 2, assigned: 0, archived: 100 },
+          },
+          { status: 200 },
+        )
+      }),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    expect(
+      within(composerDialog).queryByText(/no eligible templates are available for scheduling/i),
+    ).not.toBeInTheDocument()
+
+    expect(await within(composerDialog).findByLabelText(/student template/i)).toBeVisible()
+    expect(await within(composerDialog).findByLabelText(/department head template/i)).toBeVisible()
+    expect(
+      within(composerDialog).queryByRole('button', { name: /go to evaluation form/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps separate mode selected and names the missing counterpart template when only one role-specific template is eligible', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, () =>
+        HttpResponse.json(
+          {
+            data: [
+              {
+                id: 111,
+                code: 'TMP-111',
+                name: 'Imported Student Template',
+                intended_evaluator: 'student',
+                status: 'active',
+                likert_scale: '5_point',
+                version: 1,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 0, scheduled: 0 },
+              },
+            ],
+            pagination: { page: 1, page_size: 100, total_items: 1, total_pages: 1 },
+            summary: { total: 1, draft: 0, active: 1, assigned: 0, archived: 0 },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    expect(
+      within(composerDialog).queryByText(/no eligible templates are available for scheduling/i),
+    ).not.toBeInTheDocument()
+    expect(
+      await within(composerDialog).findByText(
+        /separate mode needs one eligible department-head template/i,
+      ),
+    ).toBeVisible()
+    expect(within(composerDialog).getByRole('button', { name: /separate templates/i })).toHaveClass(
+      'border-primary',
+    )
+    expect(within(composerDialog).getByRole('button', { name: /review schedule/i })).toBeDisabled()
+    expect(
+      within(composerDialog).getByRole('button', { name: /go to evaluation form/i }),
+    ).toBeVisible()
+  })
+
+  it('deep-links from Evaluation Form into Assignment with preserved filter/search state', async () => {
+    mockUniversityAdminSession()
+
+    const { router } = renderAssignmentRoute(
+      '/university-admin/dashboard?view=evaluation_form&assignmentStatus=scheduled&assignmentSearch=AY%202025',
+    )
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation templates/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const usageLabels = await screen.findAllByText((content) => {
+      const normalized = content.replace(/\s+/g, ' ').trim()
+      return normalized.includes('1 assignment') && normalized.includes('1 scheduled')
+    })
+    expect(usageLabels[0]).toBeVisible()
+
+    const user = userEvent.setup()
+    await user.click(screen.getAllByRole('button', { name: /open in assignment/i })[0])
+
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_assignment',
+        assignmentStatus: 'scheduled',
+        assignmentSearch: 'AY 2025',
+        assignmentTemplateId: '1',
+        assignmentPage: '1',
+      })
+    })
+
+    expect(await screen.findByText(/filtered by template usage/i)).toBeVisible()
+    expect(screen.getByText(/AY 2025 - 2026 · 1st Semester/i)).toBeVisible()
+  })
+
+  it('shows a recovery path back to Evaluation Form when no eligible templates are available', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, () =>
+        HttpResponse.json(
+          {
+            data: [
+              {
+                id: 90,
+                code: 'TMP-090',
+                name: 'Archived Template',
+                intended_evaluator: 'student',
+                status: 'archived',
+                likert_scale: '5_point',
+                version: 1,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 0, scheduled: 0 },
+              },
+            ],
+            pagination: {
+              page: 1,
+              page_size: 100,
+              total_items: 1,
+              total_pages: 1,
+            },
+            summary: {
+              total: 1,
+              draft: 0,
+              active: 0,
+              assigned: 0,
+              archived: 1,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    const { router } = renderAssignmentRoute(
+      '/university-admin/dashboard?view=evaluation_assignment',
+    )
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+
+    expect(
+      await screen.findByText(/no eligible templates are available for scheduling/i),
+    ).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: /go to evaluation form/i }))
+
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+      })
+    })
+    expect(await screen.findByRole('heading', { name: /evaluation templates/i })).toBeVisible()
   })
 })

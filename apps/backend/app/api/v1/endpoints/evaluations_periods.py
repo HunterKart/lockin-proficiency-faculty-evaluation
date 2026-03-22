@@ -4,32 +4,57 @@ import math
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.responses import error_response
 from app.core.config import get_settings
 from app.db.session import get_session
-from app.models.academic import SchoolTerm
+from app.models.academic import Modality, SchoolTerm, SchoolYear
+from app.models.audit_log import AuditLog
 from app.models.evaluations import (
+    AssignmentState,
     EvaluationPeriod,
     EvaluationPeriodTemplate,
+    EvaluationTemplate,
+    IntendedEvaluator,
     PeriodState,
+    TemplateMode,
 )
 from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.evaluations.assignments import (
-    PeriodMetaResponse,
-    PeriodPage,
-    PeriodPaginationMeta,
-    PeriodSummary,
-    PeriodSummarySnapshot,
-    PeriodTemplateAssignment,
+    AssignmentAuditEvent,
+    AssignmentCreateRequest,
+    AssignmentDetail,
+    AssignmentMetaResponse,
+    AssignmentPage,
+    AssignmentPagination,
+    AssignmentSummary,
+    AssignmentTemplateRead,
+    TemplateUsageFilterContext,
+    TemplateUsagePeriod,
+    TemplateUsageResponse,
 )
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
+from app.services.evaluations.assignment_lifecycle import (
+    AssignmentAuditAction,
+    AssignmentLifecycleService,
+    build_assignment_audit_log,
+    derive_assignment_action_flags,
+)
+from app.services.evaluations.assignment_usage import (
+    AssignmentUsageService,
+    TemplateUsageNotFoundError,
+)
+from app.services.evaluations.assignments import (
+    AssignmentConflictError,
+    AssignmentsService,
+    AssignmentTemplateEligibilityError,
+    AssignmentValidationError,
+)
 
 router = APIRouter()
 periods_router = APIRouter(prefix='/periods', tags=['Evaluation Periods'])
@@ -39,24 +64,41 @@ SessionUser = Annotated[User, Depends(require_session_user)]
 
 DISABLED_CODE = 'EVALUATION_ASSIGNMENT_DISABLED'
 DISABLED_MESSAGE = (
-    'Evaluation Assignment backend logic is temporarily disabled on this branch and '
-    'reserved for a backend rewrite.'
+    'Evaluation Assignment management beyond one-off scheduling is reserved for later stories.'
 )
 
-ASSESSMENT_LABELS: dict[str, str] = {
-    'prelim': 'Prelims',
-    'midterm': 'Midterms',
-    'final': 'Finals',
-    'summer': 'Summer',
-    'custom': 'Custom',
+_STATE_SEARCH_ALIASES: dict[str, PeriodState] = {
+    'closed': PeriodState.ENDED,
+}
+_ASSESSMENT_SEARCH_ALIASES: dict[str, str] = {
+    'midterm': 'midterm',
+    'midterms': 'midterm',
+    'final': 'final',
+    'finals': 'final',
+}
+_ROLE_ORDER = {
+    IntendedEvaluator.STUDENT.value: 0,
+    IntendedEvaluator.DEPARTMENT_HEAD.value: 1,
+    IntendedEvaluator.SHARED.value: 2,
 }
 
-STATE_LABELS: dict[str, str] = {
-    'scheduled': 'Scheduled',
-    'active': 'Active',
-    'ended': 'Closed',
-    'archived': 'Archived',
-}
+
+def get_assignments_service(
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> AssignmentsService:
+    return AssignmentsService(session=session, settings=get_settings())
+
+
+def get_assignment_lifecycle_service(
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> AssignmentLifecycleService:
+    return AssignmentLifecycleService(session=session, settings=get_settings())
+
+
+def get_assignment_usage_service(
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> AssignmentUsageService:
+    return AssignmentUsageService(session=session, settings=get_settings())
 
 
 async def _ensure_admin_access(
@@ -86,192 +128,235 @@ def _disabled_response(request: Request) -> Response:
     )
 
 
-def _enum_value(value: object) -> str:
-    return value.value if hasattr(value, 'value') else str(value)
+def _format_school_year_label(period: EvaluationPeriod) -> str:
+    school_year = period.term.school_year if period.term is not None else None
+    if school_year is None:
+        return 'Unknown school year'
+    return f'AY {school_year.year_start} - {school_year.year_end}'
 
 
-def _format_term_label(period: EvaluationPeriod) -> str:
-    term = period.term
-    if term is None:
-        return f'Term {period.term_id}'
-    semester_label = _enum_value(term.semester)
-    if term.school_year is None:
-        return semester_label
-    return f'AY {term.school_year.year_start} - {term.school_year.year_end} · {semester_label}'
+def _format_semester(period: EvaluationPeriod) -> str:
+    if period.term is None:
+        return 'Unknown semester'
+    return (
+        period.term.semester.value
+        if hasattr(period.term.semester, 'value')
+        else str(period.term.semester)
+    )
 
 
 def _format_modality_label(period: EvaluationPeriod) -> str:
     if period.modality is None:
         return f'Modality {period.modality_id}'
-    return _enum_value(period.modality.name)
-
-
-def _format_assessment_label(value: str) -> str:
-    if value in ASSESSMENT_LABELS:
-        return ASSESSMENT_LABELS[value]
-    return value.replace('_', ' ').title()
-
-
-def _format_state_label(value: str) -> str:
-    if value in STATE_LABELS:
-        return STATE_LABELS[value]
-    return value.replace('_', ' ').title()
-
-
-def _serialize_snapshot(raw: object) -> PeriodSummarySnapshot | dict[str, Any] | None:
-    if not isinstance(raw, dict):
-        return None
-    try:
-        return PeriodSummarySnapshot.model_validate(raw)
-    except ValidationError:
-        return raw
-
-
-def _matches_period_search(
-    *,
-    period: EvaluationPeriod,
-    term_label: str,
-    modality_label: str,
-    search_term: str | None,
-) -> bool:
-    if not search_term:
-        return True
-    normalized = search_term.strip().lower()
-    if not normalized:
-        return True
-
-    period_state = _enum_value(period.state)
-    values = [
-        term_label,
-        modality_label,
-        period.assessment_period,
-        _format_assessment_label(period.assessment_period),
-        period_state,
-        _format_state_label(period_state),
-    ]
-    values.extend(
-        assignment.template.name
-        for assignment in period.assignments
-        if assignment.template is not None and assignment.template.name
+    return (
+        period.modality.name.value
+        if hasattr(period.modality.name, 'value')
+        else str(period.modality.name)
     )
-    return any(normalized in value.lower() for value in values if value)
 
 
-def _serialize_period(period: EvaluationPeriod) -> PeriodSummary:
-    term_label = _format_term_label(period)
-    modality_label = _format_modality_label(period)
-    semester = _enum_value(period.term.semester) if period.term is not None else None
+def _role_sort_key(binding: EvaluationPeriodTemplate) -> tuple[int, int]:
+    role = (
+        binding.evaluator_role.value
+        if hasattr(binding.evaluator_role, 'value')
+        else str(binding.evaluator_role)
+    )
+    return (_ROLE_ORDER.get(role, 99), binding.template_id)
+
+
+def _serialize_template(binding: EvaluationPeriodTemplate) -> AssignmentTemplateRead:
+    template_version_number = (
+        int(binding.template_version.version_number)
+        if binding.template_version is not None
+        else int(binding.template.version)
+    )
+    return AssignmentTemplateRead(
+        template_id=binding.template_id,
+        template_name=binding.template.name,
+        intended_evaluator=binding.template.intended_evaluator,
+        template_version_id=binding.template_version_id,
+        template_version_number=template_version_number,
+    )
+
+
+def _snapshot_template_setup(period: EvaluationPeriod) -> dict[str, Any] | None:
+    summary_snapshot = (
+        period.summary_snapshot if isinstance(period.summary_snapshot, dict) else None
+    )
+    template_setup = summary_snapshot.get('template_setup') if summary_snapshot else None
+    return template_setup if isinstance(template_setup, dict) else None
+
+
+def _serialize_template_setup(period: EvaluationPeriod) -> dict[str, Any]:
+    bindings = sorted(period.assignments, key=_role_sort_key)
+    if not bindings:
+        snapshot_template_setup = _snapshot_template_setup(period)
+        if snapshot_template_setup is not None:
+            return snapshot_template_setup
+        raise ValueError(f'Evaluation period {period.id} has no template bindings.')
+
+    by_role = {
+        (
+            binding.evaluator_role.value
+            if hasattr(binding.evaluator_role, 'value')
+            else str(binding.evaluator_role)
+        ): binding
+        for binding in bindings
+    }
+
+    if period.template_mode is TemplateMode.SHARED:
+        shared_binding = by_role.get(IntendedEvaluator.STUDENT.value) or bindings[0]
+        return {
+            'mode': 'shared',
+            'shared_template': _serialize_template(shared_binding).model_dump(mode='json'),
+        }
+
+    snapshot_template_setup = _snapshot_template_setup(period)
+    if (
+        isinstance(snapshot_template_setup, dict)
+        and snapshot_template_setup.get('mode') == 'separate'
+    ):
+        return snapshot_template_setup
+
+    student_binding = by_role.get(IntendedEvaluator.STUDENT.value)
+    department_head_binding = by_role.get(IntendedEvaluator.DEPARTMENT_HEAD.value)
+    fallback_binding = student_binding or department_head_binding or bindings[0]
+    return {
+        'mode': 'separate',
+        'student_template': _serialize_template(student_binding or fallback_binding).model_dump(
+            mode='json'
+        ),
+        'department_head_template': _serialize_template(
+            department_head_binding or fallback_binding
+        ).model_dump(mode='json'),
+    }
+
+
+def _serialize_assignment_summary(period: EvaluationPeriod) -> AssignmentSummary:
     school_year = period.term.school_year if period.term is not None else None
-    school_year_id = school_year.id if school_year is not None else None
-    school_year_label = (
-        f'AY {school_year.year_start} - {school_year.year_end}' if school_year is not None else None
-    )
-    snapshot = _serialize_snapshot(period.summary_snapshot)
-    if isinstance(snapshot, PeriodSummarySnapshot):
-        template_setup = snapshot.template_setup
-    elif isinstance(snapshot, dict):
-        template_setup = snapshot.get('template_setup')
-    else:
-        template_setup = None
-    assignments = [
-        PeriodTemplateAssignment(
-            role=_enum_value(assignment.evaluator_role),
-            template_id=assignment.template_id,
-            template_name=assignment.template.name if assignment.template is not None else None,
-            intended_evaluator=(
-                _enum_value(assignment.template.intended_evaluator)
-                if assignment.template is not None
-                else None
-            ),
-            state=_enum_value(assignment.assigned_state),
-        )
-        for assignment in sorted(
-            period.assignments,
-            key=lambda entry: (
-                _enum_value(entry.evaluator_role),
-                entry.template_id,
-            ),
-        )
-    ]
-    period_state = _enum_value(period.state)
-    return PeriodSummary(
+    school_year_id = school_year.id if school_year is not None else 0
+    return AssignmentSummary(
         id=period.id,
-        term_id=period.term_id,
-        term_label=term_label,
-        modality_id=period.modality_id,
-        modality_label=modality_label,
-        assessment_period=period.assessment_period,
-        state=period_state,
-        start_at=period.start_at,
-        end_at=period.end_at,
-        template_assignments=assignments,
-        summary_snapshot=snapshot,
         school_year_id=school_year_id,
-        school_year_label=school_year_label,
-        semester=semester,
+        school_year_label=_format_school_year_label(period),
+        term_id=period.term_id,
+        semester=_format_semester(period),
+        modality_id=period.modality_id,
+        modality_label=_format_modality_label(period),
+        assessment_period=period.assessment_period,
+        state=period.state,
         notification_enabled=period.notification_enabled,
         version=period.version,
-        template_setup=template_setup,
+        start_at=period.start_at,
+        end_at=period.end_at,
+        template_setup=_serialize_template_setup(period),
     )
 
 
-@periods_router.get('/meta', response_model=PeriodMetaResponse)
-async def get_period_meta(
-    request: Request,
-    user: SessionUser,
-    session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> PeriodMetaResponse | Response:
-    access_denied = await _ensure_admin_access(request=request, session=session, user=user)
-    if access_denied is not None:
-        return access_denied
-    settings = get_settings()
-    return PeriodMetaResponse(
-        min_window_days=settings.evaluation_min_window_days,
-        max_window_days=settings.evaluation_max_window_days,
-        max_start_lead_days=settings.evaluation_max_start_lead_days,
-        allowed_assessment_periods=list(settings.evaluation_allowed_assessment_periods),
-        default_notification_enabled=settings.evaluation_default_notification_enabled,
+def _actor_name(user: User | None) -> str | None:
+    if user is None:
+        return None
+    full_name = f'{user.first_name or ""} {user.last_name or ""}'.strip()
+    if full_name:
+        return full_name
+    return user.username
+
+
+def _serialize_audit_event(log: AuditLog) -> AssignmentAuditEvent:
+    details = log.details if isinstance(log.details, dict) else None
+    label = (
+        details.get('title')
+        if details and isinstance(details.get('title'), str)
+        else log.action.replace('_', ' ').title()
+    )
+    return AssignmentAuditEvent(
+        id=log.id,
+        action=log.action,
+        label=label,
+        actor_name=_actor_name(log.user),
+        happened_at=log.timestamp,
+        details=details,
     )
 
 
-@periods_router.get('', response_model=PeriodPage)
-async def list_periods(
-    request: Request,
-    user: SessionUser,
-    state: Annotated[
-        str,
-        Query(pattern='^(scheduled|active|ended|archived|all)$'),
-    ] = 'all',
-    school_year_id: Annotated[int | None, Query(ge=1)] = None,
-    term_id: Annotated[int | None, Query(ge=1)] = None,
-    modality_id: Annotated[int | None, Query(ge=1)] = None,
-    assessment_period: Annotated[str | None, Query(pattern='^(midterm|final)$')] = None,
-    template_id: Annotated[int | None, Query(ge=1)] = None,
-    q: Annotated[str | None, Query(max_length=120)] = None,
-    page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
-    session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> PeriodPage | Response:
-    access_denied = await _ensure_admin_access(request=request, session=session, user=user)
-    if access_denied is not None:
-        return access_denied
+def _serialize_assignment_detail(
+    period: EvaluationPeriod,
+    *,
+    audit_events: list[AssignmentAuditEvent],
+) -> AssignmentDetail:
+    summary = _serialize_assignment_summary(period)
+    flags = derive_assignment_action_flags(period)
+    return AssignmentDetail(
+        **summary.model_dump(),
+        created_at=period.created_at,
+        updated_at=period.updated_at,
+        can_edit=flags.can_edit,
+        can_archive=flags.can_archive,
+        can_restore=flags.can_restore,
+        audit_events=audit_events,
+    )
 
+
+def _build_search_clause(search_term: str):
+    normalized = search_term.strip().lower()
+    if not normalized:
+        return None
+
+    pattern = f'%{normalized}%'
+    clauses = [
+        func.lower(cast(SchoolYear.year_start, String)).like(pattern),
+        func.lower(cast(SchoolYear.year_end, String)).like(pattern),
+        func.lower(cast(SchoolTerm.semester, String)).like(pattern),
+        func.lower(cast(Modality.name, String)).like(pattern),
+        func.lower(EvaluationPeriod.assessment_period).like(pattern),
+        func.lower(cast(EvaluationPeriod.state, String)).like(pattern),
+        func.lower(cast(EvaluationPeriod.term_id, String)).like(pattern),
+        EvaluationPeriod.assignments.any(
+            EvaluationPeriodTemplate.template.has(func.lower(EvaluationTemplate.name).like(pattern))
+        ),
+    ]
+
+    assessment_alias = _ASSESSMENT_SEARCH_ALIASES.get(normalized)
+    if assessment_alias is not None:
+        clauses.append(EvaluationPeriod.assessment_period == assessment_alias)
+
+    state_alias = _STATE_SEARCH_ALIASES.get(normalized)
+    if state_alias is not None:
+        clauses.append(EvaluationPeriod.state == state_alias)
+
+    return or_(*clauses)
+
+
+def _searchable_period_ids_stmt(
+    *,
+    university_id: int,
+    state: str,
+    role: str,
+    school_year_id: int | None,
+    term_id: int | None,
+    modality_id: int | None,
+    assessment_period: str | None,
+    template_id: int | None,
+    search_term: str | None,
+):
     stmt = (
-        select(EvaluationPeriod)
-        .options(
-            selectinload(EvaluationPeriod.assignments).selectinload(
-                EvaluationPeriodTemplate.template
-            ),
-            selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
-            selectinload(EvaluationPeriod.modality),
-        )
-        .where(EvaluationPeriod.university_id == user.university_id)
-        .order_by(EvaluationPeriod.start_at.desc(), EvaluationPeriod.id.desc())
+        select(EvaluationPeriod.id)
+        .join(EvaluationPeriod.term)
+        .join(SchoolTerm.school_year)
+        .join(EvaluationPeriod.modality)
+        .where(EvaluationPeriod.university_id == university_id)
     )
+
     if state != 'all':
         stmt = stmt.where(EvaluationPeriod.state == PeriodState(state))
+    if role != 'all':
+        stmt = stmt.where(
+            EvaluationPeriod.assignments.any(
+                EvaluationPeriodTemplate.evaluator_role == IntendedEvaluator(role)
+            )
+        )
     if school_year_id is not None:
-        stmt = stmt.join(EvaluationPeriod.term).where(SchoolTerm.school_year_id == school_year_id)
+        stmt = stmt.where(SchoolTerm.school_year_id == school_year_id)
     if term_id is not None:
         stmt = stmt.where(EvaluationPeriod.term_id == term_id)
     if modality_id is not None:
@@ -282,26 +367,162 @@ async def list_periods(
         stmt = stmt.where(
             EvaluationPeriod.assignments.any(EvaluationPeriodTemplate.template_id == template_id)
         )
+    if search_term:
+        clause = _build_search_clause(search_term)
+        if clause is not None:
+            stmt = stmt.where(clause)
 
-    periods = (await session.execute(stmt)).scalars().unique().all()
-    serialized = [
-        _serialize_period(period)
-        for period in periods
-        if _matches_period_search(
-            period=period,
-            term_label=_format_term_label(period),
-            modality_label=_format_modality_label(period),
-            search_term=q,
+    return stmt
+
+
+async def _load_period(
+    *,
+    session: AsyncSession,
+    university_id: int | None,
+    period_id: int,
+) -> EvaluationPeriod | None:
+    stmt = (
+        select(EvaluationPeriod)
+        .options(
+            selectinload(EvaluationPeriod.assignments).selectinload(
+                EvaluationPeriodTemplate.template
+            ),
+            selectinload(EvaluationPeriod.assignments).selectinload(
+                EvaluationPeriodTemplate.template_version
+            ),
+            selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
+            selectinload(EvaluationPeriod.modality),
         )
-    ]
-    total_items = len(serialized)
-    total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
-    offset = (page - 1) * page_size
-    paged_data = serialized[offset : offset + page_size]
+        .where(
+            EvaluationPeriod.university_id == university_id,
+            EvaluationPeriod.id == period_id,
+        )
+    )
+    return await session.scalar(stmt)
 
-    return PeriodPage(
-        data=paged_data,
-        pagination=PeriodPaginationMeta(
+
+async def _load_assignment_audit_events(
+    *,
+    session: AsyncSession,
+    period_id: int,
+) -> list[AssignmentAuditEvent]:
+    stmt = (
+        select(AuditLog)
+        .options(selectinload(AuditLog.user))
+        .where(
+            AuditLog.target_entity == 'evaluation_period',
+            AuditLog.target_id == period_id,
+            AuditLog.action.in_(
+                [
+                    AssignmentAuditAction.CREATED.value,
+                    AssignmentAuditAction.UPDATED.value,
+                    AssignmentAuditAction.ARCHIVED.value,
+                    AssignmentAuditAction.RESTORED.value,
+                ]
+            ),
+        )
+        .order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
+    )
+    rows = (await session.execute(stmt)).scalars().all()
+    return [_serialize_audit_event(row) for row in rows]
+
+
+@periods_router.get('/meta', response_model=AssignmentMetaResponse)
+async def get_period_meta(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> AssignmentMetaResponse | Response:
+    access_denied = await _ensure_admin_access(request=request, session=session, user=user)
+    if access_denied is not None:
+        return access_denied
+    settings = get_settings()
+    return AssignmentMetaResponse(
+        min_window_days=settings.evaluation_min_window_days,
+        max_window_days=settings.evaluation_max_window_days,
+        max_start_lead_days=settings.evaluation_max_start_lead_days,
+        allowed_assessment_periods=list(settings.evaluation_allowed_assessment_periods),
+        default_notification_enabled=settings.evaluation_default_notification_enabled,
+    )
+
+
+@periods_router.get('', response_model=AssignmentPage)
+async def list_periods(
+    request: Request,
+    user: SessionUser,
+    state: Annotated[str, Query(pattern='^(scheduled|active|ended|archived|all)$')] = 'all',
+    role: Annotated[str, Query(pattern='^(student|department_head|all)$')] = 'all',
+    school_year_id: Annotated[int | None, Query(ge=1)] = None,
+    term_id: Annotated[int | None, Query(ge=1)] = None,
+    modality_id: Annotated[int | None, Query(ge=1)] = None,
+    assessment_period: Annotated[str | None, Query(pattern='^(midterm|final)$')] = None,
+    template_id: Annotated[int | None, Query(ge=1)] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> AssignmentPage | Response:
+    access_denied = await _ensure_admin_access(request=request, session=session, user=user)
+    if access_denied is not None:
+        return access_denied
+
+    base_stmt = _searchable_period_ids_stmt(
+        university_id=user.university_id,
+        state=state,
+        role=role,
+        school_year_id=school_year_id,
+        term_id=term_id,
+        modality_id=modality_id,
+        assessment_period=assessment_period,
+        template_id=template_id,
+        search_term=q,
+    )
+    total_items = await session.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0
+    total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
+
+    page_ids = (
+        (
+            await session.execute(
+                base_stmt.order_by(EvaluationPeriod.start_at.desc(), EvaluationPeriod.id.desc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    if not page_ids:
+        return AssignmentPage(
+            data=[],
+            pagination=AssignmentPagination(
+                page=page,
+                page_size=page_size,
+                total_items=total_items,
+                total_pages=total_pages,
+            ),
+        )
+
+    result = await session.execute(
+        select(EvaluationPeriod)
+        .options(
+            selectinload(EvaluationPeriod.assignments).selectinload(
+                EvaluationPeriodTemplate.template
+            ),
+            selectinload(EvaluationPeriod.assignments).selectinload(
+                EvaluationPeriodTemplate.template_version
+            ),
+            selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
+            selectinload(EvaluationPeriod.modality),
+        )
+        .where(EvaluationPeriod.id.in_(page_ids))
+    )
+    periods = {period.id: period for period in result.scalars().unique().all()}
+    data = [_serialize_assignment_summary(periods[period_id]) for period_id in page_ids]
+
+    return AssignmentPage(
+        data=data,
+        pagination=AssignmentPagination(
             page=page,
             page_size=page_size,
             total_items=total_items,
@@ -310,18 +531,151 @@ async def list_periods(
     )
 
 
-@periods_router.post('')
+@periods_router.post('', response_model=AssignmentDetail, status_code=status.HTTP_201_CREATED)
 async def create_period(
     request: Request,
     user: SessionUser,
-    payload: dict[str, Any],
-    session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> Response:
-    _ = payload
-    access_denied = await _ensure_admin_access(request=request, session=session, user=user)
+    payload: AssignmentCreateRequest,
+    service: AssignmentsService = Depends(get_assignments_service),  # noqa: B008
+    lifecycle: AssignmentLifecycleService = Depends(get_assignment_lifecycle_service),  # noqa: B008
+) -> AssignmentDetail | Response:
+    access_denied = await _ensure_admin_access(request=request, session=service.session, user=user)
     if access_denied is not None:
         return access_denied
-    return _disabled_response(request)
+
+    request_id = getattr(request.state, 'request_id', None)
+    settings = service.settings
+
+    if payload.confirmation_phrase != settings.evaluation_assignment_confirmation_phrase:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code='ASSIGNMENT_CONFIRMATION_INVALID',
+            message='The confirmation phrase did not match.',
+            request_id=request_id,
+        )
+
+    try:
+        term = await service.validate_school_year_term(
+            university_id=user.university_id,
+            school_year_id=payload.school_year_id,
+            term_id=payload.term_id,
+        )
+        modality = await service.validate_modality(modality_id=payload.modality_id)
+        window = service.normalize_window(start_at=payload.start_at, end_at=payload.end_at)
+        pinned_template_setup = await service.pin_template_setup(
+            university_id=user.university_id,
+            template_setup=payload.template_setup,
+        )
+        overlapping_period = await service.find_overlapping_period(
+            university_id=user.university_id,
+            term_id=payload.term_id,
+            modality_id=payload.modality_id,
+            assessment_period=payload.assessment_period,
+            start_at=window.start_at,
+            end_at=window.end_at,
+            lock=True,
+        )
+        if overlapping_period is not None:
+            raise AssignmentConflictError(
+                'This schedule overlaps an existing scheduled or active assignment.',
+                code='ASSIGNMENT_WINDOW_OVERLAP',
+                meta={'conflicting_period_id': overlapping_period.id},
+            )
+    except AssignmentTemplateEligibilityError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentConflictError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+
+    summary_snapshot = service.build_summary_snapshot(
+        term=term,
+        modality=modality,
+        assessment_period=payload.assessment_period,
+        window=window,
+        notification_enabled=payload.notification_enabled,
+        template_setup=pinned_template_setup,
+    )
+
+    period = EvaluationPeriod(
+        university_id=user.university_id,
+        term_id=payload.term_id,
+        modality_id=payload.modality_id,
+        assessment_period=summary_snapshot['assessment_period'],
+        state=PeriodState.SCHEDULED,
+        start_at=window.start_at,
+        end_at=window.end_at,
+        template_mode=pinned_template_setup.mode,
+        notification_enabled=payload.notification_enabled,
+        version=1,
+        summary_snapshot=summary_snapshot,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    service.session.add(period)
+    await service.session.flush()
+
+    for binding in pinned_template_setup.bindings:
+        service.session.add(
+            EvaluationPeriodTemplate(
+                period_id=period.id,
+                template_id=binding.template.id,
+                template_version_id=binding.template_version.id,
+                evaluator_role=binding.evaluator_role,
+                assigned_state=AssignmentState.SCHEDULED,
+                assigned_by=user.id,
+            )
+        )
+    await service.session.flush()
+
+    await lifecycle.recalculate_template_lock_state(
+        university_id=user.university_id,
+        template_ids=[binding.template.id for binding in pinned_template_setup.bindings],
+    )
+
+    audit_log = build_assignment_audit_log(
+        action=AssignmentAuditAction.CREATED,
+        period=period,
+        actor_user_id=user.id,
+        ip_address=request.client.host if request.client is not None else None,
+        after_summary=summary_snapshot,
+        extra_details={'notification_enabled': payload.notification_enabled},
+    )
+    service.session.add(audit_log)
+    await service.session.commit()
+
+    created_period = await _load_period(
+        session=service.session,
+        university_id=user.university_id,
+        period_id=period.id,
+    )
+    if created_period is None:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='ASSIGNMENT_NOT_FOUND',
+            message='The created assignment could not be loaded.',
+            request_id=request_id,
+        )
+    audit_events = await _load_assignment_audit_events(session=service.session, period_id=period.id)
+    return _serialize_assignment_detail(created_period, audit_events=audit_events)
 
 
 @periods_router.get('/{period_id}')
@@ -368,18 +722,51 @@ async def cancel_period(
     return _disabled_response(request)
 
 
-@templates_router.get('/{template_id}/usage')
+@templates_router.get('/{template_id}/usage', response_model=TemplateUsageResponse)
 async def template_usage(
     request: Request,
     user: SessionUser,
     template_id: int,
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> Response:
-    _ = template_id
+    usage_service: AssignmentUsageService = Depends(get_assignment_usage_service),  # noqa: B008
+) -> TemplateUsageResponse | Response:
     access_denied = await _ensure_admin_access(request=request, session=session, user=user)
     if access_denied is not None:
         return access_denied
-    return _disabled_response(request)
+
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        usage = await usage_service.get_template_usage(
+            university_id=user.university_id,
+            template_id=template_id,
+        )
+    except TemplateUsageNotFoundError:
+        return error_response(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code='TEMPLATE_NOT_FOUND',
+            message='The selected template could not be found.',
+            request_id=request_id,
+        )
+
+    return TemplateUsageResponse(
+        template_id=usage.template_id,
+        scheduled_count=usage.scheduled_count,
+        active_count=usage.active_count,
+        periods=[
+            TemplateUsagePeriod(
+                period_id=period.id,
+                school_year_label=_format_school_year_label(period),
+                semester=_format_semester(period),
+                modality_label=_format_modality_label(period),
+                assessment_period=period.assessment_period,
+                state=period.state,
+                start_at=period.start_at,
+                end_at=period.end_at,
+            )
+            for period in usage.periods
+        ],
+        filter_context=TemplateUsageFilterContext(template_id=usage.template_id),
+    )
 
 
 router.include_router(periods_router)

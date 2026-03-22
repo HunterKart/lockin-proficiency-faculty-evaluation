@@ -60,18 +60,18 @@
 
 ### Tests for User Story 1
 
-- [ ] T015 [P] [US1] Replace disabled mutation assertions with live assignment meta/list/create coverage, including boundary-touching window acceptance and overlap rejection, in `apps/backend/tests/api/test_evaluation_periods.py`
-- [ ] T016 [P] [US1] Cover one-off scheduling, PST round-trip behavior, live list refresh, template-usage navigation, and no-valid-template recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+- [X] T015 [P] [US1] Replace disabled mutation assertions with live assignment meta/list/create coverage, including boundary-touching window acceptance and overlap rejection, in `apps/backend/tests/api/test_evaluation_periods.py`
+- [X] T016 [P] [US1] Cover one-off scheduling, PST round-trip behavior, live list refresh, template-usage navigation, and no-valid-template recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
 
 ### Implementation for User Story 1
 
-- [ ] T017 [US1] Implement assignment meta, list, create, and template-usage endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py` (depends on T009)
-- [ ] T018 [P] [US1] Implement template usage aggregation and Assignment filter-context responses in `apps/backend/app/services/evaluations/assignment_usage.py`
-- [ ] T019 [P] [US1] Replace preview-only assignment client types and mutations with live contract calls, including `template_id` list filtering, in `apps/frontend/src/api/evaluations/periods.ts`
-- [ ] T020 [P] [US1] Remove read-only mutation shims and export live assignment types in `apps/frontend/src/features/evaluations/admin/assignment-backend-disabled.ts`
-- [ ] T021 [US1] Rebuild the one-off scheduling flow, `SCHEDULE` confirmation step, query-backed workspace refresh, and no-valid-template recovery path in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
-- [ ] T022 [P] [US1] Show distinct template in-use counts and Assignment deep links in `apps/frontend/src/features/evaluations/admin/TemplatesPage.tsx`
-- [ ] T056 [P] [US1] Preserve `template_id` filter context in Assignment routing and search state in `apps/frontend/src/routes/router.tsx`
+- [X] T017 [US1] Implement assignment meta, list, create, and template-usage endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py` (depends on T009)
+- [X] T018 [P] [US1] Implement template usage aggregation and Assignment filter-context responses in `apps/backend/app/services/evaluations/assignment_usage.py`
+- [X] T019 [P] [US1] Replace preview-only assignment client types and mutations with live contract calls, including `template_id` list filtering, in `apps/frontend/src/api/evaluations/periods.ts`
+- [X] T020 [P] [US1] Remove read-only mutation shims and export live assignment types in `apps/frontend/src/features/evaluations/admin/assignment-backend-disabled.ts`
+- [X] T021 [US1] Rebuild the one-off scheduling flow, `SCHEDULE` confirmation step, query-backed workspace refresh, and no-valid-template recovery path in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [X] T022 [P] [US1] Show distinct template in-use counts and Assignment deep links in `apps/frontend/src/features/evaluations/admin/TemplatesPage.tsx`
+- [X] T056 [P] [US1] Preserve `template_id` filter context in Assignment routing and search state in `apps/frontend/src/routes/router.tsx`
 
 **Checkpoint**: One-off scheduling works end-to-end and the workspace reflects new assignments immediately.
 

@@ -33,14 +33,13 @@ describe('evaluation periods client', () => {
     expect(getSpy).toHaveBeenCalledWith('/api/v1/evaluations/periods/meta')
   })
 
-  it('preserves the expanded Phase 1 assignment summary shape', async () => {
+  it('preserves the live Phase 1 assignment summary shape and list query params', async () => {
     const period: EvaluationPeriodSummary = {
       id: 11,
       school_year_id: 2,
       school_year_label: 'AY 2025 - 2026',
       term_id: 4,
       semester: '1st Semester',
-      term_label: 'AY 2025 - 2026 · 1st Semester',
       modality_id: 2,
       modality_label: 'Face-to-Face',
       assessment_period: 'midterm',
@@ -65,65 +64,6 @@ describe('evaluation periods client', () => {
           template_version_id: 1201,
           template_version_number: 1,
         },
-      },
-      template_assignments: [
-        {
-          role: 'student',
-          template_id: 11,
-          template_name: 'Student Faculty Evaluation',
-          intended_evaluator: 'student',
-          state: 'scheduled',
-        },
-        {
-          role: 'department_head',
-          template_id: 12,
-          template_name: 'Department Head Evaluation',
-          intended_evaluator: 'department_head',
-          state: 'scheduled',
-        },
-      ],
-      summary_snapshot: {
-        school_year_label: 'AY 2025 - 2026',
-        semester: '1st Semester',
-        term_label: 'AY 2025 - 2026 · 1st Semester',
-        modality_label: 'Face-to-Face',
-        assessment_period: 'midterm',
-        start_at: '2026-08-10T08:00:00+08:00',
-        end_at: '2026-08-20T17:00:00+08:00',
-        notification_enabled: true,
-        template_setup: {
-          mode: 'separate',
-          student_template: {
-            template_id: 11,
-            template_name: 'Student Faculty Evaluation',
-            intended_evaluator: 'student',
-            template_version_id: 1101,
-            template_version_number: 1,
-          },
-          department_head_template: {
-            template_id: 12,
-            template_name: 'Department Head Evaluation',
-            intended_evaluator: 'department_head',
-            template_version_id: 1201,
-            template_version_number: 1,
-          },
-        },
-        assignments: [
-          {
-            role: 'student',
-            template_id: 11,
-            template_name: 'Student Faculty Evaluation',
-            intended_evaluator: 'student',
-            state: 'scheduled',
-          },
-          {
-            role: 'department_head',
-            template_id: 12,
-            template_name: 'Department Head Evaluation',
-            intended_evaluator: 'department_head',
-            state: 'scheduled',
-          },
-        ],
       },
     }
     const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue({

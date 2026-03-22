@@ -184,16 +184,25 @@ class TemplatesService(BaseEvaluationService):
         assignment_counts = (
             select(
                 EvaluationPeriodTemplate.template_id.label('template_id'),
-                func.sum(
-                    case(
-                        (EvaluationPeriodTemplate.assigned_state == AssignmentState.ACTIVE, 1),
-                        else_=0,
+                func.count(
+                    func.distinct(
+                        case(
+                            (
+                                EvaluationPeriodTemplate.assigned_state == AssignmentState.ACTIVE,
+                                EvaluationPeriodTemplate.period_id,
+                            ),
+                        )
                     )
                 ).label('active_count'),
-                func.sum(
-                    case(
-                        (EvaluationPeriodTemplate.assigned_state == AssignmentState.SCHEDULED, 1),
-                        else_=0,
+                func.count(
+                    func.distinct(
+                        case(
+                            (
+                                EvaluationPeriodTemplate.assigned_state
+                                == AssignmentState.SCHEDULED,
+                                EvaluationPeriodTemplate.period_id,
+                            ),
+                        )
                     )
                 ).label('scheduled_count'),
             )

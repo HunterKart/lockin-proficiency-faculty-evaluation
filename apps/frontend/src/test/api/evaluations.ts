@@ -218,7 +218,7 @@ type AssignmentAuditEventStub = {
   id: number
   action: string
   actor_name: string
-  occurred_at: string
+  happened_at: string
   details: Record<string, unknown> | null
 }
 
@@ -237,6 +237,8 @@ type PeriodStub = {
   version: number
   start_at: string
   end_at: string
+  created_at?: string
+  updated_at?: string
   template_setup: TemplateSetupStub
   template_assignments: PeriodAssignmentStub[]
   can_edit?: boolean
@@ -575,6 +577,8 @@ const defaultEvaluationState: EvaluationState = {
       version: 1,
       start_at: new Date(Date.now() + 86400000).toISOString(),
       end_at: new Date(Date.now() + 86400000 * 7).toISOString(),
+      created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+      updated_at: new Date(Date.now() - 86400000).toISOString(),
       template_setup: {
         mode: 'separate',
         student_template: {
@@ -616,7 +620,7 @@ const defaultEvaluationState: EvaluationState = {
           id: 901,
           action: 'EVALUATION_ASSIGNMENT_CREATED',
           actor_name: 'Ava Admin',
-          occurred_at: new Date(Date.now() - 86400000).toISOString(),
+          happened_at: new Date(Date.now() - 86400000).toISOString(),
           details: {
             notification_enabled: true,
           },
@@ -671,6 +675,24 @@ const defaultEvaluationState: EvaluationState = {
 let evaluationState: EvaluationState = JSON.parse(JSON.stringify(defaultEvaluationState))
 
 function toSummary(detail: TemplateDetailStub) {
+  const scheduledPeriodIds = new Set<number>()
+  const activePeriodIds = new Set<number>()
+
+  for (const period of evaluationState.periods) {
+    const isLinked = period.template_assignments.some(
+      (assignment) => assignment.template_id === detail.id,
+    )
+    if (!isLinked) {
+      continue
+    }
+    if (period.state === 'scheduled') {
+      scheduledPeriodIds.add(period.id)
+    }
+    if (period.state === 'active') {
+      activePeriodIds.add(period.id)
+    }
+  }
+
   return {
     id: detail.id,
     code: detail.code,
@@ -682,8 +704,8 @@ function toSummary(detail: TemplateDetailStub) {
     created_at: detail.created_at,
     updated_at: detail.updated_at,
     assigned_counts: {
-      active: detail.status === 'active' ? 1 : 0,
-      scheduled: detail.status === 'assigned' ? 1 : 0,
+      active: activePeriodIds.size,
+      scheduled: scheduledPeriodIds.size,
     },
   }
 }
@@ -1134,7 +1156,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
         archived: 'Archived',
       }
 
-      const filtered = evaluationState.periods.map(serializePeriod).filter((period) => {
+      const filtered = evaluationState.periods.filter((period) => {
         if (state && state !== 'all' && period.state !== state) return false
         if (role && role !== 'all') {
           const hasRoleAssignment = period.template_assignments.some(
@@ -1188,7 +1210,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
       })
 
       return HttpResponse.json({
-        ...buildPagination(filtered, {
+        ...buildPagination(filtered.map(serializePeriodSummary), {
           page,
           pageSize,
         }),
@@ -1216,15 +1238,52 @@ export function getEvaluationHandlers(): HttpHandler[] {
               department_head_template_id: number
             }
       }
-      if (payload.template_setup == null) {
+      if (payload.confirmation_phrase !== 'SCHEDULE') {
         return HttpResponse.json(
           {
             error: {
-              code: 'EVALUATION_ASSIGNMENT_INVALID_REQUEST',
-              message: 'template_setup is required.',
+              code: 'ASSIGNMENT_CONFIRMATION_INVALID',
+              message: 'The confirmation phrase did not match.',
             },
           },
-          { status: 400 },
+          { status: 422 },
+        )
+      }
+      if (payload.template_setup == null) {
+        return HttpResponse.json(
+          {
+            detail: [
+              {
+                type: 'missing',
+                loc: ['body', 'template_setup'],
+                msg: 'Field required',
+              },
+            ],
+          },
+          { status: 422 },
+        )
+      }
+      const nextStart = new Date(payload.start_at)
+      const nextEnd = new Date(payload.end_at)
+      const hasOverlap = evaluationState.periods.some((period) => {
+        if (period.term_id !== payload.term_id) return false
+        if (period.modality_id !== payload.modality_id) return false
+        if (period.assessment_period !== payload.assessment_period) return false
+        if (period.state !== 'scheduled' && period.state !== 'active') return false
+
+        const currentStart = new Date(period.start_at)
+        const currentEnd = new Date(period.end_at)
+        return nextStart < currentEnd && nextEnd > currentStart
+      })
+      if (hasOverlap) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_WINDOW_OVERLAP',
+              message: 'This schedule overlaps an existing scheduled or active assignment.',
+            },
+          },
+          { status: 409 },
         )
       }
       const termLabel = resolveTermLabel(payload.term_id)
@@ -1263,6 +1322,8 @@ export function getEvaluationHandlers(): HttpHandler[] {
         version: 1,
         start_at: payload.start_at,
         end_at: payload.end_at,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
         template_setup: templateSetup,
         template_assignments: serializedAssignments,
         can_edit: true,
@@ -1273,7 +1334,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
             id: evaluationState.nextNotificationId++,
             action: 'EVALUATION_ASSIGNMENT_CREATED',
             actor_name: 'Ava Admin',
-            occurred_at: new Date().toISOString(),
+            happened_at: new Date().toISOString(),
             details: {
               notification_enabled: payload.notification_enabled ?? true,
             },
@@ -1294,7 +1355,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
         assignments: newPeriod.template_assignments,
       }
       evaluationState.periods.unshift(newPeriod)
-      return HttpResponse.json(serializePeriod(newPeriod), { status: 201 })
+      return HttpResponse.json(serializePeriodDetail(newPeriod), { status: 201 })
     }),
     http.patch(`${API_BASE_URL}/evaluations/periods/:periodId`, async ({ params, request }) => {
       const periodId = Number(params.periodId)
@@ -1316,7 +1377,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
         period.modality_id = payload.modality_id
         period.modality_label = resolveModalityLabel(payload.modality_id)
       }
-      return HttpResponse.json(serializePeriod(period))
+      return HttpResponse.json(serializePeriodDetail(period))
     }),
     http.delete(`${API_BASE_URL}/evaluations/periods/:periodId`, ({ params }) => {
       const periodId = Number(params.periodId)
@@ -1325,26 +1386,28 @@ export function getEvaluationHandlers(): HttpHandler[] {
     }),
     http.get(`${API_BASE_URL}/evaluations/templates/:templateId/usage`, ({ params }) => {
       const templateId = Number(params.templateId)
-      const periods = evaluationState.periods.flatMap((period) =>
-        period.template_assignments
-          .filter((assignment) => assignment.template_id === templateId)
-          .map((assignment) => ({
-            period_id: period.id,
-            term_label: period.term_label,
-            modality_label: period.modality_label,
-            modality_id: period.modality_id,
-            assessment_period: period.assessment_period,
-            state: period.state,
-            evaluator_role: assignment.role,
-            start_at: period.start_at,
-            end_at: period.end_at,
-          })),
-      )
+      const periods = evaluationState.periods
+        .filter((period) =>
+          period.template_assignments.some((assignment) => assignment.template_id === templateId),
+        )
+        .map((period) => ({
+          period_id: period.id,
+          school_year_label: period.school_year_label,
+          semester: period.semester,
+          modality_label: period.modality_label,
+          assessment_period: period.assessment_period,
+          state: period.state,
+          start_at: period.start_at,
+          end_at: period.end_at,
+        }))
       return HttpResponse.json({
         template_id: templateId,
         active_count: periods.filter((item) => item.state === 'active').length,
         scheduled_count: periods.filter((item) => item.state === 'scheduled').length,
         periods,
+        filter_context: {
+          template_id: templateId,
+        },
       })
     }),
     http.get(`${API_BASE_URL}/me/evaluations/pending`, () =>
@@ -1404,27 +1467,37 @@ export function getAcademicReferenceHandlers(): HttpHandler[] {
   ]
 }
 
-function serializePeriod(period: PeriodStub) {
+function serializePeriodSummary(period: PeriodStub) {
   const templateSetup =
     period.template_setup ?? buildTemplateSetupFromAssignments(period.template_assignments)
-  const snapshot = period.summary_snapshot ?? {
+  return {
+    id: period.id,
+    school_year_id: period.school_year_id,
     school_year_label: period.school_year_label,
+    term_id: period.term_id,
     semester: period.semester,
-    term_label: period.term_label,
+    modality_id: period.modality_id,
     modality_label: period.modality_label,
     assessment_period: period.assessment_period,
+    state: period.state,
+    notification_enabled: period.notification_enabled,
+    version: period.version,
     start_at: period.start_at,
     end_at: period.end_at,
-    notification_enabled: period.notification_enabled,
     template_setup: templateSetup,
-    assignments: period.template_assignments,
   }
+}
+
+function serializePeriodDetail(period: PeriodStub) {
+  const summary = serializePeriodSummary(period)
   return {
-    ...period,
-    template_setup: templateSetup,
-    summary_snapshot: snapshot,
-    evaluator_counts: { students: 0, department_heads: 0 },
-    usage_metrics: { pending_tasks: 0, submitted: 0 },
+    ...summary,
+    created_at: period.created_at ?? period.start_at,
+    updated_at: period.updated_at ?? period.created_at ?? period.start_at,
+    can_edit: period.can_edit ?? true,
+    can_archive: period.can_archive ?? true,
+    can_restore: period.can_restore ?? false,
+    audit_events: period.audit_events ?? [],
   }
 }
 

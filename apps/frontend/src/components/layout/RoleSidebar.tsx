@@ -116,7 +116,15 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
   }, [viewFromSearch])
   const activeView = selectedView ?? viewFromSearch
   const { openOverlay } = useNotificationsOverlay()
-  const buildViewSearch = (view: string) => ({ view })
+  const buildViewSearch = (view: string) => {
+    const next: Record<string, unknown> = { ...currentSearch, view }
+    delete next.templateMode
+    delete next.templateId
+    delete next.templateStatus
+    delete next.templateSearch
+    delete next.registrationMode
+    return next
+  }
 
   const { data: profile } = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
   const { data: prefs } = useQuery({
