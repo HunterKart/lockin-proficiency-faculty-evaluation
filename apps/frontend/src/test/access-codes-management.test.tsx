@@ -357,6 +357,49 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     expect(await screen.findByText('Page 1 of 3 (26 total)')).toBeInTheDocument()
   })
 
+  it('reveals and hides all visible access codes from the table header control', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    const table = await screen.findByRole('table')
+    expect(within(table).queryByText('UCLM-STU-9A2K4M7P')).not.toBeInTheDocument()
+    expect(within(table).queryByText('UCLM-FAC-H8N4J2Q1')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Reveal all visible access codes' }))
+
+    expect(within(table).getByText('UCLM-STU-9A2K4M7P')).toBeInTheDocument()
+    expect(within(table).getByText('UCLM-FAC-H8N4J2Q1')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Hide all visible access codes' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Hide all visible access codes' }))
+
+    expect(within(table).queryByText('UCLM-STU-9A2K4M7P')).not.toBeInTheDocument()
+    expect(within(table).queryByText('UCLM-FAC-H8N4J2Q1')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Reveal all visible access codes' }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps detail reveal state aligned with the master table reveal control', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('table')
+    await user.click(screen.getByRole('button', { name: 'Reveal all visible access codes' }))
+    await user.click(screen.getByText('UCLM-STU-9A2K4M7P'))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(screen.getAllByText('UCLM-STU-9A2K4M7P').length).toBeGreaterThan(1)
+    expect(within(dialog).getByRole('button', { name: 'Hide access code' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
   it('uses fixed table layout classes to avoid resize jitter on filtering', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
@@ -374,6 +417,30 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     expect(headers[3]).toHaveClass('w-[16%]')
     expect(headers[4]).toHaveClass('w-[14%]')
     expect(headers[5]).toHaveClass('w-[16%]')
+  })
+
+  it('limits master reveal to the currently visible filtered rows', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('table')
+    await chooseStatusFilter(user, 'Used')
+    await waitFor(() => {
+      expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Reveal all visible access codes' }))
+    expect(screen.getByText('UCLM-FAC-H8N4J2Q1')).toBeInTheDocument()
+
+    await chooseStatusFilter(user, 'All statuses')
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('UCLM-FAC-H8N4J2Q1')).toBeInTheDocument()
+    expect(within(table).queryByText('UCLM-STU-9A2K4M7P')).not.toBeInTheDocument()
+    expect(within(table).queryByText('UCLM-DH-K3Q7W8XZ')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Reveal all visible access codes' }),
+    ).toBeInTheDocument()
   })
 
   it('keeps previous table data visible while filters are refreshing', async () => {

@@ -753,6 +753,9 @@ export default function AccessCodesPage({
     () => visibleAccessCodes.map((record) => record.id),
     [visibleAccessCodes],
   )
+  const allVisibleCodesRevealed =
+    visibleAccessCodeIds.length > 0 &&
+    visibleAccessCodeIds.every((id) => revealedCodes[id] === true)
   const allVisibleSelected =
     visibleAccessCodeIds.length > 0 &&
     visibleAccessCodeIds.every((id) => selectedAccessCodeIds.includes(id))
@@ -1339,6 +1342,37 @@ export default function AccessCodesPage({
       return next
     })
   }
+
+  const setAccessCodeRevealState = useCallback((ids: number[], revealed: boolean) => {
+    if (ids.length === 0) return
+    setRevealedCodes((prev) => {
+      const next = { ...prev }
+      for (const id of ids) {
+        if (revealed) {
+          next[id] = true
+        } else {
+          delete next[id]
+        }
+      }
+      return next
+    })
+  }, [])
+
+  const toggleAccessCodeReveal = useCallback((id: number) => {
+    setRevealedCodes((prev) => {
+      const next = { ...prev }
+      if (next[id]) {
+        delete next[id]
+      } else {
+        next[id] = true
+      }
+      return next
+    })
+  }, [])
+
+  const toggleVisibleAccessCodeReveal = useCallback(() => {
+    setAccessCodeRevealState(visibleAccessCodeIds, !allVisibleCodesRevealed)
+  }, [allVisibleCodesRevealed, setAccessCodeRevealState, visibleAccessCodeIds])
 
   const toggleSelectAllVisible = (checked: boolean) => {
     if (checked) {
@@ -2059,6 +2093,25 @@ export default function AccessCodesPage({
                   matchTriggerWidth
                 />
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-lg bg-background px-3.5 sm:w-auto"
+                onClick={toggleVisibleAccessCodeReveal}
+                disabled={visibleAccessCodeIds.length === 0}
+                aria-label={
+                  allVisibleCodesRevealed
+                    ? 'Hide all visible access codes'
+                    : 'Reveal all visible access codes'
+                }
+              >
+                {allVisibleCodesRevealed ? (
+                  <EyeOff className="h-4 w-4" aria-hidden />
+                ) : (
+                  <Eye className="h-4 w-4" aria-hidden />
+                )}
+                {allVisibleCodesRevealed ? 'Hide all codes' : 'Reveal all codes'}
+              </Button>
               {showListResetButton ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -2237,7 +2290,7 @@ export default function AccessCodesPage({
                             className="h-8 shrink-0 px-2"
                             onClick={(event) => {
                               event.stopPropagation()
-                              setRevealedCodes((prev) => ({ ...prev, [record.id]: !isRevealed }))
+                              toggleAccessCodeReveal(record.id)
                             }}
                             aria-label={isRevealed ? 'Hide access code' : 'Reveal access code'}
                           >
@@ -2370,12 +2423,7 @@ export default function AccessCodesPage({
                                 ? 'Hide access code'
                                 : 'Reveal access code'
                             }
-                            onClick={() =>
-                              setRevealedCodes((prev) => ({
-                                ...prev,
-                                [selectedDetail.id]: !(prev[selectedDetail.id] ?? false),
-                              }))
-                            }
+                            onClick={() => toggleAccessCodeReveal(selectedDetail.id)}
                           >
                             {revealedCodes[selectedDetail.id] ? (
                               <EyeOff className="h-4 w-4" aria-hidden />
