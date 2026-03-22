@@ -20,6 +20,10 @@ def _load_migration(module_name: str):
     return import_module(module_name)
 
 
+def _sqlite_datetime(value: datetime) -> str:
+    return value.isoformat(sep=' ')
+
+
 def _run_upgrade(engine: sa.Engine, module_name: str) -> None:
     migration = _load_migration(module_name)
     with engine.begin() as connection:
@@ -235,8 +239,8 @@ def _seed_0030_helper_state(engine: sa.Engine) -> None:
                 """
             ),
             {
-                'start_at': start_at,
-                'end_at': end_at,
+                'start_at': _sqlite_datetime(start_at),
+                'end_at': _sqlite_datetime(end_at),
             },
         )
         connection.execute(
@@ -264,7 +268,7 @@ def _seed_0030_helper_state(engine: sa.Engine) -> None:
                 )
                 """
             ),
-            {'assigned_at': start_at},
+            {'assigned_at': _sqlite_datetime(start_at)},
         )
 
 
@@ -462,8 +466,8 @@ def _seed_post_0030_state(
             ),
             {
                 'assessment_period': assessment_period,
-                'start_at': start_at,
-                'end_at': end_at,
+                'start_at': _sqlite_datetime(start_at),
+                'end_at': _sqlite_datetime(end_at),
             },
         )
         connection.execute(
@@ -799,8 +803,8 @@ def test_eval_assignment_guardrails_upgrade_normalizes_and_backfills(tmp_path) -
                     """
                 ),
                 {
-                    'start_at': datetime.now(tz=UTC) + timedelta(days=30),
-                    'end_at': datetime.now(tz=UTC) + timedelta(days=37),
+                    'start_at': _sqlite_datetime(datetime.now(tz=UTC) + timedelta(days=30)),
+                    'end_at': _sqlite_datetime(datetime.now(tz=UTC) + timedelta(days=37)),
                 },
             )
 
