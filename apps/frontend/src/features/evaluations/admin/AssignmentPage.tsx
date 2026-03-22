@@ -43,6 +43,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import {
+  type AssignmentTemplateDisplayRow,
   buildAssignmentTermLabel,
   getAssignmentTemplateRows,
   type AssignmentAssessmentPeriod,
@@ -127,12 +128,7 @@ type AssignmentFormState = {
   departmentHeadTemplateId: string
 }
 
-type ReviewTemplateRow = {
-  role: EvaluatorRole
-  templateId: number
-  templateName: string
-  intendedEvaluator: TemplateSummary['intended_evaluator']
-}
+type ReviewTemplateRow = AssignmentTemplateDisplayRow
 
 type ReviewSnapshot = {
   schoolYearLabel: string
@@ -668,19 +664,27 @@ function AssignmentTable({
                 </p>
               </TableCell>
               <TableCell className="px-4 py-3 align-middle">
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   {templateRows.map((assignment) => (
                     <div
-                      key={`${period.id}-${assignment.role}-${assignment.template_id}`}
-                      className="flex items-center gap-2"
+                      key={`${period.id}-${assignment.id}`}
+                      className="grid min-w-0 grid-cols-[14px_minmax(0,1fr)] gap-x-2"
                     >
-                      <FileText className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                      <span className="truncate text-sm text-foreground">
-                        {assignment.template_name}
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {assignment.role === 'student' ? 'Student' : 'Department Head'}
-                      </span>
+                      <FileText
+                        className="mt-0.5 size-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <p
+                          className="truncate text-sm text-foreground"
+                          title={assignment.templateName}
+                        >
+                          {assignment.templateName}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {assignment.audienceLabel}
+                        </p>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -853,18 +857,13 @@ function SummaryDialog({
               <div className="mt-3 space-y-2">
                 {snapshot.assignments.map((assignment) => (
                   <div
-                    key={`${assignment.role}-${assignment.templateId}`}
-                    className="flex items-center justify-between rounded-xl border border-border bg-muted/20 px-3 py-2.5"
+                    key={assignment.id}
+                    className="rounded-xl border border-border bg-muted/20 px-3 py-2.5"
                   >
                     <div>
                       <p className="font-medium text-foreground">{assignment.templateName}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {assignment.role === 'student' ? 'Student' : 'Department Head'} evaluator
-                      </p>
+                      <p className="text-xs text-muted-foreground">{assignment.audienceLabel}</p>
                     </div>
-                    <span className="text-xs text-muted-foreground">
-                      {assignment.intendedEvaluator}
-                    </span>
                   </div>
                 ))}
               </div>
@@ -1210,16 +1209,11 @@ export default function AssignmentPage() {
       }
       return [
         {
-          role: 'student',
+          id: `shared-${template.id}`,
           templateId: template.id,
           templateName: template.name,
           intendedEvaluator: template.intended_evaluator,
-        },
-        {
-          role: 'department_head',
-          templateId: template.id,
-          templateName: template.name,
-          intendedEvaluator: template.intended_evaluator,
+          audienceLabel: 'Shared',
         },
       ]
     }
@@ -1237,16 +1231,18 @@ export default function AssignmentPage() {
 
     return [
       {
-        role: 'student',
+        id: `student-${studentTemplate.id}`,
         templateId: studentTemplate.id,
         templateName: studentTemplate.name,
         intendedEvaluator: studentTemplate.intended_evaluator,
+        audienceLabel: 'Student',
       },
       {
-        role: 'department_head',
+        id: `department-head-${departmentHeadTemplate.id}`,
         templateId: departmentHeadTemplate.id,
         templateName: departmentHeadTemplate.name,
         intendedEvaluator: departmentHeadTemplate.intended_evaluator,
+        audienceLabel: 'Department Head',
       },
     ]
   }

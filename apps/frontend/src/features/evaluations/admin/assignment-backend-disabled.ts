@@ -12,6 +12,7 @@ import {
   type EvaluationPeriodMeta,
   type EvaluationPeriodSummary,
   type EvaluationTemplateUsage,
+  type IntendedEvaluator,
 } from '@/api/evaluations/periods'
 
 export type EvaluatorRole = AssignmentRole
@@ -21,6 +22,13 @@ export type PeriodRead = EvaluationPeriodDetail
 export type TemplateUsage = EvaluationTemplateUsage
 export type AssignmentTemplateSetupInput = CreateEvaluationPeriodPayload['template_setup']
 export type AssignmentAssessmentPeriod = AssessmentPeriod
+export type AssignmentTemplateDisplayRow = {
+  id: string
+  templateId: number
+  templateName: string
+  intendedEvaluator: IntendedEvaluator
+  audienceLabel: 'Student' | 'Department Head' | 'Shared'
+}
 
 type ListParams = {
   state?: PeriodState | 'all'
@@ -44,37 +52,36 @@ export function buildAssignmentTermLabel(
   return `${period.school_year_label} · ${period.semester}`
 }
 
-export function getAssignmentTemplateRows(period: Pick<PeriodSummary, 'template_setup'>) {
+export function getAssignmentTemplateRows(
+  period: Pick<PeriodSummary, 'template_setup'>,
+): AssignmentTemplateDisplayRow[] {
   if (period.template_setup.mode === 'shared') {
     const template = period.template_setup.shared_template
     return [
       {
-        role: 'student' as const,
-        template_id: template.template_id,
-        template_name: template.template_name,
-        intended_evaluator: template.intended_evaluator,
-      },
-      {
-        role: 'department_head' as const,
-        template_id: template.template_id,
-        template_name: template.template_name,
-        intended_evaluator: template.intended_evaluator,
+        id: `shared-${template.template_id}`,
+        templateId: template.template_id,
+        templateName: template.template_name,
+        intendedEvaluator: template.intended_evaluator,
+        audienceLabel: 'Shared' as const,
       },
     ]
   }
 
   return [
     {
-      role: 'student' as const,
-      template_id: period.template_setup.student_template.template_id,
-      template_name: period.template_setup.student_template.template_name,
-      intended_evaluator: period.template_setup.student_template.intended_evaluator,
+      id: `student-${period.template_setup.student_template.template_id}`,
+      templateId: period.template_setup.student_template.template_id,
+      templateName: period.template_setup.student_template.template_name,
+      intendedEvaluator: period.template_setup.student_template.intended_evaluator,
+      audienceLabel: 'Student' as const,
     },
     {
-      role: 'department_head' as const,
-      template_id: period.template_setup.department_head_template.template_id,
-      template_name: period.template_setup.department_head_template.template_name,
-      intended_evaluator: period.template_setup.department_head_template.intended_evaluator,
+      id: `department-head-${period.template_setup.department_head_template.template_id}`,
+      templateId: period.template_setup.department_head_template.template_id,
+      templateName: period.template_setup.department_head_template.template_name,
+      intendedEvaluator: period.template_setup.department_head_template.intended_evaluator,
+      audienceLabel: 'Department Head' as const,
     },
   ]
 }

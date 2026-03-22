@@ -299,6 +299,8 @@ describe('AssignmentPage US1', () => {
     const refreshedRow = screen.getByText(/Jun 15, 2026 - Jun 18, 2026/i).closest('tr')
     expect(refreshedRow).not.toBeNull()
     expect(within(refreshedRow as HTMLElement).getByText(/Notifications enabled/i)).toBeVisible()
+    expect(within(refreshedRow as HTMLElement).getByText(/^Student$/)).toBeVisible()
+    expect(within(refreshedRow as HTMLElement).getByText(/^Department Head$/)).toBeVisible()
     expect(await screen.findAllByText(/AY 2025 - 2026 · 1st Semester/i)).not.toHaveLength(0)
     expect(router.state.location.pathname).toBe('/university-admin/dashboard')
   })
@@ -432,6 +434,8 @@ describe('AssignmentPage US1', () => {
     const summaryDialog = await screen.findByRole('dialog', {
       name: /review assignment schedule/i,
     })
+    expect(within(summaryDialog).getAllByText(/Shared Faculty Evaluation/i)).toHaveLength(1)
+    expect(within(summaryDialog).getByText(/^Shared$/)).toBeVisible()
     await user.type(within(summaryDialog).getByLabelText(/type SCHEDULE to confirm/i), 'SCHEDULE')
     await user.click(within(summaryDialog).getByRole('button', { name: /confirm schedule/i }))
 
@@ -451,7 +455,8 @@ describe('AssignmentPage US1', () => {
     const row = refreshedRow.closest('tr')
     expect(row).not.toBeNull()
     expect(within(row as HTMLElement).getByText(/Notifications disabled/i)).toBeVisible()
-    expect(within(row as HTMLElement).getAllByText(/Shared Faculty Evaluation/i)).toHaveLength(2)
+    expect(within(row as HTMLElement).getAllByText(/Shared Faculty Evaluation/i)).toHaveLength(1)
+    expect(within(row as HTMLElement).getByText(/^Shared$/)).toBeVisible()
   })
 
   it('treats imported active student and department-head templates as eligible for separate mode', async () => {
