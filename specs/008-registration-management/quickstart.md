@@ -189,7 +189,7 @@ curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-code
    - FR-042 guidance copy is exact:
      - `High usage limit. Consider switching to Unlimited if you expect many signups.`
      - `Very high usage limit. Consider switching to Unlimited to avoid frequent edits later.`
-     - CTA label is `Switch to Unlimited`, with presets `+7 days`, `+30 days`, `+90 days`.
+     - CTA label is `Switch to Unlimited`, and expiry dates are chosen through the date picker.
    - Statuses reflect real server truth (Active/Used/Expired/Revoked).
    - Edit limits/extend expiry works only for Active codes.
    - Stale saves show a conflict message and refresh list/detail data (optimistic concurrency).

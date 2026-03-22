@@ -29,7 +29,7 @@ A university admin can generate new system-created Access Codes for a specific r
 4. **US1-S4** — **Given** an admin belongs to University A, **When** they open Registration Management, **Then** the list and KPIs show only University A’s codes and the admin cannot create, view, edit, or revoke codes for any other university.
 5. **US1-S5** — **Given** an admin selects an expiry date/time in the past during code generation, **When** they attempt to proceed, **Then** the system blocks generation and clearly explains the expiry must be in the future (or “no expiry” must be selected).
 6. **US1-S6** — **Given** a code is generated, **When** the system displays the literal code value, **Then** it matches the specified format and character rules (including correct `UNIVERSITY_TOKEN`/`ROLE_TOKEN` derivation and ambiguity-safe, CSPRNG-generated `RANDOM_TOKEN` generation) and is unique among all codes.
-7. **US1-S7** — **Given** an admin configures a code in the Generate wizard, **When** they set a usage limit above guidance thresholds or adjust expiry, **Then** the UI shows non-blocking smart guidance (warning at `usesLimit > 100`, stronger warning at `usesLimit > 500`, and a one-click “Switch to Unlimited” suggestion) and offers quick expiry presets (`+7 days`, `+30 days`, `+90 days`) while still blocking only truly invalid inputs (for example, past expiry).
+7. **US1-S7** — **Given** an admin configures a code in the Generate wizard, **When** they set a usage limit above guidance thresholds or adjust expiry, **Then** the UI shows non-blocking smart guidance (warning at `usesLimit > 100`, stronger warning at `usesLimit > 500`, and a one-click “Switch to Unlimited” suggestion), relies on the date picker for expiry selection, and still blocks only truly invalid inputs (for example, past expiry).
 
 ---
 
@@ -86,7 +86,7 @@ A university admin can efficiently monitor and review codes through KPI summarie
 - An admin attempts to archive an Active code: the system blocks the action and explains only terminal codes can be archived.
 - Archived codes are excluded from operational KPIs and the main list, even if their underlying status is terminal.
 - A registrant repeatedly attempts redemption with an invalid/expired/revoked/exhausted code: attempts do not consume usage.
-- Generate wizard guidance warnings (high usage thresholds + quick expiry presets) are advisory only and MUST remain non-blocking; only invalid values (such as past expiry) can block save.
+- Generate wizard guidance warnings (high usage thresholds plus the “Switch to Unlimited” suggestion) are advisory only and MUST remain non-blocking; only invalid values (such as past expiry) can block save.
 
 ## Requirements *(mandatory)*
 
@@ -179,7 +179,7 @@ A university admin can efficiently monitor and review codes through KPI summarie
   - usage-limit warning when `usesLimit` is `101–500`
   - stronger usage-limit warning when `usesLimit > 500`
   - a one-click “Switch to Unlimited” suggestion when either warning state is shown (`usesLimit > 100`)
-  - quick expiry presets: `+7 days`, `+30 days`, `+90 days`
+  - expiry selection uses the date picker input only
   - guidance MUST remain advisory (non-blocking); only invalid inputs (for example, past expiry per FR-008) can block save
   - this requirement specifies behavior semantics; exact user-facing warning copy is normative per the “FR-042 Copy Contract” appendix and is enforced by frontend tests (see `tasks.md`)
 
@@ -292,7 +292,6 @@ These strings are the canonical, test-locked microcopy for FR-042 smart guidance
 - Warning (101-500): `High usage limit. Consider switching to Unlimited if you expect many signups.`
 - Warning (>500): `Very high usage limit. Consider switching to Unlimited to avoid frequent edits later.`
 - CTA label: `Switch to Unlimited`
-- Expiry presets: `+7 days`, `+30 days`, `+90 days`
 
 ## Appendix: Audit Action Taxonomy *(normative)*
 

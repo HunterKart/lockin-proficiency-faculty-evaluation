@@ -30,6 +30,12 @@ function dateMatcher(value: Date): RegExp {
   return new RegExp(`\\b${escapedMonth}\\s+${day}(?:st|nd|rd|th)?,\\s+${year}\\b`, 'i')
 }
 
+function shiftDateByDays(value: Date, days: number): Date {
+  const next = new Date(value)
+  next.setDate(next.getDate() + days)
+  return next
+}
+
 async function chooseStatusFilter(
   user: ReturnType<typeof userEvent.setup>,
   label: string,
@@ -101,6 +107,28 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     const todayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
     expect(todayOption).toBeDisabled()
+  })
+
+  it('removes quick-add presets from generation expiry and still allows picker selection', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await screen.findByRole('button', { name: 'Generate Access Code' })
+    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+
+    expect(screen.queryByRole('button', { name: '+7 days' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '+30 days' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '+90 days' })).not.toBeInTheDocument()
+
+    const selectedDate = shiftDateByDays(new Date(), 1)
+    const expiryTrigger = await screen.findByLabelText('Generate expiry date')
+    await user.click(expiryTrigger)
+    await user.click(await screen.findByRole('button', { name: dateMatcher(selectedDate) }))
+
+    expect(expiryTrigger).toHaveTextContent(selectedDate.toLocaleDateString('en-US'))
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByText('Review Configuration')).toBeInTheDocument()
   })
 
   it('uses clickable step navigation without allowing invalid skip-ahead', async () => {
@@ -674,6 +702,36 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     const todayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
     expect(todayOption).toBeDisabled()
+  })
+
+  it('removes quick-add presets from edit expiry and still allows saving a picker selection', async () => {
+    const user = userEvent.setup()
+    toastSuccess.mockReset()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
+    const targetRow = revealButtons[0]?.closest('[role="button"]')
+    expect(targetRow).toBeTruthy()
+    await user.click(targetRow as HTMLElement)
+    await screen.findByText('Access Code Details')
+    await user.click(screen.getByRole('button', { name: 'Edit Expiry' }))
+
+    const expiryDialog = await screen.findByRole('dialog', { name: 'Edit Expiry' })
+    expect(within(expiryDialog).queryByRole('button', { name: '+7 days' })).not.toBeInTheDocument()
+    expect(within(expiryDialog).queryByRole('button', { name: '+30 days' })).not.toBeInTheDocument()
+    expect(within(expiryDialog).queryByRole('button', { name: '+90 days' })).not.toBeInTheDocument()
+
+    const selectedDate = shiftDateByDays(new Date(), 2)
+    const editExpiryTrigger = within(expiryDialog).getByLabelText('Edit expiry date')
+    await user.click(editExpiryTrigger)
+    await user.click(await screen.findByRole('button', { name: dateMatcher(selectedDate) }))
+
+    expect(editExpiryTrigger).toHaveTextContent(selectedDate.toLocaleDateString('en-US'))
+
+    await user.click(within(expiryDialog).getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() => {
+      expect(toastSuccess).toHaveBeenCalledWith('Access code updated.')
+    })
   })
 
   it('uses month and year dropdowns in both generate and edit expiry pickers', async () => {

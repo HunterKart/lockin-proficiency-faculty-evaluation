@@ -1766,41 +1766,6 @@ export default function AccessCodesPage({
                         {generateExpiryError}
                       </p>
                     ) : null}
-                    <div className="mt-3 grid grid-cols-3 gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-9 text-xs"
-                        onClick={() => {
-                          setGenerateExpiryEnabled(true)
-                          setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 7)))
-                        }}
-                      >
-                        +7 days
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-9 text-xs"
-                        onClick={() => {
-                          setGenerateExpiryEnabled(true)
-                          setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 30)))
-                        }}
-                      >
-                        +30 days
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-9 text-xs"
-                        onClick={() => {
-                          setGenerateExpiryEnabled(true)
-                          setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 90)))
-                        }}
-                      >
-                        +90 days
-                      </Button>
-                    </div>
                   </div>
                 </div>
 
@@ -2784,41 +2749,6 @@ export default function AccessCodesPage({
             {editExpiryError ? (
               <p className="text-xs font-medium text-destructive">{editExpiryError}</p>
             ) : null}
-            <div className="grid grid-cols-3 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-9 text-xs"
-                onClick={() => {
-                  setEditNoExpiry(false)
-                  setEditExpiryInput(formatDateYmd(addDays(new Date(), 7)))
-                }}
-              >
-                +7 days
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-9 text-xs"
-                onClick={() => {
-                  setEditNoExpiry(false)
-                  setEditExpiryInput(formatDateYmd(addDays(new Date(), 30)))
-                }}
-              >
-                +30 days
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-9 text-xs"
-                onClick={() => {
-                  setEditNoExpiry(false)
-                  setEditExpiryInput(formatDateYmd(addDays(new Date(), 90)))
-                }}
-              >
-                +90 days
-              </Button>
-            </div>
             <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
               <div>
                 <p className="text-sm font-semibold text-foreground">No expiry</p>
