@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import type userEvent from '@testing-library/user-event'
 
 const trackedQueryClients = new Set<QueryClient>()
 
@@ -34,4 +35,16 @@ export function renderWithQueryClient(ui: ReactElement, client?: QueryClient) {
 
   const result = render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
   return { queryClient, ...result }
+}
+
+export async function selectOptionByLabel(
+  user: ReturnType<typeof userEvent.setup>,
+  label: string | RegExp,
+  optionName: string | RegExp,
+  container?: HTMLElement,
+) {
+  const scope = container ? within(container) : screen
+  await user.click(scope.getByRole('combobox', { name: label }))
+  const listbox = await screen.findByRole('listbox')
+  await user.click(within(listbox).getByRole('option', { name: optionName }))
 }

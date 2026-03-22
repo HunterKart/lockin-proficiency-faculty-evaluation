@@ -38,6 +38,7 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - When touching auth flows, use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession`; refetch session state before navigation.
 - Use the headless logger in `src/lib/logger.ts`; do not call `console.*` directly in app code.
 - Use the tokens in `src/styles/globals.css`; keep placeholder text on the muted-foreground token. Project-defined tokens, typography, and visual language outrank generic skill defaults.
+- Single-select field dropdowns should use the shared shadcn/Radix select primitives in `src/components/ui` instead of raw browser `<select>` controls unless a deliberate native-browser behavior is required for that screen.
 - Theme mode is shared application behavior. Reuse `src/lib/theme.ts`, the shared toggle components, and the existing storage keys instead of adding page-local theme state or a second theme controller.
 - Keep initial theme application aligned between `apps/frontend/index.html` and `src/App.tsx`: the supported document contract is the root `.dark` class plus `color-scheme`.
 - Theme-switch motion should stay on the shared lightweight crossfade path with reduced-motion-safe fallback behavior. Do not reintroduce overlay or veil-based theme animations, circular mask reveals, persistent page-level theme-transition selectors, or conflicting page-local implementations.

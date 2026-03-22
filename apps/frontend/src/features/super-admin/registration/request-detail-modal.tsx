@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
+import { SelectField } from '@/components/ui/select-field'
 import { Textarea } from '@/components/ui/textarea'
 import {
   approvalReasons,
@@ -323,21 +324,18 @@ export default function RequestDetailModal({
                   Select a reason for approval. Reasons marked as “Other” require a brief note.
                 </p>
                 <div className="space-y-2">
-                  <Label htmlFor="approval-reason">Approval reason</Label>
-                  <select
+                  <SelectField
                     id="approval-reason"
-                    className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                    label="Approval reason"
                     value={approvalReason}
-                    onChange={(event) => setApprovalReason(event.target.value)}
+                    onValueChange={setApprovalReason}
+                    options={approvalReasons.map((reason) => ({
+                      value: reason.code,
+                      label: reason.label,
+                    }))}
+                    placeholder="Select a reason"
                     disabled={!isClaimed || isDecisionRecorded || approveMutation.isPending}
-                  >
-                    <option value="">Select a reason</option>
-                    {approvalReasons.map((reason) => (
-                      <option key={reason.code} value={reason.code}>
-                        {reason.label}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="approval-note">
@@ -371,21 +369,18 @@ export default function RequestDetailModal({
                   steps.
                 </p>
                 <div className="space-y-2">
-                  <Label htmlFor="rejection-reason">Rejection reason</Label>
-                  <select
+                  <SelectField
                     id="rejection-reason"
-                    className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                    label="Rejection reason"
                     value={rejectionReason}
-                    onChange={(event) => setRejectionReason(event.target.value)}
+                    onValueChange={setRejectionReason}
+                    options={rejectionReasons.map((reason) => ({
+                      value: reason.code,
+                      label: reason.label,
+                    }))}
+                    placeholder="Select a reason"
                     disabled={!isClaimed || isDecisionRecorded || rejectMutation.isPending}
-                  >
-                    <option value="">Select a reason</option>
-                    {rejectionReasons.map((reason) => (
-                      <option key={reason.code} value={reason.code}>
-                        {reason.label}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="rejection-note">

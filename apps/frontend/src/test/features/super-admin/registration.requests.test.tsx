@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { server } from '@/test/msw/server'
 import { getTestApiBase } from '@/test/api'
-import { renderWithQueryClient } from '@/test/utils'
+import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
 
 const API_BASE = getTestApiBase()
@@ -153,10 +153,7 @@ describe('Super Admin registration requests workbench', { timeout: 45000 }, () =
     await user.click(screen.getByRole('button', { name: /Claim request/i }))
     await waitFor(() => expect(claimSpy).toHaveBeenCalledTimes(1))
 
-    await user.selectOptions(
-      screen.getByLabelText(/Approval reason/i),
-      screen.getByRole('option', { name: /Verified documentation/i }),
-    )
+    await selectOptionByLabel(user, /Approval reason/i, /Verified documentation/i)
 
     await user.click(screen.getByRole('button', { name: /Approve/i }))
     await waitFor(() =>
@@ -279,10 +276,7 @@ describe('Super Admin registration requests workbench', { timeout: 45000 }, () =
     await user.click(await screen.findByRole('button', { name: /View details/i }))
     expect(await screen.findByRole('dialog', { name: /Request details/i })).toBeInTheDocument()
 
-    await user.selectOptions(
-      screen.getByLabelText(/Rejection reason/i),
-      screen.getByRole('option', { name: /Insufficient documentation/i }),
-    )
+    await selectOptionByLabel(user, /Rejection reason/i, /Insufficient documentation/i)
     await user.type(
       screen.getByLabelText(/Additional notes/i, { selector: '#rejection-note' }),
       'Please submit government ID proof.',
@@ -428,11 +422,7 @@ describe('Super Admin registration requests workbench', { timeout: 45000 }, () =
     await user.click(await screen.findByRole('button', { name: /View details/i }))
     await user.click(screen.getByRole('button', { name: /Claim request/i }))
 
-    const approvalReasonSelect = screen.getByLabelText(/Approval reason/i)
-    await user.selectOptions(
-      approvalReasonSelect,
-      within(approvalReasonSelect).getByRole('option', { name: /Other \(document in note\)/i }),
-    )
+    await selectOptionByLabel(user, /Approval reason/i, /Other \(document in note\)/i)
 
     const approvalNotes = await screen.findByLabelText(/Additional notes \(required\)/i)
     const approveButton = screen.getByRole('button', { name: /^Approve$/i })
@@ -575,11 +565,7 @@ describe('Super Admin registration requests workbench', { timeout: 45000 }, () =
     await user.click(await screen.findByRole('button', { name: /View details/i }))
     await user.click(screen.getByRole('button', { name: /Claim request/i }))
 
-    const rejectionReasonSelect = screen.getByLabelText(/Rejection reason/i)
-    await user.selectOptions(
-      rejectionReasonSelect,
-      within(rejectionReasonSelect).getByRole('option', { name: /Other \(document in note\)/i }),
-    )
+    await selectOptionByLabel(user, /Rejection reason/i, /Other \(document in note\)/i)
 
     const rejectionNotes = await screen.findByLabelText(/Additional notes \(required\)/i)
     const rejectButton = screen.getByRole('button', { name: /^Reject$/i })
@@ -687,10 +673,7 @@ describe('Super Admin registration requests workbench', { timeout: 45000 }, () =
 
     await user.click(await screen.findByRole('button', { name: /View details/i }))
 
-    await user.selectOptions(
-      screen.getByLabelText(/Approval reason/i),
-      screen.getByRole('option', { name: /Verified documentation/i }),
-    )
+    await selectOptionByLabel(user, /Approval reason/i, /Verified documentation/i)
 
     await user.click(screen.getByRole('button', { name: /^Approve$/i }))
 

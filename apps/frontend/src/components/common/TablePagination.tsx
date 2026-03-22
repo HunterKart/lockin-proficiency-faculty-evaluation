@@ -1,6 +1,14 @@
 import type { JSX } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
@@ -57,23 +65,33 @@ export function TablePagination({
       )}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="table-pagination-page-size" className="font-medium">
+        <Label htmlFor="table-pagination-page-size" className="font-medium">
           Rows per page
-        </label>
-        <select
-          id="table-pagination-page-size"
+        </Label>
+        <Select
           value={String(pagination.pageSize)}
-          onChange={(event) => onPageSizeChange(Number(event.target.value))}
-          className="h-8 cursor-pointer rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Rows per page"
+          onValueChange={(value) => onPageSizeChange(Number(value))}
           disabled={disabled}
         >
-          {pageSizeOptions.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            id="table-pagination-page-size"
+            aria-label="Rows per page"
+            size="sm"
+            className="h-8 min-w-[4.5rem] bg-background px-2 text-xs shadow-sm"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent
+            position="popper"
+            className="w-[var(--radix-select-trigger-width)] min-w-[4.5rem]"
+          >
+            {pageSizeOptions.map((value) => (
+              <SelectItem key={value} value={String(value)}>
+                {value}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

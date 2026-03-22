@@ -17,7 +17,7 @@ import AccessCodesPage from '@/features/university-admin/registration/access-cod
 import { getTestApiBase } from '@/test/api'
 import { createDeferred } from '@/test/deferred'
 import { server } from '@/test/msw/server'
-import { renderWithQueryClient } from '@/test/utils'
+import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 const API_BASE_URL = getTestApiBase()
 const ACCESS_CODES_URL = `${API_BASE_URL}/api/v1/university-admin/registration/access-codes`
@@ -325,7 +325,7 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     expect(await screen.findByText('Page 6 of 6 (26 total)')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Go to last page' })).not.toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('Rows per page'), '10')
+    await selectOptionByLabel(user, 'Rows per page', '10')
     expect(await screen.findByText('Page 1 of 3 (26 total)')).toBeInTheDocument()
   })
 

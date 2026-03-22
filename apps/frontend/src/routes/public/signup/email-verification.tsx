@@ -32,6 +32,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { SelectField } from '@/components/ui/select-field'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { findIssueMessageForField, parseApiError } from '@/lib/api-error'
 import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
@@ -1093,62 +1094,49 @@ export default function EmailVerificationRoute(): JSX.Element {
                         className={`grid gap-4 ${editIsStudent ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}
                       >
                         <div className="space-y-2">
-                          <label
-                            htmlFor="edit-department"
-                            className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                          >
-                            Department
-                          </label>
-                          <select
+                          <SelectField
                             id="edit-department"
-                            className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
-                            value={editDepartmentId}
-                            onChange={(event) => {
-                              const value = event.target.value
+                            label="Department"
+                            labelClassName="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                            value={
+                              typeof editDepartmentId === 'number' ? String(editDepartmentId) : ''
+                            }
+                            onValueChange={(value) => {
                               setEditDepartmentId(value ? Number(value) : '')
                               setEditProgramId('')
                               setEditDetailsError(null)
                             }}
-                          >
-                            <option value="">Select department</option>
-                            {(pendingDetailsQuery.data?.departments ?? []).map((department) => (
-                              <option key={department.id} value={department.id}>
-                                {department.name}
-                              </option>
-                            ))}
-                          </select>
+                            options={(pendingDetailsQuery.data?.departments ?? []).map(
+                              (department) => ({
+                                value: String(department.id),
+                                label: department.name,
+                              }),
+                            )}
+                            placeholder="Select department"
+                          />
                         </div>
 
                         {editIsStudent ? (
                           <div className="space-y-2">
-                            <label
-                              htmlFor="edit-program"
-                              className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                            >
-                              Program
-                            </label>
-                            <select
+                            <SelectField
                               id="edit-program"
-                              className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
-                              value={editProgramId}
-                              onChange={(event) => {
-                                setEditProgramId(
-                                  event.target.value ? Number(event.target.value) : '',
-                                )
+                              label="Program"
+                              labelClassName="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                              value={typeof editProgramId === 'number' ? String(editProgramId) : ''}
+                              onValueChange={(value) => {
+                                setEditProgramId(value ? Number(value) : '')
                                 setEditDetailsError(null)
                               }}
+                              options={editPrograms.map((program) => ({
+                                value: String(program.id),
+                                label: `${program.programCode} · ${program.name}`,
+                              }))}
+                              placeholder="Select program"
                               disabled={
                                 typeof editDepartmentId !== 'number' ||
                                 pendingProgramsQuery.isLoading
                               }
-                            >
-                              <option value="">Select program</option>
-                              {editPrograms.map((program) => (
-                                <option key={program.id} value={program.id}>
-                                  {program.programCode} · {program.name}
-                                </option>
-                              ))}
-                            </select>
+                            />
                           </div>
                         ) : null}
                       </div>

@@ -17,6 +17,7 @@ import {
   type TemplateWizardHandle,
   type TemplateWizardProps,
 } from '@/features/evaluations/admin/TemplateWizard'
+import { selectOptionByLabel } from '@/test/utils'
 
 vi.setConfig({ testTimeout: 45000 })
 
@@ -285,10 +286,10 @@ describe('TemplateWizard draft behaviour', () => {
 
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
-    const evaluatorSelect = screen.getByLabelText(/intended evaluator/i) as HTMLSelectElement
-    const likertSelect = screen.getByLabelText(/likert scale/i) as HTMLSelectElement
-    expect(evaluatorSelect.value).toBe('department_head')
-    expect(likertSelect.value).toBe('7_point')
+    const evaluatorSelect = screen.getByRole('combobox', { name: /intended evaluator/i })
+    const likertSelect = screen.getByRole('combobox', { name: /likert scale/i })
+    expect(evaluatorSelect).toHaveTextContent(/department heads/i)
+    expect(likertSelect).toHaveTextContent(/^7$/)
   })
 
   it('prompts before exit when metadata suggests a name before analysis', async () => {
@@ -378,7 +379,8 @@ async function navigateToPreviewStep(
 ) {
   await user.type(screen.getByLabelText(/template name/i), 'Preview ready template')
   if (opts?.likertScale) {
-    await user.selectOptions(screen.getByLabelText(/Likert scale/i), opts.likertScale)
+    const optionLabel = opts.likertScale.replace('_point', '-point')
+    await selectOptionByLabel(user, /Likert scale/i, new RegExp(`^${optionLabel}$`, 'i'))
   }
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
@@ -1611,8 +1613,7 @@ describe('TemplateWizard unsaved changes guard', () => {
       screen.queryByRole('button', { name: /save as draft and exit/i }),
     ).not.toBeInTheDocument()
 
-    const evaluatorSelect = screen.getByLabelText(/intended evaluator/i)
-    await user.selectOptions(evaluatorSelect, 'department_head')
+    await selectOptionByLabel(user, /Intended evaluator/i, /Department Heads/i)
 
     const dialogWithoutName = await openUnsavedChangesDialog(user)
     expect(

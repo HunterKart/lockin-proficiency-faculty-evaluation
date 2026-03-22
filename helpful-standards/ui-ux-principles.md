@@ -134,6 +134,7 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 
 #### **Dropdown Selection Behavior**
 
+- Single-select field dropdowns must use the shared shadcn/ui select primitives or a thin shared wrapper composed from them; avoid raw browser `<select>` controls unless there is a deliberate native-platform requirement.
 - Single-select dropdowns should close automatically once a choice is selected.
 - Avoid `preventDefault()` in select handlers unless there is an intentional multi-select or custom interaction requirement.
 

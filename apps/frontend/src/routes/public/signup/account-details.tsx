@@ -9,6 +9,7 @@ import { confirmManualSignupDetails, listManualSignupPrograms } from '@/api/manu
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { SelectField } from '@/components/ui/select-field'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import { findIssueMessageForField, parseApiError } from '@/lib/api-error'
@@ -279,57 +280,40 @@ export default function AccountDetailsRoute(): JSX.Element {
             </div>
           </div>
           <div className="space-y-2">
-            <label
-              htmlFor="department"
-              className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-            >
-              Department
-            </label>
-            <select
+            <SelectField
               id="department"
-              className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
-              value={departmentId}
-              onChange={(event) => {
-                const value = event.target.value
+              label="Department"
+              labelClassName="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+              value={typeof departmentId === 'number' ? String(departmentId) : ''}
+              onValueChange={(value) => {
                 setDepartmentId(value ? Number(value) : '')
                 setProgramId('')
               }}
+              options={departments.map((department) => ({
+                value: String(department.id),
+                label: department.name,
+              }))}
+              placeholder="Select department"
               disabled={draftMissing}
-            >
-              <option value="">Select department</option>
-              {departments.map((department) => (
-                <option key={department.id} value={department.id}>
-                  {department.name}
-                </option>
-              ))}
-            </select>
+            />
           </div>
           {isStudent ? (
             <div className="space-y-2">
-              <label
-                htmlFor="program"
-                className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-              >
-                Program
-              </label>
-              <select
+              <SelectField
                 id="program"
-                className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
-                value={programId}
-                onChange={(event) =>
-                  setProgramId(event.target.value ? Number(event.target.value) : '')
-                }
+                label="Program"
+                labelClassName="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                value={typeof programId === 'number' ? String(programId) : ''}
+                onValueChange={(value) => setProgramId(value ? Number(value) : '')}
+                options={programs.map((program) => ({
+                  value: String(program.id),
+                  label: `${program.programCode} · ${program.name}`,
+                }))}
+                placeholder="Select program"
                 disabled={
                   draftMissing || typeof departmentId !== 'number' || programsQuery.isLoading
                 }
-              >
-                <option value="">Select program</option>
-                {programs.map((program) => (
-                  <option key={program.id} value={program.id}>
-                    {program.programCode} · {program.name}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           ) : null}
         </div>

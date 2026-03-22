@@ -44,6 +44,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
+import { SelectField } from '@/components/ui/select-field'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -2566,38 +2567,36 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 ) : null}
                               </div>
                               <div>
-                                <Label htmlFor="verify-intended-evaluator">
-                                  Intended Evaluator
-                                </Label>
-                                <select
+                                <SelectField
                                   id="verify-intended-evaluator"
-                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                  label="Intended Evaluator"
                                   value={intendedEvaluator}
-                                  onChange={(event) =>
-                                    setIntendedEvaluator(
-                                      event.target.value as typeof intendedEvaluator,
-                                    )
+                                  onValueChange={(value) =>
+                                    setIntendedEvaluator(value as typeof intendedEvaluator)
                                   }
-                                >
-                                  <option value="student">Students</option>
-                                  <option value="department_head">Department Heads</option>
-                                  <option value="shared">Shared</option>
-                                </select>
+                                  options={[
+                                    { value: 'student', label: 'Students' },
+                                    { value: 'department_head', label: 'Department Heads' },
+                                    { value: 'shared', label: 'Shared' },
+                                  ]}
+                                  placeholder="Select an evaluator"
+                                />
                               </div>
                               <div>
-                                <Label htmlFor="verify-likert-scale">Likert Scale</Label>
-                                <select
+                                <SelectField
                                   id="verify-likert-scale"
-                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                  label="Likert Scale"
                                   value={likertScale}
-                                  onChange={(event) =>
-                                    setLikertScale(event.target.value as typeof likertScale)
+                                  onValueChange={(value) =>
+                                    setLikertScale(value as typeof likertScale)
                                   }
-                                >
-                                  <option value="4_point">4</option>
-                                  <option value="5_point">5</option>
-                                  <option value="7_point">7</option>
-                                </select>
+                                  options={[
+                                    { value: '4_point', label: '4' },
+                                    { value: '5_point', label: '5' },
+                                    { value: '7_point', label: '7' },
+                                  ]}
+                                  placeholder="Select a scale"
+                                />
                               </div>
                             </div>
 
@@ -2648,34 +2647,34 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     ) : null}
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="intended-evaluator">Intended evaluator</Label>
-                        <select
+                        <SelectField
                           id="intended-evaluator"
-                          className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          label="Intended evaluator"
                           value={intendedEvaluator}
-                          onChange={(event) =>
-                            setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
+                          onValueChange={(value) =>
+                            setIntendedEvaluator(value as typeof intendedEvaluator)
                           }
-                        >
-                          <option value="student">Students</option>
-                          <option value="department_head">Department Heads</option>
-                          <option value="shared">Shared</option>
-                        </select>
+                          options={[
+                            { value: 'student', label: 'Students' },
+                            { value: 'department_head', label: 'Department Heads' },
+                            { value: 'shared', label: 'Shared' },
+                          ]}
+                          placeholder="Select an evaluator"
+                        />
                       </div>
                       <div>
-                        <Label htmlFor="likert-scale">Likert scale</Label>
-                        <select
+                        <SelectField
                           id="likert-scale"
-                          className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          label="Likert scale"
                           value={likertScale}
-                          onChange={(event) =>
-                            setLikertScale(event.target.value as typeof likertScale)
-                          }
-                        >
-                          <option value="4_point">4-point</option>
-                          <option value="5_point">5-point</option>
-                          <option value="7_point">7-point</option>
-                        </select>
+                          onValueChange={(value) => setLikertScale(value as typeof likertScale)}
+                          options={[
+                            { value: '4_point', label: '4-point' },
+                            { value: '5_point', label: '5-point' },
+                            { value: '7_point', label: '7-point' },
+                          ]}
+                          placeholder="Select a scale"
+                        />
                       </div>
                     </div>
                   </>

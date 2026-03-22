@@ -9,7 +9,7 @@ import { resetManualSignupDraft, setManualSignupDraftStep1 } from '@/lib/manual-
 import { publicPaths } from '@/routes/paths'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
-import { createTestQueryClient } from '@/test/utils'
+import { createTestQueryClient, selectOptionByLabel } from '@/test/utils'
 
 import { server } from './msw/server'
 
@@ -92,10 +92,14 @@ describe('Sign up with your University flow', { timeout: 45000 }, () => {
 
     expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
 
-    await user.selectOptions(screen.getByLabelText(/Department/i), '1')
-    const programSelect = screen.getByLabelText(/Program/i)
+    await selectOptionByLabel(user, /Department/i, /College of Computer Studies/i)
+    const programSelect = screen.getByRole('combobox', { name: /Program/i })
     await waitFor(() => expect(programSelect).not.toBeDisabled())
-    await user.selectOptions(programSelect, '11')
+    await selectOptionByLabel(
+      user,
+      /Program/i,
+      /BSIT · Bachelor of Science in Information Technology/i,
+    )
 
     await user.type(screen.getByLabelText(/University\/School ID/i), '23210792')
     await user.type(screen.getByLabelText(/Email/i), 'account@gmail.com')
@@ -421,10 +425,14 @@ describe('Sign up with your University flow', { timeout: 45000 }, () => {
 
       expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
 
-      await user.selectOptions(screen.getByLabelText(/Department/i), '1')
-      const programSelect = screen.getByLabelText(/Program/i)
+      await selectOptionByLabel(user, /Department/i, /College of Computer Studies/i)
+      const programSelect = screen.getByRole('combobox', { name: /Program/i })
       await waitFor(() => expect(programSelect).not.toBeDisabled())
-      await user.selectOptions(programSelect, '11')
+      await selectOptionByLabel(
+        user,
+        /Program/i,
+        /BSIT · Bachelor of Science in Information Technology/i,
+      )
 
       await user.type(screen.getByLabelText(/University\/School ID/i), '23210792')
       await user.type(screen.getByLabelText(/Email/i), 'account@gmail.com')
@@ -487,10 +495,14 @@ describe('Sign up with your University flow', { timeout: 45000 }, () => {
       await user.click(screen.getByRole('button', { name: /Verify Code/i }))
       expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
 
-      await user.selectOptions(screen.getByLabelText(/Department/i), '1')
-      const programSelect = screen.getByLabelText(/Program/i)
+      await selectOptionByLabel(user, /Department/i, /College of Computer Studies/i)
+      const programSelect = screen.getByRole('combobox', { name: /Program/i })
       await waitFor(() => expect(programSelect).not.toBeDisabled())
-      await user.selectOptions(programSelect, '11')
+      await selectOptionByLabel(
+        user,
+        /Program/i,
+        /BSIT · Bachelor of Science in Information Technology/i,
+      )
 
       await user.type(screen.getByLabelText(/University\/School ID/i), '23210792')
       await user.type(screen.getByLabelText(/Email/i), 'account@gmail.com')
