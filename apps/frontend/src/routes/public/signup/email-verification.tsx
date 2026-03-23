@@ -546,7 +546,7 @@ export default function EmailVerificationRoute(): JSX.Element {
     <UniversitySignupShell
       className="max-w-3xl"
       backLink={{ label: 'Back to Set Password', onClick: handleBack }}
-      stepLabel="STEP 4 OF 4"
+      stepLabel="Step 4 of 4"
       title="Email Verification"
       description="Enter the verification code sent to your email address."
     >
@@ -764,11 +764,11 @@ export default function EmailVerificationRoute(): JSX.Element {
                 >
                   {resendMutation.isPending ? 'Resending...' : 'Resend Code'}
                 </Button>
-                <p className="text-xs text-muted-foreground">{resendLabel}</p>
+                <p className="text-sm leading-5 text-muted-foreground">{resendLabel}</p>
                 <div className="min-h-4">
                   {resendSuccess ? (
                     <p
-                      className="text-xs text-primary"
+                      className="text-sm leading-5 text-primary"
                       role="status"
                       aria-live="polite"
                       aria-atomic="true"
@@ -779,7 +779,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                 </div>
                 {resendError ? (
                   <p
-                    className="auth-error-in text-xs text-destructive"
+                    className="auth-error-in text-sm leading-5 text-destructive"
                     role="status"
                     aria-live="polite"
                   >
@@ -791,7 +791,7 @@ export default function EmailVerificationRoute(): JSX.Element {
 
             {editDetailsSuccess ? (
               <p
-                className="text-center text-xs font-medium text-primary"
+                className="text-center text-sm font-medium leading-5 text-primary"
                 role="status"
                 aria-live="polite"
               >
@@ -833,16 +833,20 @@ export default function EmailVerificationRoute(): JSX.Element {
                       className="placeholder:text-muted-foreground"
                     />
                     {emailChangeLabel ? (
-                      <p className="text-xs text-muted-foreground">{emailChangeLabel}</p>
+                      <p className="text-sm leading-5 text-muted-foreground">{emailChangeLabel}</p>
                     ) : null}
                     {isChangeEmailDuplicate ? (
-                      <p className="text-xs text-destructive" role="status" aria-live="polite">
+                      <p
+                        className="text-sm leading-5 text-destructive"
+                        role="status"
+                        aria-live="polite"
+                      >
                         New email must be different from your current email.
                       </p>
                     ) : null}
                     {changeError ? (
                       <p
-                        className="auth-error-in text-xs text-destructive"
+                        className="auth-error-in text-sm leading-5 text-destructive"
                         role="status"
                         aria-live="polite"
                       >
@@ -851,7 +855,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                     ) : null}
                     {changeSuccess ? (
                       <p
-                        className="text-xs font-medium text-primary"
+                        className="text-sm font-medium leading-5 text-primary"
                         role="status"
                         aria-live="polite"
                       >
@@ -879,7 +883,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                       sensitive
                     />
                     {isChangeEmailPasswordTooShort ? (
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-sm leading-5 text-muted-foreground">
                         Enter at least {CHANGE_EMAIL_PASSWORD_MIN_LENGTH} characters so we can show
                         the verification challenge.
                       </p>
@@ -1097,7 +1101,6 @@ export default function EmailVerificationRoute(): JSX.Element {
                           <SelectField
                             id="edit-department"
                             label="Department"
-                            labelClassName="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                             value={
                               typeof editDepartmentId === 'number' ? String(editDepartmentId) : ''
                             }
@@ -1121,7 +1124,6 @@ export default function EmailVerificationRoute(): JSX.Element {
                             <SelectField
                               id="edit-program"
                               label="Program"
-                              labelClassName="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                               value={typeof editProgramId === 'number' ? String(editProgramId) : ''}
                               onValueChange={(value) => {
                                 setEditProgramId(value ? Number(value) : '')

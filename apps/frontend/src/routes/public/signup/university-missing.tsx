@@ -24,9 +24,7 @@ export default function UniversityMissingRoute(): JSX.Element {
   return (
     <AuthShell className="max-w-3xl" backLink={{ label: 'Back to Step 1', onClick: handleBack }}>
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
-          Can’t find your university?
-        </p>
+        <p className="text-sm font-medium text-primary">Can’t find your university?</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
           Let’s figure out what’s happening
         </h1>

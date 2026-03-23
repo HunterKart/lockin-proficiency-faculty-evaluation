@@ -5,7 +5,7 @@ import { CheckCircle2 } from 'lucide-react'
 import { publicPaths } from '@/routes/paths'
 
 const ctaBaseClass =
-  'inline-flex items-center justify-center rounded-md text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
+  'inline-flex items-center justify-center rounded-md text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
 
 const primaryCtaClass = `${ctaBaseClass} h-11 px-6 bg-primary text-primary-foreground shadow-sm hover:bg-primary/90`
 const secondaryCtaClass = `${ctaBaseClass} h-11 px-6 border border-input bg-background hover:bg-muted hover:text-foreground`
@@ -28,7 +28,7 @@ export default function PublicHomeRoute(): JSX.Element {
       <section className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-14 sm:px-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center lg:px-8 lg:py-20">
         <div className="space-y-8">
           <div className="space-y-4">
-            <p className="text-sm font-semibold uppercase tracking-wide text-primary">
+            <p className="text-sm font-medium text-primary">
               Faculty feedback, reimagined for modern universities
             </p>
             <h1 className="text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">

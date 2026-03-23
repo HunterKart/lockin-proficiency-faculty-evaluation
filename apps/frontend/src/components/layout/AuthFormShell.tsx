@@ -22,7 +22,7 @@ export function AuthFormShell({
   showThemeToggle,
 }: AuthFormShellProps) {
   const sharedBackLinkClass =
-    'inline-flex h-9 items-center rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer'
+    'inline-flex h-9 items-center rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer'
 
   const backLinkNode = (() => {
     if (!backLink) return null

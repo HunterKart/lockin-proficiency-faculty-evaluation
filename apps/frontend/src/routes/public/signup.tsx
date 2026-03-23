@@ -14,9 +14,7 @@ export default function SignUpRoute(): JSX.Element {
       <div className="grid w-full gap-10 rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-16">
         <div className="flex flex-col justify-center gap-7">
           <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
-              Start with Proficiency
-            </p>
+            <p className="text-sm font-medium text-primary">Start with Proficiency</p>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
               Welcome to the Proficiency onboarding hub
             </h1>
@@ -83,7 +81,7 @@ export default function SignUpRoute(): JSX.Element {
               />
               <span aria-hidden="true" className="auth-logo-shadow" />
             </div>
-            <p className="text-sm font-semibold tracking-[0.28em] text-primary">Proficiency</p>
+            <p className="text-sm font-medium text-primary">Proficiency</p>
           </div>
         </div>
       </div>

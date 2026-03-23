@@ -14,7 +14,7 @@ export default function PublicFooter({ onOpenTerms, termsOpen }: PublicFooterPro
 
   return (
     <footer className="border-t border-border bg-muted text-muted-foreground">
-      <div className="mx-auto flex w-full max-w-6xl flex-col justify-between gap-3 px-4 py-6 text-xs sm:flex-row sm:items-center sm:gap-6 sm:px-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-6xl flex-col justify-between gap-3 px-4 py-6 text-sm sm:flex-row sm:items-center sm:gap-6 sm:px-6 lg:px-8">
         <p>
           &copy; {currentYear} {appName}. All rights reserved.
         </p>

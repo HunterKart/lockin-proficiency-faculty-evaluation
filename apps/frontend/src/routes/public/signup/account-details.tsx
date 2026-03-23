@@ -272,9 +272,7 @@ export default function AccountDetailsRoute(): JSX.Element {
         ) : null}
         <div className={`grid gap-4 ${isStudent ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
           <div className="space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Role
-            </label>
+            <label className="text-sm font-medium text-foreground">Role</label>
             <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
               {roleLabel(role)}
             </div>
@@ -283,7 +281,6 @@ export default function AccountDetailsRoute(): JSX.Element {
             <SelectField
               id="department"
               label="Department"
-              labelClassName="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
               value={typeof departmentId === 'number' ? String(departmentId) : ''}
               onValueChange={(value) => {
                 setDepartmentId(value ? Number(value) : '')
@@ -302,7 +299,6 @@ export default function AccountDetailsRoute(): JSX.Element {
               <SelectField
                 id="program"
                 label="Program"
-                labelClassName="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                 value={typeof programId === 'number' ? String(programId) : ''}
                 onValueChange={(value) => setProgramId(value ? Number(value) : '')}
                 options={programs.map((program) => ({

@@ -8,7 +8,7 @@ import PublicThemeToggle from '@/components/layout/PublicThemeToggle'
 const navLinkBaseClass = 'transition-colors duration-150 hover:text-primary'
 const navLinkActiveClass = 'text-primary underline decoration-primary underline-offset-8'
 const ctaBaseClass =
-  'inline-flex items-center justify-center rounded-md text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
+  'inline-flex items-center justify-center rounded-md text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
 const signUpClass = `${ctaBaseClass} h-10 px-4 bg-primary text-primary-foreground shadow-sm hover:bg-primary/90`
 const loginClass = `${ctaBaseClass} h-10 px-4 border border-input bg-background hover:bg-muted hover:text-foreground`
 
@@ -85,7 +85,7 @@ export default function PublicHeader({
               Contact Us
             </Link>
           </nav>
-          <div className="flex items-center gap-2 text-xs font-semibold sm:hidden">
+          <div className="flex items-center gap-2 text-sm font-medium sm:hidden">
             <Link to={publicPaths.home} preload="intent" className={navLinkClass(publicPaths.home)}>
               Home
             </Link>

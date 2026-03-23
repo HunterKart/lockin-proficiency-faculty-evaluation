@@ -13,7 +13,7 @@ export default function ContactView(): JSX.Element {
   return (
     <div className="mx-auto w-full max-w-3xl">
       <header className="space-y-3">
-        <p className="text-sm font-semibold uppercase tracking-wide text-primary">Contact us</p>
+        <p className="text-sm font-medium text-primary">Contact us</p>
         <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
           We’d love to hear from you.
         </h1>
