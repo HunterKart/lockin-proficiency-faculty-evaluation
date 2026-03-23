@@ -112,7 +112,7 @@ function FormDescription({ className, ...props }: React.ComponentProps<'p'>) {
     <p
       data-slot="form-description"
       id={formDescriptionId}
-      className={cn('text-muted-foreground text-sm', className)}
+      className={cn('text-muted-foreground text-sm leading-6', className)}
       {...props}
     />
   )
@@ -131,7 +131,7 @@ function FormMessage({ className, ...props }: React.ComponentProps<'p'>) {
       aria-live={isVisible ? 'assertive' : undefined}
       aria-hidden={isVisible ? undefined : true}
       className={cn(
-        'min-h-[1.125rem] text-sm',
+        'min-h-[1.5rem] text-sm leading-6',
         isVisible ? 'text-destructive' : 'text-transparent select-none',
         className,
       )}

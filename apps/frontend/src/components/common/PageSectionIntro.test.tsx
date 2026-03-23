@@ -18,11 +18,15 @@ describe('PageSectionIntro', () => {
 
     const heading = screen.getByRole('heading', { name: 'Section Title', level: 2 })
     const header = heading.closest('header')
+    const eyebrow = within(header as HTMLElement).getByText('Evaluations')
+    const description = within(header as HTMLElement).getByText('Section description')
 
     expect(header).not.toBeNull()
     expect(header).toHaveClass('sm:items-end')
     expect(header).not.toHaveClass('sm:items-start')
-    expect(within(header as HTMLElement).getByText('Evaluations')).toBeInTheDocument()
+    expect(eyebrow).toHaveClass('text-xs', 'font-medium', 'leading-5', 'text-muted-foreground')
+    expect(heading).toHaveClass('text-3xl', 'font-semibold', 'tracking-tight', 'text-foreground')
+    expect(description).toHaveClass('text-base', 'leading-7', 'text-muted-foreground')
     expect(
       within(header as HTMLElement).getByRole('button', { name: 'Primary action' }),
     ).toBeInTheDocument()

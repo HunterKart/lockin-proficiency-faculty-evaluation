@@ -43,6 +43,16 @@ const Toaster = ({ ...props }: ToasterProps) => {
           '--border-radius': 'var(--radius)',
         } as React.CSSProperties
       }
+      toastOptions={{
+        classNames: {
+          toast: 'font-sans',
+          content: 'gap-1.5',
+          title: 'text-sm font-semibold leading-6',
+          description: 'text-sm leading-6 text-muted-foreground',
+          actionButton: 'text-sm font-medium leading-6',
+          cancelButton: 'text-sm font-medium leading-6',
+        },
+      }}
       {...props}
     />
   )

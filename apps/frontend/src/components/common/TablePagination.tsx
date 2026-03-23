@@ -60,7 +60,7 @@ export function TablePagination({
   return (
     <div
       className={cn(
-        'flex flex-col gap-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between',
+        'flex flex-col gap-3 text-sm leading-6 text-muted-foreground sm:flex-row sm:items-center sm:justify-between',
         className,
       )}
     >
@@ -104,11 +104,11 @@ export function TablePagination({
           <span
             role="status"
             aria-live="polite"
-            className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/40 px-2 py-1"
+            className="inline-flex items-center gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1"
           >
             <Skeleton className="h-2 w-2 rounded-full" />
             <Skeleton className="h-2 w-14 rounded-full" />
-            <span className="text-[11px] text-muted-foreground">{updatingLabel}</span>
+            <span className="text-xs leading-5 text-muted-foreground">{updatingLabel}</span>
           </span>
         ) : null}
         <div className="flex items-center gap-1">
@@ -117,7 +117,7 @@ export function TablePagination({
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 px-2 text-xs"
+              className="px-3"
               onClick={() => onPageChange(1)}
               aria-label="Go to first page"
             >
@@ -128,7 +128,7 @@ export function TablePagination({
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 px-2 text-xs"
+            className="px-3"
             onClick={() => onPageChange(currentPage - 1)}
             disabled={!canGoToPrevious}
             aria-label="Go to previous page"
@@ -139,7 +139,7 @@ export function TablePagination({
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 px-2 text-xs"
+            className="px-3"
             onClick={() => onPageChange(currentPage + 1)}
             disabled={!canGoToNext}
             aria-label="Go to next page"
@@ -151,7 +151,7 @@ export function TablePagination({
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 px-2 text-xs"
+              className="px-3"
               onClick={() => onPageChange(Math.max(totalPages, 1))}
               aria-label="Go to last page"
             >
