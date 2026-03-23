@@ -232,9 +232,7 @@ export default function RequestDetailModal({
             ) : null}
 
             <section>
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                Registrant
-              </h3>
+              <h3 className="text-sm font-medium text-muted-foreground">Registrant</h3>
               <p className="mt-2 text-base font-medium text-foreground">{formatName(detail)}</p>
               <p className="text-sm text-muted-foreground">{detail.registrant.jobTitle}</p>
               <div className="mt-2 space-y-1 text-sm text-muted-foreground">
@@ -244,9 +242,7 @@ export default function RequestDetailModal({
             </section>
 
             <section>
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                University
-              </h3>
+              <h3 className="text-sm font-medium text-muted-foreground">University</h3>
               <div className="mt-2 text-sm text-muted-foreground">
                 <div className="text-base font-medium text-foreground">
                   {detail.university.name}
@@ -271,9 +267,7 @@ export default function RequestDetailModal({
             </section>
 
             <section>
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                Attachments
-              </h3>
+              <h3 className="text-sm font-medium text-muted-foreground">Attachments</h3>
               {detail.attachments.length === 0 ? (
                 <p className="mt-2 text-sm text-muted-foreground">No documents uploaded.</p>
               ) : (
@@ -297,7 +291,7 @@ export default function RequestDetailModal({
 
             <section className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
                   Claim status: {detail.claim.status}
                 </span>
                 {detail.claim.claimedBy ? (
@@ -320,7 +314,7 @@ export default function RequestDetailModal({
             <section className="grid gap-6 md:grid-cols-2">
               <div className="space-y-3">
                 <h4 className="text-sm font-semibold text-foreground">Approve</h4>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs leading-5 text-muted-foreground">
                   Select a reason for approval. Reasons marked as “Other” require a brief note.
                 </p>
                 <div className="space-y-2">
@@ -349,7 +343,7 @@ export default function RequestDetailModal({
                     disabled={!isClaimed || isDecisionRecorded || approveMutation.isPending}
                   />
                   {requiresApprovalNote ? (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs leading-5 text-muted-foreground">
                       A note is required when choosing this reason.
                     </p>
                   ) : null}
@@ -364,7 +358,7 @@ export default function RequestDetailModal({
 
               <div className="space-y-3">
                 <h4 className="text-sm font-semibold text-foreground">Reject</h4>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs leading-5 text-muted-foreground">
                   Choose a rejection reason and leave guidance so the registrant understands next
                   steps.
                 </p>
@@ -394,7 +388,7 @@ export default function RequestDetailModal({
                     disabled={!isClaimed || isDecisionRecorded || rejectMutation.isPending}
                   />
                   {requiresRejectionNote ? (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs leading-5 text-muted-foreground">
                       Provide a note explaining why this reason was selected.
                     </p>
                   ) : null}

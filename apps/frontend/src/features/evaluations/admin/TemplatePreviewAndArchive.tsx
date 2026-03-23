@@ -122,7 +122,7 @@ export function TemplatePreviewAndArchive({
                   {archiveConfirmationTarget ? (
                     <>
                       Type{' '}
-                      <span className="font-mono text-xs text-muted-foreground">
+                      <span className="font-mono text-xs leading-5 text-muted-foreground">
                         {archiveConfirmationTarget}
                       </span>{' '}
                       to confirm
@@ -219,37 +219,27 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
     <div className="space-y-6 text-sm">
       <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20">
         <div className="border-b border-border/50 bg-muted/30 px-4 py-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Template summary
-          </h3>
+          <h3 className="text-xs font-medium text-muted-foreground">Template summary</h3>
         </div>
         <dl className="grid gap-4 px-4 py-4 sm:grid-cols-2">
           <div>
-            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Intended evaluator
-            </dt>
+            <dt className="text-xs font-medium text-muted-foreground">Intended evaluator</dt>
             <dd className="mt-1 text-sm capitalize text-foreground">
               {template.intended_evaluator.replace('_', ' ')}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Likert scale
-            </dt>
+            <dt className="text-xs font-medium text-muted-foreground">Likert scale</dt>
             <dd className="mt-1 text-sm text-foreground">
               {template.likert_scale.replace('_', '-')}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Status
-            </dt>
+            <dt className="text-xs font-medium text-muted-foreground">Status</dt>
             <dd className="mt-1 text-sm capitalize text-foreground">{template.status}</dd>
           </div>
           <div>
-            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Version
-            </dt>
+            <dt className="text-xs font-medium text-muted-foreground">Version</dt>
             <dd className="mt-1 text-sm text-foreground">v{template.version}</dd>
           </div>
         </dl>
@@ -268,13 +258,15 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
               aria-label={criterionTitle}
             >
               <div className="border-b border-border/50 bg-muted/10 px-4 py-3">
-                <h3 className="text-sm font-semibold text-foreground">
+                <h3 className="text-base font-semibold tracking-tight text-foreground">
                   <span>{romanIndex}. </span>
-                  <span className="uppercase">{criterionTitle}</span>
+                  <span>{criterionTitle}</span>
                   <span> ({criterion.weight_pct}%)</span>
                 </h3>
                 {criterion.description ? (
-                  <p className="mt-1 text-xs text-muted-foreground">{criterion.description}</p>
+                  <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                    {criterion.description}
+                  </p>
                 ) : null}
               </div>
 
@@ -308,7 +300,7 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
                             <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
                               {option.value}
                             </div>
-                            <p className="mt-1 text-[10px] leading-tight text-muted-foreground">
+                            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
                               {option.label}
                             </p>
                           </div>
@@ -318,7 +310,9 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
                   ))
                 ) : (
                   <div className="px-4 py-4">
-                    <p className="text-xs text-muted-foreground">No rating questions yet.</p>
+                    <p className="text-sm leading-5 text-muted-foreground">
+                      No rating questions yet.
+                    </p>
                   </div>
                 )}
               </div>
@@ -328,7 +322,7 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
       </div>
       <section className="overflow-hidden rounded-xl border border-border/60 bg-background">
         <div className="flex items-center justify-between border-b border-border/50 bg-muted/10 px-4 py-3">
-          <h3 className="text-base font-semibold uppercase tracking-wide text-foreground">
+          <h3 className="text-base font-semibold tracking-tight text-foreground">
             Open-Ended Questions
           </h3>
         </div>
@@ -343,9 +337,7 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
                     {question.is_required ? <span className="text-destructive">*</span> : null}
                   </p>
                   {!question.is_required ? (
-                    <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Optional
-                    </span>
+                    <span className="text-xs font-medium text-muted-foreground">Optional</span>
                   ) : null}
                 </div>
                 <Textarea
@@ -360,7 +352,9 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
             ))
           ) : (
             <div className="px-4 py-4">
-              <p className="text-xs text-muted-foreground">No open-ended prompts included.</p>
+              <p className="text-sm leading-5 text-muted-foreground">
+                No open-ended prompts included.
+              </p>
             </div>
           )}
         </div>

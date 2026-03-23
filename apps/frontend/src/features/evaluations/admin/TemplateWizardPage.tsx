@@ -64,15 +64,15 @@ function TemplateWizardPage({
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-sm uppercase tracking-wide text-muted-foreground">Evaluations</p>
-          <h2 className="text-2xl font-semibold">
+          <p className="text-xs font-medium leading-5 text-muted-foreground">Evaluations</p>
+          <h2 className="text-3xl font-semibold tracking-tight">
             {mode === 'create'
               ? 'New evaluation template'
               : mode === 'import'
                 ? 'Import Evaluation Template'
                 : 'Edit evaluation template'}
           </h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-base leading-7 text-muted-foreground">
             Use the multi-step builder to configure criteria, questions, and preview before saving.
           </p>
         </div>

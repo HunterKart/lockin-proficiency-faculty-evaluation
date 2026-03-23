@@ -107,7 +107,7 @@ export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-sm uppercase tracking-wide text-muted-foreground">Evaluations</p>
+        <p className="text-sm font-medium text-muted-foreground">Evaluations</p>
         <h2 className="text-xl font-semibold text-foreground">{config.title}</h2>
       </div>
       <p className="text-base text-muted-foreground">{config.description}</p>
@@ -116,7 +116,7 @@ export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
           {config.hint}
         </div>
       ) : null}
-      <p className="text-xs text-muted-foreground">
+      <p className="text-sm leading-5 text-muted-foreground">
         Placeholder view — full UI will follow contracts in specs/006-faculty-evaluation-flow.
       </p>
     </div>

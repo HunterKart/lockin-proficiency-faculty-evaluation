@@ -271,9 +271,7 @@ function AssignmentKpiCard({
       <div className={cn('h-1 w-full', accentClass)} />
       <div className="p-4">
         <div className="flex items-start justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {label}
-          </p>
+          <p className="text-xs font-medium text-muted-foreground">{label}</p>
           <span
             className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md', iconClass)}
           >
@@ -836,7 +834,7 @@ function ScheduleDateField({
               endMonth={dropdownEndMonth}
               initialFocus
             />
-            <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
+            <div className="border-t border-border px-4 py-3 text-sm leading-5 text-muted-foreground">
               {rangeStart && rangeEnd
                 ? `Selected range: ${formatCalendarRangeLabel(rangeStart, rangeEnd)}`
                 : 'Choose a schedule date.'}
@@ -935,7 +933,7 @@ function ScheduleTimeField({
           <PopoverContent align="end" className="w-[20rem] space-y-3 p-4">
             <div>
               <p className="text-sm font-medium text-foreground">{label}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 text-sm leading-5 text-muted-foreground">
                 Type `HH:MM` or choose the hour and minute below.
               </p>
             </div>
@@ -957,7 +955,7 @@ function ScheduleTimeField({
                 placeholder="Minute"
               />
             </div>
-            <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+            <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-sm leading-5 text-muted-foreground">
               {value
                 ? `Current time: ${formatTimeInputLabel(value)}`
                 : 'Times are reviewed in PST.'}
@@ -1048,18 +1046,10 @@ function AssignmentTable({
       <Table className="table-fixed" aria-hidden="true">
         <TableHeader className="bg-muted/35">
           <TableRow className="hover:bg-transparent">
-            <TableHead className="w-[28%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-              Academic Slice
-            </TableHead>
-            <TableHead className="w-[22%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-              Schedule Window
-            </TableHead>
-            <TableHead className="w-[32%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-              Templates
-            </TableHead>
-            <TableHead className="w-[18%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-              Status
-            </TableHead>
+            <TableHead className="w-[28%] px-4 py-3">Academic Slice</TableHead>
+            <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
+            <TableHead className="w-[32%] px-4 py-3">Templates</TableHead>
+            <TableHead className="w-[18%] px-4 py-3 text-center">Status</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -1121,18 +1111,10 @@ function AssignmentTable({
     <Table className="table-fixed min-w-[920px]" aria-label="Evaluation assignments">
       <TableHeader className="bg-muted/35">
         <TableRow className="hover:bg-transparent">
-          <TableHead className="w-[28%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-            Academic Slice
-          </TableHead>
-          <TableHead className="w-[22%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-            Schedule Window
-          </TableHead>
-          <TableHead className="w-[32%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-            Templates
-          </TableHead>
-          <TableHead className="w-[18%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-            Status
-          </TableHead>
+          <TableHead className="w-[28%] px-4 py-3">Academic Slice</TableHead>
+          <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
+          <TableHead className="w-[32%] px-4 py-3">Templates</TableHead>
+          <TableHead className="w-[18%] px-4 py-3 text-center">Status</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -1146,7 +1128,7 @@ function AssignmentTable({
                     {buildAssignmentTermLabel(period)}
                   </p>
                   <p
-                    className="truncate text-xs text-muted-foreground"
+                    className="truncate text-xs leading-5 text-muted-foreground"
                     title={`${formatAssessmentLabel(period.assessment_period)} • ${period.modality_label}`}
                   >
                     {formatAssessmentLabel(period.assessment_period)} • {period.modality_label}
@@ -1157,10 +1139,10 @@ function AssignmentTable({
                 <p className="truncate text-sm text-foreground">
                   {formatDateRange(period.start_at, period.end_at)}
                 </p>
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="truncate text-xs leading-5 text-muted-foreground">
                   {formatTimeOnly(period.start_at)} - {formatTimeOnly(period.end_at)}
                 </p>
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="truncate text-xs leading-5 text-muted-foreground">
                   Notifications {period.notification_enabled ? 'enabled' : 'disabled'}
                 </p>
               </TableCell>
@@ -1182,7 +1164,7 @@ function AssignmentTable({
                         >
                           {assignment.templateName}
                         </p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs leading-5 text-muted-foreground">
                           {assignment.audienceLabel}
                         </p>
                       </div>
@@ -1194,7 +1176,7 @@ function AssignmentTable({
                 <div className="flex justify-center">
                   <span
                     className={cn(
-                      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium',
+                      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5',
                       periodStatePillClass(period.state),
                     )}
                   >
@@ -1239,9 +1221,7 @@ function TemplateUsageSummary({
     <div className="rounded-2xl border border-border bg-muted/20 p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Template Usage
-          </p>
+          <p className="text-xs font-medium text-muted-foreground">Template Usage</p>
           <p className="mt-1 text-sm text-foreground">{formatUsageLabel(usage)}</p>
         </div>
         <Button
@@ -1337,7 +1317,7 @@ function SummaryDialog({
                     {snapshot.templateMode === 'shared' ? 'Shared template' : 'Separate templates'}
                   </p>
                 </div>
-                <span className="rounded-full border border-border bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground">
+                <span className="rounded-full border border-border bg-muted/30 px-2.5 py-1 text-xs leading-5 text-muted-foreground">
                   {snapshot.assessmentLabel}
                 </span>
               </div>
@@ -1349,7 +1329,9 @@ function SummaryDialog({
                   >
                     <div>
                       <p className="font-medium text-foreground">{assignment.templateName}</p>
-                      <p className="text-xs text-muted-foreground">{assignment.audienceLabel}</p>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        {assignment.audienceLabel}
+                      </p>
                     </div>
                   </div>
                 ))}
@@ -1371,7 +1353,7 @@ function SummaryDialog({
                 className="mt-2"
                 sensitive
               />
-              <p className="mt-2 text-xs text-amber-900/80">
+              <p className="mt-2 text-sm leading-5 text-amber-900/80">
                 The assignment will be scheduled immediately after confirmation.
               </p>
             </section>
@@ -2221,7 +2203,7 @@ export default function AssignmentPage() {
                 hidden={assignmentKpisHidden}
                 isPending={saveKpiVisibilityPreference.isPending}
                 onToggle={handleKpiVisibilityChange}
-                className="h-8 px-3 text-xs"
+                className="h-8 px-3"
                 variant="ghost"
               />
             ) : null}
@@ -2595,7 +2577,7 @@ export default function AssignmentPage() {
                             min={startInputParts.date === minStartDate ? minStartTime : undefined}
                           />
                         </div>
-                        <p className="min-h-5 text-xs text-muted-foreground">
+                        <p className="min-h-5 text-sm leading-5 text-muted-foreground">
                           Times are preserved and reviewed in Philippines Standard Time.
                         </p>
                       </div>
@@ -2643,7 +2625,7 @@ export default function AssignmentPage() {
                             }
                           />
                         </div>
-                        <p className="min-h-5 text-xs text-muted-foreground">
+                        <p className="min-h-5 text-sm leading-5 text-muted-foreground">
                           Boundary-touching windows are allowed; overlapping windows are rejected.
                         </p>
                       </div>

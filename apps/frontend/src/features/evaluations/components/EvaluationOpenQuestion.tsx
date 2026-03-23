@@ -26,10 +26,10 @@ export function EvaluationOpenQuestion({
   return (
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-4">
-        <p className="font-medium text-sm text-foreground">{label}</p>
+        <p className="text-sm font-medium leading-6 text-foreground">{label}</p>
         <span
           className={cn(
-            'text-xs font-semibold uppercase tracking-wide',
+            'text-xs font-medium',
             required ? 'text-destructive' : 'text-muted-foreground',
           )}
         >

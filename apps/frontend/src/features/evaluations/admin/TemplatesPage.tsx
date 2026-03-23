@@ -161,9 +161,7 @@ function KpiCard({
       <div className={cn('h-1 w-full', accentClass)} />
       <div className="p-4">
         <div className="flex items-start justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {label}
-          </p>
+          <p className="text-xs font-medium text-muted-foreground">{label}</p>
           <span
             className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md', iconClass)}
           >
@@ -818,7 +816,7 @@ export default function TemplatesPage() {
                 hidden={templatesKpisHidden}
                 isPending={saveKpiVisibilityPreference.isPending}
                 onToggle={handleKpiVisibilityChange}
-                className="h-8 px-3 text-xs"
+                className="h-8 px-3"
                 variant="ghost"
               />
             ) : null}
@@ -950,7 +948,7 @@ export default function TemplatesPage() {
               Selected {selectedTemplateIds.length} template
               {selectedTemplateIds.length === 1 ? '' : 's'}
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm leading-5 text-muted-foreground">
               Bulk actions apply to export, archive, and unarchive. Deselect to preview or edit a
               single template.
             </p>
@@ -1033,9 +1031,9 @@ export default function TemplatesPage() {
                 <div key={template.id} className="space-y-3 px-4 py-4 text-sm">
                   <div>
                     <p className="font-medium">{template.name}</p>
-                    <p className="text-xs text-muted-foreground">Code: {template.code}</p>
+                    <p className="text-xs leading-5 text-muted-foreground">Code: {template.code}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-xs leading-5 text-muted-foreground">
                         {formatTemplateUsageLabel(template)}
                       </span>
                       {(template.assigned_counts?.active ?? 0) +
@@ -1044,7 +1042,7 @@ export default function TemplatesPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-auto px-0 text-xs font-medium"
+                          className="h-auto px-0 text-sm font-medium"
                           onClick={() => openAssignmentUsage(template.id)}
                         >
                           Open in Assignment
@@ -1052,7 +1050,7 @@ export default function TemplatesPage() {
                       ) : null}
                     </div>
                   </div>
-                  <dl className="space-y-1 text-xs">
+                  <dl className="space-y-1 text-xs leading-5">
                     <div className="flex justify-between">
                       <dt className="text-muted-foreground">Intended</dt>
                       <dd>{formatIntendedEvaluator(template.intended_evaluator)}</dd>
@@ -1062,7 +1060,7 @@ export default function TemplatesPage() {
                       <dd>
                         <span
                           className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
+                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5 capitalize',
                             getStatusBadgeClass(template.status),
                           )}
                         >
@@ -1122,7 +1120,7 @@ export default function TemplatesPage() {
             <Table className="hidden table-fixed sm:table" aria-label="Evaluation templates">
               <TableHeader className="bg-muted/40">
                 <TableRow>
-                  <TableHead className="w-[5%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
+                  <TableHead className="w-[5%] px-4 py-3 text-center">
                     <Checkbox
                       aria-label="Select all templates"
                       checked={allVisibleSelected}
@@ -1136,21 +1134,11 @@ export default function TemplatesPage() {
                       className="align-middle"
                     />
                   </TableHead>
-                  <TableHead className="w-[35%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-                    Name
-                  </TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-                    Intended
-                  </TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-                    Status
-                  </TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-right text-xs font-semibold uppercase text-primary">
-                    Updated
-                  </TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-                    Action
-                  </TableHead>
+                  <TableHead className="w-[35%] px-4 py-3">Name</TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-center">Intended</TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-center">Status</TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-right">Updated</TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-center">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1170,11 +1158,11 @@ export default function TemplatesPage() {
                     <TableCell className="w-[35%] px-4 py-3 align-middle">
                       <div className="min-w-0">
                         <p className="truncate font-medium text-foreground">{template.name}</p>
-                        <p className="truncate text-xs text-muted-foreground">
+                        <p className="truncate text-xs leading-5 text-muted-foreground">
                           Code: {template.code}
                         </p>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <span className="text-xs text-muted-foreground">
+                          <span className="text-xs leading-5 text-muted-foreground">
                             {formatTemplateUsageLabel(template)}
                           </span>
                           {(template.assigned_counts?.active ?? 0) +
@@ -1183,7 +1171,7 @@ export default function TemplatesPage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="h-auto px-0 text-xs font-medium"
+                              className="h-auto px-0 text-sm font-medium"
                               onClick={() => openAssignmentUsage(template.id)}
                             >
                               Open in Assignment
@@ -1199,7 +1187,7 @@ export default function TemplatesPage() {
                       <div className="flex justify-center">
                         <span
                           className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
+                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5 capitalize',
                             getStatusBadgeClass(template.status),
                           )}
                         >
@@ -1352,7 +1340,7 @@ export default function TemplatesPage() {
                 {selectedTemplatesDetails.map((template) => (
                   <li key={`archive-${template.id}`} className="flex justify-between gap-4">
                     <span className="font-medium text-foreground">{template.name}</span>
-                    <span className="text-xs text-muted-foreground">{template.code}</span>
+                    <span className="text-xs leading-5 text-muted-foreground">{template.code}</span>
                   </li>
                 ))}
               </ul>
@@ -1373,11 +1361,11 @@ export default function TemplatesPage() {
               disabled={!bulkArchivePhrase || isBulkPhraseLoading || Boolean(bulkPhraseError)}
               autoFocus
             />
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm leading-5 text-muted-foreground">
               Archives are soft-deleted for a limited time before permanent removal.
             </p>
             {bulkPhraseError ? (
-              <div className="flex items-center justify-between text-xs text-destructive">
+              <div className="flex items-center justify-between text-sm leading-5 text-destructive">
                 <span>{bulkPhraseError}</span>
                 <Button
                   type="button"

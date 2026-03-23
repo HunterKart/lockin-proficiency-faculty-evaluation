@@ -326,7 +326,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                     <p className="truncate text-sm font-medium">
                       {profile ? `${profile.first_name} ${profile.last_name}` : 'Account'}
                     </p>
-                    <p className="truncate text-xs opacity-70">
+                    <p className="truncate text-xs leading-5 opacity-70">
                       {profile?.school_id ? `ID: ${profile.school_id}` : 'ID: —'}
                     </p>
                   </div>
@@ -358,7 +358,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                       <p className="truncate text-sm font-medium text-foreground">
                         {profile ? `${profile.first_name} ${profile.last_name}` : 'Account'}
                       </p>
-                      <p className="truncate text-xs text-muted-foreground">
+                      <p className="truncate text-xs leading-5 text-muted-foreground">
                         {profile?.school_id ? `ID: ${profile.school_id}` : 'ID: —'}
                       </p>
                     </div>

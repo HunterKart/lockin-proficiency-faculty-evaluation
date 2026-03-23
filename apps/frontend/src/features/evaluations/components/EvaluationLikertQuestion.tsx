@@ -32,10 +32,10 @@ export function EvaluationLikertQuestion({
   return (
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-4">
-        <p className="font-medium text-sm text-foreground">{questionLabel}</p>
+        <p className="text-sm font-medium leading-6 text-foreground">{questionLabel}</p>
         <span
           className={cn(
-            'text-xs font-semibold uppercase tracking-wide',
+            'text-xs font-medium',
             required ? 'text-destructive' : 'text-muted-foreground',
           )}
         >
@@ -80,7 +80,7 @@ export function EvaluationLikertQuestion({
             >
               {option.value}
             </span>
-            <span className="mt-2 text-xs text-muted-foreground">{option.label}</span>
+            <span className="mt-2 text-xs leading-5 text-muted-foreground">{option.label}</span>
           </label>
         ))}
       </div>

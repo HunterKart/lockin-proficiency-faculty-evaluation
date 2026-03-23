@@ -169,7 +169,7 @@ export default function RequestsWorkbench(): JSX.Element {
                       </h3>
                       <p className="text-sm text-muted-foreground">{item.acronym}</p>
                     </div>
-                    <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
                       {getStatusLabel(mapCompletedStatus(item))}
                     </span>
                   </div>
@@ -192,31 +192,31 @@ export default function RequestsWorkbench(): JSX.Element {
                   <tr>
                     <th
                       scope="col"
-                      className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
+                      className="px-4 py-3 text-left text-xs font-semibold text-muted-foreground"
                     >
                       University
                     </th>
                     <th
                       scope="col"
-                      className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
+                      className="px-4 py-3 text-left text-xs font-semibold text-muted-foreground"
                     >
                       Acronym
                     </th>
                     <th
                       scope="col"
-                      className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
+                      className="px-4 py-3 text-left text-xs font-semibold text-muted-foreground"
                     >
                       Status
                     </th>
                     <th
                       scope="col"
-                      className="px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground"
+                      className="px-4 py-3 text-left text-xs font-semibold text-muted-foreground"
                     >
                       Claimed by
                     </th>
                     <th
                       scope="col"
-                      className="px-4 py-3 text-right text-xs font-semibold uppercase text-muted-foreground"
+                      className="px-4 py-3 text-right text-xs font-semibold text-muted-foreground"
                     >
                       Actions
                     </th>

@@ -442,9 +442,7 @@ function SummaryCard({
       <div className={cn('h-1 w-full', accentClass)} />
       <div className="p-4">
         <div className="flex items-start justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {label}
-          </p>
+          <p className="text-xs font-medium text-muted-foreground">{label}</p>
           <span
             className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md', iconClass)}
           >
@@ -517,7 +515,7 @@ function GenerateStepper({
           <div className="flex flex-col items-start gap-1">
             <span
               className={cn(
-                'text-[11px] font-medium text-muted-foreground',
+                'text-xs leading-5 font-medium text-muted-foreground',
                 step === value ? 'text-primary' : undefined,
               )}
             >
@@ -1513,9 +1511,7 @@ export default function AccessCodesPage({
 
               <div className="mt-7 w-full overflow-hidden rounded-xl border border-border bg-background">
                 <div className="flex items-center justify-between border-b border-border bg-muted/20 px-4 py-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Secure Code
-                  </p>
+                  <p className="text-xs font-medium text-muted-foreground">Secure Code</p>
                   <StatusPill status={generatedDetail.status} />
                 </div>
                 <div className="flex items-center justify-between gap-4 px-5 py-5">
@@ -1599,11 +1595,11 @@ export default function AccessCodesPage({
             <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
               <div>
                 <p className="text-sm font-semibold text-foreground">Configuration Details</p>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-sm leading-5 text-muted-foreground">
                   Configure usage limits, expiry, and smart guidance options.
                 </p>
               </div>
-              <span className="shrink-0 rounded-md border border-border bg-muted/30 px-3 py-1 text-xs font-semibold text-muted-foreground">
+              <span className="shrink-0 rounded-md border border-border bg-muted/30 px-3 py-1 text-xs font-medium leading-5 text-muted-foreground">
                 System-generated only
               </span>
             </div>
@@ -1616,7 +1612,7 @@ export default function AccessCodesPage({
                     <p className="font-mono text-lg font-semibold tracking-widest text-foreground">
                       {generatePatternCode}
                     </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="mt-1 text-sm leading-5 text-muted-foreground">
                       The final value is generated securely by the server.
                     </p>
                   </div>
@@ -1686,18 +1682,20 @@ export default function AccessCodesPage({
                       </Button>
                     </div>
                     {generateUsageError ? (
-                      <p className="mt-2 text-xs font-medium text-destructive">
+                      <p className="mt-2 text-sm font-medium leading-5 text-destructive">
                         {generateUsageError}
                       </p>
                     ) : (
-                      <p className="mt-2 text-xs text-muted-foreground">
+                      <p className="mt-2 text-sm leading-5 text-muted-foreground">
                         If you need to disable a code later, revoke it from the details panel.
                       </p>
                     )}
                     <div className="mt-3 flex items-start justify-between gap-3 rounded-md border border-border bg-muted/10 px-3 py-3">
                       <div>
-                        <p className="text-xs font-semibold text-foreground">Unlimited uses</p>
-                        <p className="text-xs text-muted-foreground">No redemption limit.</p>
+                        <p className="text-sm font-medium text-foreground">Unlimited uses</p>
+                        <p className="text-sm leading-5 text-muted-foreground">
+                          No redemption limit.
+                        </p>
                       </div>
                       <Switch checked={generateUnlimited} onCheckedChange={setGenerateUnlimited} />
                     </div>
@@ -1707,7 +1705,7 @@ export default function AccessCodesPage({
                     <div className="flex items-center justify-between gap-3">
                       <Label>Expiration Date</Label>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-muted-foreground">
+                        <span className="text-xs font-medium leading-5 text-muted-foreground">
                           Enable expiry
                         </span>
                         <Switch
@@ -1762,7 +1760,7 @@ export default function AccessCodesPage({
                       </PopoverContent>
                     </Popover>
                     {generateExpiryError ? (
-                      <p className="mt-2 text-xs font-medium text-destructive">
+                      <p className="mt-2 text-sm font-medium leading-5 text-destructive">
                         {generateExpiryError}
                       </p>
                     ) : null}
@@ -1770,7 +1768,7 @@ export default function AccessCodesPage({
                       <Button
                         type="button"
                         variant="outline"
-                        className="h-9 text-xs"
+                        className="h-9 text-sm"
                         onClick={() => {
                           setGenerateExpiryEnabled(true)
                           setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 7)))
@@ -1781,7 +1779,7 @@ export default function AccessCodesPage({
                       <Button
                         type="button"
                         variant="outline"
-                        className="h-9 text-xs"
+                        className="h-9 text-sm"
                         onClick={() => {
                           setGenerateExpiryEnabled(true)
                           setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 30)))
@@ -1792,7 +1790,7 @@ export default function AccessCodesPage({
                       <Button
                         type="button"
                         variant="outline"
-                        className="h-9 text-xs"
+                        className="h-9 text-sm"
                         onClick={() => {
                           setGenerateExpiryEnabled(true)
                           setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 90)))
@@ -1846,16 +1844,14 @@ export default function AccessCodesPage({
           <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
             <div className="border-b border-border px-6 py-4">
               <p className="text-sm font-semibold text-foreground">Review Configuration</p>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 text-sm leading-5 text-muted-foreground">
                 Verify details before confirming the reserved access code.
               </p>
             </div>
 
             <div className="space-y-6 px-6 py-6">
               <div className="rounded-xl border border-border bg-muted/20 px-6 py-5 text-center">
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-                  Proposed Access Code
-                </p>
+                <p className="text-xs font-medium text-muted-foreground">Proposed Access Code</p>
                 <div className="mt-3 flex items-center justify-center gap-3">
                   <p className="font-mono text-3xl font-semibold tracking-widest text-foreground">
                     {generateCodePreviewVisible
@@ -1883,17 +1879,13 @@ export default function AccessCodesPage({
 
               <div className="grid gap-4 md:grid-cols-3">
                 <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Assigned Role
-                  </p>
+                  <p className="text-xs font-medium text-muted-foreground">Assigned Role</p>
                   <p className="mt-1 text-lg font-semibold text-foreground">
                     {roleLabel(generateRole)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Valid Until
-                  </p>
+                  <p className="text-xs font-medium text-muted-foreground">Valid Until</p>
                   <p className="mt-1 text-lg font-semibold text-foreground">
                     {generateExpiryEnabled
                       ? formatIsoForDisplay(toIsoFromYmd(generateExpiryDate))
@@ -1901,9 +1893,7 @@ export default function AccessCodesPage({
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Usage Limit
-                  </p>
+                  <p className="text-xs font-medium text-muted-foreground">Usage Limit</p>
                   <p className="mt-1 text-lg font-semibold text-foreground">
                     {generateUnlimited
                       ? 'Unlimited'
@@ -1914,7 +1904,7 @@ export default function AccessCodesPage({
 
               <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 px-4 py-3">
                 <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-sm leading-5 text-muted-foreground">
                   This reserved code is shown now and is saved only when you click Generate Code.
                   Smart guidance is advisory and does not block valid submission.
                 </p>
@@ -1954,7 +1944,6 @@ export default function AccessCodesPage({
         eyebrow="Registration Management"
         title="Access Codes"
         description="Manage and track secure entry tokens for faculty and students."
-        eyebrowClassName="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
         titleClassName="tracking-tight"
         contentClassName="space-y-0"
         descriptionClassName="mt-1"
@@ -1969,7 +1958,7 @@ export default function AccessCodesPage({
                 hidden={registrationKpisHidden}
                 isPending={saveKpiVisibilityPreference.isPending}
                 onToggle={handleKpiVisibilityChange}
-                className="h-8 px-3 text-xs"
+                className="h-8 px-3"
                 variant="ghost"
               />
             ) : null}
@@ -2125,7 +2114,7 @@ export default function AccessCodesPage({
                 Selected {selectedAccessCodeIds.length} access code
                 {selectedAccessCodeIds.length === 1 ? '' : 's'}
               </p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-sm leading-5 text-muted-foreground">
                 {selectedActiveAccessCodes.length} active (revoke),{' '}
                 {selectedArchivableAccessCodes.length} terminal (archive). Ineligible rows are
                 skipped for each bulk action.
@@ -2351,8 +2340,8 @@ export default function AccessCodesPage({
             >
               <div className="flex items-start justify-between gap-6 border-b border-border px-6 py-5">
                 <div>
-                  <DialogTitle className="text-base">Access Code Details</DialogTitle>
-                  <DialogDescription className="mt-1 text-xs">
+                  <DialogTitle>Access Code Details</DialogTitle>
+                  <DialogDescription className="mt-1 text-sm leading-5">
                     View and manage security credentials.
                   </DialogDescription>
                 </div>
@@ -2387,7 +2376,9 @@ export default function AccessCodesPage({
                 ) : selectedDetail ? (
                   <div className="space-y-6">
                     <div>
-                      <p className="text-xs font-semibold text-foreground">Secure Access Code</p>
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Secure Access Code
+                      </p>
                       <div className="mt-3 flex items-center justify-between gap-3 rounded-md border border-border bg-muted/10 px-4 py-3">
                         <p className="font-mono text-sm font-semibold tracking-widest text-foreground">
                           {revealedCodes[selectedDetail.id]
@@ -2432,36 +2423,28 @@ export default function AccessCodesPage({
                     </div>
 
                     <div>
-                      <p className="text-xs font-semibold text-foreground">Configuration</p>
+                      <p className="text-xs font-medium text-muted-foreground">Configuration</p>
                       <div className="mt-3 grid gap-y-4 gap-x-8 sm:grid-cols-2">
                         <div>
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            Assigned Role
-                          </p>
+                          <p className="text-xs font-medium text-muted-foreground">Assigned Role</p>
                           <p className="mt-1 text-sm font-semibold text-foreground">
                             {roleLabel(selectedDetail.role)}
                           </p>
                         </div>
                         <div>
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            Created By
-                          </p>
+                          <p className="text-xs font-medium text-muted-foreground">Created By</p>
                           <p className="mt-1 text-sm font-semibold text-foreground">
                             {selectedCreatedByLabel}
                           </p>
                         </div>
                         <div>
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            Date Created
-                          </p>
+                          <p className="text-xs font-medium text-muted-foreground">Date Created</p>
                           <p className="mt-1 text-sm font-semibold text-foreground">
                             {formatIsoDateTime(selectedDetail.createdAt)}
                           </p>
                         </div>
                         <div>
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            Expiry Date
-                          </p>
+                          <p className="text-xs font-medium text-muted-foreground">Expiry Date</p>
                           <p className="mt-1 text-sm font-semibold text-foreground">
                             {formatIsoForDisplay(selectedDetail.expiresAt)}
                           </p>
@@ -2473,7 +2456,7 @@ export default function AccessCodesPage({
                       <div className="flex items-start justify-between gap-4">
                         <div>
                           <p className="text-sm font-semibold text-foreground">Usage Statistics</p>
-                          <p className="mt-1 text-xs text-muted-foreground">
+                          <p className="mt-1 text-sm leading-5 text-muted-foreground">
                             Redemptions tracked in real-time
                           </p>
                         </div>
@@ -2483,7 +2466,7 @@ export default function AccessCodesPage({
                       </div>
                       <div className="mt-4">
                         <Progress value={calculateUsagePercent(selectedDetail)} />
-                        <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                        <div className="mt-3 flex items-center justify-between text-xs leading-5 text-muted-foreground">
                           <span>{selectedDetail.usesCurrent} utilized</span>
                           <span>
                             {selectedDetail.usesLimit == null
@@ -2495,7 +2478,7 @@ export default function AccessCodesPage({
                     </div>
 
                     {selectedDetail.archivedAt ? (
-                      <div className="rounded-md border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+                      <div className="rounded-md border border-border bg-muted/20 px-4 py-3 text-sm leading-5 text-muted-foreground">
                         Archived at {formatIsoDateTime(selectedDetail.archivedAt)}.
                         {selectedDetail.restoreUntil
                           ? ` Scheduled for permanent deletion on ${formatIsoDateTime(selectedDetail.restoreUntil)}.`
@@ -2600,7 +2583,7 @@ export default function AccessCodesPage({
                 <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-5">
                   <div>
                     <p className="text-sm font-semibold text-foreground">Audit Log</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="mt-1 text-sm leading-5 text-muted-foreground">
                       History for code: {selectedDetail.code}
                     </p>
                   </div>
@@ -2642,19 +2625,19 @@ export default function AccessCodesPage({
                           <div className="flex items-start justify-between gap-4">
                             <div>
                               <p className="text-sm font-semibold text-foreground">{entry.title}</p>
-                              <p className="mt-1 text-xs text-muted-foreground">
+                              <p className="mt-1 text-sm leading-5 text-muted-foreground">
                                 {entry.description}
                               </p>
                             </div>
                           </div>
-                          <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                          <div className="mt-3 flex items-center justify-between text-xs leading-5 text-muted-foreground">
                             <span>{formatIsoDateTime(entry.timestamp)}</span>
                             <span>{AuditActorLabel(entry)}</span>
                           </div>
                         </div>
                       ))}
                       {(auditQuery.data?.data ?? []).length === 0 ? (
-                        <div className="rounded-lg border border-border bg-muted/10 p-4 text-xs text-muted-foreground">
+                        <div className="rounded-lg border border-border bg-muted/10 p-4 text-sm leading-5 text-muted-foreground">
                           No audit entries available.
                         </div>
                       ) : null}
@@ -2689,16 +2672,16 @@ export default function AccessCodesPage({
               )}
             />
             {editUsageError ? (
-              <p className="text-xs font-medium text-destructive">{editUsageError}</p>
+              <p className="text-sm font-medium leading-5 text-destructive">{editUsageError}</p>
             ) : (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-sm leading-5 text-muted-foreground">
                 If you need to disable this code, revoke it from the details panel.
               </p>
             )}
             <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
               <div>
                 <p className="text-sm font-semibold text-foreground">Unlimited uses</p>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-sm leading-5 text-muted-foreground">
                   Code can be redeemed indefinitely.
                 </p>
               </div>
@@ -2782,13 +2765,13 @@ export default function AccessCodesPage({
               </PopoverContent>
             </Popover>
             {editExpiryError ? (
-              <p className="text-xs font-medium text-destructive">{editExpiryError}</p>
+              <p className="text-sm font-medium leading-5 text-destructive">{editExpiryError}</p>
             ) : null}
             <div className="grid grid-cols-3 gap-2">
               <Button
                 type="button"
                 variant="outline"
-                className="h-9 text-xs"
+                className="h-9 text-sm"
                 onClick={() => {
                   setEditNoExpiry(false)
                   setEditExpiryInput(formatDateYmd(addDays(new Date(), 7)))
@@ -2799,7 +2782,7 @@ export default function AccessCodesPage({
               <Button
                 type="button"
                 variant="outline"
-                className="h-9 text-xs"
+                className="h-9 text-sm"
                 onClick={() => {
                   setEditNoExpiry(false)
                   setEditExpiryInput(formatDateYmd(addDays(new Date(), 30)))
@@ -2810,7 +2793,7 @@ export default function AccessCodesPage({
               <Button
                 type="button"
                 variant="outline"
-                className="h-9 text-xs"
+                className="h-9 text-sm"
                 onClick={() => {
                   setEditNoExpiry(false)
                   setEditExpiryInput(formatDateYmd(addDays(new Date(), 90)))
@@ -2822,7 +2805,7 @@ export default function AccessCodesPage({
             <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
               <div>
                 <p className="text-sm font-semibold text-foreground">No expiry</p>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-sm leading-5 text-muted-foreground">
                   Keep the code valid indefinitely.
                 </p>
               </div>
