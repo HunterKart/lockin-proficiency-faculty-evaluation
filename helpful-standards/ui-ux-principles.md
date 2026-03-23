@@ -65,7 +65,7 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 - Apply theme changes by updating the document root `.dark` class and `color-scheme`, and keep the first-paint bootstrap in `apps/frontend/index.html` aligned with that runtime contract so theme-sensitive surfaces do not flash on load.
 - When animating a theme change, use the shared lightweight View Transition crossfade when the platform supports it and fall back to an immediate reduced-motion-safe swap otherwise. Do not add full-screen overlays, veils, circular mask reveals, or persistent page-level `*` transition rules for theme switching.
 - Keep public and authenticated theme toggles behaviorally consistent by reusing the same transition policy, icon treatment, and persistence rules.
-- Typography: Inter (sans), Fira Code (mono); maintain consistent scale and line-height.
+- Typography: IBM Plex Sans (sans), Fira Code (mono); maintain consistent scale, line-height, and inherited font usage across buttons, inputs, textareas, and selects.
 
 ## Layout & navigation
 
