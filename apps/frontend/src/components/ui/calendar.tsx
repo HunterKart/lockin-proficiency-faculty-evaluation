@@ -34,7 +34,7 @@ function CalendarDropdown(props: DropdownProps) {
       <SelectTrigger
         aria-label={ariaLabel}
         size="sm"
-        className="h-8 min-w-[7rem] gap-1 rounded-md bg-background px-2.5 text-sm font-medium shadow-xs"
+        className="w-auto min-w-[7rem] gap-1 text-sm font-medium shadow-sm"
       >
         <SelectValue />
       </SelectTrigger>

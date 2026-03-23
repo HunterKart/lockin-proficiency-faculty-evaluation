@@ -57,7 +57,10 @@ export function StatusFilterDropdown<T extends string>({
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
-          className={cn('min-w-0 justify-between gap-2', triggerClassName)}
+          className={cn(
+            'h-11 min-w-0 justify-between gap-2 bg-background px-4 text-sm font-normal shadow-sm',
+            triggerClassName,
+          )}
           aria-label={ariaLabel}
           disabled={disabled}
         >

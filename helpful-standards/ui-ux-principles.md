@@ -135,6 +135,8 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 #### **Dropdown Selection Behavior**
 
 - Single-select field dropdowns must use the shared shadcn/ui select primitives or a thin shared wrapper composed from them; avoid raw browser `<select>` controls unless there is a deliberate native-platform requirement.
+- Plain single-select fields and custom picker triggers should share one visual field baseline: 44px default height, consistent padding, muted placeholder tone, and the shared focus/error treatment.
+- Searchable comboboxes, country pickers, and other specialized dropdowns may keep their distinct interaction model when the use case requires it, but they should stay visually aligned with the shared field baseline rather than introducing a separate form style.
 - Single-select dropdowns should close automatically once a choice is selected.
 - Avoid `preventDefault()` in select handlers unless there is an intentional multi-select or custom interaction requirement.
 

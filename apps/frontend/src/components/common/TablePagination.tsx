@@ -77,7 +77,7 @@ export function TablePagination({
             id="table-pagination-page-size"
             aria-label="Rows per page"
             size="sm"
-            className="h-8 min-w-[4.5rem] bg-background px-2 text-xs shadow-sm"
+            className="w-auto min-w-[4.5rem] shadow-sm"
           >
             <SelectValue />
           </SelectTrigger>

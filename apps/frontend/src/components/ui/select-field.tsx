@@ -2,6 +2,7 @@ import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -54,10 +55,7 @@ function SelectField({
         <SelectTrigger
           id={id}
           aria-invalid={ariaInvalid ? true : undefined}
-          className={cn(
-            'h-11 w-full justify-between bg-background text-left text-sm shadow-sm',
-            triggerClassName,
-          )}
+          className={cn('w-full', triggerClassName)}
         >
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
@@ -65,11 +63,13 @@ function SelectField({
           position="popper"
           className={cn('w-[var(--radix-select-trigger-width)]', contentClassName)}
         >
-          {options.map((option) => (
-            <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
-              {option.label}
-            </SelectItem>
-          ))}
+          <SelectGroup>
+            {options.map((option) => (
+              <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
         </SelectContent>
       </Select>
     </div>

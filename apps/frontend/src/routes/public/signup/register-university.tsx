@@ -1288,7 +1288,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
                                   role="combobox"
                                   aria-expanded={countryPopoverOpen}
                                   aria-label="Select country"
-                                  className="w-full justify-between"
+                                  className={cn(
+                                    'h-11 w-full justify-between bg-background px-4 text-left text-sm font-normal shadow-sm',
+                                    !selectedCountry && 'text-muted-foreground',
+                                  )}
                                   disabled={countriesQuery.isLoading && !countriesQuery.data}
                                   data-testid="country-combobox-trigger"
                                 >
@@ -1370,7 +1373,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
                                     role="combobox"
                                     aria-expanded={statePopoverOpen}
                                     aria-label="Select state"
-                                    className="w-full justify-between"
+                                    className={cn(
+                                      'h-11 w-full justify-between bg-background px-4 text-left text-sm font-normal shadow-sm',
+                                      !selectedState && 'text-muted-foreground',
+                                    )}
                                     disabled={!normalizedCountryIso || statesQuery.isLoading}
                                     data-testid="state-combobox-trigger"
                                   >
@@ -1442,7 +1448,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
                                   role="combobox"
                                   aria-expanded={cityPopoverOpen}
                                   aria-label="Select city"
-                                  className="w-full justify-between"
+                                  className={cn(
+                                    'h-11 w-full justify-between bg-background px-4 text-left text-sm font-normal shadow-sm',
+                                    !selectedCity && 'text-muted-foreground',
+                                  )}
                                   disabled={!canSelectCity}
                                   data-testid="city-combobox-trigger"
                                 >
