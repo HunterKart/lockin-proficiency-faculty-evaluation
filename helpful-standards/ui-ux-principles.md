@@ -65,7 +65,14 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 - Apply theme changes by updating the document root `.dark` class and `color-scheme`, and keep the first-paint bootstrap in `apps/frontend/index.html` aligned with that runtime contract so theme-sensitive surfaces do not flash on load.
 - When animating a theme change, use the shared lightweight View Transition crossfade when the platform supports it and fall back to an immediate reduced-motion-safe swap otherwise. Do not add full-screen overlays, veils, circular mask reveals, or persistent page-level `*` transition rules for theme switching.
 - Keep public and authenticated theme toggles behaviorally consistent by reusing the same transition policy, icon treatment, and persistence rules.
-- Typography: IBM Plex Sans (sans), Fira Code (mono); maintain consistent scale, line-height, and inherited font usage across buttons, inputs, textareas, and selects.
+- Typography: Satoshi is the shared sans font. Self-host the font files under `apps/frontend/public/fonts/satoshi/`, declare the `@font-face` rules in `apps/frontend/src/styles/globals.css`, and expose it through `--font-sans`. Keep the existing mono contract on `Fira Code`, and leave serif/mono stacks alone unless there is a repo-backed reason to change them.
+
+### Typography baseline
+
+- Prefer the shared type owners before adding screen-level overrides: `PageSectionIntro` for page and section headers, the form primitives in `apps/frontend/src/components/ui`, the table/dialog/sheet primitives, `apps/frontend/src/components/common/TablePagination.tsx`, and the toast wrapper in `apps/frontend/src/components/ui/sonner.tsx`.
+- Page titles and major section titles should stay sentence case, semibold, and clearly separated through size and spacing rather than decorative labels or heavy tracking.
+- Body text, form labels, inputs, buttons, table cells, sidebar navigation, dialog descriptions, and helper text should default to the shared `text-sm` baseline, which is tuned to roughly 15px with comfortable line-height in `apps/frontend/src/styles/globals.css`.
+- Secondary metadata such as table headers, captions, badge labels, and small status text should generally use the shared `text-xs` tier, which is tuned to roughly 14px with medium weight and sentence case. Avoid reintroducing tiny uppercase + letter-spaced labels unless the content has a real semantic reason to read that way.
 
 ## Layout & navigation
 
