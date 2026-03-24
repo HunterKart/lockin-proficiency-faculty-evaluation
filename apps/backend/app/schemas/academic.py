@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.models.academic import TermSemester
 
 
 class SchoolTerm(BaseModel):
@@ -57,15 +59,57 @@ class SchoolYearPage(BaseModel):
 
 class SchoolYearCreateRequest(BaseModel):
     year_start: int = Field(..., ge=1990)
+    terms: list[TermSemester] = Field(..., min_length=1)
 
-    @property
-    def is_active(self) -> bool:
-        return True
+    @field_validator('terms')
+    @classmethod
+    def validate_unique_terms(cls, value: list[TermSemester]) -> list[TermSemester]:
+        if len(set(value)) != len(value):
+            raise ValueError('Select each term only once.')
+        return value
 
 
 class SchoolYearUpdateRequest(BaseModel):
     version: int
     is_active: bool
+
+
+class SchoolYearTermsUpdateRequest(BaseModel):
+    version: int
+    terms: list[TermSemester] = Field(..., min_length=1)
+
+    @field_validator('terms')
+    @classmethod
+    def validate_unique_terms(cls, value: list[TermSemester]) -> list[TermSemester]:
+        if len(set(value)) != len(value):
+            raise ValueError('Select each term only once.')
+        return value
+
+
+class SchoolYearTermEditOption(BaseModel):
+    semester: str
+    label: str
+    selected: bool
+    locked: bool
+    locked_reason: str | None = Field(default=None, alias='lockedReason')
+
+    model_config = ConfigDict(use_enum_values=True, populate_by_name=True)
+
+
+class SchoolYearTermsEditState(BaseModel):
+    school_year_id: int = Field(..., alias='schoolYearId')
+    label: str
+    version: int
+    term_options: list[SchoolYearTermEditOption] = Field(..., alias='termOptions')
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class SchoolYearCreateValidationResponse(BaseModel):
+    year_start: int
+    year_end: int
+    can_create: bool
+    message: str | None = None
 
 
 SchoolTermRead = SchoolTerm
@@ -85,9 +129,13 @@ __all__ = [
     'SchoolTerm',
     'SchoolTermRead',
     'SchoolYearCreateRequest',
+    'SchoolYearCreateValidationResponse',
     'SchoolYearPage',
     'SchoolYearPagination',
     'SchoolYearRead',
     'SchoolYearRecord',
+    'SchoolYearTermEditOption',
+    'SchoolYearTermsEditState',
+    'SchoolYearTermsUpdateRequest',
     'SchoolYearUpdateRequest',
 ]
