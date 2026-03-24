@@ -19,7 +19,7 @@ class AssignmentMetaResponse(BaseModel):
     default_end_time: str
     min_end_offset_days: int
     default_notification_enabled: bool
-    template_availability: 'AssignmentTemplateAvailabilitySummary'
+    template_availability: AssignmentTemplateAvailabilitySummary
 
 
 class AssignmentTemplateAvailabilitySummary(BaseModel):
