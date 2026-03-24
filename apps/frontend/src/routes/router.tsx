@@ -45,6 +45,10 @@ type DashboardSearch = Record<string, unknown> & {
   assignmentSearch?: string
   assignmentPage?: string
   assignmentPageSize?: string
+  schoolYearStatus?: 'active' | 'inactive' | 'all'
+  schoolYearSearch?: string
+  schoolYearPage?: string
+  schoolYearPageSize?: string
 }
 
 const roleSegments = Object.values(ROLE_ROUTE_SEGMENTS) as RoleRouteSegment[]
@@ -102,9 +106,21 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
   const assignmentTemplateId = parsePositiveIntegerSearch(next.assignmentTemplateId)
   const assignmentPage = parsePositiveIntegerSearch(next.assignmentPage)
   const assignmentPageSize = parsePositiveIntegerSearch(next.assignmentPageSize)
+  const schoolYearStatus =
+    next.schoolYearStatus === 'all' ||
+    next.schoolYearStatus === 'active' ||
+    next.schoolYearStatus === 'inactive'
+      ? next.schoolYearStatus
+      : undefined
+  const schoolYearPage = parsePositiveIntegerSearch(next.schoolYearPage)
+  const schoolYearPageSize = parsePositiveIntegerSearch(next.schoolYearPageSize)
   const assignmentSearch =
     typeof next.assignmentSearch === 'string' && next.assignmentSearch.trim().length > 0
       ? next.assignmentSearch.trim()
+      : undefined
+  const schoolYearSearch =
+    typeof next.schoolYearSearch === 'string' && next.schoolYearSearch.trim().length > 0
+      ? next.schoolYearSearch.trim()
       : undefined
 
   if (view) {
@@ -165,6 +181,30 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
     next.assignmentPageSize = assignmentPageSize
   } else {
     delete next.assignmentPageSize
+  }
+
+  if (schoolYearStatus) {
+    next.schoolYearStatus = schoolYearStatus
+  } else {
+    delete next.schoolYearStatus
+  }
+
+  if (schoolYearSearch) {
+    next.schoolYearSearch = schoolYearSearch
+  } else {
+    delete next.schoolYearSearch
+  }
+
+  if (schoolYearPage) {
+    next.schoolYearPage = schoolYearPage
+  } else {
+    delete next.schoolYearPage
+  }
+
+  if (schoolYearPageSize) {
+    next.schoolYearPageSize = schoolYearPageSize
+  } else {
+    delete next.schoolYearPageSize
   }
 
   return next

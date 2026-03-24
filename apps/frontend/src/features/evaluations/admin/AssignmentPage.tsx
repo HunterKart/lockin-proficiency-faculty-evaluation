@@ -19,6 +19,7 @@ import {
   FileText,
   GraduationCap,
   Loader2,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import type { SchoolYearRecord, SchoolYearTermSemester } from '@/api/academic'
 import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
 import type { TemplateSummary } from '@/api/evaluations/templates'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
@@ -64,6 +66,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   type AssignmentTemplateDisplayRow,
   buildAssignmentTermLabel,
@@ -88,7 +91,13 @@ import {
   toCanonicalTimeFrom12HourParts,
   type TimePickerPeriod,
 } from '@/features/evaluations/admin/assignment-time-utils'
-import { useAcademicModalities, useAcademicTerms } from '@/hooks/useAcademicReferences'
+import {
+  useAcademicModalities,
+  useAcademicTerms,
+  useSchoolYearCreateValidation,
+  useSchoolYearManager,
+  useSchoolYearTermsEditState,
+} from '@/hooks/useAcademicReferences'
 import { useAssignmentSchedulingTemplates } from '@/hooks/useEvaluationTemplates'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useDelayedFlag } from '@/hooks/use-delayed-flag'
@@ -98,7 +107,9 @@ import { logger } from '@/lib/logger'
 
 const SUMMARY_CONFIRM_PHRASE = 'SCHEDULE'
 const PERIOD_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
+const SCHOOL_YEAR_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 const ASSIGNMENT_TABLE_ROW_SKELETON_COUNT = 5
+const SCHOOL_YEAR_TABLE_ROW_SKELETON_COUNT = 4
 const ASSIGNMENT_KPI_PREF_SECTION_KEY = 'evaluation_assignment'
 const ASSIGNMENT_KPI_PREF_HIDDEN_KEY = 'kpis_hidden'
 const MANILA_TIME_ZONE = 'Asia/Manila'
@@ -127,6 +138,11 @@ const MANILA_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
   minute: '2-digit',
 })
 
+const MANILA_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: MANILA_TIME_ZONE,
+  year: 'numeric',
+})
+
 const ASSESSMENT_PERIOD_OPTIONS: Array<{
   value: AssignmentAssessmentPeriod
   label: string
@@ -140,6 +156,7 @@ type TemplateWizardMode = 'create' | 'import'
 type PeriodStatusFilter = 'all' | PeriodState
 type PeriodRoleFilter = 'all' | EvaluatorRole
 type PeriodSchoolYearFilter = 'all' | `${number}`
+type SchoolYearManagerStatusFilter = 'active' | 'inactive' | 'all'
 type ComposerSection = 'academic' | 'schedule' | 'template'
 type ComposerPickerSurface = 'startDate' | 'endDate' | 'startTime' | 'endTime' | null
 
@@ -154,6 +171,10 @@ type AssignmentRouteSearch = {
   assignmentSearch?: string
   assignmentPage?: string
   assignmentPageSize?: string
+  schoolYearStatus?: SchoolYearManagerStatusFilter
+  schoolYearSearch?: string
+  schoolYearPage?: string
+  schoolYearPageSize?: string
 }
 
 type AssignmentFormState = {
@@ -210,6 +231,29 @@ const PERIOD_ROLE_OPTIONS: Array<{ value: PeriodRoleFilter; label: string }> = [
   { value: 'student', label: 'Student' },
   { value: 'department_head', label: 'Department Head' },
 ]
+
+const SCHOOL_YEAR_STATUS_OPTIONS: Array<{
+  value: SchoolYearManagerStatusFilter
+  label: string
+}> = [
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
+  { value: 'all', label: 'All' },
+]
+
+const SCHOOL_YEAR_TERM_OPTIONS: Array<{
+  value: SchoolYearTermSemester
+  label: string
+}> = [
+  { value: '1st Semester', label: '1st Semester' },
+  { value: '2nd Semester', label: '2nd Semester' },
+  { value: 'Summer', label: 'Summer' },
+]
+
+const DEFAULT_CREATE_SCHOOL_YEAR_TERMS = SCHOOL_YEAR_TERM_OPTIONS.map((option) => option.value)
+const SCHOOL_YEAR_TERM_ORDER = new Map(
+  DEFAULT_CREATE_SCHOOL_YEAR_TERMS.map((term, index) => [term, index]),
+)
 
 const TEMPLATE_MODE_OPTIONS: Array<{
   value: TemplateMode
@@ -358,6 +402,10 @@ function resolvePeriodRoleFilter(value: unknown): PeriodRoleFilter {
     : 'all'
 }
 
+function resolveSchoolYearManagerStatusFilter(value: unknown): SchoolYearManagerStatusFilter {
+  return value === 'active' || value === 'inactive' || value === 'all' ? value : 'all'
+}
+
 function parsePositiveInt(value: unknown): number | undefined {
   const parsed =
     typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN
@@ -365,6 +413,111 @@ function parsePositiveInt(value: unknown): number | undefined {
     return undefined
   }
   return parsed
+}
+
+function getCurrentManilaYear(): number {
+  return Number(MANILA_YEAR_FORMATTER.format(new Date()))
+}
+
+function isPastSchoolYearRecord(
+  year: Pick<SchoolYearRecord, 'year_end'>,
+  currentYear: number,
+): boolean {
+  return year.year_end < currentYear
+}
+
+function validateSchoolYearStartInput(value: string): string | null {
+  const trimmed = value.trim()
+  if (!/^\d{4}$/.test(trimmed)) {
+    return 'Enter a valid four-digit starting year.'
+  }
+
+  if (Number(trimmed) < 1990) {
+    return 'Enter a valid four-digit starting year.'
+  }
+
+  return null
+}
+
+function formatSchoolYearPreview(value: string): string | null {
+  const trimmed = value.trim()
+  if (!/^\d{4}$/.test(trimmed)) {
+    return null
+  }
+  const startYear = Number(trimmed)
+  return `AY ${startYear} - ${startYear + 1}`
+}
+
+function sortSchoolYearTerms(terms: SchoolYearTermSemester[]): SchoolYearTermSemester[] {
+  return [...terms].sort(
+    (left, right) =>
+      (SCHOOL_YEAR_TERM_ORDER.get(left) ?? 0) - (SCHOOL_YEAR_TERM_ORDER.get(right) ?? 0),
+  )
+}
+
+function validateSchoolYearTermsInput(terms: SchoolYearTermSemester[]): string | null {
+  return terms.length === 0 ? 'Select at least one available term.' : null
+}
+
+type SchoolYearTermSelectionOption = {
+  value: SchoolYearTermSemester
+  label: string
+  locked?: boolean
+  lockedReason?: string | null
+}
+
+function SchoolYearPreviewCard({ preview }: { preview: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-muted/20 px-4 py-3">
+      <p className="text-xs font-medium text-muted-foreground">Academic year</p>
+      <p className="mt-1 text-base font-semibold text-foreground">{preview}</p>
+    </div>
+  )
+}
+
+function SchoolYearTermsChecklist({
+  options,
+  selectedTerms,
+  onCheckedChange,
+}: {
+  options: SchoolYearTermSelectionOption[]
+  selectedTerms: SchoolYearTermSemester[]
+  onCheckedChange: (term: SchoolYearTermSemester, checked: boolean) => void
+}) {
+  return (
+    <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+      {options.map((option) => {
+        const isSelected = selectedTerms.includes(option.value)
+        const isLocked = Boolean(option.locked && isSelected)
+
+        return (
+          <label
+            key={option.value}
+            className={cn(
+              'flex cursor-pointer items-start gap-3 rounded-md px-1 py-1.5',
+              isLocked && 'cursor-not-allowed',
+            )}
+          >
+            <Checkbox
+              className="mt-0.5"
+              checked={isSelected}
+              disabled={isLocked}
+              onChange={(event) => onCheckedChange(option.value, event.target.checked)}
+              aria-label={`Enable ${option.label}`}
+            />
+            <span className="min-w-0">
+              <span className="text-sm font-medium text-foreground">{option.label}</span>
+              {isLocked && option.lockedReason ? (
+                <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                  {option.lockedReason}
+                </span>
+              ) : null}
+            </span>
+          </label>
+        )
+      })}
+    </div>
+  )
 }
 
 function formatAssessmentLabel(value: AssignmentAssessmentPeriod): string {
@@ -1365,6 +1518,295 @@ function AssignmentTable({
   )
 }
 
+function schoolYearStatusPillClass(isActive: boolean) {
+  return isActive
+    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-200'
+    : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-400/30 dark:bg-slate-500/10 dark:text-slate-200'
+}
+
+function SchoolYearStatusBadge({ isActive }: { isActive: boolean }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5',
+        schoolYearStatusPillClass(isActive),
+      )}
+    >
+      {isActive ? 'Active' : 'Inactive'}
+    </span>
+  )
+}
+
+function SchoolYearRowActions({
+  row,
+  isPastYear,
+  isUpdating,
+  isUpdatingTerms,
+  onEditTerms,
+  onToggleActive,
+  className,
+}: {
+  row: SchoolYearRecord
+  isPastYear: boolean
+  isUpdating: boolean
+  isUpdatingTerms: boolean
+  onEditTerms: (row: SchoolYearRecord) => void
+  onToggleActive: (row: SchoolYearRecord, nextActive: boolean) => void
+  className?: string
+}) {
+  const actionLabel = row.is_active ? 'Retire' : 'Activate'
+
+  return (
+    <div className={cn('flex items-center gap-1.5', className)}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 text-muted-foreground hover:text-primary"
+            onClick={() => onEditTerms(row)}
+            disabled={isUpdatingTerms}
+            aria-label={`Edit terms for ${row.label}`}
+          >
+            {isUpdatingTerms ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Pencil className="size-4" aria-hidden="true" />
+            )}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={6}>
+          Edit terms
+        </TooltipContent>
+      </Tooltip>
+      {isPastYear && !row.is_active ? (
+        <span className="text-sm text-muted-foreground">Past year</span>
+      ) : (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8 text-muted-foreground hover:text-primary"
+              onClick={() => onToggleActive(row, !row.is_active)}
+              disabled={isUpdating}
+              aria-label={`${actionLabel} ${row.label}`}
+            >
+              {isUpdating ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : row.is_active ? (
+                <Archive className="size-4" aria-hidden="true" />
+              ) : (
+                <RotateCcw className="size-4" aria-hidden="true" />
+              )}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={6}>
+            {actionLabel}
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </div>
+  )
+}
+
+function SchoolYearManagerTable({
+  rows,
+  isLoading,
+  isError,
+  hasActiveFilters,
+  currentYear,
+  updatingSchoolYearId,
+  updatingSchoolYearTermsId,
+  onRetry,
+  onClearFilters,
+  onToggleActive,
+  onEditTerms,
+}: {
+  rows: SchoolYearRecord[]
+  isLoading: boolean
+  isError: boolean
+  hasActiveFilters: boolean
+  currentYear: number
+  updatingSchoolYearId: number | null
+  updatingSchoolYearTermsId: number | null
+  onRetry: () => void
+  onClearFilters: () => void
+  onToggleActive: (row: SchoolYearRecord, nextActive: boolean) => void
+  onEditTerms: (row: SchoolYearRecord) => void
+}) {
+  if (isLoading) {
+    return (
+      <Table className="table-fixed" aria-hidden="true">
+        <TableHeader className="bg-muted/35">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="w-[34%] px-4 py-3">School year</TableHead>
+            <TableHead className="w-[28%] px-4 py-3">Terms</TableHead>
+            <TableHead className="w-[18%] px-4 py-3 text-center">Status</TableHead>
+            <TableHead className="w-[20%] px-4 py-3 text-right">Action</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {Array.from({ length: SCHOOL_YEAR_TABLE_ROW_SKELETON_COUNT }).map((_, index) => (
+            <TableRow key={`school-year-row-skeleton-${index}`} className="hover:bg-transparent">
+              <TableCell className="px-4 py-4">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="mt-2 h-3 w-1/2" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="h-4 w-5/6" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="mx-auto h-6 w-16 rounded-full" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <div className="ml-auto flex justify-end gap-1.5">
+                  <Skeleton className="h-8 w-8 rounded-md" />
+                  <Skeleton className="h-8 w-8 rounded-md" />
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    )
+  }
+
+  if (isError) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+        <p className="text-base font-semibold text-foreground">Unable to load school years</p>
+        <p className="max-w-md text-sm text-muted-foreground">
+          Retry to refresh the planner inventory for this university.
+        </p>
+        <Button variant="outline" onClick={onRetry}>
+          Retry
+        </Button>
+      </div>
+    )
+  }
+
+  if (rows.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+        <p className="text-base font-semibold text-foreground">No school years found</p>
+        <p className="max-w-md text-sm text-muted-foreground">
+          {hasActiveFilters
+            ? 'Try adjusting the manager search or status filter.'
+            : 'Create a new school year to extend the planning horizon.'}
+        </p>
+        {hasActiveFilters ? (
+          <Button variant="outline" onClick={onClearFilters}>
+            Clear filters
+          </Button>
+        ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <div className="space-y-3 p-3 md:hidden">
+        {rows.map((row) => {
+          const isPastYear = isPastSchoolYearRecord(row, currentYear)
+          const isUpdating = updatingSchoolYearId === row.id
+          const isUpdatingTerms = updatingSchoolYearTermsId === row.id
+
+          return (
+            <article
+              key={row.id}
+              className="rounded-xl border border-border bg-background px-4 py-3 shadow-sm"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-foreground">{row.label}</p>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    Starts in {row.year_start} and ends in {row.year_end}
+                    {isPastYear ? ' • Past year' : ''}
+                  </p>
+                </div>
+                <SchoolYearStatusBadge isActive={row.is_active} />
+              </div>
+              <div className="mt-3 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Terms</p>
+                <p className="text-sm text-foreground">
+                  {row.terms.map((term) => term.label).join(' · ')}
+                </p>
+              </div>
+              <SchoolYearRowActions
+                row={row}
+                isPastYear={isPastYear}
+                isUpdating={isUpdating}
+                isUpdatingTerms={isUpdatingTerms}
+                onEditTerms={onEditTerms}
+                onToggleActive={onToggleActive}
+                className="mt-4 justify-end"
+              />
+            </article>
+          )
+        })}
+      </div>
+
+      <div className="hidden md:block">
+        <Table className="table-fixed min-w-[760px]" aria-label="School year manager">
+          <TableHeader className="bg-muted/35">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="w-[34%] px-4 py-3">School year</TableHead>
+              <TableHead className="w-[28%] px-4 py-3">Terms</TableHead>
+              <TableHead className="w-[18%] px-4 py-3 text-center">Status</TableHead>
+              <TableHead className="w-[20%] px-4 py-3 text-right">Action</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => {
+              const isPastYear = isPastSchoolYearRecord(row, currentYear)
+              const isUpdating = updatingSchoolYearId === row.id
+              const isUpdatingTerms = updatingSchoolYearTermsId === row.id
+
+              return (
+                <TableRow key={row.id} className="hover:bg-muted/40">
+                  <TableCell className="px-4 py-3 align-middle">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground">{row.label}</p>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        Starts in {row.year_start} and ends in {row.year_end}
+                        {isPastYear ? ' • Past year' : ''}
+                      </p>
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 align-middle">
+                    <p className="text-sm text-foreground">
+                      {row.terms.map((term) => term.label).join(' · ')}
+                    </p>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 align-middle">
+                    <div className="flex justify-center">
+                      <SchoolYearStatusBadge isActive={row.is_active} />
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 align-middle text-right">
+                    <SchoolYearRowActions
+                      row={row}
+                      isPastYear={isPastYear}
+                      isUpdating={isUpdating}
+                      isUpdatingTerms={isUpdatingTerms}
+                      onEditTerms={onEditTerms}
+                      onToggleActive={onToggleActive}
+                      className="justify-end"
+                    />
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </>
+  )
+}
+
 function TemplateUsageSummary({
   usage,
   isLoading,
@@ -1577,8 +2019,35 @@ export default function AssignmentPage() {
     typeof routeSearch.assignmentSearch === 'string' ? routeSearch.assignmentSearch : ''
   const periodPage = parsePositiveInt(routeSearch.assignmentPage) ?? 1
   const periodPageSize = parsePositiveInt(routeSearch.assignmentPageSize) ?? 5
+  const schoolYearStatusFilter = resolveSchoolYearManagerStatusFilter(routeSearch.schoolYearStatus)
+  const schoolYearSearchTerm =
+    typeof routeSearch.schoolYearSearch === 'string' ? routeSearch.schoolYearSearch : ''
+  const schoolYearPage = parsePositiveInt(routeSearch.schoolYearPage) ?? 1
+  const schoolYearPageSize = parsePositiveInt(routeSearch.schoolYearPageSize) ?? 5
+  const currentSchoolYearReference = getCurrentManilaYear()
 
   const [periodSearchInput, setPeriodSearchInput] = useState(periodSearchTerm)
+  const [schoolYearSearchInput, setSchoolYearSearchInput] = useState(schoolYearSearchTerm)
+  const [showSchoolYearManager, setShowSchoolYearManager] = useState(false)
+  const [showCreateSchoolYearDialog, setShowCreateSchoolYearDialog] = useState(false)
+  const [showEditSchoolYearTermsDialog, setShowEditSchoolYearTermsDialog] = useState(false)
+  const [editingSchoolYear, setEditingSchoolYear] = useState<SchoolYearRecord | null>(null)
+  const [createSchoolYearStart, setCreateSchoolYearStart] = useState('')
+  const [createSchoolYearTerms, setCreateSchoolYearTerms] = useState<SchoolYearTermSemester[]>(
+    () => [...DEFAULT_CREATE_SCHOOL_YEAR_TERMS],
+  )
+  const [createSchoolYearYearError, setCreateSchoolYearYearError] = useState<string | null>(null)
+  const [createSchoolYearTermsError, setCreateSchoolYearTermsError] = useState<string | null>(null)
+  const [createSchoolYearSubmitError, setCreateSchoolYearSubmitError] = useState<string | null>(
+    null,
+  )
+  const [showSingleTermSchoolYearConfirmDialog, setShowSingleTermSchoolYearConfirmDialog] =
+    useState(false)
+  const [editSchoolYearTerms, setEditSchoolYearTerms] = useState<SchoolYearTermSemester[]>([])
+  const [editSchoolYearTermsError, setEditSchoolYearTermsError] = useState<string | null>(null)
+  const [editSchoolYearSubmitError, setEditSchoolYearSubmitError] = useState<string | null>(null)
+  const [showSingleTermEditSchoolYearConfirmDialog, setShowSingleTermEditSchoolYearConfirmDialog] =
+    useState(false)
   const [showAssignmentComposer, setShowAssignmentComposer] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [summarySnapshot, setSummarySnapshot] = useState<ReviewSnapshot | null>(null)
@@ -1616,6 +2085,8 @@ export default function AssignmentPage() {
   const allowNavigationRef = useRef(false)
 
   const debouncedPeriodSearchInput = useDebouncedValue(periodSearchInput, 300)
+  const debouncedSchoolYearSearchInput = useDebouncedValue(schoolYearSearchInput, 300)
+  const debouncedCreateSchoolYearStart = useDebouncedValue(createSchoolYearStart, 300)
 
   const { data: preferences } = useQuery<UserPreferences>({
     queryKey: ['users', 'preferences'],
@@ -1668,6 +2139,30 @@ export default function AssignmentPage() {
   }, [periodSearchTerm])
 
   useEffect(() => {
+    setSchoolYearSearchInput(schoolYearSearchTerm)
+  }, [schoolYearSearchTerm])
+
+  useEffect(() => {
+    if (showSchoolYearManager) {
+      return
+    }
+
+    setShowCreateSchoolYearDialog(false)
+    setShowEditSchoolYearTermsDialog(false)
+    setEditingSchoolYear(null)
+    setCreateSchoolYearStart('')
+    setCreateSchoolYearTerms([...DEFAULT_CREATE_SCHOOL_YEAR_TERMS])
+    setCreateSchoolYearYearError(null)
+    setCreateSchoolYearTermsError(null)
+    setCreateSchoolYearSubmitError(null)
+    setShowSingleTermSchoolYearConfirmDialog(false)
+    setEditSchoolYearTerms([])
+    setEditSchoolYearTermsError(null)
+    setEditSchoolYearSubmitError(null)
+    setShowSingleTermEditSchoolYearConfirmDialog(false)
+  }, [showSchoolYearManager])
+
+  useEffect(() => {
     const nextValue = debouncedPeriodSearchInput.trim()
     if (nextValue === periodSearchTerm) {
       return
@@ -1681,6 +2176,21 @@ export default function AssignmentPage() {
       { replace: true },
     )
   }, [debouncedPeriodSearchInput, periodSearchTerm, setRouteSearch])
+
+  useEffect(() => {
+    const nextValue = debouncedSchoolYearSearchInput.trim()
+    if (nextValue === schoolYearSearchTerm) {
+      return
+    }
+    setRouteSearch(
+      (prev) => ({
+        ...prev,
+        schoolYearSearch: nextValue || undefined,
+        schoolYearPage: '1',
+      }),
+      { replace: true },
+    )
+  }, [debouncedSchoolYearSearchInput, schoolYearSearchTerm, setRouteSearch])
 
   const selectedPeriodSchoolYearId =
     periodSchoolYearFilter === 'all' ? undefined : Number(periodSchoolYearFilter)
@@ -1711,6 +2221,62 @@ export default function AssignmentPage() {
     periodsQuery.isFetching && Boolean(periodsQuery.data),
     250,
   )
+  const {
+    schoolYearsQuery: schoolYearManagerQuery,
+    createSchoolYear,
+    updateSchoolYear,
+    updateSchoolYearTerms,
+    isCreatingSchoolYear,
+    isUpdatingSchoolYear,
+    isUpdatingSchoolYearTerms,
+    updatingSchoolYearVariables,
+    updatingSchoolYearTermsVariables,
+  } = useSchoolYearManager({
+    status: schoolYearStatusFilter,
+    q: schoolYearSearchTerm || undefined,
+    page: schoolYearPage,
+    pageSize: schoolYearPageSize,
+  })
+  const schoolYearManagerPagination = schoolYearManagerQuery.data?.pagination
+  const schoolYearTotalItems = schoolYearManagerPagination?.totalItems ?? 0
+  const schoolYearTotalPages = Math.max(schoolYearManagerPagination?.totalPages ?? 0, 0)
+  const safeSchoolYearPage =
+    schoolYearTotalPages > 0 ? Math.min(Math.max(1, schoolYearPage), schoolYearTotalPages) : 1
+  const showSchoolYearsUpdating = useDelayedFlag(
+    schoolYearManagerQuery.isFetching && Boolean(schoolYearManagerQuery.data),
+    250,
+  )
+  const updatingSchoolYearId = isUpdatingSchoolYear
+    ? (updatingSchoolYearVariables?.schoolYearId ?? null)
+    : null
+  const updatingSchoolYearTermsId = isUpdatingSchoolYearTerms
+    ? (updatingSchoolYearTermsVariables?.schoolYearId ?? null)
+    : null
+  const editSchoolYearTermsQuery = useSchoolYearTermsEditState({
+    schoolYearId: editingSchoolYear?.id,
+    enabled: showEditSchoolYearTermsDialog && editingSchoolYear != null,
+  })
+  useEffect(() => {
+    if (!showEditSchoolYearTermsDialog || !editSchoolYearTermsQuery.data) {
+      return
+    }
+
+    setEditSchoolYearTerms(
+      sortSchoolYearTerms(
+        editSchoolYearTermsQuery.data.termOptions
+          .filter((option) => option.selected)
+          .map((option) => option.semester),
+      ),
+    )
+    setEditSchoolYearTermsError(null)
+    setEditSchoolYearSubmitError(null)
+    setShowSingleTermEditSchoolYearConfirmDialog(false)
+  }, [
+    editSchoolYearTermsQuery.data,
+    editSchoolYearTermsQuery.data?.schoolYearId,
+    editSchoolYearTermsQuery.data?.version,
+    showEditSchoolYearTermsDialog,
+  ])
   const assignmentKpiSummary = useMemo<PeriodListSummary>(
     () => periodsQuery.data?.summary ?? defaultPeriodKpiSummary(),
     [periodsQuery.data?.summary],
@@ -1728,6 +2294,18 @@ export default function AssignmentPage() {
       )
     }
   }, [periodPage, safePeriodPage, setRouteSearch])
+
+  useEffect(() => {
+    if (schoolYearPage !== safeSchoolYearPage) {
+      setRouteSearch(
+        (prev) => ({
+          ...prev,
+          schoolYearPage: String(safeSchoolYearPage),
+        }),
+        { replace: true },
+      )
+    }
+  }, [schoolYearPage, safeSchoolYearPage, setRouteSearch])
 
   const termsQuery = useAcademicTerms()
   const modalitiesQuery = useAcademicModalities()
@@ -1796,6 +2374,56 @@ export default function AssignmentPage() {
   const currentTemplateFilter = schedulingTemplatesQuery.data?.find(
     (template) => template.id === periodTemplateFilter,
   )
+  const nextSchoolYearPreview = formatSchoolYearPreview(createSchoolYearStart)
+  const createSchoolYearStartValidation = validateSchoolYearStartInput(createSchoolYearStart)
+  const createSchoolYearTermsValidation = validateSchoolYearTermsInput(createSchoolYearTerms)
+  const createSchoolYearValidationYearStart =
+    validateSchoolYearStartInput(debouncedCreateSchoolYearStart) == null
+      ? Number(debouncedCreateSchoolYearStart.trim())
+      : undefined
+  const createSchoolYearValidationQuery = useSchoolYearCreateValidation({
+    yearStart: createSchoolYearValidationYearStart,
+    enabled: showCreateSchoolYearDialog,
+  })
+  const createSchoolYearDuplicateMessage =
+    createSchoolYearValidationQuery.data && !createSchoolYearValidationQuery.data.can_create
+      ? createSchoolYearValidationQuery.data.message
+      : null
+  const createSchoolYearYearMessage = createSchoolYearYearError ?? createSchoolYearDuplicateMessage
+  const isCreateSchoolYearValidationPending =
+    showCreateSchoolYearDialog &&
+    createSchoolYearValidationYearStart != null &&
+    createSchoolYearValidationQuery.isFetching
+  const hasSingleCreateSchoolYearTerm = createSchoolYearTerms.length === 1
+  const selectedCreateSchoolYearTermLabel = hasSingleCreateSchoolYearTerm
+    ? createSchoolYearTerms[0]
+    : null
+  const editSchoolYearTermOptions = useMemo<SchoolYearTermSelectionOption[]>(
+    () =>
+      editSchoolYearTermsQuery.data?.termOptions.map((option) => ({
+        value: option.semester,
+        label: option.label,
+        locked: option.locked,
+        lockedReason: option.lockedReason,
+      })) ?? [],
+    [editSchoolYearTermsQuery.data?.termOptions],
+  )
+  const editSchoolYearTermsValidation = validateSchoolYearTermsInput(editSchoolYearTerms)
+  const hasSingleEditSchoolYearTerm = editSchoolYearTerms.length === 1
+  const selectedEditSchoolYearTermLabel = hasSingleEditSchoolYearTerm
+    ? editSchoolYearTerms[0]
+    : null
+  const initialEditSchoolYearTermsKey = useMemo(() => {
+    const selectedTerms =
+      editSchoolYearTermsQuery.data?.termOptions
+        .filter((option) => option.selected)
+        .map((option) => option.semester) ?? []
+    return sortSchoolYearTerms(selectedTerms).join('|')
+  }, [editSchoolYearTermsQuery.data?.termOptions])
+  const currentEditSchoolYearTermsKey = sortSchoolYearTerms(editSchoolYearTerms).join('|')
+  const isEditSchoolYearTermsDirty =
+    Boolean(editSchoolYearTermsQuery.data) &&
+    currentEditSchoolYearTermsKey !== initialEditSchoolYearTermsKey
   const composerDraftSnapshot = useMemo(
     () =>
       serializeComposerDraftState(
@@ -1897,6 +2525,8 @@ export default function AssignmentPage() {
     periodSchoolYearFilter !== 'all' ||
     periodTemplateFilter != null ||
     periodSearchInput.trim().length > 0
+  const hasActiveSchoolYearFilters =
+    schoolYearStatusFilter !== 'all' || schoolYearSearchInput.trim().length > 0
 
   const applyPeriodStatusFilter = useCallback(
     (nextStatus: PeriodStatusFilter) => {
@@ -1936,8 +2566,239 @@ export default function AssignmentPage() {
     )
   }
 
+  const clearSchoolYearFilters = () => {
+    setSchoolYearSearchInput('')
+    setRouteSearch(
+      (prev) => ({
+        ...prev,
+        schoolYearStatus: undefined,
+        schoolYearSearch: undefined,
+        schoolYearPage: undefined,
+        schoolYearPageSize: undefined,
+      }),
+      { replace: true },
+    )
+  }
+
   const openAssignmentTemplateFilter = (templateId: number) => {
     attemptComposerExit({ type: 'assignmentFilter', templateId })
+  }
+
+  const resetCreateSchoolYearState = () => {
+    setCreateSchoolYearStart('')
+    setCreateSchoolYearTerms([...DEFAULT_CREATE_SCHOOL_YEAR_TERMS])
+    setCreateSchoolYearYearError(null)
+    setCreateSchoolYearTermsError(null)
+    setCreateSchoolYearSubmitError(null)
+    setShowSingleTermSchoolYearConfirmDialog(false)
+  }
+
+  const resetEditSchoolYearTermsState = () => {
+    setEditSchoolYearTerms([])
+    setEditSchoolYearTermsError(null)
+    setEditSchoolYearSubmitError(null)
+    setShowSingleTermEditSchoolYearConfirmDialog(false)
+  }
+
+  const openCreateSchoolYearDialog = () => {
+    resetCreateSchoolYearState()
+    setShowCreateSchoolYearDialog(true)
+  }
+
+  const openEditSchoolYearTermsDialog = (row: SchoolYearRecord) => {
+    setEditingSchoolYear(row)
+    resetEditSchoolYearTermsState()
+    setShowEditSchoolYearTermsDialog(true)
+  }
+
+  const handleCreateSchoolYearDialogOpenChange = (open: boolean) => {
+    setShowCreateSchoolYearDialog(open)
+    if (!open) {
+      resetCreateSchoolYearState()
+    }
+  }
+
+  const handleEditSchoolYearTermsDialogOpenChange = (open: boolean) => {
+    setShowEditSchoolYearTermsDialog(open)
+    if (!open) {
+      setEditingSchoolYear(null)
+      resetEditSchoolYearTermsState()
+    }
+  }
+
+  const submitCreateSchoolYear = async () => {
+    const trimmed = createSchoolYearStart.trim()
+    const validationError = validateSchoolYearStartInput(trimmed)
+    const termValidationError = validateSchoolYearTermsInput(createSchoolYearTerms)
+    if (validationError) {
+      setCreateSchoolYearYearError(validationError)
+      return
+    }
+
+    if (termValidationError) {
+      setCreateSchoolYearTermsError(termValidationError)
+      return
+    }
+
+    if (createSchoolYearDuplicateMessage) {
+      setCreateSchoolYearYearError(createSchoolYearDuplicateMessage)
+      return
+    }
+
+    setCreateSchoolYearSubmitError(null)
+
+    try {
+      await createSchoolYear({
+        year_start: Number(trimmed),
+        terms: sortSchoolYearTerms(createSchoolYearTerms),
+      })
+      handleCreateSchoolYearDialogOpenChange(false)
+      toast.success('School year created.')
+      setRouteSearch(
+        (prev) => ({
+          ...prev,
+          schoolYearStatus: undefined,
+          schoolYearSearch: undefined,
+          schoolYearPage: undefined,
+          schoolYearPageSize: undefined,
+        }),
+        { replace: true },
+      )
+    } catch (error) {
+      const message =
+        isAxiosError(error) && error.response?.data?.error?.message
+          ? error.response.data.error.message
+          : 'Unable to create the school year. Please try again.'
+      setCreateSchoolYearSubmitError(message)
+      toast.error(message)
+      logger.error({
+        error,
+        context: 'AssignmentPage:createSchoolYear',
+      })
+    }
+  }
+
+  const handleCreateSchoolYearSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    const validationError = validateSchoolYearStartInput(createSchoolYearStart)
+    const termValidationError = validateSchoolYearTermsInput(createSchoolYearTerms)
+    setCreateSchoolYearYearError(validationError ?? createSchoolYearDuplicateMessage)
+    setCreateSchoolYearTermsError(termValidationError)
+    if (validationError || termValidationError || createSchoolYearDuplicateMessage) {
+      return
+    }
+
+    if (createSchoolYearTerms.length === 1) {
+      setShowSingleTermSchoolYearConfirmDialog(true)
+      return
+    }
+
+    await submitCreateSchoolYear()
+  }
+
+  const handleCreateSchoolYearTermCheckedChange = (
+    term: SchoolYearTermSemester,
+    checked: boolean,
+  ) => {
+    const nextTerms = checked
+      ? sortSchoolYearTerms(
+          createSchoolYearTerms.includes(term)
+            ? createSchoolYearTerms
+            : [...createSchoolYearTerms, term],
+        )
+      : createSchoolYearTerms.filter((item) => item !== term)
+    setCreateSchoolYearTerms(nextTerms)
+    setCreateSchoolYearTermsError(validateSchoolYearTermsInput(nextTerms))
+    setCreateSchoolYearSubmitError(null)
+  }
+
+  const submitEditSchoolYearTerms = async () => {
+    if (!editingSchoolYear || !editSchoolYearTermsQuery.data) {
+      return
+    }
+
+    const termValidationError = validateSchoolYearTermsInput(editSchoolYearTerms)
+    if (termValidationError) {
+      setEditSchoolYearTermsError(termValidationError)
+      return
+    }
+
+    setEditSchoolYearSubmitError(null)
+
+    try {
+      await updateSchoolYearTerms({
+        schoolYearId: editingSchoolYear.id,
+        payload: {
+          version: editSchoolYearTermsQuery.data.version,
+          terms: sortSchoolYearTerms(editSchoolYearTerms),
+        },
+      })
+      handleEditSchoolYearTermsDialogOpenChange(false)
+      toast.success('School year terms updated.')
+    } catch (error) {
+      const message =
+        isAxiosError(error) && error.response?.data?.error?.message
+          ? error.response.data.error.message
+          : 'Unable to update school year terms. Please try again.'
+      setEditSchoolYearSubmitError(message)
+      toast.error(message)
+      logger.error({
+        error,
+        context: 'AssignmentPage:updateSchoolYearTerms',
+      })
+    }
+  }
+
+  const handleEditSchoolYearTermsSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    const termValidationError = validateSchoolYearTermsInput(editSchoolYearTerms)
+    setEditSchoolYearTermsError(termValidationError)
+    if (termValidationError) {
+      return
+    }
+
+    if (editSchoolYearTerms.length === 1) {
+      setShowSingleTermEditSchoolYearConfirmDialog(true)
+      return
+    }
+
+    await submitEditSchoolYearTerms()
+  }
+
+  const handleEditSchoolYearTermCheckedChange = (
+    term: SchoolYearTermSemester,
+    checked: boolean,
+  ) => {
+    const nextTerms = checked
+      ? sortSchoolYearTerms(
+          editSchoolYearTerms.includes(term) ? editSchoolYearTerms : [...editSchoolYearTerms, term],
+        )
+      : editSchoolYearTerms.filter((item) => item !== term)
+    setEditSchoolYearTerms(nextTerms)
+    setEditSchoolYearTermsError(validateSchoolYearTermsInput(nextTerms))
+    setEditSchoolYearSubmitError(null)
+  }
+
+  const handleToggleSchoolYearActive = async (row: SchoolYearRecord, nextActive: boolean) => {
+    try {
+      await updateSchoolYear({
+        schoolYearId: row.id,
+        payload: { version: row.version, is_active: nextActive },
+      })
+      toast.success(nextActive ? 'School year activated.' : 'School year retired.')
+    } catch (error) {
+      const message =
+        isAxiosError(error) && error.response?.data?.error?.message
+          ? error.response.data.error.message
+          : 'Unable to update the school year. Please try again.'
+      toast.error(message)
+      logger.error({
+        error,
+        context: 'AssignmentPage:updateSchoolYear',
+      })
+    }
   }
 
   const allowNavigationOnce = useCallback((action: () => void) => {
@@ -2750,6 +3611,9 @@ export default function AssignmentPage() {
         description="Schedule one-off evaluation windows, review template usage, and keep the workspace synced with live backend data."
         actions={
           <>
+            <Button variant="outline" onClick={() => setShowSchoolYearManager(true)}>
+              Manage School Years
+            </Button>
             <Button onClick={openComposer}>
               <Plus className="mr-2 size-4" aria-hidden="true" />
               New Assignment
@@ -3006,6 +3870,439 @@ export default function AssignmentPage() {
           </div>
         ) : null}
       </div>
+
+      <Dialog open={showSchoolYearManager} onOpenChange={setShowSchoolYearManager}>
+        <DialogContent className="w-[min(96vw,1100px)] !max-w-[1100px] gap-0 overflow-hidden p-0">
+          <div className="flex max-h-[88vh] flex-col">
+            <DialogHeader className="border-b border-border px-4 py-5 pr-[4.75rem] text-left sm:px-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <DialogTitle>Manage School Years</DialogTitle>
+                  <DialogDescription>
+                    Create, search, and update planning years without leaving the assignment
+                    workspace.
+                  </DialogDescription>
+                </div>
+
+                <Button
+                  type="button"
+                  onClick={openCreateSchoolYearDialog}
+                  className="w-full sm:mt-1 sm:mr-3 sm:w-auto sm:shrink-0"
+                >
+                  <Plus className="mr-2 size-4" aria-hidden="true" />
+                  Create School Year
+                </Button>
+              </div>
+            </DialogHeader>
+
+            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
+              <div className="space-y-4">
+                <FiltersToolbar
+                  search={
+                    <div className="relative w-full">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        value={schoolYearSearchInput}
+                        onChange={(event) => setSchoolYearSearchInput(event.target.value)}
+                        placeholder="Search school years"
+                        className="h-11 bg-background pl-10 pr-10"
+                        aria-label="Search school years"
+                      />
+                      {schoolYearSearchInput ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="absolute right-1 top-1/2 size-8 -translate-y-1/2"
+                          aria-label="Clear school year search"
+                          onClick={() => {
+                            setSchoolYearSearchInput('')
+                            setRouteSearch(
+                              (prev) => ({
+                                ...prev,
+                                schoolYearSearch: undefined,
+                                schoolYearPage: '1',
+                              }),
+                              { replace: true },
+                            )
+                          }}
+                        >
+                          <X className="size-4 text-muted-foreground" aria-hidden="true" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  }
+                  filtersClassName="justify-start lg:justify-end"
+                  filters={
+                    <>
+                      <div className="w-full sm:w-[220px]">
+                        <StatusFilterDropdown
+                          value={schoolYearStatusFilter}
+                          options={SCHOOL_YEAR_STATUS_OPTIONS}
+                          allValue="all"
+                          onValueChange={(value) =>
+                            setRouteSearch(
+                              (prev) => ({
+                                ...prev,
+                                schoolYearStatus: value === 'all' ? undefined : value,
+                                schoolYearPage: '1',
+                              }),
+                              { replace: true },
+                            )
+                          }
+                          triggerPlaceholder="All school years"
+                          allOptionLabel="All school years"
+                          ariaLabel="Filter school years by status"
+                          triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
+                          matchTriggerWidth
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="h-11 w-11 shrink-0"
+                        onClick={clearSchoolYearFilters}
+                        disabled={!hasActiveSchoolYearFilters}
+                        aria-label="Reset school year filters"
+                      >
+                        <RotateCcw className="size-4" aria-hidden="true" />
+                      </Button>
+                    </>
+                  }
+                />
+
+                <div className="overflow-hidden rounded-xl border border-border bg-background">
+                  <div className="md:overflow-x-auto">
+                    <SchoolYearManagerTable
+                      rows={schoolYearManagerQuery.data?.data ?? []}
+                      isLoading={schoolYearManagerQuery.isLoading && !schoolYearManagerQuery.data}
+                      isError={schoolYearManagerQuery.isError && !schoolYearManagerQuery.data}
+                      hasActiveFilters={hasActiveSchoolYearFilters}
+                      currentYear={currentSchoolYearReference}
+                      updatingSchoolYearId={updatingSchoolYearId}
+                      updatingSchoolYearTermsId={updatingSchoolYearTermsId}
+                      onRetry={() => schoolYearManagerQuery.refetch()}
+                      onClearFilters={clearSchoolYearFilters}
+                      onEditTerms={openEditSchoolYearTermsDialog}
+                      onToggleActive={(row, nextActive) =>
+                        void handleToggleSchoolYearActive(row, nextActive)
+                      }
+                    />
+                  </div>
+
+                  {schoolYearManagerPagination ? (
+                    <div className="border-t border-border px-4 py-3">
+                      <TablePagination
+                        pagination={{
+                          page: safeSchoolYearPage,
+                          pageSize: schoolYearManagerPagination.pageSize,
+                          totalItems: schoolYearTotalItems,
+                          totalPages: schoolYearTotalPages,
+                        }}
+                        onPageChange={(nextPage) =>
+                          setRouteSearch(
+                            (prev) => ({
+                              ...prev,
+                              schoolYearPage: String(nextPage),
+                            }),
+                            { replace: true },
+                          )
+                        }
+                        onPageSizeChange={(nextPageSize) =>
+                          setRouteSearch(
+                            (prev) => ({
+                              ...prev,
+                              schoolYearPageSize: String(nextPageSize),
+                              schoolYearPage: '1',
+                            }),
+                            { replace: true },
+                          )
+                        }
+                        pageSizeOptions={SCHOOL_YEAR_PAGE_SIZE_OPTIONS}
+                        isUpdating={showSchoolYearsUpdating}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={showCreateSchoolYearDialog}
+        onOpenChange={handleCreateSchoolYearDialogOpenChange}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="text-left">
+            <DialogTitle>Create School Year</DialogTitle>
+          </DialogHeader>
+
+          <form
+            className="space-y-4"
+            onSubmit={(event) => void handleCreateSchoolYearSubmit(event)}
+          >
+            <div className="space-y-2">
+              <Label htmlFor="create-school-year-start-input">Start year</Label>
+              <Input
+                id="create-school-year-start-input"
+                value={createSchoolYearStart}
+                onChange={(event) => {
+                  setCreateSchoolYearStart(event.target.value.replace(/\D+/g, '').slice(0, 4))
+                  setCreateSchoolYearYearError(null)
+                  setCreateSchoolYearSubmitError(null)
+                }}
+                inputMode="numeric"
+                placeholder="Enter starting school year"
+                autoFocus
+                aria-invalid={createSchoolYearYearMessage != null}
+              />
+              {nextSchoolYearPreview ? (
+                <SchoolYearPreviewCard preview={nextSchoolYearPreview} />
+              ) : null}
+              {isCreateSchoolYearValidationPending && createSchoolYearStartValidation == null ? (
+                <p className="text-sm text-muted-foreground">Checking school year availability…</p>
+              ) : null}
+              {createSchoolYearYearMessage ? (
+                <p className="text-sm text-destructive">{createSchoolYearYearMessage}</p>
+              ) : null}
+            </div>
+
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-medium text-foreground">Available terms</legend>
+              <SchoolYearTermsChecklist
+                options={SCHOOL_YEAR_TERM_OPTIONS}
+                selectedTerms={createSchoolYearTerms}
+                onCheckedChange={handleCreateSchoolYearTermCheckedChange}
+              />
+
+              {hasSingleCreateSchoolYearTerm ? (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-sm text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <p>
+                    One-term school years are allowed, but most academic years include more than one
+                    term.
+                  </p>
+                </div>
+              ) : null}
+
+              {createSchoolYearTermsError ? (
+                <p className="text-sm text-destructive">{createSchoolYearTermsError}</p>
+              ) : null}
+            </fieldset>
+
+            {createSchoolYearSubmitError ? (
+              <p className="text-sm text-destructive">{createSchoolYearSubmitError}</p>
+            ) : null}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => handleCreateSchoolYearDialogOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  isCreatingSchoolYear ||
+                  createSchoolYearStartValidation != null ||
+                  createSchoolYearTermsValidation != null ||
+                  isCreateSchoolYearValidationPending ||
+                  createSchoolYearDuplicateMessage != null
+                }
+              >
+                {isCreatingSchoolYear ? (
+                  <span className="inline-flex items-center">
+                    <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                    Creating
+                  </span>
+                ) : (
+                  'Create school year'
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={showEditSchoolYearTermsDialog}
+        onOpenChange={handleEditSchoolYearTermsDialogOpenChange}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="text-left">
+            <DialogTitle>Edit School Year Terms</DialogTitle>
+          </DialogHeader>
+
+          <form
+            className="space-y-4"
+            onSubmit={(event) => void handleEditSchoolYearTermsSubmit(event)}
+          >
+            {editingSchoolYear ? <SchoolYearPreviewCard preview={editingSchoolYear.label} /> : null}
+
+            {editSchoolYearTermsQuery.isLoading ? (
+              <div className="space-y-3" aria-hidden="true">
+                <Skeleton className="h-4 w-32" />
+                <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+                  {Array.from({ length: SCHOOL_YEAR_TERM_OPTIONS.length }).map((_, index) => (
+                    <Skeleton key={`edit-school-year-term-${index}`} className="h-11 w-full" />
+                  ))}
+                </div>
+              </div>
+            ) : editSchoolYearTermsQuery.isError ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+              >
+                Unable to load school year terms. Refresh and try again.
+              </div>
+            ) : (
+              <fieldset className="space-y-3">
+                <legend className="text-sm font-medium text-foreground">Available terms</legend>
+                <SchoolYearTermsChecklist
+                  options={editSchoolYearTermOptions}
+                  selectedTerms={editSchoolYearTerms}
+                  onCheckedChange={handleEditSchoolYearTermCheckedChange}
+                />
+
+                {hasSingleEditSchoolYearTerm ? (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-sm text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <p>
+                      One-term school years are allowed, but most academic years include more than
+                      one term.
+                    </p>
+                  </div>
+                ) : null}
+
+                {editSchoolYearTermsError ? (
+                  <p className="text-sm text-destructive">{editSchoolYearTermsError}</p>
+                ) : null}
+              </fieldset>
+            )}
+
+            {editSchoolYearSubmitError ? (
+              <p className="text-sm text-destructive">{editSchoolYearSubmitError}</p>
+            ) : null}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => handleEditSchoolYearTermsDialogOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  editSchoolYearTermsQuery.isLoading ||
+                  editSchoolYearTermsQuery.isError ||
+                  !isEditSchoolYearTermsDirty ||
+                  editSchoolYearTermsValidation != null ||
+                  isUpdatingSchoolYearTerms
+                }
+              >
+                {isUpdatingSchoolYearTerms ? (
+                  <span className="inline-flex items-center">
+                    <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                    Saving
+                  </span>
+                ) : (
+                  'Save terms'
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={showSingleTermSchoolYearConfirmDialog}
+        onOpenChange={setShowSingleTermSchoolYearConfirmDialog}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="text-left">
+            <DialogTitle>Create school year with one term?</DialogTitle>
+            <DialogDescription>
+              {nextSchoolYearPreview && selectedCreateSchoolYearTermLabel
+                ? `${nextSchoolYearPreview} will include only ${selectedCreateSchoolYearTermLabel}. One-term school years are allowed, but uncommon.`
+                : 'One-term school years are allowed, but uncommon.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setShowSingleTermSchoolYearConfirmDialog(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={isCreatingSchoolYear}
+              onClick={() => {
+                setShowSingleTermSchoolYearConfirmDialog(false)
+                void submitCreateSchoolYear()
+              }}
+            >
+              {isCreatingSchoolYear ? (
+                <span className="inline-flex items-center">
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  Creating
+                </span>
+              ) : (
+                'Proceed'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={showSingleTermEditSchoolYearConfirmDialog}
+        onOpenChange={setShowSingleTermEditSchoolYearConfirmDialog}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="text-left">
+            <DialogTitle>Save school year with one term?</DialogTitle>
+            <DialogDescription>
+              {editingSchoolYear && selectedEditSchoolYearTermLabel
+                ? `${editingSchoolYear.label} will include only ${selectedEditSchoolYearTermLabel}. One-term school years are allowed, but uncommon.`
+                : 'One-term school years are allowed, but uncommon.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setShowSingleTermEditSchoolYearConfirmDialog(false)}
+            >
+              Go back
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void submitEditSchoolYearTerms()}
+              disabled={isUpdatingSchoolYearTerms}
+            >
+              {isUpdatingSchoolYearTerms ? (
+                <span className="inline-flex items-center">
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  Saving
+                </span>
+              ) : (
+                'Proceed'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={showAssignmentComposer}
