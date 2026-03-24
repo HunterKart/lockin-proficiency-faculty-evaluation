@@ -188,6 +188,7 @@ The initial US1 MVP is further hardened before later stories proceed:
 - one-off timing rules are revised to use backend-provided scheduling metadata, default future-date starts to `06:00`, default same-day starts to `server_now + 2h`, require the earliest valid end boundary to be `start date + 3 days @ 23:59`, and cap total duration at 365 days
 - the template specification step is mode-first, uses radio semantics for the shared-vs-separate choice, reveals template selectors only after mode selection, and keeps the notification preference with that revealed content
 - one-off planner selects use the shared form-select primitive and the date/time fields rely on native interactive picker affordances without duplicate decorative icons
+- one-off create keeps an unsaved-draft exit guard across local close paths, Assignment view/filter navigation, template-recovery exits back to Evaluation Form, and browser unload, while treating summary `Back` as a safe in-flow return to the composer
 
 ## Phase 0 – Research (output: `specs/009-evaluation-assignment/research.md`)
 

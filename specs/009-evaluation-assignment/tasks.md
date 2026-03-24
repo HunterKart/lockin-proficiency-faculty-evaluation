@@ -61,7 +61,7 @@
 ### Tests for User Story 1
 
 - [x] T015 [P] [US1] Replace disabled mutation assertions with live assignment meta/list/create coverage, including boundary-touching window acceptance and overlap rejection, in `apps/backend/tests/api/test_evaluation_periods.py`
-- [x] T016 [P] [US1] Cover one-off scheduling, PST round-trip behavior, live list refresh, template-usage navigation, and no-valid-template recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+- [x] T016 [P] [US1] Cover one-off scheduling, PST round-trip behavior, live list refresh, template-usage navigation, no-valid-template recovery, and unsaved-draft exit protection in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
 
 ### Implementation for User Story 1
 
@@ -69,7 +69,7 @@
 - [x] T018 [P] [US1] Implement template usage aggregation and Assignment filter-context responses in `apps/backend/app/services/evaluations/assignment_usage.py`
 - [x] T019 [P] [US1] Replace preview-only assignment client types and mutations with live contract calls, including `template_id` list filtering, in `apps/frontend/src/api/evaluations/periods.ts`
 - [x] T020 [P] [US1] Remove read-only mutation shims and export live assignment types in `apps/frontend/src/features/evaluations/admin/assignment-backend-disabled.ts`
-- [x] T021 [US1] Rebuild the one-off scheduling flow, `SCHEDULE` confirmation step, query-backed workspace refresh, and no-valid-template recovery path in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [x] T021 [US1] Rebuild the one-off scheduling flow, `SCHEDULE` confirmation step, query-backed workspace refresh, no-valid-template recovery path, and unsaved-draft exit protection in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
 - [x] T022 [P] [US1] Show distinct template in-use counts and Assignment deep links in `apps/frontend/src/features/evaluations/admin/TemplatesPage.tsx`
 - [x] T056 [P] [US1] Preserve `template_id` filter context in Assignment routing and search state in `apps/frontend/src/routes/router.tsx`
 - [x] T066 [P] [US1] Add pre-review validation coverage and revise one-off timing defaults and metadata shape in `apps/backend/tests/api/test_evaluation_periods.py`, `apps/backend/tests/integration/test_evaluation_assignment_module.py`, and `apps/backend/tests/unit/test_config_settings.py`
@@ -77,7 +77,7 @@
 - [x] T068 [US1] Harden the one-off composer into a cumulative progressive flow with section-owned inline errors, pre-review server validation, and `SCHEDULE` reset handling in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
 - [x] T069 [P] [US1] Standardize one-off planner form controls with shared shadcn select/calendar primitives and radio-style template-mode controls, remove native picker chrome, and keep the schedule composer theme-safe in light and dark mode.
 - [x] T070 [P] [US1] Add regression coverage for progressive disclosure, pre-review overlap blocking, confirmation reset, and template-mode control consistency in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
-- [x] T071 [P] [US1] Refresh the US1 hardening artifacts and docs for progressive disclosure, template specification wording, validate-before-review behavior, and revised timing rules in `specs/009-evaluation-assignment/spec.md`, `specs/009-evaluation-assignment/plan.md`, `specs/009-evaluation-assignment/research.md`, `specs/009-evaluation-assignment/data-model.md`, `specs/009-evaluation-assignment/quickstart.md`, `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md`
+- [x] T071 [P] [US1] Refresh the US1 hardening artifacts and docs for progressive disclosure, template specification wording, validate-before-review behavior, revised timing rules, and unsaved-draft exit protection in `specs/009-evaluation-assignment/spec.md`, `specs/009-evaluation-assignment/plan.md`, `specs/009-evaluation-assignment/research.md`, `specs/009-evaluation-assignment/data-model.md`, `specs/009-evaluation-assignment/quickstart.md`, `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md`
 
 **Checkpoint**: One-off scheduling works end-to-end and the workspace reflects new assignments immediately.
 

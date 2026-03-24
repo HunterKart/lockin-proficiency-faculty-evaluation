@@ -22,6 +22,7 @@ A University Admin creates a scheduled evaluation assignment for a specific scho
 3. **Given** the selected template mode has no valid templates available, **When** the admin tries to proceed, **Then** the system blocks scheduling, explains what is missing, and provides a clear path back to Evaluation Form.
 4. **Given** a template is already used by one or more assignments, **When** an admin reviews template summaries and follows the related assignment link, **Then** the system shows assigned counts and opens the Assignment workspace with the relevant assignment context already filtered.
 5. **Given** an admin finishes the `Academic Term` section and schedule inputs but the proposed window overlaps an existing assignment, **When** they click `Review schedule`, **Then** the system keeps the composer open, shows inline schedule feedback plus a toast, and blocks the review step until the conflict is resolved.
+6. **Given** an admin has entered scheduling inputs but has not saved yet, **When** they try to close the composer, leave the Assignment view, choose a template-recovery action that would leave for Evaluation Form, or refresh/close the browser tab, **Then** the system warns that the draft will be discarded and lets them either continue editing or discard changes intentionally.
 
 ---
 
@@ -80,6 +81,7 @@ A University Admin creates several future assignment windows in one planning flo
 - How does the system handle an attempted assignment whose window overlaps an existing scheduled or active assignment for the same university, school year and semester, modality, and assessment term?
 - What happens when a multi-window planning run contains duplicate or overlapping windows within the same shared school year, semester, and teaching modality?
 - How does the system handle shared-template mode when only role-specific templates exist, or separate-template mode when one required role has no eligible templates?
+- What happens when an admin has an unsaved one-off draft open and then tries to close the composer, switch Assignment views, follow a template-usage deep link, leave for Evaluation Form recovery, or refresh/close the browser tab?
 - What happens when an admin tries to schedule using an inactive, duplicate, or past-only school year?
 - How does the system handle an archive or restore attempt after downstream evaluation activity exists or after the assignment has already started?
 - What happens when notifications are turned off for an assignment and the assignment is later updated before it starts, given that recipient targeting follows the same eligibility rules that later create evaluator tasks for student and department-head evaluators?
@@ -181,3 +183,4 @@ A University Admin creates several future assignment windows in one planning flo
 - **SC-006**: Admins can create at least two future assignments in one planning run without recreating the template specification manually, and each created assignment appears as a normal assignment record immediately after confirmation.
 - **FR-041**: The system MUST use cumulative progressive disclosure for one-off scheduling so the composer shows `Academic Term` first, reveals `Schedule window` only after the academic term section is complete, and reveals `Template specification` only after the schedule window is locally complete and valid.
 - **FR-042**: The system MUST treat one-off pre-review validation as a blocking gate: if local validation or server-side overlap or template-eligibility validation fails, the system MUST keep the composer open and show both inline section feedback and a toast instead of opening the final review.
+- **FR-043**: The system MUST protect unsaved one-off assignment drafts from accidental discard by warning before modal close, Assignment navigation, template-recovery exits to Evaluation Form, or browser unload when the draft is dirty, while allowing in-flow actions such as summary `Back` to return to the composer without prompting or clearing the draft.

@@ -1409,6 +1409,178 @@ describe('AssignmentPage US1', () => {
     ).toBeVisible()
   })
 
+  it('prompts before leaving a dirty composer for template creation and lets the admin continue or discard', async () => {
+    mockUniversityAdminSession()
+
+    const { router } = renderAssignmentRoute(
+      '/university-admin/dashboard?view=evaluation_assignment',
+    )
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2026-03-24T08:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: false,
+              has_separate_templates: false,
+              shared_count: 0,
+              student_count: 1,
+              department_head_count: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, () =>
+        HttpResponse.json(
+          {
+            data: [
+              {
+                id: 111,
+                code: 'TMP-111',
+                name: 'Imported Student Template',
+                intended_evaluator: 'student',
+                status: 'active',
+                likert_scale: '5_point',
+                version: 1,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 0, scheduled: 0 },
+              },
+            ],
+            pagination: { page: 1, page_size: 100, total_items: 1, total_pages: 1 },
+            summary: { total: 1, draft: 0, active: 1, assigned: 0, archived: 0 },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await fillAcademicSlice(composerDialog, user)
+    await fillScheduleWindow(composerDialog, user, {
+      startDate: '2027-07-20',
+      startTime: '08:00',
+      endDate: '2027-07-24',
+      endTime: '08:00',
+    })
+
+    await user.click(within(composerDialog).getByRole('button', { name: /open evaluation form/i }))
+
+    const recoveryDialog = await screen.findByRole('dialog', { name: /open evaluation form/i })
+    await user.click(within(recoveryDialog).getByRole('button', { name: /create template/i }))
+
+    const unsavedDialog = await screen.findByRole('dialog', {
+      name: /leave assignment scheduling/i,
+    })
+    await user.click(within(unsavedDialog).getByRole('button', { name: /continue editing/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /leave assignment scheduling/i })).toBeNull()
+    })
+    expect(screen.queryByRole('dialog', { name: /open evaluation form/i })).toBeNull()
+    expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+      view: 'evaluation_assignment',
+    })
+    expect(within(composerDialog).getByText(/AY 2025 - 2026/i)).toBeVisible()
+
+    await user.click(within(composerDialog).getByRole('button', { name: /open evaluation form/i }))
+    const secondRecoveryDialog = await screen.findByRole('dialog', {
+      name: /open evaluation form/i,
+    })
+    await user.click(within(secondRecoveryDialog).getByRole('button', { name: /create template/i }))
+
+    const discardDialog = await screen.findByRole('dialog', {
+      name: /leave assignment scheduling/i,
+    })
+    await user.click(within(discardDialog).getByRole('button', { name: /discard changes/i }))
+
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+        templateMode: 'create',
+      })
+    })
+  })
+
+  it('returns from review without triggering the unsaved-changes prompt', async () => {
+    mockUniversityAdminSession()
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await fillAcademicSlice(composerDialog, user)
+    await fillScheduleWindow(composerDialog, user, {
+      startDate: '2027-07-20',
+      startTime: '08:00',
+      endDate: '2027-07-24',
+      endTime: '08:00',
+    })
+    await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
+    await selectOptionByLabel(
+      user,
+      /^Student template$/i,
+      /Student Faculty Evaluation/i,
+      composerDialog,
+    )
+    await selectOptionByLabel(
+      user,
+      /^Department Head template$/i,
+      /Department Head Evaluation/i,
+      composerDialog,
+    )
+
+    await user.click(within(composerDialog).getByRole('button', { name: /review schedule/i }))
+
+    const summaryDialog = await screen.findByRole('dialog', {
+      name: /review assignment schedule/i,
+    })
+    await user.click(within(summaryDialog).getByRole('button', { name: /^back$/i }))
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: /review assignment schedule/i }),
+      ).not.toBeInTheDocument()
+    })
+    expect(
+      screen.queryByRole('dialog', { name: /leave assignment scheduling/i }),
+    ).not.toBeInTheDocument()
+    expect(within(composerDialog).getByText(/Student Faculty Evaluation/i)).toBeVisible()
+    expect(within(composerDialog).getByText(/Department Head Evaluation/i)).toBeVisible()
+  })
+
   it('blocks overlap before review, keeps the summary closed, and clears the confirmation field after a failed save', async () => {
     mockUniversityAdminSession()
 
@@ -1553,6 +1725,60 @@ describe('AssignmentPage US1', () => {
 
     expect(await screen.findByText(/filtered by template usage/i)).toBeVisible()
     expect(screen.getByText(/AY 2025 - 2026 · 1st Semester/i)).toBeVisible()
+  })
+
+  it('prompts before applying the template usage filter when the composer is dirty', async () => {
+    mockUniversityAdminSession()
+
+    const { router } = renderAssignmentRoute(
+      '/university-admin/dashboard?view=evaluation_assignment',
+    )
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await fillAcademicSlice(composerDialog, user)
+    await fillScheduleWindow(composerDialog, user, {
+      startDate: '2027-09-10',
+      startTime: '09:00',
+      endDate: '2027-09-14',
+      endTime: '09:00',
+    })
+    await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
+    await selectOptionByLabel(
+      user,
+      /^Student template$/i,
+      /Student Faculty Evaluation/i,
+      composerDialog,
+    )
+
+    const usageButton = await within(composerDialog).findByRole('button', {
+      name: /open in assignment/i,
+    })
+    await user.click(usageButton)
+
+    const unsavedDialog = await screen.findByRole('dialog', {
+      name: /leave assignment scheduling/i,
+    })
+    await user.click(within(unsavedDialog).getByRole('button', { name: /discard changes/i }))
+
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_assignment',
+        assignmentTemplateId: '1',
+        assignmentPage: '1',
+      })
+    })
+    expect(screen.queryByRole('dialog', { name: /schedule one-off assignment/i })).toBeNull()
   })
 
   it('blocks assignment creation immediately and routes to the Evaluation Form import flow when no templates are available', async () => {

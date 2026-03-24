@@ -502,6 +502,11 @@ Confirm:
    - the detail drawer/modal shows persisted audit history
    - shared mode uses one user-facing shared-template selection rather than mirrored role rows
    - list, review, and detail schedule windows preserve Philippine Standard Time semantics
+   - a dirty one-off draft prompts before `X`, `Cancel`, overlay close, sidebar/view navigation, or browser refresh/tab close can discard it
+   - `Open Evaluation Form` first opens the recovery chooser, and dirty drafts prompt only when `Import form` or `Create template` is actually chosen
+   - `Continue editing` preserves the current draft, while `Discard Changes` completes the originally requested leave action
+   - using `Back` from the summary returns to the composer without showing the unsaved-changes prompt or clearing the draft
+   - `Open in Assignment` from template usage also honors the discard-confirmation flow before resetting the composer
 4. Login as Student and Department Head users.
 5. Confirm:
    - the shell notification bell uses real data rather than placeholder copy

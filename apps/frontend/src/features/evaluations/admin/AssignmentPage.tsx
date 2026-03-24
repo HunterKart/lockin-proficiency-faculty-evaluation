@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { isAxiosError } from 'axios'
@@ -29,6 +37,7 @@ import {
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
+import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -83,6 +92,7 @@ import { useAcademicModalities, useAcademicTerms } from '@/hooks/useAcademicRefe
 import { useAssignmentSchedulingTemplates } from '@/hooks/useEvaluationTemplates'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useDelayedFlag } from '@/hooks/use-delayed-flag'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { cn } from '@/lib/utils'
 import { logger } from '@/lib/logger'
 
@@ -160,6 +170,16 @@ type AssignmentFormState = {
 }
 
 type StructuralAssignmentField = 'schoolYearId' | 'termId' | 'modalityId' | 'assessmentPeriod'
+type ComposerDraftState = {
+  formState: AssignmentFormState
+  notifyParticipants: boolean
+  startTimeDraft: string
+  endTimeDraft: string
+}
+type PendingComposerExit =
+  | { type: 'close' }
+  | { type: 'assignmentFilter'; templateId: number }
+  | { type: 'templateWizard'; mode: TemplateWizardMode }
 
 type ReviewTemplateRow = AssignmentTemplateDisplayRow
 
@@ -632,6 +652,24 @@ function buildInitialFormState(
     startTimeDraft: defaults?.defaultStartTime ?? '06:00',
     endTimeDraft: defaults?.defaultEndTime ?? '23:59',
   }
+}
+
+function buildComposerDraftState(
+  formState: AssignmentFormState,
+  notifyParticipants: boolean,
+  startTimeDraft: string,
+  endTimeDraft: string,
+): ComposerDraftState {
+  return {
+    formState: { ...formState },
+    notifyParticipants,
+    startTimeDraft,
+    endTimeDraft,
+  }
+}
+
+function serializeComposerDraftState(state: ComposerDraftState): string {
+  return JSON.stringify(state)
 }
 
 function TemplateAvailabilityNotice({
@@ -1552,6 +1590,8 @@ export default function AssignmentPage() {
   const [activeComposerPicker, setActiveComposerPicker] = useState<ComposerPickerSurface>(null)
   const [templateSectionUnlocked, setTemplateSectionUnlocked] = useState(false)
   const [templateRecoveryChoiceOpen, setTemplateRecoveryChoiceOpen] = useState(false)
+  const [unsavedPromptOpen, setUnsavedPromptOpen] = useState(false)
+  const [pendingComposerExit, setPendingComposerExit] = useState<PendingComposerExit | null>(null)
   const [liveClockNowMs, setLiveClockNowMs] = useState(() => Date.now())
   const [serverNowBaseline, setServerNowBaseline] = useState<{
     clientNowMs: number
@@ -1572,6 +1612,8 @@ export default function AssignmentPage() {
   const [startTimeDraft, setStartTimeDraft] = useState('06:00')
   const [endTimeDraft, setEndTimeDraft] = useState('23:59')
   const [notifyParticipants, setNotifyParticipants] = useState(true)
+  const composerBaselineRef = useRef('')
+  const allowNavigationRef = useRef(false)
 
   const debouncedPeriodSearchInput = useDebouncedValue(periodSearchInput, 300)
 
@@ -1754,6 +1796,22 @@ export default function AssignmentPage() {
   const currentTemplateFilter = schedulingTemplatesQuery.data?.find(
     (template) => template.id === periodTemplateFilter,
   )
+  const composerDraftSnapshot = useMemo(
+    () =>
+      serializeComposerDraftState(
+        buildComposerDraftState(formState, notifyParticipants, startTimeDraft, endTimeDraft),
+      ),
+    [endTimeDraft, formState, notifyParticipants, startTimeDraft],
+  )
+  const isComposerDirty =
+    showAssignmentComposer && composerDraftSnapshot !== composerBaselineRef.current
+  const shouldBlockComposerNavigation = useCallback(() => !allowNavigationRef.current, [])
+  const navigationGuard = useNavigationGuard({
+    isDirty: isComposerDirty,
+    disabled: !showAssignmentComposer,
+    enableBeforeUnload: showAssignmentComposer,
+    shouldBlockFn: shouldBlockComposerNavigation,
+  })
 
   const schedulingDefaults = useMemo<SchedulingDefaults>(
     () => ({
@@ -1879,69 +1937,184 @@ export default function AssignmentPage() {
   }
 
   const openAssignmentTemplateFilter = (templateId: number) => {
-    closeComposer()
-    setTemplateRecoveryChoiceOpen(false)
-    setRouteSearch(
-      (prev) => ({
-        ...prev,
-        assignmentTemplateId: String(templateId),
-        assignmentPage: '1',
-      }),
-      { replace: true },
-    )
+    attemptComposerExit({ type: 'assignmentFilter', templateId })
   }
 
-  const resetComposer = () => {
-    const initial = buildInitialFormState(
-      periodMetaQuery.data?.default_notification_enabled ?? true,
-      {
-        defaultStartTime: schedulingDefaults.defaultStartTime,
-        defaultEndTime: schedulingDefaults.defaultEndTime,
-      },
-    )
-    setFormState(initial.formState)
-    setNotifyParticipants(initial.notificationEnabled)
-    setStartTimeDraft(initial.startTimeDraft)
-    setEndTimeDraft(initial.endTimeDraft)
-    setUsageTemplateId(null)
-    setSectionErrors(EMPTY_SECTION_ERRORS)
-    setSummaryConfirmationValue('')
-    setSummaryError(null)
-    setSummarySnapshot(null)
-    setSummaryOpen(false)
-    setActiveComposerPicker(null)
-    setTemplateSectionUnlocked(false)
-    setTemplateRecoveryChoiceOpen(false)
-  }
+  const allowNavigationOnce = useCallback((action: () => void) => {
+    allowNavigationRef.current = true
+    try {
+      action()
+    } finally {
+      window.setTimeout(() => {
+        allowNavigationRef.current = false
+      }, 0)
+    }
+  }, [])
 
-  const openComposer = () => {
-    resetComposer()
-    setShowAssignmentComposer(true)
-  }
+  const resetComposer = useCallback(
+    (baselineMode: 'clear' | 'capture' = 'clear') => {
+      const initial = buildInitialFormState(
+        periodMetaQuery.data?.default_notification_enabled ?? true,
+        {
+          defaultStartTime: schedulingDefaults.defaultStartTime,
+          defaultEndTime: schedulingDefaults.defaultEndTime,
+        },
+      )
+      setFormState(initial.formState)
+      setNotifyParticipants(initial.notificationEnabled)
+      setStartTimeDraft(initial.startTimeDraft)
+      setEndTimeDraft(initial.endTimeDraft)
+      setUsageTemplateId(null)
+      setSectionErrors(EMPTY_SECTION_ERRORS)
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+      setSummarySnapshot(null)
+      setSummaryOpen(false)
+      setActiveComposerPicker(null)
+      setTemplateSectionUnlocked(false)
+      setTemplateRecoveryChoiceOpen(false)
+      setUnsavedPromptOpen(false)
+      setPendingComposerExit(null)
+      composerBaselineRef.current =
+        baselineMode === 'capture'
+          ? serializeComposerDraftState(
+              buildComposerDraftState(
+                initial.formState,
+                initial.notificationEnabled,
+                initial.startTimeDraft,
+                initial.endTimeDraft,
+              ),
+            )
+          : ''
+    },
+    [
+      periodMetaQuery.data?.default_notification_enabled,
+      schedulingDefaults.defaultEndTime,
+      schedulingDefaults.defaultStartTime,
+    ],
+  )
 
-  const closeComposer = () => {
+  const closeComposerImmediately = useCallback(() => {
     setShowAssignmentComposer(false)
     resetComposer()
+  }, [resetComposer])
+
+  const navigateToAssignmentTemplateFilter = useCallback(
+    (templateId: number) => {
+      allowNavigationOnce(() => {
+        closeComposerImmediately()
+        setRouteSearch(
+          (prev) => ({
+            ...prev,
+            assignmentTemplateId: String(templateId),
+            assignmentPage: '1',
+          }),
+          { replace: true },
+        )
+      })
+    },
+    [allowNavigationOnce, closeComposerImmediately, setRouteSearch],
+  )
+
+  const navigateToTemplateWizard = useCallback(
+    (mode: TemplateWizardMode) => {
+      allowNavigationOnce(() => {
+        closeComposerImmediately()
+        void router.navigate({
+          to: location.pathname,
+          search: (prev: AssignmentRouteSearch) => ({
+            ...prev,
+            view: 'evaluation_form',
+            templateMode: mode,
+            templateId: undefined,
+          }),
+        } as unknown as {
+          to: string
+          search: (prev: AssignmentRouteSearch) => AssignmentRouteSearch
+        })
+      })
+    },
+    [allowNavigationOnce, closeComposerImmediately, location.pathname, router],
+  )
+
+  const executePendingComposerExit = useCallback(
+    (exit: PendingComposerExit) => {
+      if (exit.type === 'close') {
+        closeComposerImmediately()
+        return
+      }
+      if (exit.type === 'assignmentFilter') {
+        navigateToAssignmentTemplateFilter(exit.templateId)
+        return
+      }
+      navigateToTemplateWizard(exit.mode)
+    },
+    [closeComposerImmediately, navigateToAssignmentTemplateFilter, navigateToTemplateWizard],
+  )
+
+  const attemptComposerExit = useCallback(
+    (exit: PendingComposerExit) => {
+      if (!showAssignmentComposer) {
+        return
+      }
+      if (!isComposerDirty) {
+        executePendingComposerExit(exit)
+        return
+      }
+      if (exit.type === 'templateWizard') {
+        setTemplateRecoveryChoiceOpen(false)
+      }
+      setPendingComposerExit(exit)
+      setUnsavedPromptOpen(true)
+    },
+    [executePendingComposerExit, isComposerDirty, showAssignmentComposer],
+  )
+
+  const handleContinueEditing = useCallback(() => {
+    if (navigationGuard.isBlocked) {
+      navigationGuard.reset?.()
+    }
+    setUnsavedPromptOpen(false)
+    setPendingComposerExit(null)
+  }, [navigationGuard])
+
+  const handleUnsavedPromptOpenChange = useCallback(
+    (open: boolean) => {
+      if (open) {
+        setUnsavedPromptOpen(true)
+        return
+      }
+      handleContinueEditing()
+    },
+    [handleContinueEditing],
+  )
+
+  const handleDiscardChanges = useCallback(() => {
+    setUnsavedPromptOpen(false)
+    setPendingComposerExit(null)
+    if (navigationGuard.isBlocked) {
+      allowNavigationOnce(() => {
+        closeComposerImmediately()
+        navigationGuard.proceed?.()
+      })
+      return
+    }
+    executePendingComposerExit(pendingComposerExit ?? { type: 'close' })
+  }, [
+    allowNavigationOnce,
+    closeComposerImmediately,
+    executePendingComposerExit,
+    navigationGuard,
+    pendingComposerExit,
+  ])
+
+  const openComposer = () => {
+    resetComposer('capture')
+    setShowAssignmentComposer(true)
   }
 
   const openEvaluationTemplates = () => {
     setTemplateRecoveryChoiceOpen(true)
-  }
-
-  const navigateToTemplateWizard = (mode: TemplateWizardMode) => {
-    closeComposer()
-    void router.navigate({
-      to: location.pathname,
-      search: (prev: AssignmentRouteSearch) => ({
-        ...prev,
-        view: 'evaluation_form',
-        templateMode: mode,
-        templateId: undefined,
-      }),
-    } as unknown as {
-      to: string
-      search: (prev: AssignmentRouteSearch) => AssignmentRouteSearch
-    })
   }
 
   const clearSectionErrors = useCallback((...sections: ComposerSection[]) => {
@@ -2530,7 +2703,7 @@ export default function AssignmentPage() {
         confirmation_phrase: SUMMARY_CONFIRM_PHRASE,
       })
       toast.success('Evaluation assignment scheduled.')
-      closeComposer()
+      closeComposerImmediately()
     } catch (error) {
       const message =
         isAxiosError(error) && error.response?.data?.error?.message
@@ -2837,10 +3010,11 @@ export default function AssignmentPage() {
       <Dialog
         open={showAssignmentComposer}
         onOpenChange={(open) => {
-          setShowAssignmentComposer(open)
-          if (!open) {
-            resetComposer()
+          if (open) {
+            setShowAssignmentComposer(true)
+            return
           }
+          attemptComposerExit({ type: 'close' })
         }}
       >
         <DialogContent
@@ -2859,7 +3033,7 @@ export default function AssignmentPage() {
                   variant="ghost"
                   size="icon"
                   className="size-9"
-                  onClick={closeComposer}
+                  onClick={() => attemptComposerExit({ type: 'close' })}
                   aria-label="Close assignment modal"
                 >
                   <X className="size-4" aria-hidden="true" />
@@ -3186,13 +3360,20 @@ export default function AssignmentPage() {
             <div className="border-t border-border bg-background px-6 py-4">
               {composerBlockedByMissingTemplates ? (
                 <div className="flex justify-end">
-                  <Button variant="secondary" onClick={closeComposer}>
+                  <Button
+                    variant="secondary"
+                    onClick={() => attemptComposerExit({ type: 'close' })}
+                  >
                     Close
                   </Button>
                 </div>
               ) : (
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <Button variant="secondary" className="w-full sm:w-auto" onClick={closeComposer}>
+                  <Button
+                    variant="secondary"
+                    className="w-full sm:w-auto"
+                    onClick={() => attemptComposerExit({ type: 'close' })}
+                  >
                     Cancel
                   </Button>
                   <Button
@@ -3219,8 +3400,8 @@ export default function AssignmentPage() {
       <TemplateRecoveryChoiceDialog
         open={templateRecoveryChoiceOpen}
         onOpenChange={setTemplateRecoveryChoiceOpen}
-        onImport={() => navigateToTemplateWizard('import')}
-        onCreate={() => navigateToTemplateWizard('create')}
+        onImport={() => attemptComposerExit({ type: 'templateWizard', mode: 'import' })}
+        onCreate={() => attemptComposerExit({ type: 'templateWizard', mode: 'create' })}
       />
 
       <SummaryDialog
@@ -3232,6 +3413,19 @@ export default function AssignmentPage() {
         onOpenChange={handleSummaryOpenChange}
         onConfirmationChange={setSummaryConfirmationValue}
         onConfirm={submitPeriodSchedule}
+      />
+
+      <UnsavedChangesDialog
+        open={unsavedPromptOpen || navigationGuard.isBlocked}
+        onOpenChange={handleUnsavedPromptOpenChange}
+        title="Leave assignment scheduling?"
+        description="You have an in-progress evaluation assignment draft. If you leave now, the current inputs will be discarded."
+        continueLabel="Continue editing"
+        leaveLabel="Discard Changes"
+        onContinue={handleContinueEditing}
+        onLeave={handleDiscardChanges}
+        isLeaveDisabled={isSaving}
+        isContinueDisabled={isSaving}
       />
     </section>
   )

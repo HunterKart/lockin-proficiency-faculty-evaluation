@@ -1,7 +1,7 @@
 import { createBrowserHistory, RouterProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,6 +9,7 @@ import type { RoleName } from '@/api/auth'
 import { createAppRouter } from '@/routes/router'
 import { routeForRole } from '@/routes/role-route-map'
 import { getTestApiBase } from '@/test/api'
+import { selectOptionByLabel } from '@/test/utils'
 
 import { resetServerState, server } from '../msw/server'
 
@@ -46,6 +47,10 @@ function mockSession(role: RoleName) {
   )
 }
 
+async function dirtyComposerDraft(dialog: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
+  await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, dialog)
+}
+
 describe('AssignmentPage navigation guard', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
@@ -80,7 +85,7 @@ describe('AssignmentPage navigation guard', () => {
     expect(screen.queryByRole('dialog', { name: /unsaved changes/i })).not.toBeInTheDocument()
   })
 
-  it('keeps navigation unblocked when the create dialog is opened', async () => {
+  it('keeps navigation unblocked when the create dialog is opened but still clean', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockSession('university_admin')
 
@@ -111,6 +116,113 @@ describe('AssignmentPage navigation guard', () => {
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({ view: 'home' })
     })
+  })
+
+  it('blocks dirty composer navigation, preserves the draft on continue, and discards on confirm', async () => {
+    vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
+    mockSession('university_admin')
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createBrowserHistoryWithEntry(
+      '/university-admin/dashboard?view=evaluation_assignment',
+    )
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await dirtyComposerDraft(composerDialog, user)
+
+    await act(async () => {
+      history.push('/university-admin/dashboard?view=home')
+    })
+
+    const unsavedDialog = await screen.findByRole('dialog', {
+      name: /leave assignment scheduling/i,
+    })
+    expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+      view: 'evaluation_assignment',
+    })
+
+    await user.click(within(unsavedDialog).getByRole('button', { name: /continue editing/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /leave assignment scheduling/i })).toBeNull()
+    })
+    expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+      view: 'evaluation_assignment',
+    })
+    expect(within(composerDialog).getByText(/AY 2025 - 2026/i)).toBeVisible()
+
+    await act(async () => {
+      history.push('/university-admin/dashboard?view=home')
+    })
+
+    const discardDialog = await screen.findByRole('dialog', {
+      name: /leave assignment scheduling/i,
+    })
+    await user.click(within(discardDialog).getByRole('button', { name: /discard changes/i }))
+
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({ view: 'home' })
+    })
+    expect(screen.queryByRole('dialog', { name: /schedule one-off assignment/i })).toBeNull()
+  })
+
+  it('registers beforeunload while the composer is dirty and removes it after discard', async () => {
+    vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
+    mockSession('university_admin')
+
+    const addListenerSpy = vi.spyOn(window, 'addEventListener')
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createBrowserHistoryWithEntry(
+      '/university-admin/dashboard?view=evaluation_assignment',
+    )
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await dirtyComposerDraft(composerDialog, user)
+
+    await waitFor(() => {
+      expect(addListenerSpy.mock.calls.some(([eventName]) => eventName === 'beforeunload')).toBe(
+        true,
+      )
+    })
+    const activeBeforeUnloadEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(activeBeforeUnloadEvent)
+    expect(activeBeforeUnloadEvent.defaultPrevented).toBe(true)
+
+    await user.click(within(composerDialog).getByRole('button', { name: /cancel/i }))
+    const unsavedDialog = await screen.findByRole('dialog', {
+      name: /leave assignment scheduling/i,
+    })
+    await user.click(within(unsavedDialog).getByRole('button', { name: /discard changes/i }))
+
+    const inactiveBeforeUnloadEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(inactiveBeforeUnloadEvent)
+    expect(inactiveBeforeUnloadEvent.defaultPrevented).toBe(false)
+    expect(router.state.location.pathname).toBe('/university-admin/dashboard')
   })
 
   it.each([
