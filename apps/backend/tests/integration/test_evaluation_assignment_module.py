@@ -219,6 +219,14 @@ async def test_evaluation_assignment_workflow_scaffold_exposes_phase_one_default
     assert body['min_end_offset_days'] == 3
     assert body['default_notification_enabled'] is True
     assert body['server_now']
+    assert body['template_availability'] == {
+        'has_any_eligible_templates': True,
+        'has_shared_templates': True,
+        'has_separate_templates': True,
+        'shared_count': 1,
+        'student_count': 1,
+        'department_head_count': 1,
+    }
 
     create_payload = build_assignment_create_payload(evaluation_assignment_workflow)
     assert create_payload['school_year_id'] == evaluation_assignment_workflow.default_school_year_id

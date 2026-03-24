@@ -496,13 +496,20 @@ async def _load_assignment_audit_events(
 async def get_period_meta(
     request: Request,
     user: SessionUser,
-    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: AssignmentsService = Depends(get_assignments_service),  # noqa: B008
 ) -> AssignmentMetaResponse | Response:
-    access_denied = await _ensure_admin_access(request=request, session=session, user=user)
+    access_denied = await _ensure_admin_access(
+        request=request,
+        session=service.session,
+        user=user,
+    )
     if access_denied is not None:
         return access_denied
-    settings = get_settings()
+    settings = service.settings
     current_time = now().replace(second=0, microsecond=0)
+    template_availability = await service.get_scheduling_template_availability(
+        university_id=user.university_id,
+    )
     return AssignmentMetaResponse(
         server_now=current_time,
         min_window_days=settings.evaluation_min_window_days,
@@ -513,6 +520,7 @@ async def get_period_meta(
         default_end_time=settings.evaluation_default_end_time,
         min_end_offset_days=settings.evaluation_min_end_offset_days,
         default_notification_enabled=settings.evaluation_default_notification_enabled,
+        template_availability=template_availability.to_meta_dict(),
     )
 
 

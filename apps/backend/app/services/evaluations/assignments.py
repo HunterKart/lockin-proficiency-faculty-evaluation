@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import Select, and_, select
+from sqlalchemy import Select, and_, func, select
 from sqlalchemy.orm import selectinload
 
 from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone, now
@@ -143,6 +143,35 @@ class PinnedTemplateSetup:
             'department_head_template': by_role[
                 IntendedEvaluator.DEPARTMENT_HEAD
             ].to_snapshot_dict(),
+        }
+
+
+@dataclass(slots=True, frozen=True)
+class AssignmentSchedulingTemplateAvailability:
+    shared_count: int = 0
+    student_count: int = 0
+    department_head_count: int = 0
+
+    @property
+    def has_any_eligible_templates(self) -> bool:
+        return self.shared_count > 0 or self.student_count > 0 or self.department_head_count > 0
+
+    @property
+    def has_shared_templates(self) -> bool:
+        return self.shared_count > 0
+
+    @property
+    def has_separate_templates(self) -> bool:
+        return self.student_count > 0 and self.department_head_count > 0
+
+    def to_meta_dict(self) -> dict[str, int | bool]:
+        return {
+            'has_any_eligible_templates': self.has_any_eligible_templates,
+            'has_shared_templates': self.has_shared_templates,
+            'has_separate_templates': self.has_separate_templates,
+            'shared_count': self.shared_count,
+            'student_count': self.student_count,
+            'department_head_count': self.department_head_count,
         }
 
 
@@ -286,6 +315,80 @@ def _build_template_version_payload(template: EvaluationTemplate) -> dict[str, A
 
 class AssignmentsService(BaseEvaluationService):
     """Shared assignment validation and template-pinning helpers."""
+
+    async def get_scheduling_template_availability(
+        self,
+        *,
+        university_id: int,
+    ) -> AssignmentSchedulingTemplateAvailability:
+        stmt = (
+            select(
+                EvaluationTemplate.intended_evaluator,
+                func.count(EvaluationTemplate.id),
+            )
+            .where(
+                EvaluationTemplate.university_id == university_id,
+                EvaluationTemplate.status.in_(ALLOWED_TEMPLATE_STATUSES),
+            )
+            .group_by(EvaluationTemplate.intended_evaluator)
+        )
+        rows = (await self.session.execute(stmt)).all()
+
+        counts = {
+            IntendedEvaluator.SHARED: 0,
+            IntendedEvaluator.STUDENT: 0,
+            IntendedEvaluator.DEPARTMENT_HEAD: 0,
+        }
+        for intended_evaluator, count in rows:
+            counts[IntendedEvaluator(intended_evaluator)] = int(count)
+
+        return AssignmentSchedulingTemplateAvailability(
+            shared_count=counts[IntendedEvaluator.SHARED],
+            student_count=counts[IntendedEvaluator.STUDENT],
+            department_head_count=counts[IntendedEvaluator.DEPARTMENT_HEAD],
+        )
+
+    async def ensure_template_mode_available(
+        self,
+        *,
+        university_id: int,
+        template_setup: AssignmentTemplateSetupWrite,
+    ) -> AssignmentSchedulingTemplateAvailability:
+        availability = await self.get_scheduling_template_availability(
+            university_id=university_id,
+        )
+
+        if template_setup.mode == 'shared':
+            if availability.has_shared_templates:
+                return availability
+            raise AssignmentTemplateEligibilityError(
+                'No shared Evaluation Form template is ready for scheduling yet.',
+                code='ASSIGNMENT_SHARED_TEMPLATE_UNAVAILABLE',
+            )
+
+        missing_roles: list[str] = []
+        if availability.student_count == 0:
+            missing_roles.append('student')
+        if availability.department_head_count == 0:
+            missing_roles.append('department_head')
+        if not missing_roles:
+            return availability
+
+        if len(missing_roles) == 2:
+            message = (
+                'Student and department-head Evaluation Form templates are not ready for '
+                'scheduling yet.'
+            )
+        elif missing_roles[0] == 'student':
+            message = 'A student Evaluation Form template is not ready for scheduling yet.'
+        else:
+            message = 'A department-head Evaluation Form template is not ready for scheduling yet.'
+
+        raise AssignmentTemplateEligibilityError(
+            message,
+            code='ASSIGNMENT_SEPARATE_TEMPLATES_UNAVAILABLE',
+            meta={'missing_roles': missing_roles},
+        )
 
     async def validate_school_year_term(
         self,
@@ -432,6 +535,10 @@ class AssignmentsService(BaseEvaluationService):
         university_id: int,
         template_setup: AssignmentTemplateSetupWrite,
     ) -> PinnedTemplateSetup:
+        await self.ensure_template_mode_available(
+            university_id=university_id,
+            template_setup=template_setup,
+        )
         if template_setup.mode == 'shared':
             requested_template_ids = [template_setup.shared_template_id]
         else:
@@ -593,6 +700,7 @@ __all__ = [
     'AssignmentsService',
     'AssignmentTemplateEligibilityError',
     'AssignmentValidationError',
+    'AssignmentSchedulingTemplateAvailability',
     'NormalizedAssignmentWindow',
     'PinnedAssignmentTemplate',
     'PinnedTemplateSetup',

@@ -295,6 +295,99 @@ async def test_assignment_meta_returns_configured_limits(
     assert body['min_end_offset_days'] == 3
     assert body['default_notification_enabled'] is True
     assert body['server_now']
+    assert body['template_availability'] == {
+        'has_any_eligible_templates': False,
+        'has_shared_templates': False,
+        'has_separate_templates': False,
+        'shared_count': 0,
+        'student_count': 0,
+        'department_head_count': 0,
+    }
+
+
+@pytest.mark.asyncio
+async def test_assignment_template_mode_availability_is_enforced_in_meta_validate_and_create(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    evaluation_template_factory,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    student_template = await evaluation_template_factory(
+        university=admin_context.university,
+        intended=IntendedEvaluator.STUDENT,
+        status=TemplateStatus.ACTIVE,
+    )
+    await db_session.commit()
+
+    school_year_id, term_id = await _get_tenant_assignment_slice(
+        db_session=db_session,
+        admin_context=admin_context,
+    )
+    online_modality_id = await _get_modality_id(
+        db_session=db_session,
+        modality_name=ModalityName.ONLINE,
+    )
+    now = datetime.now(tz=UTC)
+    start_at = now + timedelta(days=14)
+    end_at = start_at + timedelta(days=5)
+
+    meta_response = await api_client.get('/api/v1/evaluations/periods/meta')
+    assert meta_response.status_code == status.HTTP_200_OK
+    assert meta_response.json()['template_availability'] == {
+        'has_any_eligible_templates': True,
+        'has_shared_templates': False,
+        'has_separate_templates': False,
+        'shared_count': 0,
+        'student_count': 1,
+        'department_head_count': 0,
+    }
+
+    shared_validate_response = await api_client.post(
+        '/api/v1/evaluations/periods/validate',
+        json={
+            'school_year_id': school_year_id,
+            'term_id': term_id,
+            'modality_id': online_modality_id,
+            'assessment_period': 'midterm',
+            'start_at': start_at.isoformat(),
+            'end_at': end_at.isoformat(),
+            'template_setup': {
+                'mode': 'shared',
+                'shared_template_id': student_template.id,
+            },
+            'notification_enabled': True,
+        },
+    )
+    assert shared_validate_response.status_code == status.HTTP_409_CONFLICT
+    shared_validate_body = shared_validate_response.json()
+    assert shared_validate_body['error']['code'] == 'ASSIGNMENT_SHARED_TEMPLATE_UNAVAILABLE'
+    assert shared_validate_body['requestId']
+
+    separate_create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json={
+            'school_year_id': school_year_id,
+            'term_id': term_id,
+            'modality_id': online_modality_id,
+            'assessment_period': 'midterm',
+            'start_at': start_at.isoformat(),
+            'end_at': end_at.isoformat(),
+            'template_setup': {
+                'mode': 'separate',
+                'student_template_id': student_template.id,
+                'department_head_template_id': student_template.id,
+            },
+            'notification_enabled': True,
+            'confirmation_phrase': 'SCHEDULE',
+        },
+    )
+    assert separate_create_response.status_code == status.HTTP_409_CONFLICT
+    separate_create_body = separate_create_response.json()
+    assert separate_create_body['error']['code'] == 'ASSIGNMENT_SEPARATE_TEMPLATES_UNAVAILABLE'
+    assert separate_create_body['error']['meta']['missing_roles'] == ['department_head']
+    assert separate_create_body['requestId']
 
 
 @pytest.mark.asyncio

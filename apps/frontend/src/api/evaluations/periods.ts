@@ -92,6 +92,16 @@ export type EvaluationPeriodMeta = {
   default_end_time: string
   min_end_offset_days: number
   default_notification_enabled: boolean
+  template_availability: AssignmentTemplateAvailability
+}
+
+export type AssignmentTemplateAvailability = {
+  has_any_eligible_templates: boolean
+  has_shared_templates: boolean
+  has_separate_templates: boolean
+  shared_count: number
+  student_count: number
+  department_head_count: number
 }
 
 export type EvaluationTemplateUsagePeriod = {

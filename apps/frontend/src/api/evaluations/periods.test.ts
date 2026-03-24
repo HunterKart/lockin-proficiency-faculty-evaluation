@@ -28,6 +28,14 @@ describe('evaluation periods client', () => {
       default_end_time: '23:59',
       min_end_offset_days: 3,
       default_notification_enabled: true,
+      template_availability: {
+        has_any_eligible_templates: true,
+        has_shared_templates: true,
+        has_separate_templates: true,
+        shared_count: 1,
+        student_count: 1,
+        department_head_count: 1,
+      },
     }
     const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue({
       data: meta,

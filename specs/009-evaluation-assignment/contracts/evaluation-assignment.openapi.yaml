@@ -520,6 +520,7 @@ components:
         - default_end_time
         - min_end_offset_days
         - default_notification_enabled
+        - template_availability
       properties:
         server_now:
           type: string
@@ -554,6 +555,36 @@ components:
         default_notification_enabled:
           type: boolean
           description: Whether new assignments should default participant notifications to enabled.
+        template_availability:
+          $ref: "#/components/schemas/AssignmentTemplateAvailabilitySummary"
+    AssignmentTemplateAvailabilitySummary:
+      type: object
+      required:
+        - has_any_eligible_templates
+        - has_shared_templates
+        - has_separate_templates
+        - shared_count
+        - student_count
+        - department_head_count
+      properties:
+        has_any_eligible_templates:
+          type: boolean
+          description: Whether this university currently has any `active` or `assigned` template that can be used for scheduling.
+        has_shared_templates:
+          type: boolean
+          description: Whether at least one eligible shared template is available.
+        has_separate_templates:
+          type: boolean
+          description: Whether at least one eligible student template and one eligible department-head template are both available.
+        shared_count:
+          type: integer
+          minimum: 0
+        student_count:
+          type: integer
+          minimum: 0
+        department_head_count:
+          type: integer
+          minimum: 0
     AssignmentPage:
       type: object
       required: [data, pagination, summary]

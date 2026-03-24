@@ -19,6 +19,16 @@ class AssignmentMetaResponse(BaseModel):
     default_end_time: str
     min_end_offset_days: int
     default_notification_enabled: bool
+    template_availability: 'AssignmentTemplateAvailabilitySummary'
+
+
+class AssignmentTemplateAvailabilitySummary(BaseModel):
+    has_any_eligible_templates: bool
+    has_shared_templates: bool
+    has_separate_templates: bool
+    shared_count: int
+    student_count: int
+    department_head_count: int
 
 
 class AssignmentPagination(BaseModel):
