@@ -197,6 +197,8 @@ type TermState = {
   label: string
 }
 
+const TERM_SEMESTER_OPTIONS: TermState['semester'][] = ['1st Semester', '2nd Semester', 'Summer']
+
 type SchoolYearState = {
   id: number
   year_start: number
@@ -217,8 +219,8 @@ const defaultSchoolYears: SchoolYearState[] = [
     label: 'AY 2024 - 2025',
     is_active: true,
     version: 1,
-    owned_by_tenant: false,
-    source: 'system',
+    owned_by_tenant: true,
+    source: 'tenant',
     terms: [
       { id: 1, semester: '1st Semester', label: '1st Semester' },
       { id: 2, semester: '2nd Semester', label: '2nd Semester' },
@@ -232,8 +234,8 @@ const defaultSchoolYears: SchoolYearState[] = [
     label: 'AY 2025 - 2026',
     is_active: true,
     version: 1,
-    owned_by_tenant: false,
-    source: 'system',
+    owned_by_tenant: true,
+    source: 'tenant',
     terms: [
       { id: 4, semester: '1st Semester', label: '1st Semester' },
       { id: 5, semester: '2nd Semester', label: '2nd Semester' },
@@ -252,9 +254,117 @@ function resetAcademicReferenceState(): void {
   schoolYearState = cloneDefaultSchoolYears()
 }
 
+function getCurrentManilaSchoolYearReference(): number {
+  return Number(
+    new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', year: 'numeric' }).format(
+      new Date(),
+    ),
+  )
+}
+
+function isPastSchoolYear(year: Pick<SchoolYearState, 'year_end'>): boolean {
+  return year.year_end < getCurrentManilaSchoolYearReference()
+}
+
+function isOperationalSchoolYear(year: SchoolYearState): boolean {
+  return year.is_active && !isPastSchoolYear(year)
+}
+
+function sortTermSemesters(terms: TermState['semester'][]): TermState['semester'][] {
+  return [...terms].sort(
+    (left, right) => TERM_SEMESTER_OPTIONS.indexOf(left) - TERM_SEMESTER_OPTIONS.indexOf(right),
+  )
+}
+
+function isLockedSchoolYearTerm(
+  year: Pick<SchoolYearState, 'year_start'>,
+  semester: TermState['semester'],
+): boolean {
+  return year.year_start === 2025 && semester === '1st Semester'
+}
+
+function buildSchoolYearTermsEditState(year: SchoolYearState) {
+  return {
+    schoolYearId: year.id,
+    label: year.label,
+    version: year.version,
+    termOptions: TERM_SEMESTER_OPTIONS.map((semester) => {
+      const selected = year.terms.some((term) => term.semester === semester)
+      const locked = selected && isLockedSchoolYearTerm(year, semester)
+      return {
+        semester,
+        label: semester,
+        selected,
+        locked,
+        lockedReason: locked ? 'This term already has linked records and cannot be removed.' : null,
+      }
+    }),
+  }
+}
+
 function buildAcademicTermsResponse(): { data: SchoolYearState[] } {
-  const activeYears = schoolYearState.filter((year) => year.is_active)
+  const activeYears = schoolYearState
+    .filter((year) => isOperationalSchoolYear(year))
+    .sort((left, right) => right.year_start - left.year_start)
   return { data: activeYears }
+}
+
+function buildSchoolYearManagerResponse(options?: {
+  status?: 'active' | 'inactive' | 'all'
+  q?: string | null
+  page?: number
+  pageSize?: number
+}) {
+  const status = options?.status ?? 'all'
+  const search = options?.q?.trim().toLowerCase() ?? ''
+  const page = Math.max(1, options?.page ?? 1)
+  const pageSize = Math.max(1, options?.pageSize ?? 5)
+
+  const filtered = schoolYearState
+    .filter((year) => {
+      const operational = isOperationalSchoolYear(year)
+      if (status === 'active') {
+        return operational
+      }
+      if (status === 'inactive') {
+        return !operational
+      }
+      return true
+    })
+    .filter((year) => {
+      if (!search) {
+        return true
+      }
+      return [year.label, String(year.year_start), String(year.year_end)].some((value) =>
+        value.toLowerCase().includes(search),
+      )
+    })
+    .sort((left, right) => {
+      const activeRank =
+        Number(isOperationalSchoolYear(right)) - Number(isOperationalSchoolYear(left))
+      if (activeRank !== 0) {
+        return activeRank
+      }
+      return right.year_start - left.year_start
+    })
+
+  const totalItems = filtered.length
+  const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize)
+  const start = (page - 1) * pageSize
+  const data = filtered.slice(start, start + pageSize).map((year) => ({
+    ...year,
+    is_active: isOperationalSchoolYear(year),
+  }))
+
+  return {
+    data,
+    pagination: {
+      page,
+      pageSize,
+      totalItems,
+      totalPages,
+    },
+  }
 }
 
 const academicModalities = [
@@ -1664,14 +1774,288 @@ export function getAcademicReferenceHandlers(): HttpHandler[] {
     http.get(`${API_BASE_URL}/academic/modalities`, () =>
       HttpResponse.json({ data: academicModalities }, { status: 200 }),
     ),
-    http.get(`${API_BASE_URL}/academic/school-years`, () =>
-      HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, { status: 404 }),
+    http.get(`${API_BASE_URL}/academic/school-years`, ({ request }) => {
+      const url = new URL(request.url)
+      const status = (url.searchParams.get('status') ?? 'all') as 'active' | 'inactive' | 'all'
+      const q = url.searchParams.get('q')
+      const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
+      const pageSize = Math.max(1, Number(url.searchParams.get('pageSize') ?? '5') || 5)
+      return HttpResponse.json(buildSchoolYearManagerResponse({ status, q, page, pageSize }), {
+        status: 200,
+      })
+    }),
+    http.get(`${API_BASE_URL}/academic/school-years/validate-create`, ({ request }) => {
+      const url = new URL(request.url)
+      const yearStart = Number(url.searchParams.get('yearStart'))
+      const yearEnd = yearStart + 1
+      const exists = schoolYearState.some(
+        (year) => year.year_start === yearStart && year.year_end === yearEnd,
+      )
+
+      return HttpResponse.json(
+        {
+          year_start: yearStart,
+          year_end: yearEnd,
+          can_create: !exists,
+          message: exists ? 'This school year already exists for your university.' : null,
+        },
+        { status: 200 },
+      )
+    }),
+    http.get(`${API_BASE_URL}/academic/school-years/:schoolYearId/terms`, ({ params }) => {
+      const schoolYearId = Number(params.schoolYearId)
+      const schoolYear = schoolYearState.find((year) => year.id === schoolYearId)
+
+      if (!schoolYear) {
+        return HttpResponse.json(
+          {
+            error: { code: 'SCHOOL_YEAR_NOT_FOUND', message: 'School year not found.' },
+            requestId: 'mock-school-year-missing',
+          },
+          { status: 404 },
+        )
+      }
+
+      return HttpResponse.json(buildSchoolYearTermsEditState(schoolYear), { status: 200 })
+    }),
+    http.post(`${API_BASE_URL}/academic/school-years`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        year_start?: number
+        terms?: TermState['semester'][]
+      }
+      const yearStart = Number(payload.year_start)
+      const yearEnd = yearStart + 1
+      const requestedTerms = Array.isArray(payload.terms)
+        ? sortTermSemesters(
+            payload.terms.filter((term): term is TermState['semester'] =>
+              TERM_SEMESTER_OPTIONS.includes(term),
+            ),
+          )
+        : []
+
+      if (
+        schoolYearState.some((year) => year.year_start === yearStart && year.year_end === yearEnd)
+      ) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'SCHOOL_YEAR_DUPLICATE',
+              message: 'This school year already exists for your university.',
+            },
+            requestId: 'mock-school-year-duplicate',
+          },
+          { status: 409 },
+        )
+      }
+
+      if (requestedTerms.length === 0 || new Set(requestedTerms).size !== requestedTerms.length) {
+        return HttpResponse.json(
+          {
+            detail: [
+              {
+                loc: ['body', 'terms'],
+                msg: 'Select at least one available term.',
+                type: 'value_error',
+              },
+            ],
+          },
+          { status: 422 },
+        )
+      }
+
+      const nextSchoolYearId = Math.max(...schoolYearState.map((year) => year.id)) + 1
+      const nextTermId =
+        Math.max(...schoolYearState.flatMap((year) => year.terms.map((term) => term.id))) + 1
+      const terms: TermState[] = requestedTerms.map((semester, index) => ({
+        id: nextTermId + index,
+        semester,
+        label: semester,
+      }))
+      const record: SchoolYearState = {
+        id: nextSchoolYearId,
+        year_start: yearStart,
+        year_end: yearEnd,
+        label: `AY ${yearStart} - ${yearEnd}`,
+        is_active: yearEnd >= getCurrentManilaSchoolYearReference(),
+        version: 1,
+        owned_by_tenant: true,
+        source: 'tenant',
+        terms,
+      }
+      schoolYearState = [record, ...schoolYearState]
+      return HttpResponse.json(
+        {
+          ...record,
+          is_active: isOperationalSchoolYear(record),
+        },
+        { status: 201 },
+      )
+    }),
+    http.patch(
+      `${API_BASE_URL}/academic/school-years/:schoolYearId`,
+      async ({ params, request }) => {
+        const schoolYearId = Number(params.schoolYearId)
+        const payload = (await request.json()) as { version?: number; is_active?: boolean }
+        const index = schoolYearState.findIndex((year) => year.id === schoolYearId)
+
+        if (index === -1) {
+          return HttpResponse.json(
+            {
+              error: { code: 'SCHOOL_YEAR_NOT_FOUND', message: 'School year not found.' },
+              requestId: 'mock-school-year-missing',
+            },
+            { status: 404 },
+          )
+        }
+
+        const existing = schoolYearState[index]
+        if (payload.version !== existing.version) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'SCHOOL_YEAR_VERSION_CONFLICT',
+                message: 'This school year was changed by another admin. Refresh and try again.',
+              },
+              requestId: 'mock-school-year-stale',
+            },
+            { status: 409 },
+          )
+        }
+
+        if (payload.is_active && isPastSchoolYear(existing)) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'SCHOOL_YEAR_NOT_ELIGIBLE',
+                message: 'Past school years must remain inactive.',
+              },
+              requestId: 'mock-school-year-past',
+            },
+            { status: 409 },
+          )
+        }
+
+        const updated: SchoolYearState = {
+          ...existing,
+          is_active: Boolean(payload.is_active),
+          version: existing.version + 1,
+        }
+        schoolYearState.splice(index, 1, updated)
+        return HttpResponse.json(
+          {
+            ...updated,
+            is_active: isOperationalSchoolYear(updated),
+          },
+          { status: 200 },
+        )
+      },
     ),
-    http.post(`${API_BASE_URL}/academic/school-years`, () =>
-      HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, { status: 404 }),
-    ),
-    http.patch(`${API_BASE_URL}/academic/school-years/:schoolYearId`, () =>
-      HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, { status: 404 }),
+    http.patch(
+      `${API_BASE_URL}/academic/school-years/:schoolYearId/terms`,
+      async ({ params, request }) => {
+        const schoolYearId = Number(params.schoolYearId)
+        const payload = (await request.json()) as {
+          version?: number
+          terms?: TermState['semester'][]
+        }
+        const index = schoolYearState.findIndex((year) => year.id === schoolYearId)
+
+        if (index === -1) {
+          return HttpResponse.json(
+            {
+              error: { code: 'SCHOOL_YEAR_NOT_FOUND', message: 'School year not found.' },
+              requestId: 'mock-school-year-missing',
+            },
+            { status: 404 },
+          )
+        }
+
+        const existing = schoolYearState[index]
+        if (payload.version !== existing.version) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'SCHOOL_YEAR_VERSION_CONFLICT',
+                message: 'This school year was changed by another admin. Refresh and try again.',
+              },
+              requestId: 'mock-school-year-stale',
+            },
+            { status: 409 },
+          )
+        }
+
+        const requestedTerms = Array.isArray(payload.terms)
+          ? sortTermSemesters(
+              payload.terms.filter((term): term is TermState['semester'] =>
+                TERM_SEMESTER_OPTIONS.includes(term),
+              ),
+            )
+          : []
+
+        if (requestedTerms.length === 0 || new Set(requestedTerms).size !== requestedTerms.length) {
+          return HttpResponse.json(
+            {
+              detail: [
+                {
+                  loc: ['body', 'terms'],
+                  msg: 'Select at least one available term.',
+                  type: 'value_error',
+                },
+              ],
+            },
+            { status: 422 },
+          )
+        }
+
+        const selectedLockedTerms = existing.terms
+          .filter((term) => isLockedSchoolYearTerm(existing, term.semester))
+          .map((term) => term.semester)
+        const removedLockedTerms = selectedLockedTerms.filter(
+          (term) => !requestedTerms.includes(term),
+        )
+        if (removedLockedTerms.length > 0) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'SCHOOL_YEAR_TERM_IN_USE',
+                message: `${removedLockedTerms.join(', ')} already have linked records and cannot be removed.`,
+              },
+              requestId: 'mock-school-year-term-in-use',
+            },
+            { status: 409 },
+          )
+        }
+
+        const nextTermId =
+          Math.max(...schoolYearState.flatMap((year) => year.terms.map((term) => term.id))) + 1
+        let nextGeneratedTermId = nextTermId
+        const nextTerms = requestedTerms.map((semester) => {
+          const existingTerm = existing.terms.find((term) => term.semester === semester)
+          if (existingTerm) {
+            return existingTerm
+          }
+          const nextTerm: TermState = {
+            id: nextGeneratedTermId,
+            semester,
+            label: semester,
+          }
+          nextGeneratedTermId += 1
+          return nextTerm
+        })
+        const updated: SchoolYearState = {
+          ...existing,
+          terms: nextTerms,
+          version: existing.version + 1,
+        }
+        schoolYearState.splice(index, 1, updated)
+        return HttpResponse.json(
+          {
+            ...updated,
+            is_active: isOperationalSchoolYear(updated),
+          },
+          { status: 200 },
+        )
+      },
     ),
   ]
 }
