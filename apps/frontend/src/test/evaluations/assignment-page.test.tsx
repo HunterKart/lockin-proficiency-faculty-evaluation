@@ -1,9 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
@@ -162,6 +162,8 @@ describe('AssignmentPage US1', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
     resetServerState()
   })
 
@@ -422,7 +424,7 @@ describe('AssignmentPage US1', () => {
     expect(router.state.location.pathname).toBe('/university-admin/dashboard')
   })
 
-  it('shows schedule defaults, auto-fills the minimum end boundary, and only unlocks end time on later dates', async () => {
+  it('shows schedule defaults, auto-fills the minimum end boundary, and unlocks end time immediately after the start is valid', async () => {
     mockUniversityAdminSession()
 
     server.use(
@@ -438,6 +440,14 @@ describe('AssignmentPage US1', () => {
             default_end_time: '23:59',
             min_end_offset_days: 3,
             default_notification_enabled: true,
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: true,
+              has_separate_templates: true,
+              shared_count: 1,
+              student_count: 1,
+              department_head_count: 1,
+            },
           },
           { status: 200 },
         ),
@@ -465,27 +475,43 @@ describe('AssignmentPage US1', () => {
     const endDateButton = within(composerDialog).getByLabelText(/end date/i)
     const endTimeInput = within(composerDialog).getByRole('textbox', { name: /^End time$/i })
 
-    expect(startTimeInput).toHaveValue('06:00')
+    expect(startTimeInput).toHaveValue('6:00 AM')
     expect(endDateButton).toBeDisabled()
-    expect(endTimeInput).toHaveValue('23:59')
+    expect(endTimeInput).toHaveValue('11:59 PM')
     expect(endTimeInput).toBeDisabled()
 
     await pickComposerDate(composerDialog, user, /start date/i, '2027-07-20')
 
-    expect(startTimeInput).toHaveValue('06:00')
+    expect(startTimeInput).toHaveValue('6:00 AM')
     expect(endDateButton).toHaveTextContent(/Jul 23, 2027/i)
-    expect(endTimeInput).toHaveValue('23:59')
-    expect(endTimeInput).toBeDisabled()
-
-    await pickComposerDate(composerDialog, user, /end date/i, '2027-07-24')
-
+    expect(endTimeInput).toHaveValue('11:59 PM')
     expect(endTimeInput).not.toBeDisabled()
+    expect(document.querySelector('[data-slot="calendar"]')).not.toBeNull()
+    expect(
+      within(composerDialog).queryByText(
+        /times are preserved and reviewed in philippines standard time/i,
+      ),
+    ).not.toBeInTheDocument()
+    expect(
+      within(composerDialog).queryByText(/11:59 PM is the only valid end time/i),
+    ).not.toBeInTheDocument()
+
     fireEvent.change(endTimeInput, { target: { value: '12:15' } })
     fireEvent.blur(endTimeInput)
-    expect(endTimeInput).toHaveValue('12:15')
+    expect(endTimeInput).toHaveValue('11:59 PM')
+
+    await pickComposerDate(composerDialog, user, /end date/i, '2027-07-24')
+    expect(endTimeInput).not.toBeDisabled()
+    expect(document.querySelector('[data-slot="calendar"]')).not.toBeNull()
+    fireEvent.change(endTimeInput, { target: { value: '18:45' } })
+    fireEvent.blur(endTimeInput)
+    expect(endTimeInput).toHaveValue('6:45 PM')
+    fireEvent.change(endTimeInput, { target: { value: '12:15 PM' } })
+    fireEvent.blur(endTimeInput)
+    expect(endTimeInput).toHaveValue('12:15 PM')
   })
 
-  it('defaults same-day starts to the 2-hour lead window and keeps too-soon manual edits invalid', async () => {
+  it('defaults same-day starts to the 2-hour lead window and keeps later sections visible when a manual edit becomes too soon', async () => {
     mockUniversityAdminSession()
 
     server.use(
@@ -501,6 +527,14 @@ describe('AssignmentPage US1', () => {
             default_end_time: '23:59',
             min_end_offset_days: 3,
             default_notification_enabled: true,
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: true,
+              has_separate_templates: true,
+              shared_count: 1,
+              student_count: 1,
+              department_head_count: 1,
+            },
           },
           { status: 200 },
         ),
@@ -529,19 +563,118 @@ describe('AssignmentPage US1', () => {
 
     await pickComposerDate(composerDialog, user, /start date/i, '2027-08-10')
 
-    expect(startTimeInput).toHaveValue('12:00')
+    expect(startTimeInput).toHaveValue('12:00 PM')
     expect(endDateButton).toHaveTextContent(/Aug 13, 2027/i)
     expect(within(composerDialog).getByText(/template specification/i)).toBeVisible()
 
     fireEvent.change(startTimeInput, { target: { value: '11:30' } })
     fireEvent.blur(startTimeInput)
 
-    expect(startTimeInput).toHaveValue('11:30')
-    expect(within(composerDialog).queryByText(/template specification/i)).not.toBeInTheDocument()
+    expect(startTimeInput).toHaveValue('11:30 AM')
+    expect(within(composerDialog).getByText(/template specification/i)).toBeVisible()
     expect(within(composerDialog).getByRole('button', { name: /review schedule/i })).toBeDisabled()
     expect(
       within(composerDialog).getByText(/start time must be at least 2 hours ahead/i),
     ).toBeVisible()
+  })
+
+  it('keeps the template section and selected templates visible when live time drift makes the start too soon', async () => {
+    mockUniversityAdminSession()
+    const intervalCallbacks: Array<() => void> = []
+    let nowMs = Date.parse('2027-08-10T02:00:00.000Z')
+
+    vi.spyOn(Date, 'now').mockImplementation(() => nowMs)
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      if (typeof handler === 'function') {
+        intervalCallbacks.push(() => handler())
+      }
+      return 1 as unknown as number
+    })
+    vi.spyOn(window, 'clearInterval').mockImplementation(() => undefined)
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2027-08-10T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: false,
+              has_separate_templates: true,
+              shared_count: 0,
+              student_count: 1,
+              department_head_count: 1,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await fillAcademicSlice(composerDialog, user)
+    await pickComposerDate(composerDialog, user, /start date/i, '2027-08-10')
+    await pickComposerDate(composerDialog, user, /end date/i, '2027-08-13')
+    expect(await within(composerDialog).findByText(/template specification/i)).toBeVisible()
+
+    await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
+    await selectOptionByLabel(
+      user,
+      /^Student template$/i,
+      /Student Faculty Evaluation/i,
+      composerDialog,
+    )
+    await selectOptionByLabel(
+      user,
+      /^Department Head template$/i,
+      /Department Head Evaluation/i,
+      composerDialog,
+    )
+
+    expect(within(composerDialog).getByLabelText(/^Student template$/i)).toHaveTextContent(
+      /Student Faculty Evaluation/i,
+    )
+    expect(within(composerDialog).getByLabelText(/^Department Head template$/i)).toHaveTextContent(
+      /Department Head Evaluation/i,
+    )
+
+    nowMs += 31 * 60 * 1000
+    await act(async () => {
+      intervalCallbacks.forEach((callback) => callback())
+    })
+
+    expect(
+      within(composerDialog).getByText(/start time must be at least 2 hours ahead/i),
+    ).toBeVisible()
+    expect(within(composerDialog).getByText(/template specification/i)).toBeVisible()
+    expect(within(composerDialog).getByLabelText(/^Student template$/i)).toHaveTextContent(
+      /Student Faculty Evaluation/i,
+    )
+    expect(within(composerDialog).getByLabelText(/^Department Head template$/i)).toHaveTextContent(
+      /Department Head Evaluation/i,
+    )
+    expect(within(composerDialog).getByRole('button', { name: /review schedule/i })).toBeDisabled()
   })
 
   it('renders lifecycle KPI cards from summary data and applies status filtering on click', async () => {
@@ -831,6 +964,30 @@ describe('AssignmentPage US1', () => {
     const requests: Array<Record<string, unknown>> = []
 
     server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2026-03-24T08:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: true,
+              has_separate_templates: false,
+              shared_count: 1,
+              student_count: 0,
+              department_head_count: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
       http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, ({ request }) => {
         const url = new URL(request.url)
         const page = Number(url.searchParams.get('page') ?? '1')
@@ -1158,7 +1315,7 @@ describe('AssignmentPage US1', () => {
       await within(composerDialog).findByLabelText(/^Department Head template$/i),
     ).toBeVisible()
     expect(
-      within(composerDialog).queryByRole('button', { name: /go to evaluation form/i }),
+      within(composerDialog).queryByRole('button', { name: /open evaluation form/i }),
     ).not.toBeInTheDocument()
   })
 
@@ -1166,6 +1323,30 @@ describe('AssignmentPage US1', () => {
     mockUniversityAdminSession()
 
     server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2026-03-24T08:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: false,
+              has_separate_templates: false,
+              shared_count: 0,
+              student_count: 1,
+              department_head_count: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
       http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, () =>
         HttpResponse.json(
           {
@@ -1224,7 +1405,7 @@ describe('AssignmentPage US1', () => {
     expect(within(composerDialog).getByRole('radio', { name: /shared template/i })).toBeDisabled()
     expect(within(composerDialog).getByRole('button', { name: /review schedule/i })).toBeDisabled()
     expect(
-      within(composerDialog).getByRole('button', { name: /go to evaluation form/i }),
+      within(composerDialog).getByRole('button', { name: /open evaluation form/i }),
     ).toBeVisible()
   })
 
@@ -1374,10 +1555,34 @@ describe('AssignmentPage US1', () => {
     expect(screen.getByText(/AY 2025 - 2026 · 1st Semester/i)).toBeVisible()
   })
 
-  it('shows a recovery path back to Evaluation Form when no eligible templates are available', async () => {
+  it('blocks assignment creation immediately and routes to the Evaluation Form import flow when no templates are available', async () => {
     mockUniversityAdminSession()
 
     server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2027-09-01T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            template_availability: {
+              has_any_eligible_templates: false,
+              has_shared_templates: false,
+              has_separate_templates: false,
+              shared_count: 0,
+              student_count: 0,
+              department_head_count: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
       http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, () =>
         HttpResponse.json(
           {
@@ -1430,27 +1635,104 @@ describe('AssignmentPage US1', () => {
       name: /schedule one-off assignment/i,
     })
 
-    await fillAcademicSlice(composerDialog, user)
-    await fillScheduleWindow(composerDialog, user, {
-      startDate: '2027-09-10',
-      startTime: '09:00',
-      endDate: '2027-09-14',
-      endTime: '09:00',
-    })
-
     expect(
-      await within(composerDialog).findByText(
-        /no eligible templates are available for scheduling/i,
-      ),
+      await within(composerDialog).findByText(/you cannot create an evaluation assignment yet/i),
     ).toBeVisible()
+    expect(within(composerDialog).queryByText(/academic term/i)).not.toBeInTheDocument()
+    expect(
+      within(composerDialog).queryByRole('button', { name: /review schedule/i }),
+    ).not.toBeInTheDocument()
 
-    await user.click(within(composerDialog).getByRole('button', { name: /go to evaluation form/i }))
+    await user.click(within(composerDialog).getByRole('button', { name: /open evaluation form/i }))
+    const recoveryDialog = await screen.findByRole('dialog', { name: /open evaluation form/i })
+    expect(within(recoveryDialog).getByRole('button', { name: /import form/i })).toBeVisible()
+    expect(within(recoveryDialog).getByRole('button', { name: /create template/i })).toBeVisible()
+    await user.click(within(recoveryDialog).getByRole('button', { name: /import form/i }))
 
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_form',
+        templateMode: 'import',
       })
     })
-    expect(await screen.findByRole('heading', { name: /evaluation templates/i })).toBeVisible()
+  })
+
+  it('routes the blocked recovery chooser to manual template creation when requested', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2027-09-01T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            template_availability: {
+              has_any_eligible_templates: false,
+              has_shared_templates: false,
+              has_separate_templates: false,
+              shared_count: 0,
+              student_count: 0,
+              department_head_count: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, () =>
+        HttpResponse.json(
+          {
+            data: [],
+            pagination: {
+              page: 1,
+              page_size: 100,
+              total_items: 0,
+              total_pages: 0,
+            },
+            summary: {
+              total: 0,
+              draft: 0,
+              active: 0,
+              assigned: 0,
+              archived: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    const { router } = renderAssignmentRoute(
+      '/university-admin/dashboard?view=evaluation_assignment',
+    )
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await user.click(within(composerDialog).getByRole('button', { name: /open evaluation form/i }))
+    const recoveryDialog = await screen.findByRole('dialog', { name: /open evaluation form/i })
+    await user.click(within(recoveryDialog).getByRole('button', { name: /create template/i }))
+
+    await waitFor(() => {
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+        templateMode: 'create',
+      })
+    })
   })
 })

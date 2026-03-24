@@ -36,6 +36,7 @@ const ASSIGNMENT_SCHEDULING_TEMPLATE_QUERY_KEY = [
   ...TEMPLATE_QUERY_KEY,
   'assignment-scheduling',
 ] as const
+const ASSIGNMENT_META_QUERY_KEY = ['evaluation-periods-meta'] as const
 
 export const templateListQueryOptions = (params: TemplateListParams) =>
   queryOptions({
@@ -58,6 +59,7 @@ export function useTemplateMutations() {
     mutationFn: createTemplate,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
     },
   })
 
@@ -66,6 +68,7 @@ export function useTemplateMutations() {
       updateTemplate(templateId, payload),
     onSuccess: (detail) => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
       queryClient.setQueryData([...TEMPLATE_QUERY_KEY, 'detail', detail.id], detail)
     },
   })
@@ -80,6 +83,7 @@ export function useTemplateMutations() {
     }) => archiveTemplate(templateId, confirmationPhrase),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
       queryClient.removeQueries({
         queryKey: [...TEMPLATE_QUERY_KEY, 'detail', variables.templateId],
       })
@@ -90,6 +94,7 @@ export function useTemplateMutations() {
     mutationFn: ({ templateId }: { templateId: number }) => unarchiveTemplate(templateId),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
       queryClient.invalidateQueries({
         queryKey: [...TEMPLATE_QUERY_KEY, 'detail', variables.templateId],
       })
@@ -118,6 +123,7 @@ export function useTemplateBatchMutations() {
     mutationFn: archiveTemplatesBatch,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
     },
   })
 
@@ -125,6 +131,7 @@ export function useTemplateBatchMutations() {
     mutationFn: unarchiveTemplatesBatch,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
     },
   })
 
@@ -157,6 +164,7 @@ export function useTemplateImportMutations() {
     mutationFn: importTemplateConfirm,
     onSuccess: (detail) => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
       queryClient.setQueryData([...TEMPLATE_QUERY_KEY, 'detail', detail.id], detail)
     },
   })

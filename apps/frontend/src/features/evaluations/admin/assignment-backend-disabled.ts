@@ -143,6 +143,7 @@ export function useEvaluationAssignments(params?: ListParams) {
     mutationFn: (payload: CreateEvaluationPeriodPayload) => createEvaluationPeriod(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: PERIODS_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: PERIOD_META_QUERY_KEY })
       queryClient.invalidateQueries({ queryKey: ['evaluations', 'templates'] })
     },
   })

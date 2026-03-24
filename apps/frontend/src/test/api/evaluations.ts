@@ -856,6 +856,30 @@ function buildTemplateLifecycleSummary(templates: TemplateDetailStub[]) {
   }
 }
 
+function buildAssignmentTemplateAvailability() {
+  const eligibleTemplates = evaluationState.templates.filter(
+    (template) => template.status === 'active' || template.status === 'assigned',
+  )
+  const sharedCount = eligibleTemplates.filter(
+    (template) => template.intended_evaluator === 'shared',
+  ).length
+  const studentCount = eligibleTemplates.filter(
+    (template) => template.intended_evaluator === 'student',
+  ).length
+  const departmentHeadCount = eligibleTemplates.filter(
+    (template) => template.intended_evaluator === 'department_head',
+  ).length
+
+  return {
+    has_any_eligible_templates: eligibleTemplates.length > 0,
+    has_shared_templates: sharedCount > 0,
+    has_separate_templates: studentCount > 0 && departmentHeadCount > 0,
+    shared_count: sharedCount,
+    student_count: studentCount,
+    department_head_count: departmentHeadCount,
+  }
+}
+
 function createDetailFromPayload(
   payload: TemplateUpsertPayload,
   templateId: number,
@@ -952,6 +976,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
           default_end_time: MOCK_ASSIGNMENT_DEFAULT_END_TIME,
           min_end_offset_days: MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS,
           default_notification_enabled: true,
+          template_availability: buildAssignmentTemplateAvailability(),
         },
         { status: 200 },
       ),
