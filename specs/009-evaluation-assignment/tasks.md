@@ -85,21 +85,21 @@
 
 ## Phase 4: User Story 2 - Manage School Years for Planning (Priority: P1)
 
-**Goal**: Let a University Admin list, search, create, activate, and retire tenant-owned school years inside the module and use newly eligible years in the same session.
+**Goal**: Let a University Admin list, search, create, activate, retire, and safely edit term availability for tenant-owned school years inside the module, choose which current terms each new year should expose for planning, and use newly eligible years in the same session.
 
-**Independent Test**: Open the school-year manager, add a new year by entering only the starting year, confirm the derived range and status, and then use that year in the assignment planner without leaving the module.
+**Independent Test**: Open the school-year manager, add a new year by entering the starting year and selecting one or more current terms, confirm the derived range from the preview card, explicitly confirm the save when only one term is selected, edit a school's term set from the manager action column, and then use that year in the assignment planner without leaving the module.
 
 ### Tests for User Story 2
 
-- [ ] T023 [P] [US2] Replace mixed-source school-year lifecycle assertions with tenant-only search, manager version-conflict, and same-session availability coverage in `apps/backend/tests/api/test_academic_references.py`
-- [ ] T024 [P] [US2] Cover school-year manager create/search/activate/retire behavior in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+- [x] T023 [P] [US2] Replace mixed-source school-year lifecycle assertions with tenant-only search, create-validation coverage, selectable-term create coverage, safe term-edit coverage, manager version-conflict, and same-session availability coverage in `apps/backend/tests/api/test_academic_references.py`
+- [x] T024 [P] [US2] Cover school-year manager create/search/activate/retire behavior, preview-card create UX, locked-term edit behavior, reduced-term reuse, single-term confirmation, and duplicate pre-submit blocking in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
 
 ### Implementation for User Story 2
 
-- [ ] T025 [US2] Implement tenant-only school-year manager list/search/create/activate/retire behavior with optimistic locking in `apps/backend/app/api/v1/endpoints/academic.py`
-- [ ] T026 [P] [US2] Send `q`, `pageSize`, and `version` through the school-year client contract in `apps/frontend/src/api/academic.ts`
-- [ ] T027 [P] [US2] Preserve same-session school-year invalidation and search state in `apps/frontend/src/hooks/useAcademicReferences.ts`
-- [ ] T028 [US2] Rework the embedded school-year manager and planner selectors for tenant-only operational years in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [x] T025 [US2] Implement tenant-only school-year manager list/search/create/create-validation/activate/retire behavior with selectable terms, safe term editing, and optimistic locking in `apps/backend/app/api/v1/endpoints/academic.py`
+- [x] T026 [P] [US2] Send `q`, `pageSize`, and `version` through the school-year client contract in `apps/frontend/src/api/academic.ts`
+- [x] T027 [P] [US2] Preserve same-session school-year invalidation and search state in `apps/frontend/src/hooks/useAcademicReferences.ts`
+- [x] T028 [US2] Rework the modal-based school-year manager, simplify the create-school-year modal, add icon-based edit actions plus a dedicated terms-edit modal, and keep planner selectors aligned with tenant-only operational years in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
 
 **Checkpoint**: School-year management is live, tenant-scoped, and immediately reflected in the planner during the same session.
 

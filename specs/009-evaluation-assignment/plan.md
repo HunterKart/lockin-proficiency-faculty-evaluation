@@ -162,7 +162,7 @@ The plan intentionally corrects the current branch where it drifts from feature 
 - **Assignment confirmation phrase**: `SCHEDULE`
 - **Assignment list default ordering**: `start_at DESC, id DESC`
 - **Assignment page default pagination**: `page_size=20`, max `page_size=100`
-- **School-year manager default pagination**: `pageSize=25`, max `pageSize=100`
+- **School-year manager default pagination**: `pageSize=5`, max `pageSize=100`
 - **Notification preference default**: enabled for new assignments
 - **Reminder timing**: 3 days before `start_at`
 - **Batch create atomicity**: all-or-nothing transaction; no partial success responses

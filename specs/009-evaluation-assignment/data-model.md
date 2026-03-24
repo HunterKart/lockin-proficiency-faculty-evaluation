@@ -138,7 +138,9 @@ Existing semester rows associated with a school year.
 
 ### Notes
 
-- Terms are auto-created for a new school year using the repo's existing pattern.
+- Create requests choose one or more terms from the current enum set, and only those terms are created for the new school year.
+- Term-edit requests may add missing canonical terms or remove unused terms from an existing school year.
+- Terms with linked `evaluation_periods` or `subject_offerings` are locked and cannot be removed from that school year.
 - Current enum values remain:
   - `1st Semester`
   - `2nd Semester`

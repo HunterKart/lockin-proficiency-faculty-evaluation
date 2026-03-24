@@ -28,19 +28,21 @@ A University Admin creates a scheduled evaluation assignment for a specific scho
 
 ### User Story 2 - Manage School Years for Planning (Priority: P1)
 
-A University Admin manages school years inside the same module so they can create future planning years, keep older years retained but inactive, and use newly created eligible years immediately for assignment scheduling.
+A University Admin manages school years inside the same module so they can create future planning years, choose which current terms are available for planning in each year, adjust term availability later when it is safe to do so, keep older years retained but inactive, and use newly created eligible years immediately for assignment scheduling.
 
 **Why this priority**: Assignment scheduling depends on school years, and requiring engineering help for routine academic-year setup would keep the module operationally incomplete.
 
-**Independent Test**: Open the school-year manager, add a new year by entering only the starting year, confirm the derived year range and status, and then use that year in the assignment flow during the same session.
+**Independent Test**: Open the school-year manager, add a new year by entering the starting year and selecting one or more available terms, confirm the derived year range from the dedicated preview card, explicitly confirm the save when only one term is selected, edit an existing year's terms from the manager action column, and then use the updated year in the assignment flow during the same session.
 
 **Acceptance Scenarios**:
 
-1. **Given** an admin adds a new future school year by entering only the starting year, **When** the year is saved, **Then** the system derives the ending year automatically, stores the year for that university, marks it active by default, and makes it selectable for assignment planning in the same session.
-2. **Given** an admin attempts to add a duplicate school year for the same university, **When** they submit it, **Then** the system blocks the duplicate and explains that the year already exists.
+1. **Given** an admin adds a new future school year by entering the starting year and selecting one or more available terms from the current term set, **When** the year is saved, **Then** the system derives the ending year automatically, stores only the selected terms for that university, marks the year active by default, and makes it selectable for assignment planning in the same session.
+2. **Given** an admin enters a school year that already exists for the same university, **When** the create form validates the year, **Then** the system warns immediately, disables the create action, and still blocks any duplicate save attempt if the request is submitted later.
 3. **Given** an admin adds or views a genuinely past school year, **When** the record is stored or displayed, **Then** the system keeps it retained but inactive and does not allow it to be used for new assignment scheduling.
 4. **Given** an eligible future school year already exists but is inactive, **When** the admin reactivates it from the school-year manager, **Then** the system marks it active and makes it selectable for assignment planning within the same session.
-5. **Given** two admins are managing the same school year and one saves a change first, **When** the second admin submits an older version of that record, **Then** the system rejects the stale change and requires a refresh or re-review before retrying.
+5. **Given** an admin edits a school year's terms from the manager, **When** they remove only unused terms or add missing canonical terms, **Then** the system saves the updated term set and immediately reflects it in the planner.
+6. **Given** a selected term already has linked assignment or roster records, **When** an admin opens the edit-terms modal, **Then** the system shows that term as locked and does not allow it to be removed.
+7. **Given** two admins are managing the same school year and one saves a change first, **When** the second admin submits an older version of that record, **Then** the system rejects the stale change and requires a refresh or re-review before retrying.
 
 ---
 
@@ -136,11 +138,16 @@ A University Admin creates several future assignment windows in one planning flo
 - **FR-030**: The system MUST keep active and past assignments tied to the template version selected when they were scheduled, and later template changes MUST not silently alter those assignments.
 - **FR-031**: The system MUST expose template in-use visibility through assigned counts in template summaries and a direct way to open Evaluation Assignment with relevant filter context from Evaluation Form.
 - **FR-032**: The system MUST provide a school-year manager within the Assignment module so University Admins can list, search, filter, create, activate, and retire school years for their own university without leaving the workspace.
-- **FR-033**: The system MUST create a new school year from a starting year only and MUST derive the ending year automatically.
+- **FR-033**: The system MUST create a new school year from a starting year plus one or more selected terms from the current term set, and MUST derive the ending year automatically.
+- **FR-033b**: The system MUST show the derived academic year inside a dedicated preview card in the create-school-year modal once the entered starting year is valid.
+- **FR-033c**: The system MUST allow admins to edit only the term set of an existing school year from the manager action column.
+- **FR-033d**: The system MUST lock any school-year term that already has linked assignment or roster records and MUST prevent that locked term from being removed.
+- **FR-033a**: The system MUST warn when only one term is selected for a new school year and MUST require explicit confirmation before saving that one-term year.
 - **FR-034**: The system MUST make a newly created school year active by default unless the created year is already a genuinely past year.
 - **FR-035**: The system MUST treat school years as tenant-specific operational records for assignment planning and MUST prevent cross-university visibility or mutation of another university’s operational school-year data.
 - **FR-036**: The system MUST limit school-year lifecycle states to `active` and `inactive`, keep older years retained rather than deleted, and allow future active years to be used for assignment planning.
 - **FR-037**: The system MUST prevent duplicate school-year creation within the same university.
+- **FR-037a**: The system MUST validate duplicate school-year creation before submit, warn the admin immediately when the year already exists, and disable the create action until the violation is resolved.
 - **FR-038**: The system MUST keep genuinely past school years inactive and unavailable for new assignment scheduling.
 - **FR-039**: The system MUST make newly created or reactivated eligible school years available for assignment planning within the same admin session.
 - **FR-040**: The system MUST restrict management actions in this module to University Admins for their own university, while other roles may receive notifications or later participate in evaluations but cannot manage assignments here.

@@ -330,7 +330,7 @@ Confirm:
 List/search:
 
 ```bash
-curl -sS 'http://localhost:8000/api/v1/academic/school-years?status=all&q=2027&page=1&pageSize=25' \
+curl -sS 'http://localhost:8000/api/v1/academic/school-years?q=2027&page=1&pageSize=5' \
   -b cookies.txt | jq .
 ```
 
@@ -340,7 +340,30 @@ Create:
 curl -sS -X POST 'http://localhost:8000/api/v1/academic/school-years' \
   -H 'content-type: application/json' \
   -b cookies.txt \
-  -d '{ "year_start": 2027 }' | jq .
+  -d '{ "year_start": 2027, "terms": ["1st Semester", "2nd Semester", "Summer"] }' | jq .
+```
+
+Validate before create:
+
+```bash
+curl -sS 'http://localhost:8000/api/v1/academic/school-years/validate-create?yearStart=2027' \
+  -b cookies.txt | jq .
+```
+
+Load edit-term state:
+
+```bash
+curl -sS 'http://localhost:8000/api/v1/academic/school-years/77/terms' \
+  -b cookies.txt | jq .
+```
+
+Update terms:
+
+```bash
+curl -sS -X PATCH 'http://localhost:8000/api/v1/academic/school-years/77/terms' \
+  -H 'content-type: application/json' \
+  -b cookies.txt \
+  -d '{ "version": 1, "terms": ["1st Semester", "2nd Semester"] }' | jq .
 ```
 
 Retire:
@@ -364,6 +387,12 @@ curl -sS -X PATCH 'http://localhost:8000/api/v1/academic/school-years/77' \
 Confirm:
 
 - duplicate creates are blocked
+- duplicate years are warned and disabled in the create dialog before submit
+- the create dialog shows the derived academic year in a dedicated preview card
+- empty term selections are rejected
+- one-term years are allowed when explicitly confirmed in the UI
+- school-year term edits load from a dedicated modal action and reuse the same one-term guardrail
+- terms with linked assignment or roster records are locked in the edit modal and cannot be removed
 - past years stay inactive
 - created or reactivated eligible tenant-owned years become available in the same session
 - tenant-owned operational rows are seeded before Assignment stops depending on transitional system rows
