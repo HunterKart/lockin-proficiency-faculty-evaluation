@@ -453,6 +453,14 @@ function formatTimeInputLabel(value: string): string {
   return `${hour}:${String(parsed.minute).padStart(2, '0')} ${period} PST`
 }
 
+function addDaysToCalendarDate(value: string, days: number): string {
+  const date = parseCalendarDateValue(value)
+  if (!date) return ''
+  const next = new Date(date)
+  next.setDate(next.getDate() + days)
+  return formatCalendarDateValue(next)
+}
+
 function toTotalMinutes(value: string): number | null {
   const parsed = parseTimeValue(value)
   if (!parsed) return null
@@ -467,6 +475,20 @@ function isTimeValueAllowed(value: string, min?: string, max?: string): boolean 
   if (minimum != null && target < minimum) return false
   if (maximum != null && target > maximum) return false
   return true
+}
+
+function clampTimeValue(value: string, min?: string, max?: string, fallback?: string): string {
+  const normalized = normalizeTypedTimeValue(value)
+  if (isTimeValueAllowed(normalized, min, max)) {
+    return normalized
+  }
+  if (min && isTimeValueAllowed(min, min, max)) {
+    return min
+  }
+  if (max && isTimeValueAllowed(max, min, max)) {
+    return max
+  }
+  return fallback ?? normalized
 }
 
 function formatDateOnly(value: string): string {
@@ -517,6 +539,14 @@ type SchedulingTemplateAvailability = {
 type TemplateAvailabilityNoticeContent = {
   title: string
   description: string
+}
+
+type SchedulingDefaults = {
+  serverNow: string
+  minStartLeadHours: number
+  defaultStartTime: string
+  defaultEndTime: string
+  minEndOffsetDays: number
 }
 
 function deriveSchedulingTemplateAvailability(
@@ -592,7 +622,10 @@ function getTemplateAvailabilityNotice(
   }
 }
 
-function buildInitialFormState(defaultNotificationEnabled: boolean) {
+function buildInitialFormState(
+  defaultNotificationEnabled: boolean,
+  defaults?: Pick<SchedulingDefaults, 'defaultStartTime' | 'defaultEndTime'>,
+) {
   return {
     formState: {
       schoolYearId: '',
@@ -607,6 +640,8 @@ function buildInitialFormState(defaultNotificationEnabled: boolean) {
       departmentHeadTemplateId: '',
     },
     notificationEnabled: defaultNotificationEnabled,
+    startTimeDraft: defaults?.defaultStartTime ?? '06:00',
+    endTimeDraft: defaults?.defaultEndTime ?? '23:59',
   }
 }
 
@@ -760,7 +795,8 @@ function ScheduleDateField({
   onOpenChange,
   onChange,
   error,
-  disabled,
+  calendarDisabled,
+  fieldDisabled = false,
   minDate,
   maxDate,
   rangeStart,
@@ -774,7 +810,8 @@ function ScheduleDateField({
   onOpenChange: (open: boolean) => void
   onChange: (value: string) => void
   error: boolean
-  disabled?: React.ComponentProps<typeof Calendar>['disabled']
+  calendarDisabled?: React.ComponentProps<typeof Calendar>['disabled']
+  fieldDisabled?: boolean
   minDate?: Date
   maxDate?: Date
   rangeStart: string
@@ -800,6 +837,7 @@ function ScheduleDateField({
             type="button"
             variant="outline"
             aria-label={label}
+            disabled={fieldDisabled}
             className={cn(
               'h-11 w-full justify-between rounded-md px-3 font-normal shadow-sm',
               !value && 'text-muted-foreground',
@@ -820,7 +858,7 @@ function ScheduleDateField({
                 onChange(formatCalendarDateValue(date))
                 onOpenChange(false)
               }}
-              disabled={disabled}
+              disabled={calendarDisabled}
               modifiers={{
                 range_start: rangeStartDate,
                 range_end: rangeEndDate,
@@ -857,6 +895,7 @@ function ScheduleTimeField({
   error,
   min,
   max,
+  disabled = false,
 }: {
   id: string
   label: string
@@ -868,6 +907,7 @@ function ScheduleTimeField({
   error: boolean
   min?: string
   max?: string
+  disabled?: boolean
 }) {
   const parsed = parseTimeValue(value)
   const fallback = parseTimeValue(min ?? max ?? '00:00') ?? { hour: 0, minute: 0 }
@@ -916,14 +956,16 @@ function ScheduleTimeField({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
+          disabled={disabled}
           className="h-full border-0 bg-transparent px-3 shadow-none focus-visible:ring-0"
         />
-        <Popover open={open} onOpenChange={onOpenChange}>
+        <Popover open={disabled ? false : open} onOpenChange={onOpenChange}>
           <PopoverTrigger asChild>
             <Button
               type="button"
               variant="ghost"
               size="icon"
+              disabled={disabled}
               className="mr-1 size-9 shrink-0 text-muted-foreground"
               aria-label={`Open ${label.toLowerCase()} picker`}
             >
@@ -1427,6 +1469,8 @@ export default function AssignmentPage() {
     studentTemplateId: '',
     departmentHeadTemplateId: '',
   })
+  const [startTimeDraft, setStartTimeDraft] = useState('06:00')
+  const [endTimeDraft, setEndTimeDraft] = useState('23:59')
   const [notifyParticipants, setNotifyParticipants] = useState(true)
 
   const debouncedPeriodSearchInput = useDebouncedValue(periodSearchInput, 300)
@@ -1595,11 +1639,45 @@ export default function AssignmentPage() {
     (template) => template.id === periodTemplateFilter,
   )
 
-  const minStartInputValue = formatDateTimeForPstInput(new Date())
+  const schedulingDefaults = useMemo<SchedulingDefaults>(
+    () => ({
+      serverNow: periodMetaQuery.data?.server_now ?? new Date().toISOString(),
+      minStartLeadHours: periodMetaQuery.data?.min_start_lead_hours ?? 2,
+      defaultStartTime: periodMetaQuery.data?.default_start_time ?? '06:00',
+      defaultEndTime: periodMetaQuery.data?.default_end_time ?? '23:59',
+      minEndOffsetDays: periodMetaQuery.data?.min_end_offset_days ?? 3,
+    }),
+    [
+      periodMetaQuery.data?.default_end_time,
+      periodMetaQuery.data?.default_start_time,
+      periodMetaQuery.data?.min_end_offset_days,
+      periodMetaQuery.data?.min_start_lead_hours,
+      periodMetaQuery.data?.server_now,
+    ],
+  )
+  const roundedServerNow = useMemo(() => {
+    const next = new Date(schedulingDefaults.serverNow)
+    next.setSeconds(0, 0)
+    return next
+  }, [schedulingDefaults.serverNow])
+  const minimumStartAt = useMemo(
+    () =>
+      new Date(roundedServerNow.getTime() + schedulingDefaults.minStartLeadHours * 60 * 60 * 1000),
+    [roundedServerNow, schedulingDefaults.minStartLeadHours],
+  )
+  const minStartInputValue = formatDateTimeForPstInput(minimumStartAt)
   const minStartDate = minStartInputValue.slice(0, 10)
   const minStartTime = minStartInputValue.slice(11, 16)
   const startInputParts = splitDateTimeInput(formState.startAt)
   const endInputParts = splitDateTimeInput(formState.endAt)
+  const displayedStartTime = startInputParts.time || startTimeDraft
+  const displayedEndTime = endInputParts.time || endTimeDraft
+  const startDateTimeValue = startInputParts.date
+    ? mergeDateTimeInput(startInputParts.date, displayedStartTime)
+    : ''
+  const endDateTimeValue = endInputParts.date
+    ? mergeDateTimeInput(endInputParts.date, displayedEndTime)
+    : ''
   const minStartCalendarDate = parseCalendarDateValue(minStartDate)
 
   const periodSchoolYearFilterOptions = useMemo<
@@ -1686,9 +1764,15 @@ export default function AssignmentPage() {
   const resetComposer = () => {
     const initial = buildInitialFormState(
       periodMetaQuery.data?.default_notification_enabled ?? true,
+      {
+        defaultStartTime: schedulingDefaults.defaultStartTime,
+        defaultEndTime: schedulingDefaults.defaultEndTime,
+      },
     )
     setFormState(initial.formState)
     setNotifyParticipants(initial.notificationEnabled)
+    setStartTimeDraft(initial.startTimeDraft)
+    setEndTimeDraft(initial.endTimeDraft)
     setUsageTemplateId(null)
     setSectionErrors(EMPTY_SECTION_ERRORS)
     setSummaryConfirmationValue('')
@@ -1770,32 +1854,59 @@ export default function AssignmentPage() {
     clearSectionErrors('template')
   }
 
-  const handleDateTimePartChange = (
-    field: 'startAt' | 'endAt',
-    part: 'date' | 'time',
-    value: string,
-  ) => {
-    const current = splitDateTimeInput(formState[field])
-    const nextDate = part === 'date' ? value : current.date
-    const nextTime = part === 'time' ? value : current.time
-    updateForm(field, mergeDateTimeInput(nextDate, nextTime))
+  const resolveStartTimeForDate = (dateValue: string, candidateTime: string): string => {
+    const normalizedCandidate = normalizeTypedTimeValue(candidateTime || displayedStartTime)
+    if (dateValue === minStartDate) {
+      return clampTimeValue(normalizedCandidate, minStartTime, undefined, minStartTime)
+    }
+    const parsed = parseTimeValue(normalizedCandidate)
+    if (parsed) {
+      return normalizedCandidate
+    }
+    return schedulingDefaults.defaultStartTime
   }
 
-  const handleTimeInputBlur = (field: 'startAt' | 'endAt') => {
-    const { date, time } = splitDateTimeInput(formState[field])
-    if (!time) return
-    const normalizedTime = normalizeTypedTimeValue(time)
-    if (normalizedTime === time) return
-    updateForm(field, mergeDateTimeInput(date, normalizedTime))
+  const handleStartDateChange = (value: string) => {
+    if (!value) {
+      setStartTimeDraft(schedulingDefaults.defaultStartTime)
+      updateForm('startAt', '')
+      return
+    }
+    const nextTime = resolveStartTimeForDate(value, displayedStartTime)
+    setStartTimeDraft(nextTime)
+    updateForm('startAt', mergeDateTimeInput(value, nextTime))
   }
 
-  const startAtDate = parseInputAsPst(formState.startAt)
-  const endAtDate = parseInputAsPst(formState.endAt)
-  const minWindowDays = periodMetaQuery.data?.min_window_days ?? 3
+  const handleStartTimeChange = (value: string) => {
+    setSummaryError(null)
+    clearSectionErrors('schedule', 'template')
+    setStartTimeDraft(value)
+    if (!startInputParts.date) {
+      return
+    }
+    updateForm('startAt', mergeDateTimeInput(startInputParts.date, value))
+  }
+
+  const handleStartTimeBlur = () => {
+    const normalizedTime = normalizeTypedTimeValue(displayedStartTime)
+    const nextTime = normalizedTime || schedulingDefaults.defaultStartTime
+    if (nextTime === displayedStartTime) {
+      return
+    }
+    setStartTimeDraft(nextTime)
+    if (!startInputParts.date) {
+      return
+    }
+    updateForm('startAt', mergeDateTimeInput(startInputParts.date, nextTime))
+  }
+
+  const startAtDate = parseInputAsPst(startDateTimeValue)
+  const endAtDate = parseInputAsPst(endDateTimeValue)
   const maxWindowDays = periodMetaQuery.data?.max_window_days ?? 365
-  const minEndInputValue = startAtDate
-    ? formatDateTimeForPstInput(
-        new Date(startAtDate.getTime() + minWindowDays * 24 * 60 * 60 * 1000),
+  const minEndInputValue = startInputParts.date
+    ? mergeDateTimeInput(
+        addDaysToCalendarDate(startInputParts.date, schedulingDefaults.minEndOffsetDays),
+        schedulingDefaults.defaultEndTime,
       )
     : ''
   const maxEndInputValue = startAtDate
@@ -1807,27 +1918,53 @@ export default function AssignmentPage() {
   const minEndTime = minEndInputValue.slice(11, 16)
   const maxEndDate = maxEndInputValue.slice(0, 10)
   const maxEndTime = maxEndInputValue.slice(11, 16)
+  const minimumEndAtDate = parseInputAsPst(minEndInputValue)
+  const maximumEndAtDate = parseInputAsPst(maxEndInputValue)
+  const endTimeLockedToMinimumDate = Boolean(
+    endInputParts.date && endInputParts.date === minEndDate,
+  )
   const minEndCalendarDate = parseCalendarDateValue(minEndDate)
   const maxEndCalendarDate = parseCalendarDateValue(maxEndDate)
   const selectedScheduleRangeLabel =
     startInputParts.date && endInputParts.date
       ? formatCalendarRangeLabel(startInputParts.date, endInputParts.date)
       : null
-  const endDateDisabled =
-    minEndCalendarDate || maxEndCalendarDate
-      ? [
-          minEndCalendarDate ? { before: minEndCalendarDate } : null,
-          maxEndCalendarDate ? { after: maxEndCalendarDate } : null,
-        ].filter((rule): rule is { before: Date } | { after: Date } => rule != null)
-      : undefined
   const academicSliceComplete = Boolean(
     formState.schoolYearId &&
       formState.termId &&
       formState.modalityId &&
       formState.assessmentPeriod,
   )
-  const scheduleWindowComplete = Boolean(formState.startAt && formState.endAt)
 
+  const startValidationError = (): string | null => {
+    if (periodMetaQuery.isLoading) {
+      return 'Scheduling rules are still loading. Please wait a moment and try again.'
+    }
+    if (periodMetaQuery.isError) {
+      return 'Unable to load scheduling rules. Retry before scheduling.'
+    }
+    if (!startInputParts.date || !displayedStartTime) {
+      return 'Enter a start date and time.'
+    }
+    if (!startAtDate) {
+      return 'Enter a valid start date and time.'
+    }
+    if (startAtDate.getTime() < roundedServerNow.getTime()) {
+      return 'Start time cannot be in the past.'
+    }
+    if (startAtDate.getTime() < minimumStartAt.getTime()) {
+      return `Start time must be at least ${schedulingDefaults.minStartLeadHours} hours ahead.`
+    }
+    return null
+  }
+
+  const validStartWindow = academicSliceComplete && startValidationError() == null
+  const endDateDisabled = validStartWindow
+    ? [
+        minEndCalendarDate ? { before: minEndCalendarDate } : null,
+        maxEndCalendarDate ? { after: maxEndCalendarDate } : null,
+      ].filter((rule): rule is { before: Date } | { after: Date } => rule != null)
+    : undefined
   useEffect(() => {
     if (academicSliceComplete) {
       return
@@ -1853,8 +1990,104 @@ export default function AssignmentPage() {
         departmentHeadTemplateId: '',
       }
     })
+    setStartTimeDraft(schedulingDefaults.defaultStartTime)
+    setEndTimeDraft(schedulingDefaults.defaultEndTime)
     clearSectionErrors('schedule', 'template')
-  }, [academicSliceComplete, clearSectionErrors])
+  }, [
+    academicSliceComplete,
+    clearSectionErrors,
+    schedulingDefaults.defaultEndTime,
+    schedulingDefaults.defaultStartTime,
+  ])
+
+  useEffect(() => {
+    if (validStartWindow) {
+      return
+    }
+    setFormState((prev) => {
+      if (!prev.endAt) {
+        return prev
+      }
+      return {
+        ...prev,
+        endAt: '',
+      }
+    })
+    setEndTimeDraft(schedulingDefaults.defaultEndTime)
+  }, [schedulingDefaults.defaultEndTime, validStartWindow])
+
+  useEffect(() => {
+    if (!validStartWindow || !minimumEndAtDate || !minEndInputValue) {
+      return
+    }
+    const endWithinBounds =
+      endAtDate != null &&
+      endAtDate.getTime() >= minimumEndAtDate.getTime() &&
+      (!maximumEndAtDate || endAtDate.getTime() <= maximumEndAtDate.getTime())
+    if (endWithinBounds) {
+      return
+    }
+    setFormState((prev) =>
+      prev.endAt === minEndInputValue
+        ? prev
+        : {
+            ...prev,
+            endAt: minEndInputValue,
+          },
+    )
+    setEndTimeDraft(schedulingDefaults.defaultEndTime)
+  }, [
+    endAtDate,
+    maxEndInputValue,
+    maximumEndAtDate,
+    minEndInputValue,
+    minimumEndAtDate,
+    schedulingDefaults.defaultEndTime,
+    validStartWindow,
+  ])
+
+  const handleEndDateChange = (value: string) => {
+    if (!value) {
+      setEndTimeDraft(schedulingDefaults.defaultEndTime)
+      updateForm('endAt', '')
+      return
+    }
+    const minimumTimeForDate = value === minEndDate ? schedulingDefaults.defaultEndTime : undefined
+    const maximumTimeForDate = value === maxEndDate ? maxEndTime || undefined : undefined
+    const nextTime =
+      value === minEndDate
+        ? schedulingDefaults.defaultEndTime
+        : clampTimeValue(
+            displayedEndTime,
+            minimumTimeForDate,
+            maximumTimeForDate,
+            schedulingDefaults.defaultEndTime,
+          )
+    setEndTimeDraft(nextTime)
+    updateForm('endAt', mergeDateTimeInput(value, nextTime))
+  }
+
+  const handleEndTimeChange = (value: string) => {
+    setSummaryError(null)
+    clearSectionErrors('schedule', 'template')
+    setEndTimeDraft(value)
+    if (!endInputParts.date) {
+      return
+    }
+    updateForm('endAt', mergeDateTimeInput(endInputParts.date, value))
+  }
+
+  const handleEndTimeBlur = () => {
+    const nextTime = normalizeTypedTimeValue(displayedEndTime) || schedulingDefaults.defaultEndTime
+    if (nextTime === displayedEndTime) {
+      return
+    }
+    setEndTimeDraft(nextTime)
+    if (!endInputParts.date) {
+      return
+    }
+    updateForm('endAt', mergeDateTimeInput(endInputParts.date, nextTime))
+  }
 
   const resolveSelectedTemplates = (): ReviewTemplateRow[] => {
     if (formState.templateMode == null) {
@@ -1931,31 +2164,23 @@ export default function AssignmentPage() {
   }
 
   const scheduleValidationError = (): string | null => {
-    if (periodMetaQuery.isLoading) {
-      return 'Scheduling rules are still loading. Please wait a moment and try again.'
+    const startError = startValidationError()
+    if (startError) {
+      return startError
     }
-    if (periodMetaQuery.isError) {
-      return 'Unable to load scheduling rules. Retry before scheduling.'
+    if (!endInputParts.date || !displayedEndTime) {
+      return 'Enter an end date and time.'
     }
-    if (!formState.startAt || !formState.endAt) {
-      return 'Enter both start and end date-times.'
-    }
-    if (!startAtDate || !endAtDate) {
-      return 'Enter both start and end date-times.'
+    if (!startAtDate || !endAtDate || !minimumEndAtDate) {
+      return 'Enter a valid end date and time.'
     }
     if (endAtDate.getTime() <= startAtDate.getTime()) {
       return 'End date must be later than the start date.'
     }
-    const currentMinute = new Date()
-    currentMinute.setSeconds(0, 0)
-    if (startAtDate.getTime() < currentMinute.getTime()) {
-      return 'Start date cannot be in the past.'
+    if (endAtDate.getTime() < minimumEndAtDate.getTime()) {
+      return `End date must be at least ${schedulingDefaults.minEndOffsetDays} days later and stay at ${schedulingDefaults.defaultEndTime} on the earliest allowed end day.`
     }
-    const durationDays = (endAtDate.getTime() - startAtDate.getTime()) / (24 * 60 * 60 * 1000)
-    if (durationDays < minWindowDays) {
-      return `Evaluation windows must run for at least ${minWindowDays} days.`
-    }
-    if (durationDays > maxWindowDays) {
+    if (maximumEndAtDate && endAtDate.getTime() > maximumEndAtDate.getTime()) {
       return `Evaluation windows cannot exceed ${maxWindowDays} days.`
     }
     return null
@@ -2554,9 +2779,9 @@ export default function AssignmentPage() {
                             onOpenChange={(open) =>
                               setActiveComposerPicker(open ? 'startDate' : null)
                             }
-                            onChange={(value) => handleDateTimePartChange('startAt', 'date', value)}
+                            onChange={handleStartDateChange}
                             error={sectionErrors.schedule != null}
-                            disabled={
+                            calendarDisabled={
                               minStartCalendarDate ? { before: minStartCalendarDate } : undefined
                             }
                             minDate={minStartCalendarDate}
@@ -2566,13 +2791,13 @@ export default function AssignmentPage() {
                           <ScheduleTimeField
                             id="start-time"
                             label="Start time"
-                            value={startInputParts.time}
+                            value={displayedStartTime}
                             open={activeComposerPicker === 'startTime'}
                             onOpenChange={(open) =>
                               setActiveComposerPicker(open ? 'startTime' : null)
                             }
-                            onChange={(value) => handleDateTimePartChange('startAt', 'time', value)}
-                            onBlur={() => handleTimeInputBlur('startAt')}
+                            onChange={handleStartTimeChange}
+                            onBlur={handleStartTimeBlur}
                             error={sectionErrors.schedule != null}
                             min={startInputParts.date === minStartDate ? minStartTime : undefined}
                           />
@@ -2594,9 +2819,10 @@ export default function AssignmentPage() {
                             onOpenChange={(open) =>
                               setActiveComposerPicker(open ? 'endDate' : null)
                             }
-                            onChange={(value) => handleDateTimePartChange('endAt', 'date', value)}
+                            onChange={handleEndDateChange}
                             error={sectionErrors.schedule != null}
-                            disabled={endDateDisabled}
+                            calendarDisabled={endDateDisabled}
+                            fieldDisabled={!validStartWindow}
                             minDate={minEndCalendarDate}
                             maxDate={maxEndCalendarDate}
                             rangeStart={startInputParts.date}
@@ -2605,14 +2831,15 @@ export default function AssignmentPage() {
                           <ScheduleTimeField
                             id="end-time"
                             label="End time"
-                            value={endInputParts.time}
+                            value={displayedEndTime}
                             open={activeComposerPicker === 'endTime'}
                             onOpenChange={(open) =>
                               setActiveComposerPicker(open ? 'endTime' : null)
                             }
-                            onChange={(value) => handleDateTimePartChange('endAt', 'time', value)}
-                            onBlur={() => handleTimeInputBlur('endAt')}
+                            onChange={handleEndTimeChange}
+                            onBlur={handleEndTimeBlur}
                             error={sectionErrors.schedule != null}
+                            disabled={!validStartWindow || endTimeLockedToMinimumDate}
                             min={
                               endInputParts.date === minEndDate
                                 ? minEndTime || undefined
@@ -2637,7 +2864,9 @@ export default function AssignmentPage() {
                     ) : null}
                     {renderSectionError(
                       sectionErrors.schedule ||
-                        (scheduleWindowComplete ? scheduleValidationError() : null),
+                        (startInputParts.date || endInputParts.date
+                          ? scheduleValidationError()
+                          : null),
                     )}
                   </section>
                 </SectionReveal>

@@ -19,9 +19,14 @@ describe('evaluation periods client', () => {
 
   it('reads the Phase 1 assignment meta fields from the backend contract', async () => {
     const meta: EvaluationPeriodMeta = {
+      server_now: '2026-03-24T08:00:00+08:00',
       min_window_days: 3,
       max_window_days: 365,
       allowed_assessment_periods: ['midterm', 'final'],
+      min_start_lead_hours: 2,
+      default_start_time: '06:00',
+      default_end_time: '23:59',
+      min_end_offset_days: 3,
       default_notification_enabled: true,
     }
     const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue({

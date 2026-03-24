@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.responses import error_response
 from app.core.config import get_settings
+from app.core.timezone import now
 from app.db.session import get_session
 from app.models.academic import Modality, SchoolTerm, SchoolYear
 from app.models.audit_log import AuditLog
@@ -501,10 +502,16 @@ async def get_period_meta(
     if access_denied is not None:
         return access_denied
     settings = get_settings()
+    current_time = now().replace(second=0, microsecond=0)
     return AssignmentMetaResponse(
+        server_now=current_time,
         min_window_days=settings.evaluation_min_window_days,
         max_window_days=settings.evaluation_max_window_days,
         allowed_assessment_periods=list(settings.evaluation_allowed_assessment_periods),
+        min_start_lead_hours=settings.evaluation_min_start_lead_hours,
+        default_start_time=settings.evaluation_default_start_time,
+        default_end_time=settings.evaluation_default_end_time,
+        min_end_offset_days=settings.evaluation_min_end_offset_days,
         default_notification_enabled=settings.evaluation_default_notification_enabled,
     )
 

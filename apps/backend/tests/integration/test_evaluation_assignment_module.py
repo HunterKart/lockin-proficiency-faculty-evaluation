@@ -209,12 +209,16 @@ async def test_evaluation_assignment_workflow_scaffold_exposes_phase_one_default
 
     response = await api_client.get('/api/v1/evaluations/periods/meta')
     assert response.status_code == status.HTTP_200_OK
-    assert response.json() == {
-        'min_window_days': 3,
-        'max_window_days': 365,
-        'allowed_assessment_periods': ['midterm', 'final'],
-        'default_notification_enabled': True,
-    }
+    body = response.json()
+    assert body['min_window_days'] == 3
+    assert body['max_window_days'] == 365
+    assert body['allowed_assessment_periods'] == ['midterm', 'final']
+    assert body['min_start_lead_hours'] == 2
+    assert body['default_start_time'] == '06:00'
+    assert body['default_end_time'] == '23:59'
+    assert body['min_end_offset_days'] == 3
+    assert body['default_notification_enabled'] is True
+    assert body['server_now']
 
     create_payload = build_assignment_create_payload(evaluation_assignment_workflow)
     assert create_payload['school_year_id'] == evaluation_assignment_workflow.default_school_year_id

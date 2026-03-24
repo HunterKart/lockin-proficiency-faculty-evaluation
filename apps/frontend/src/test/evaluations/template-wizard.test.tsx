@@ -1160,8 +1160,10 @@ describe('TemplateWizard import mode', () => {
     await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
-    const warningGroup = screen.getByRole('group', { name: /Import review/i })
-    await user.click(within(warningGroup).getByRole('button', { name: /show details \(1\)/i }))
+    const warningGroup = await screen.findByRole('group', { name: /Import review/i })
+    await user.click(
+      await within(warningGroup).findByRole('button', { name: /show details \(1\)/i }),
+    )
 
     const detailSection = within(warningGroup)
       .getByText(/Detailed notes/i)

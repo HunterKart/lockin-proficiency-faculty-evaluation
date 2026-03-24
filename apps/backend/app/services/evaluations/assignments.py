@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import Select, and_, select
@@ -144,6 +144,47 @@ class PinnedTemplateSetup:
                 IntendedEvaluator.DEPARTMENT_HEAD
             ].to_snapshot_dict(),
         }
+
+
+def _round_to_minute(value: datetime) -> datetime:
+    return normalize_assignment_datetime(value).replace(second=0, microsecond=0)
+
+
+def parse_assignment_clock_time(value: str) -> time:
+    try:
+        parsed = time.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f'Invalid assignment clock time: {value!r}') from exc
+    if parsed.second != 0 or parsed.microsecond != 0:
+        raise ValueError(f'Assignment clock time must not include seconds: {value!r}')
+    return parsed
+
+
+def build_minimum_start_time(
+    *,
+    reference_time: datetime,
+    min_start_lead_hours: int,
+) -> datetime:
+    return _round_to_minute(reference_time) + timedelta(hours=min_start_lead_hours)
+
+
+def build_minimum_end_time(
+    *,
+    start_at: datetime,
+    min_end_offset_days: int,
+    default_end_time: str,
+) -> datetime:
+    normalized_start = normalize_assignment_datetime(start_at)
+    default_end_clock = parse_assignment_clock_time(default_end_time)
+    minimum_end_date = normalized_start.date() + timedelta(days=min_end_offset_days)
+    return datetime(
+        minimum_end_date.year,
+        minimum_end_date.month,
+        minimum_end_date.day,
+        default_end_clock.hour,
+        default_end_clock.minute,
+        tzinfo=PREFERRED_TIMEZONE,
+    )
 
 
 def normalize_assignment_datetime(value: datetime) -> datetime:
@@ -307,14 +348,7 @@ class AssignmentsService(BaseEvaluationService):
             )
 
         window = NormalizedAssignmentWindow(start_at=normalized_start, end_at=normalized_end)
-        min_duration = timedelta(days=self.settings.evaluation_min_window_days)
         max_duration = timedelta(days=self.settings.evaluation_max_window_days)
-        if window.duration < min_duration:
-            raise AssignmentValidationError(
-                'Assignments must stay open for at least '
-                f'{self.settings.evaluation_min_window_days} days.',
-                code='ASSIGNMENT_WINDOW_TOO_SHORT',
-            )
         if window.duration > max_duration:
             raise AssignmentValidationError(
                 'Assignments cannot stay open for more than '
@@ -322,14 +356,34 @@ class AssignmentsService(BaseEvaluationService):
                 code='ASSIGNMENT_WINDOW_TOO_LONG',
             )
 
-        current_time = normalize_assignment_datetime(reference_time or now()).replace(
-            second=0,
-            microsecond=0,
-        )
+        current_time = _round_to_minute(reference_time or now())
         if require_future_start and normalized_start < current_time:
             raise AssignmentValidationError(
                 'Assignments cannot start in the past.',
                 code='ASSIGNMENT_START_IN_PAST',
+            )
+        minimum_start_time = build_minimum_start_time(
+            reference_time=current_time,
+            min_start_lead_hours=self.settings.evaluation_min_start_lead_hours,
+        )
+        if require_future_start and normalized_start < minimum_start_time:
+            raise AssignmentValidationError(
+                'Assignments must start at least '
+                f'{self.settings.evaluation_min_start_lead_hours} hours from now.',
+                code='ASSIGNMENT_START_TOO_SOON',
+            )
+        minimum_end_time = build_minimum_end_time(
+            start_at=normalized_start,
+            min_end_offset_days=self.settings.evaluation_min_end_offset_days,
+            default_end_time=self.settings.evaluation_default_end_time,
+        )
+        if normalized_end < minimum_end_time:
+            raise AssignmentValidationError(
+                'Assignments must end no earlier than '
+                f'{self.settings.evaluation_min_end_offset_days} days after the start date at '
+                f'{self.settings.evaluation_default_end_time} PST.',
+                code='ASSIGNMENT_END_TOO_SOON',
+                meta={'minimum_end_at': minimum_end_time.isoformat()},
             )
 
         return window
@@ -542,8 +596,11 @@ __all__ = [
     'NormalizedAssignmentWindow',
     'PinnedAssignmentTemplate',
     'PinnedTemplateSetup',
+    'build_minimum_end_time',
+    'build_minimum_start_time',
     'build_overlap_predicate',
     'half_open_intervals_overlap',
+    'parse_assignment_clock_time',
     'normalize_assessment_period',
     'normalize_assignment_datetime',
 ]

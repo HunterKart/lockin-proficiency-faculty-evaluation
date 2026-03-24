@@ -106,7 +106,7 @@ A University Admin creates several future assignment windows in one planning flo
 - **FR-002**: The system MUST let University Admins create a one-off evaluation assignment by selecting a school year, semester, teaching modality, supported assessment term, start date-time, end date-time, template configuration, and notification preference.
 - **FR-003**: The system MUST support Midterm and Final as the only assessment terms available for first-wave assignment scheduling.
 - **FR-004**: The system MUST interpret and display assignment schedule times in Philippine Standard Time.
-- **FR-005**: The system MUST require every new assignment to start no earlier than the current Philippine Standard Time, end after it starts, last at least 3 full days, and last no more than 365 days.
+- **FR-005**: The system MUST require every new assignment to start at least 2 hours after the current Philippine Standard Time, end after it starts, end no earlier than the start date plus 3 calendar days at 11:59 PM Philippine Standard Time, and last no more than 365 days.
 - **FR-006**: The system MUST block creation or update of an assignment whose window overlaps an existing scheduled or active assignment for the same university, school year and semester, teaching modality, and assessment term.
 - **FR-007**: The system MUST allow non-overlapping future windows for the same university and academic slice, including boundary-touching windows where one assignment ends exactly when the next begins.
 - **FR-008**: The system MUST require an explicit template mode choice for each assignment: shared-template mode or separate-template mode.

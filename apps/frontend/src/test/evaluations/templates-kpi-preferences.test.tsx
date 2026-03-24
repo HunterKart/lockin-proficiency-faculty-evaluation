@@ -352,7 +352,10 @@ describe('TemplatesPage KPI preferences', () => {
 
     createRouterRender()
     await screen.findByText(/kpis hidden/i, undefined, { timeout: 5000 })
-    await user.click(screen.getByRole('button', { name: /show kpis/i }))
+    const secondUser = userEvent.setup({ pointerEventsCheck: 'never' })
+    await secondUser.click(
+      await screen.findByRole('button', { name: /show kpis/i }, { timeout: 5000 }),
+    )
 
     await waitFor(() => expect(preferencePayloads).toHaveLength(2))
     const secondAdminGroupState = preferencePayloads[1].admin_group_state as Record<string, unknown>

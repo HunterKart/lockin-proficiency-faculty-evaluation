@@ -185,7 +185,7 @@ The initial US1 MVP is further hardened before later stories proceed:
 
 - one-off scheduling uses cumulative progressive disclosure so the admin completes `Academic Term`, then `Schedule window`, then `Template specification`
 - `POST /api/v1/evaluations/periods/validate` performs non-mutating pre-review validation and blocks the summary dialog until overlap and eligibility checks pass
-- one-off timing rules are revised to allow starting today in Asia/Manila, forbid past starts, require at least 3 full days, and cap total duration at 365 days
+- one-off timing rules are revised to use backend-provided scheduling metadata, default future-date starts to `06:00`, default same-day starts to `server_now + 2h`, require the earliest valid end boundary to be `start date + 3 days @ 23:59`, and cap total duration at 365 days
 - the template specification step is mode-first, uses radio semantics for the shared-vs-separate choice, reveals template selectors only after mode selection, and keeps the notification preference with that revealed content
 - one-off planner selects use the shared form-select primitive and the date/time fields rely on native interactive picker affordances without duplicate decorative icons
 

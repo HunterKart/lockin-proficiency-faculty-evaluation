@@ -4,6 +4,13 @@ import { http, HttpResponse } from 'msw'
 import { getTestApiBase } from '@/test/api'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
+const MANILA_TIME_ZONE = 'Asia/Manila'
+const MOCK_ASSIGNMENT_SERVER_NOW = '2026-03-24T08:00:00+08:00'
+const MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS = 2
+const MOCK_ASSIGNMENT_DEFAULT_START_TIME = '06:00'
+const MOCK_ASSIGNMENT_DEFAULT_END_TIME = '23:59'
+const MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS = 3
+const MOCK_ASSIGNMENT_MAX_WINDOW_DAYS = 365
 
 const COUNT_WORDS: Record<number, string> = {
   0: 'Zero',
@@ -53,6 +60,135 @@ function countToWords(count: number): string {
 
 function buildArchivePhrase(count: number): string {
   return `Archive-Confirm-${countToWords(count)}-Templates`
+}
+
+function roundToMinute(value: Date): Date {
+  const next = new Date(value)
+  next.setSeconds(0, 0)
+  return next
+}
+
+function getManilaDateParts(value: Date): {
+  year: string
+  month: string
+  day: string
+} {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: MANILA_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(value)
+
+  const year = parts.find((part) => part.type === 'year')?.value
+  const month = parts.find((part) => part.type === 'month')?.value
+  const day = parts.find((part) => part.type === 'day')?.value
+  if (!year || !month || !day) {
+    throw new Error('Unable to resolve Manila date parts.')
+  }
+  return { year, month, day }
+}
+
+function addCalendarDays(
+  value: {
+    year: string
+    month: string
+    day: string
+  },
+  days: number,
+): {
+  year: string
+  month: string
+  day: string
+} {
+  const next = new Date(Date.UTC(Number(value.year), Number(value.month) - 1, Number(value.day)))
+  next.setUTCDate(next.getUTCDate() + days)
+  return {
+    year: String(next.getUTCFullYear()),
+    month: String(next.getUTCMonth() + 1).padStart(2, '0'),
+    day: String(next.getUTCDate()).padStart(2, '0'),
+  }
+}
+
+function buildMinimumMockAssignmentEnd(startAtIso: string): {
+  date: Date
+  iso: string
+} {
+  const startAt = new Date(startAtIso)
+  const startDate = getManilaDateParts(startAt)
+  const minimumEndDate = addCalendarDays(startDate, MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS)
+  const iso = `${minimumEndDate.year}-${minimumEndDate.month}-${minimumEndDate.day}T${MOCK_ASSIGNMENT_DEFAULT_END_TIME}:00+08:00`
+  return {
+    date: new Date(iso),
+    iso,
+  }
+}
+
+function buildAssignmentValidationError(
+  startAtIso: string,
+  endAtIso: string,
+): {
+  error: {
+    code: string
+    message: string
+    meta?: Record<string, unknown>
+  }
+} | null {
+  const startAt = new Date(startAtIso)
+  const endAt = new Date(endAtIso)
+
+  if (startAt.getTime() >= endAt.getTime()) {
+    return {
+      error: {
+        code: 'ASSIGNMENT_WINDOW_INVALID',
+        message: 'The assignment end time must be later than the start time.',
+      },
+    }
+  }
+
+  if (endAt.getTime() - startAt.getTime() > MOCK_ASSIGNMENT_MAX_WINDOW_DAYS * 24 * 60 * 60 * 1000) {
+    return {
+      error: {
+        code: 'ASSIGNMENT_WINDOW_TOO_LONG',
+        message: `Assignments cannot stay open for more than ${MOCK_ASSIGNMENT_MAX_WINDOW_DAYS} days.`,
+      },
+    }
+  }
+
+  const currentTime = roundToMinute(new Date(MOCK_ASSIGNMENT_SERVER_NOW))
+  if (startAt.getTime() < currentTime.getTime()) {
+    return {
+      error: {
+        code: 'ASSIGNMENT_START_IN_PAST',
+        message: 'Assignments cannot start in the past.',
+      },
+    }
+  }
+
+  const minimumStartAt = new Date(
+    currentTime.getTime() + MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS * 60 * 60 * 1000,
+  )
+  if (startAt.getTime() < minimumStartAt.getTime()) {
+    return {
+      error: {
+        code: 'ASSIGNMENT_START_TOO_SOON',
+        message: `Assignments must start at least ${MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS} hours from now.`,
+      },
+    }
+  }
+
+  const minimumEnd = buildMinimumMockAssignmentEnd(startAtIso)
+  if (endAt.getTime() < minimumEnd.date.getTime()) {
+    return {
+      error: {
+        code: 'ASSIGNMENT_END_TOO_SOON',
+        message: `Assignments must end no earlier than ${MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS} days after the start date at ${MOCK_ASSIGNMENT_DEFAULT_END_TIME} PST.`,
+        meta: { minimum_end_at: minimumEnd.iso },
+      },
+    }
+  }
+
+  return null
 }
 
 type TermState = {
@@ -807,18 +943,58 @@ export function getEvaluationHandlers(): HttpHandler[] {
     http.get(`${API_BASE_URL}/evaluations/periods/meta`, () =>
       HttpResponse.json(
         {
+          server_now: MOCK_ASSIGNMENT_SERVER_NOW,
           min_window_days: 3,
-          max_window_days: 365,
+          max_window_days: MOCK_ASSIGNMENT_MAX_WINDOW_DAYS,
           allowed_assessment_periods: ['midterm', 'final'],
+          min_start_lead_hours: MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS,
+          default_start_time: MOCK_ASSIGNMENT_DEFAULT_START_TIME,
+          default_end_time: MOCK_ASSIGNMENT_DEFAULT_END_TIME,
+          min_end_offset_days: MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS,
           default_notification_enabled: true,
         },
         { status: 200 },
       ),
     ),
-    http.post(
-      `${API_BASE_URL}/evaluations/periods/validate`,
-      () => new HttpResponse(null, { status: 204 }),
-    ),
+    http.post(`${API_BASE_URL}/evaluations/periods/validate`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        start_at: string
+        end_at: string
+        term_id: number
+        modality_id: number
+        assessment_period: PeriodStub['assessment_period']
+      }
+      const validationError = buildAssignmentValidationError(payload.start_at, payload.end_at)
+      if (validationError) {
+        return HttpResponse.json(validationError, { status: 422 })
+      }
+
+      const nextStart = new Date(payload.start_at)
+      const nextEnd = new Date(payload.end_at)
+      const hasOverlap = evaluationState.periods.some((period) => {
+        if (period.term_id !== payload.term_id) return false
+        if (period.modality_id !== payload.modality_id) return false
+        if (period.assessment_period !== payload.assessment_period) return false
+        if (period.state !== 'scheduled' && period.state !== 'active') return false
+
+        const currentStart = new Date(period.start_at)
+        const currentEnd = new Date(period.end_at)
+        return nextStart < currentEnd && nextEnd > currentStart
+      })
+      if (hasOverlap) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_WINDOW_OVERLAP',
+              message: 'This schedule overlaps an existing scheduled or active assignment.',
+            },
+          },
+          { status: 409 },
+        )
+      }
+
+      return new HttpResponse(null, { status: 204 })
+    }),
     http.get(`${API_BASE_URL}/evaluations/templates/import/example`, ({ request }) => {
       const url = new URL(request.url)
       const format = (url.searchParams.get('fmt') ?? 'xlsx').toLowerCase()
@@ -1266,6 +1442,10 @@ export function getEvaluationHandlers(): HttpHandler[] {
           },
           { status: 422 },
         )
+      }
+      const validationError = buildAssignmentValidationError(payload.start_at, payload.end_at)
+      if (validationError) {
+        return HttpResponse.json(validationError, { status: 422 })
       }
       const nextStart = new Date(payload.start_at)
       const nextEnd = new Date(payload.end_at)

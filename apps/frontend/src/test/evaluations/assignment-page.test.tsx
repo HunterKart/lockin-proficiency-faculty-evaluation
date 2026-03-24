@@ -339,7 +339,7 @@ describe('AssignmentPage US1', () => {
     await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-06-15',
       startTime: '09:00',
-      endDate: '2027-06-18',
+      endDate: '2027-06-19',
       endTime: '17:30',
     })
 
@@ -365,7 +365,7 @@ describe('AssignmentPage US1', () => {
       name: /review assignment schedule/i,
     })
     expect(within(summaryDialog).getByText(/Jun 15, 2027, 9:00 AM PST/i)).toBeVisible()
-    expect(within(summaryDialog).getByText(/Jun 18, 2027, 5:30 PM PST/i)).toBeVisible()
+    expect(within(summaryDialog).getByText(/Jun 19, 2027, 5:30 PM PST/i)).toBeVisible()
 
     const confirmButton = within(summaryDialog).getByRole('button', { name: /confirm schedule/i })
     expect(confirmButton).toBeDisabled()
@@ -390,7 +390,7 @@ describe('AssignmentPage US1', () => {
         department_head_template_id: 2,
       },
       start_at: '2027-06-15T01:00:00.000Z',
-      end_at: '2027-06-18T09:30:00.000Z',
+      end_at: '2027-06-19T09:30:00.000Z',
     })
     expect(validateRequests[0]).not.toHaveProperty('confirmation_phrase')
 
@@ -407,19 +407,141 @@ describe('AssignmentPage US1', () => {
         department_head_template_id: 2,
       },
       start_at: '2027-06-15T01:00:00.000Z',
-      end_at: '2027-06-18T09:30:00.000Z',
+      end_at: '2027-06-19T09:30:00.000Z',
     })
 
     await waitFor(() => {
-      expect(screen.getByText(/Jun 15, 2027 - Jun 18, 2027/i)).toBeInTheDocument()
+      expect(screen.getByText(/Jun 15, 2027 - Jun 19, 2027/i)).toBeInTheDocument()
     })
-    const refreshedRow = screen.getByText(/Jun 15, 2027 - Jun 18, 2027/i).closest('tr')
+    const refreshedRow = screen.getByText(/Jun 15, 2027 - Jun 19, 2027/i).closest('tr')
     expect(refreshedRow).not.toBeNull()
     expect(within(refreshedRow as HTMLElement).getByText(/Notifications enabled/i)).toBeVisible()
     expect(within(refreshedRow as HTMLElement).getByText(/^Student$/)).toBeVisible()
     expect(within(refreshedRow as HTMLElement).getByText(/^Department Head$/)).toBeVisible()
     expect(await screen.findAllByText(/AY 2025 - 2026 · 1st Semester/i)).not.toHaveLength(0)
     expect(router.state.location.pathname).toBe('/university-admin/dashboard')
+  })
+
+  it('shows schedule defaults, auto-fills the minimum end boundary, and only unlocks end time on later dates', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2027-07-18T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await fillAcademicSlice(composerDialog, user)
+    expect(await within(composerDialog).findByText(/schedule window/i)).toBeVisible()
+
+    const startTimeInput = within(composerDialog).getByRole('textbox', { name: /^Start time$/i })
+    const endDateButton = within(composerDialog).getByLabelText(/end date/i)
+    const endTimeInput = within(composerDialog).getByRole('textbox', { name: /^End time$/i })
+
+    expect(startTimeInput).toHaveValue('06:00')
+    expect(endDateButton).toBeDisabled()
+    expect(endTimeInput).toHaveValue('23:59')
+    expect(endTimeInput).toBeDisabled()
+
+    await pickComposerDate(composerDialog, user, /start date/i, '2027-07-20')
+
+    expect(startTimeInput).toHaveValue('06:00')
+    expect(endDateButton).toHaveTextContent(/Jul 23, 2027/i)
+    expect(endTimeInput).toHaveValue('23:59')
+    expect(endTimeInput).toBeDisabled()
+
+    await pickComposerDate(composerDialog, user, /end date/i, '2027-07-24')
+
+    expect(endTimeInput).not.toBeDisabled()
+    fireEvent.change(endTimeInput, { target: { value: '12:15' } })
+    fireEvent.blur(endTimeInput)
+    expect(endTimeInput).toHaveValue('12:15')
+  })
+
+  it('defaults same-day starts to the 2-hour lead window and keeps too-soon manual edits invalid', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2027-08-10T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await fillAcademicSlice(composerDialog, user)
+    expect(await within(composerDialog).findByText(/schedule window/i)).toBeVisible()
+
+    const startTimeInput = within(composerDialog).getByRole('textbox', { name: /^Start time$/i })
+    const endDateButton = within(composerDialog).getByLabelText(/end date/i)
+
+    await pickComposerDate(composerDialog, user, /start date/i, '2027-08-10')
+
+    expect(startTimeInput).toHaveValue('12:00')
+    expect(endDateButton).toHaveTextContent(/Aug 13, 2027/i)
+    expect(within(composerDialog).getByText(/template specification/i)).toBeVisible()
+
+    fireEvent.change(startTimeInput, { target: { value: '11:30' } })
+    fireEvent.blur(startTimeInput)
+
+    expect(startTimeInput).toHaveValue('11:30')
+    expect(within(composerDialog).queryByText(/template specification/i)).not.toBeInTheDocument()
+    expect(within(composerDialog).getByRole('button', { name: /review schedule/i })).toBeDisabled()
+    expect(
+      within(composerDialog).getByText(/start time must be at least 2 hours ahead/i),
+    ).toBeVisible()
   })
 
   it('renders lifecycle KPI cards from summary data and applies status filtering on click', async () => {
@@ -918,7 +1040,7 @@ describe('AssignmentPage US1', () => {
     await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-07-01',
       startTime: '08:00',
-      endDate: '2027-07-04',
+      endDate: '2027-07-05',
       endTime: '08:00',
     })
     await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
@@ -1026,7 +1148,7 @@ describe('AssignmentPage US1', () => {
     await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-07-10',
       startTime: '08:00',
-      endDate: '2027-07-13',
+      endDate: '2027-07-14',
       endTime: '08:00',
     })
     await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
@@ -1087,7 +1209,7 @@ describe('AssignmentPage US1', () => {
     await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-07-20',
       startTime: '08:00',
-      endDate: '2027-07-23',
+      endDate: '2027-07-24',
       endTime: '08:00',
     })
 
@@ -1145,7 +1267,7 @@ describe('AssignmentPage US1', () => {
     await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-08-10',
       startTime: '09:00',
-      endDate: '2027-08-13',
+      endDate: '2027-08-14',
       endTime: '09:00',
     })
     await user.click(within(composerDialog).getByRole('radio', { name: /separate templates/i }))
@@ -1312,7 +1434,7 @@ describe('AssignmentPage US1', () => {
     await fillScheduleWindow(composerDialog, user, {
       startDate: '2027-09-10',
       startTime: '09:00',
-      endDate: '2027-09-13',
+      endDate: '2027-09-14',
       endTime: '09:00',
     })
 

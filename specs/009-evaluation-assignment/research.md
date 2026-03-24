@@ -388,8 +388,10 @@ No editing of the year range, no delete, and no extra lifecycle states beyond `a
 
 The same hardening pass also revises one-off timing constraints to:
 
-- allow `start_at` on the current PST day so long as it is not already in the past
-- require `end_at` to be at least 3 full days after `start_at`
+- treat backend scheduling metadata as the source of truth for `server_now`, lead-time rules, and default clock values
+- allow `start_at` on the current PST day only when it is at least 2 hours ahead of `server_now`
+- default future-date starts to `06:00`, while same-day starts default to the earliest valid `server_now + 2h`
+- require `end_at` to be no earlier than the start date plus 3 calendar days at `23:59`
 - cap total duration at 365 days
 
 The modal should standardize on shared form controls, use radio semantics for the template-mode choice, and remove duplicate non-interactive picker icons from the date and time inputs.
@@ -399,6 +401,7 @@ The modal should standardize on shared form controls, use radio semantics for th
 - The current all-at-once modal creates unnecessary cognitive load for the first-wave admin workflow.
 - The overlap bug is materially worse when the admin is allowed into the confirmation dialog before server-side validation runs.
 - Reusing the same create-path validation rules through a non-mutating validator keeps review gating consistent without persisting partial state.
+- Exposing backend-owned timing metadata prevents the frontend from drifting when server-side lead-time or default-clock rules change.
 - Radio semantics match the actual interaction: shared vs separate is a single mutually exclusive choice, not a checkbox state.
 - Shared select primitives and native picker affordances reduce visual drift and remove misleading non-interactive icons.
 

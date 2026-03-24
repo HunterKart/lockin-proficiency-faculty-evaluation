@@ -83,9 +83,14 @@ export type EvaluationPeriodListResponse = {
 }
 
 export type EvaluationPeriodMeta = {
+  server_now: string
   min_window_days: number
   max_window_days: number
   allowed_assessment_periods: AssessmentPeriod[]
+  min_start_lead_hours: number
+  default_start_time: string
+  default_end_time: string
+  min_end_offset_days: number
   default_notification_enabled: boolean
 }
 

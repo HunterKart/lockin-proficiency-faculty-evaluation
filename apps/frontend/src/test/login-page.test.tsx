@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 
@@ -101,7 +101,14 @@ describe('LoginRoute UI', () => {
     })
 
     navigateMock.mockReset()
-    await user.click(screen.getByTestId('login-signup-trigger'))
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('heading', { name: /Before you continue/i }),
+      ).not.toBeInTheDocument()
+    })
+
+    const secondUser = userEvent.setup()
+    await secondUser.click(screen.getByTestId('login-signup-trigger'))
 
     expect(screen.getByRole('heading', { name: /Before you continue/i })).toBeInTheDocument()
     expect(navigateMock).not.toHaveBeenCalled()

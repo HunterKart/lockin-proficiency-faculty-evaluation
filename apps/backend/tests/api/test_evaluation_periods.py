@@ -286,12 +286,15 @@ async def test_assignment_meta_returns_configured_limits(
     assert response.status_code == status.HTTP_200_OK
     body = response.json()
 
-    assert body == {
-        'min_window_days': 3,
-        'max_window_days': 365,
-        'allowed_assessment_periods': ['midterm', 'final'],
-        'default_notification_enabled': True,
-    }
+    assert body['min_window_days'] == 3
+    assert body['max_window_days'] == 365
+    assert body['allowed_assessment_periods'] == ['midterm', 'final']
+    assert body['min_start_lead_hours'] == 2
+    assert body['default_start_time'] == '06:00'
+    assert body['default_end_time'] == '23:59'
+    assert body['min_end_offset_days'] == 3
+    assert body['default_notification_enabled'] is True
+    assert body['server_now']
 
 
 @pytest.mark.asyncio
@@ -327,8 +330,8 @@ async def test_assignment_validate_prechecks_without_persisting_and_returns_cont
         db_session=db_session,
         modality_name=ModalityName.ONLINE,
     )
-    start_at = fixed_now + timedelta(minutes=5)
-    end_at = start_at + timedelta(days=3)
+    start_at = fixed_now + timedelta(hours=2)
+    end_at = start_at + timedelta(days=4)
     payload = {
         key: value
         for key, value in _build_assignment_create_payload(
@@ -360,6 +363,29 @@ async def test_assignment_validate_prechecks_without_persisting_and_returns_cont
     )
     assert too_long_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert too_long_response.json()['error']['code'] == 'ASSIGNMENT_WINDOW_TOO_LONG'
+
+    too_soon_response = await api_client.post(
+        '/api/v1/evaluations/periods/validate',
+        json={
+            **payload,
+            'start_at': (fixed_now + timedelta(hours=1, minutes=59)).isoformat(),
+            'end_at': (fixed_now + timedelta(days=4)).isoformat(),
+        },
+    )
+    assert too_soon_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert too_soon_response.json()['error']['code'] == 'ASSIGNMENT_START_TOO_SOON'
+
+    too_early_end_response = await api_client.post(
+        '/api/v1/evaluations/periods/validate',
+        json={
+            **payload,
+            'end_at': (start_at + timedelta(days=3)).isoformat(),
+        },
+    )
+    assert too_early_end_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    too_early_end_body = too_early_end_response.json()
+    assert too_early_end_body['error']['code'] == 'ASSIGNMENT_END_TOO_SOON'
+    assert too_early_end_body['error']['meta']['minimum_end_at']
 
     overlapping_period = EvaluationPeriod(
         university_id=admin_context.university.id,
@@ -789,7 +815,7 @@ async def test_assignment_create_rejects_reachable_validation_failures(
         },
     )
     assert too_short_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-    assert too_short_response.json()['error']['code'] == 'ASSIGNMENT_WINDOW_TOO_SHORT'
+    assert too_short_response.json()['error']['code'] == 'ASSIGNMENT_END_TOO_SOON'
 
     too_long_response = await api_client.post(
         '/api/v1/evaluations/periods',
@@ -812,6 +838,17 @@ async def test_assignment_create_rejects_reachable_validation_failures(
     )
     assert past_start_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert past_start_response.json()['error']['code'] == 'ASSIGNMENT_START_IN_PAST'
+
+    too_soon_start_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json={
+            **base_payload,
+            'start_at': (now + timedelta(hours=1)).isoformat(),
+            'end_at': (now + timedelta(days=5)).isoformat(),
+        },
+    )
+    assert too_soon_start_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert too_soon_start_response.json()['error']['code'] == 'ASSIGNMENT_START_TOO_SOON'
 
 
 @pytest.mark.asyncio

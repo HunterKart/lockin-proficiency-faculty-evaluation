@@ -58,7 +58,11 @@ curl -sS 'http://localhost:8000/api/v1/evaluations/periods/meta' \
 
 Confirm:
 
-- `min_window_days = 3`
+- `server_now` is returned in PST (`Asia/Manila`)
+- `min_start_lead_hours = 2`
+- `default_start_time = 06:00`
+- `default_end_time = 23:59`
+- `min_end_offset_days = 3`
 - `max_window_days = 365`
 - allowed assessment terms are `midterm` and `final`
 
@@ -132,7 +136,8 @@ Confirm:
 - `template_setup` includes pinned template version ids/numbers
 - `version` starts at `1`
 - the row is immediately visible in `GET /api/v1/evaluations/periods`
-- one-off scheduling permits a same-day start only when the submitted PST time is not already in the past
+- one-off scheduling permits a same-day start only when the submitted PST time is at least 2 hours ahead of `server_now`
+- the earliest valid end boundary is the selected start date plus 3 calendar days at `23:59` PST
 - reading the same assignment back through list/detail preserves the intended Philippine Standard Time schedule window rather than drifting to the browser's local timezone
 - submitting a `term_id` that does not belong to the selected `school_year_id` returns a domain validation error instead of creating the assignment
 

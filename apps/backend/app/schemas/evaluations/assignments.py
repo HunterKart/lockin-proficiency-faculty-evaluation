@@ -10,9 +10,14 @@ from app.schemas.common import ErrorDetail, ErrorResponse
 
 
 class AssignmentMetaResponse(BaseModel):
+    server_now: datetime
     min_window_days: int
     max_window_days: int
     allowed_assessment_periods: list[Literal['midterm', 'final']]
+    min_start_lead_hours: int
+    default_start_time: str
+    default_end_time: str
+    min_end_offset_days: int
     default_notification_enabled: bool
 
 

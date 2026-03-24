@@ -40,8 +40,9 @@ Represents one ordinary scheduled evaluation assignment for one university and o
 - Every create/update/batch request supplies both `school_year_id` and `term_id`, and the selected term must belong to the selected school year.
 - Persisted school-year identity is derived from `term.school_year_id`; assignment storage does not duplicate a second `school_year_id` foreign key.
 - `start_at < end_at`.
-- `start_at` may be on the current PST day but must not be earlier than the current PST time when creating.
-- Duration must be between 3 and 365 days inclusive.
+- `start_at` may be on the current PST day but must be at least 2 hours after the current PST time when creating.
+- `end_at` must be no earlier than the start date plus 3 calendar days at `23:59` PST.
+- Total duration must not exceed 365 days.
 - Overlaps are forbidden only against other `scheduled` or `active` assignments with the same `(university_id, term_id, modality_id, assessment_period)`.
 - Boundary-touching windows are valid: `existing.end_at == new.start_at` is not an overlap.
 

@@ -511,22 +511,49 @@ components:
     AssignmentMetaResponse:
       type: object
       required:
+        - server_now
         - min_window_days
         - max_window_days
         - allowed_assessment_periods
+        - min_start_lead_hours
+        - default_start_time
+        - default_end_time
+        - min_end_offset_days
         - default_notification_enabled
       properties:
+        server_now:
+          type: string
+          format: date-time
+          description: Server-owned current time in Asia/Manila, rounded to the minute for scheduling decisions.
         min_window_days:
           type: integer
+          description: Legacy display hint for the minimum calendar-day span; the earliest valid end boundary is derived from `min_end_offset_days` and `default_end_time`.
         max_window_days:
           type: integer
+          description: Maximum allowed assignment duration in calendar days.
         allowed_assessment_periods:
           type: array
           items:
             type: string
             enum: [midterm, final]
+          description: Assessment periods that may be scheduled in this environment.
+        min_start_lead_hours:
+          type: integer
+          description: Minimum number of hours between `server_now` and a valid `start_at`.
+        default_start_time:
+          type: string
+          pattern: "^[0-9]{2}:[0-9]{2}$"
+          description: Default start clock the frontend should apply for future-date starts.
+        default_end_time:
+          type: string
+          pattern: "^[0-9]{2}:[0-9]{2}$"
+          description: Default end clock and the fixed clock used on the earliest allowed end date.
+        min_end_offset_days:
+          type: integer
+          description: Minimum number of calendar days after the start date for the earliest valid end boundary.
         default_notification_enabled:
           type: boolean
+          description: Whether new assignments should default participant notifications to enabled.
     AssignmentPage:
       type: object
       required: [data, pagination, summary]
