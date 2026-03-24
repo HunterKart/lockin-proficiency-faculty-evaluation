@@ -749,16 +749,28 @@ From the project root:
 
   - Runs backend pytest plus frontend `test:unit` and `test:integration`.
 
+- **Backend tests only:**
+
+  ```bash
+  make test-backend
+  ```
+
 - **Frontend unit tests only (fast tier):**
 
   ```bash
-  npm --prefix apps/frontend run test:unit -- --run
+  make test-frontend-unit
   ```
 
 - **Frontend integration tests only (route/app-shell/MSW tier):**
 
   ```bash
-  npm --prefix apps/frontend run test:integration -- --run
+  make test-frontend-integration
+  ```
+
+- **Frontend production build from the repo root:**
+
+  ```bash
+  make build-frontend
   ```
 
 - **Full CI suite locally:**
@@ -768,6 +780,7 @@ From the project root:
   ```
 
   - Mirrors the main local quality gate and includes both frontend test tiers.
+  - If a long-running shell or agent session is interrupted, resume from the smallest unfinished checkpoint instead of restarting `make ci` from zero.
 
 ---
 

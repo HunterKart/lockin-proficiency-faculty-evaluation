@@ -11,6 +11,7 @@ description: Project-specific testing guidelines for Proficiency across backend 
 
 - Run `make ci` locally before pushing; GitHub CI in `.github/workflows/ci.yml` should cover the same lint, typecheck, and test surface, with frontend unit and integration tiers run explicitly and any extra build or migration checks treated as CI-only additions.
 - `make test` is the local combined test command: backend pytest + frontend `test:unit` + frontend `test:integration`.
+- Use `make test-backend`, `make test-frontend-unit`, and `make test-frontend-integration` as the canonical local checkpoints when you need to resume an interrupted long run without restarting the full aggregate gate.
 - Aim for meaningful coverage; prioritize core modules and new code. Add regression tests for all bug fixes.
 - For shared features used across roles, prefer testing the shared module once with role-variant scenarios over duplicating near-identical tests per role.
 
@@ -55,6 +56,7 @@ description: Project-specific testing guidelines for Proficiency across backend 
 
 ## Timeout & Flake Triage
 
+- Distinguish a shell, terminal, or agent-session interruption from a real test timeout. If the runner dies while a long suite was still legitimately executing, resume from the smallest unfinished checkpoint instead of widening timeouts or rerunning the entire aggregate gate.
 - Identify the timeout source before changing code:
   - Vitest `testTimeout` / suite timeout (whole test too slow or hanging)
   - Testing Library async timeout (`findBy*` / `waitFor`) (UI readiness race or insufficient wait budget)
