@@ -7,7 +7,15 @@ from typing import Any
 import pytest
 from app.core.config import get_settings
 from app.core.timezone import now
-from app.models.evaluations import EvaluationTemplate, IntendedEvaluator
+from app.models.academic import Modality, ModalityName, SchoolTerm, SchoolYear, TermSemester
+from app.models.evaluations import (
+    EvaluationPeriod,
+    EvaluationPeriodTemplate,
+    EvaluationTask,
+    EvaluationTemplate,
+    IntendedEvaluator,
+    PeriodState,
+)
 from app.models.role import RoleName
 from app.models.university import University
 from app.models.user import User, UserStatus
@@ -158,6 +166,33 @@ async def evaluation_assignment_workflow(
     db_session.add(UserRole(user_id=admin_user.id, role_id=roles[RoleName.UNIVERSITY_ADMIN].id))
     await db_session.flush()
 
+    tenant_slices: dict[tuple[int, TermSemester], tuple[int, int]] = {}
+    for year_start, year_end in ((2024, 2025), (2025, 2026)):
+        school_year = SchoolYear(
+            university_id=university.id,
+            year_start=year_start,
+            year_end=year_end,
+            is_active=True,
+            version=1,
+        )
+        db_session.add(school_year)
+        await db_session.flush()
+        for semester in TermSemester:
+            term = SchoolTerm(
+                school_year_id=school_year.id,
+                university_id=university.id,
+                semester=semester,
+            )
+            db_session.add(term)
+            await db_session.flush()
+            tenant_slices[(year_start, semester)] = (school_year.id, term.id)
+
+    default_school_year_id, default_term_id = tenant_slices[(2025, TermSemester.FIRST)]
+    default_modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE)
+    )
+    assert default_modality_id is not None
+
     shared_template = await evaluation_template_factory(
         university=university,
         created_by=admin_user,
@@ -186,9 +221,9 @@ async def evaluation_assignment_workflow(
             student=student_template.id,
             department_head=department_head_template.id,
         ),
-        default_school_year_id=2,
-        default_term_id=4,
-        default_modality_id=2,
+        default_school_year_id=default_school_year_id,
+        default_term_id=default_term_id,
+        default_modality_id=int(default_modality_id),
     )
 
 
@@ -311,3 +346,291 @@ async def test_evaluation_assignment_workflow_scaffold_seeds_role_complete_templ
         IntendedEvaluator.STUDENT,
         IntendedEvaluator.DEPARTMENT_HEAD,
     }
+
+
+@pytest.mark.asyncio
+async def test_assignment_detail_replace_archive_and_restore_flow(
+    api_client: AsyncClient,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(evaluation_assignment_workflow),
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+    created = create_response.json()
+    assignment_id = created['id']
+
+    detail_response = await api_client.get(f'/api/v1/evaluations/periods/{assignment_id}')
+    assert detail_response.status_code == status.HTTP_200_OK
+    detail = detail_response.json()
+    assert detail['id'] == assignment_id
+    assert detail['state'] == 'scheduled'
+    assert detail['can_edit'] is True
+    assert detail['can_archive'] is True
+    assert detail['can_restore'] is False
+    assert detail['audit_events'][0]['action'] == 'EVALUATION_ASSIGNMENT_CREATED'
+
+    replacement_start = now() + timedelta(days=20)
+    replacement_end = replacement_start + timedelta(days=6)
+    replace_response = await api_client.put(
+        f'/api/v1/evaluations/periods/{assignment_id}',
+        json={
+            'version': created['version'],
+            'school_year_id': evaluation_assignment_workflow.default_school_year_id,
+            'term_id': evaluation_assignment_workflow.default_term_id,
+            'modality_id': evaluation_assignment_workflow.default_modality_id,
+            'assessment_period': 'final',
+            'start_at': replacement_start.isoformat(),
+            'end_at': replacement_end.isoformat(),
+            'template_setup': {
+                'mode': 'shared',
+                'shared_template_id': evaluation_assignment_workflow.template_ids.shared,
+            },
+            'notification_enabled': False,
+        },
+    )
+    assert replace_response.status_code == status.HTTP_200_OK
+    replaced = replace_response.json()
+    assert replaced['state'] == 'scheduled'
+    assert replaced['assessment_period'] == 'final'
+    assert replaced['notification_enabled'] is False
+    assert replaced['version'] == 2
+    assert replaced['start_at'].endswith('+08:00')
+    assert replaced['end_at'].endswith('+08:00')
+    assert replaced['template_setup']['mode'] == 'shared'
+    assert (
+        replaced['template_setup']['shared_template']['template_id']
+        == evaluation_assignment_workflow.template_ids.shared
+    )
+    assert replaced['audit_events'][0]['action'] == 'EVALUATION_ASSIGNMENT_UPDATED'
+
+    archived_response = await api_client.post(
+        f'/api/v1/evaluations/periods/{assignment_id}/archive',
+        json={'version': replaced['version']},
+    )
+    assert archived_response.status_code == status.HTTP_200_OK
+    archived = archived_response.json()
+    assert archived['state'] == 'archived'
+    assert archived['version'] == 3
+    assert archived['can_edit'] is False
+    assert archived['can_archive'] is False
+    assert archived['can_restore'] is True
+    assert archived['audit_events'][0]['action'] == 'EVALUATION_ASSIGNMENT_ARCHIVED'
+
+    restored_response = await api_client.post(
+        f'/api/v1/evaluations/periods/{assignment_id}/restore',
+        json={'version': archived['version']},
+    )
+    assert restored_response.status_code == status.HTTP_200_OK
+    restored = restored_response.json()
+    assert restored['state'] == 'scheduled'
+    assert restored['version'] == 4
+    assert restored['can_edit'] is True
+    assert restored['can_archive'] is True
+    assert restored['can_restore'] is False
+    assert restored['audit_events'][0]['action'] == 'EVALUATION_ASSIGNMENT_RESTORED'
+
+
+@pytest.mark.asyncio
+async def test_assignment_replace_detects_stale_writes_and_restore_blocks_downstream_activity(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(evaluation_assignment_workflow),
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+    created = create_response.json()
+    assignment_id = created['id']
+
+    first_replace = await api_client.put(
+        f'/api/v1/evaluations/periods/{assignment_id}',
+        json={
+            'version': created['version'],
+            'school_year_id': evaluation_assignment_workflow.default_school_year_id,
+            'term_id': evaluation_assignment_workflow.default_term_id,
+            'modality_id': evaluation_assignment_workflow.default_modality_id,
+            'assessment_period': created['assessment_period'],
+            'start_at': created['start_at'],
+            'end_at': created['end_at'],
+            'template_setup': {
+                'mode': 'separate',
+                'student_template_id': evaluation_assignment_workflow.template_ids.student,
+                'department_head_template_id': (
+                    evaluation_assignment_workflow.template_ids.department_head
+                ),
+            },
+            'notification_enabled': False,
+        },
+    )
+    assert first_replace.status_code == status.HTTP_200_OK
+    replaced = first_replace.json()
+
+    stale_replace = await api_client.put(
+        f'/api/v1/evaluations/periods/{assignment_id}',
+        json={
+            'version': created['version'],
+            'school_year_id': evaluation_assignment_workflow.default_school_year_id,
+            'term_id': evaluation_assignment_workflow.default_term_id,
+            'modality_id': evaluation_assignment_workflow.default_modality_id,
+            'assessment_period': 'final',
+            'start_at': created['start_at'],
+            'end_at': created['end_at'],
+            'template_setup': {
+                'mode': 'shared',
+                'shared_template_id': evaluation_assignment_workflow.template_ids.shared,
+            },
+            'notification_enabled': True,
+        },
+    )
+    assert stale_replace.status_code == status.HTTP_409_CONFLICT
+    stale_replace_body = stale_replace.json()
+    assert stale_replace_body['error']['code'] == 'ASSIGNMENT_VERSION_CONFLICT'
+    assert stale_replace_body['error']['meta']['current_version'] == replaced['version']
+    assert stale_replace_body['requestId']
+
+    archive_response = await api_client.post(
+        f'/api/v1/evaluations/periods/{assignment_id}/archive',
+        json={'version': replaced['version']},
+    )
+    assert archive_response.status_code == status.HTTP_200_OK
+    archived = archive_response.json()
+
+    binding = await db_session.scalar(
+        select(EvaluationPeriodTemplate).where(
+            EvaluationPeriodTemplate.period_id == assignment_id,
+            EvaluationPeriodTemplate.evaluator_role == IntendedEvaluator.STUDENT,
+        )
+    )
+    assert binding is not None
+    db_session.add(
+        EvaluationTask(
+            period_id=assignment_id,
+            template_id=binding.template_id,
+            template_version_id=binding.template_version_id,
+            evaluator_id=evaluation_assignment_workflow.admin_user.id,
+            evaluator_role=IntendedEvaluator.STUDENT,
+            faculty_id=evaluation_assignment_workflow.admin_user.id,
+            subject_id=None,
+            due_at=now() + timedelta(days=30),
+        )
+    )
+    await db_session.commit()
+
+    restore_response = await api_client.post(
+        f'/api/v1/evaluations/periods/{assignment_id}/restore',
+        json={'version': archived['version']},
+    )
+    assert restore_response.status_code == status.HTTP_409_CONFLICT
+    restore_body = restore_response.json()
+    assert restore_body['error']['code'] == 'ASSIGNMENT_RESTORE_BLOCKED'
+    assert restore_body['error']['meta'] == {'has_tasks': True, 'has_submissions': False}
+    assert restore_body['requestId']
+
+
+@pytest.mark.asyncio
+async def test_active_and_ended_assignments_stay_viewable_but_read_only(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(evaluation_assignment_workflow),
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+    created = create_response.json()
+    assignment_id = created['id']
+
+    active_period = await db_session.get(EvaluationPeriod, assignment_id)
+    assert active_period is not None
+    active_period.state = PeriodState.ACTIVE
+    active_period.start_at = now() - timedelta(days=1)
+    active_period.end_at = now() + timedelta(days=1)
+    await db_session.commit()
+
+    active_detail_response = await api_client.get(f'/api/v1/evaluations/periods/{assignment_id}')
+    assert active_detail_response.status_code == status.HTTP_200_OK
+    active_detail = active_detail_response.json()
+    assert active_detail['state'] == 'active'
+    assert active_detail['can_edit'] is False
+    assert active_detail['can_archive'] is False
+    assert active_detail['can_restore'] is False
+
+    active_replace = await api_client.put(
+        f'/api/v1/evaluations/periods/{assignment_id}',
+        json={
+            'version': active_detail['version'],
+            'school_year_id': evaluation_assignment_workflow.default_school_year_id,
+            'term_id': evaluation_assignment_workflow.default_term_id,
+            'modality_id': evaluation_assignment_workflow.default_modality_id,
+            'assessment_period': active_detail['assessment_period'],
+            'start_at': active_detail['start_at'],
+            'end_at': active_detail['end_at'],
+            'template_setup': {
+                'mode': 'separate',
+                'student_template_id': evaluation_assignment_workflow.template_ids.student,
+                'department_head_template_id': (
+                    evaluation_assignment_workflow.template_ids.department_head
+                ),
+            },
+            'notification_enabled': active_detail['notification_enabled'],
+        },
+    )
+    assert active_replace.status_code == status.HTTP_409_CONFLICT
+    assert active_replace.json()['error']['code'] == 'ASSIGNMENT_UPDATE_BLOCKED'
+
+    active_archive = await api_client.post(
+        f'/api/v1/evaluations/periods/{assignment_id}/archive',
+        json={'version': active_detail['version']},
+    )
+    assert active_archive.status_code == status.HTTP_409_CONFLICT
+    assert active_archive.json()['error']['code'] == 'ASSIGNMENT_ARCHIVE_BLOCKED'
+
+    active_period = await db_session.get(EvaluationPeriod, assignment_id)
+    assert active_period is not None
+    active_period.state = PeriodState.ENDED
+    active_period.start_at = now() - timedelta(days=10)
+    active_period.end_at = now() - timedelta(days=1)
+    await db_session.commit()
+
+    ended_detail_response = await api_client.get(f'/api/v1/evaluations/periods/{assignment_id}')
+    assert ended_detail_response.status_code == status.HTTP_200_OK
+    ended_detail = ended_detail_response.json()
+    assert ended_detail['state'] == 'ended'
+    assert ended_detail['can_edit'] is False
+    assert ended_detail['can_archive'] is False
+    assert ended_detail['can_restore'] is False

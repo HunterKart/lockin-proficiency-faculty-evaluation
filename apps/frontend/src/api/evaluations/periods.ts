@@ -164,6 +164,17 @@ export type ValidateEvaluationPeriodPayload = Omit<
   'confirmation_phrase'
 >
 
+export type ReplaceEvaluationPeriodPayload = Omit<
+  CreateEvaluationPeriodPayload,
+  'confirmation_phrase'
+> & {
+  version: number
+}
+
+export type VersionedEvaluationPeriodActionPayload = {
+  version: number
+}
+
 export async function getEvaluationPeriodMeta(): Promise<EvaluationPeriodMeta> {
   const response = await apiClient.get<EvaluationPeriodMeta>('/api/v1/evaluations/periods/meta')
   return response.data
@@ -227,6 +238,46 @@ export async function validateEvaluationPeriod(
   payload: ValidateEvaluationPeriodPayload,
 ): Promise<void> {
   await apiClient.post('/api/v1/evaluations/periods/validate', payload)
+}
+
+export async function getEvaluationPeriodDetail(periodId: number): Promise<EvaluationPeriodDetail> {
+  const response = await apiClient.get<EvaluationPeriodDetail>(
+    `/api/v1/evaluations/periods/${periodId}`,
+  )
+  return response.data
+}
+
+export async function replaceEvaluationPeriod(
+  periodId: number,
+  payload: ReplaceEvaluationPeriodPayload,
+): Promise<EvaluationPeriodDetail> {
+  const response = await apiClient.put<EvaluationPeriodDetail>(
+    `/api/v1/evaluations/periods/${periodId}`,
+    payload,
+  )
+  return response.data
+}
+
+export async function archiveEvaluationPeriod(
+  periodId: number,
+  payload: VersionedEvaluationPeriodActionPayload,
+): Promise<EvaluationPeriodDetail> {
+  const response = await apiClient.post<EvaluationPeriodDetail>(
+    `/api/v1/evaluations/periods/${periodId}/archive`,
+    payload,
+  )
+  return response.data
+}
+
+export async function restoreEvaluationPeriod(
+  periodId: number,
+  payload: VersionedEvaluationPeriodActionPayload,
+): Promise<EvaluationPeriodDetail> {
+  const response = await apiClient.post<EvaluationPeriodDetail>(
+    `/api/v1/evaluations/periods/${periodId}/restore`,
+    payload,
+  )
+  return response.data
 }
 
 export async function getTemplateUsage(templateId: number): Promise<EvaluationTemplateUsage> {

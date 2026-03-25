@@ -1,10 +1,14 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import {
+  archiveEvaluationPeriod,
   createEvaluationPeriod,
+  getEvaluationPeriodDetail,
   getEvaluationPeriodMeta,
   getTemplateUsage,
   listEvaluationPeriods,
+  replaceEvaluationPeriod,
+  restoreEvaluationPeriod,
   validateEvaluationPeriod,
   type AssessmentPeriod,
   type AssignmentRole,
@@ -15,7 +19,9 @@ import {
   type EvaluationPeriodSummary,
   type EvaluationTemplateUsage,
   type IntendedEvaluator,
+  type ReplaceEvaluationPeriodPayload,
   type ValidateEvaluationPeriodPayload,
+  type VersionedEvaluationPeriodActionPayload,
 } from '@/api/evaluations/periods'
 
 export type EvaluatorRole = AssignmentRole
@@ -27,6 +33,8 @@ export type TemplateUsage = EvaluationTemplateUsage
 export type AssignmentTemplateSetupInput = CreateEvaluationPeriodPayload['template_setup']
 export type AssignmentAssessmentPeriod = AssessmentPeriod
 export type AssignmentValidationInput = ValidateEvaluationPeriodPayload
+export type AssignmentReplaceInput = ReplaceEvaluationPeriodPayload
+export type AssignmentVersionedActionInput = VersionedEvaluationPeriodActionPayload
 export type AssignmentTemplateDisplayRow = {
   id: string
   templateId: number
@@ -50,6 +58,7 @@ type ListParams = {
 
 const PERIODS_QUERY_KEY = ['evaluation-periods'] as const
 const PERIOD_META_QUERY_KEY = ['evaluation-periods-meta'] as const
+const PERIOD_DETAIL_QUERY_KEY = ['evaluation-period'] as const
 
 export function buildAssignmentTermLabel(
   period: Pick<PeriodSummary, 'school_year_label' | 'semester'>,
@@ -167,4 +176,64 @@ export function useTemplateUsage(templateId: number | null) {
     queryFn: () => getTemplateUsage(templateId as number),
     enabled: templateId != null,
   })
+}
+
+export function useEvaluationAssignmentDetail(periodId: number | null) {
+  const queryClient = useQueryClient()
+  const detailQuery = useQuery({
+    queryKey: [...PERIOD_DETAIL_QUERY_KEY, periodId],
+    queryFn: () => getEvaluationPeriodDetail(periodId as number),
+    enabled: periodId != null,
+  })
+
+  const invalidateAssignmentQueries = () => {
+    queryClient.invalidateQueries({ queryKey: PERIODS_QUERY_KEY })
+    queryClient.invalidateQueries({ queryKey: PERIOD_META_QUERY_KEY })
+    queryClient.invalidateQueries({ queryKey: PERIOD_DETAIL_QUERY_KEY })
+    queryClient.invalidateQueries({ queryKey: ['evaluation-template-usage'] })
+    queryClient.invalidateQueries({ queryKey: ['evaluations', 'templates'] })
+  }
+
+  const replaceMutation = useMutation({
+    mutationFn: ({
+      periodId,
+      payload,
+    }: {
+      periodId: number
+      payload: ReplaceEvaluationPeriodPayload
+    }) => replaceEvaluationPeriod(periodId, payload),
+    onSuccess: invalidateAssignmentQueries,
+  })
+
+  const archiveMutation = useMutation({
+    mutationFn: ({
+      periodId,
+      payload,
+    }: {
+      periodId: number
+      payload: VersionedEvaluationPeriodActionPayload
+    }) => archiveEvaluationPeriod(periodId, payload),
+    onSuccess: invalidateAssignmentQueries,
+  })
+
+  const restoreMutation = useMutation({
+    mutationFn: ({
+      periodId,
+      payload,
+    }: {
+      periodId: number
+      payload: VersionedEvaluationPeriodActionPayload
+    }) => restoreEvaluationPeriod(periodId, payload),
+    onSuccess: invalidateAssignmentQueries,
+  })
+
+  return {
+    detailQuery,
+    replacePeriod: replaceMutation.mutateAsync,
+    archivePeriod: archiveMutation.mutateAsync,
+    restorePeriod: restoreMutation.mutateAsync,
+    isReplacing: replaceMutation.isPending,
+    isArchiving: archiveMutation.isPending,
+    isRestoring: restoreMutation.isPending,
+  }
 }

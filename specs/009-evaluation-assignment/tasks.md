@@ -113,15 +113,15 @@
 
 ### Tests for User Story 3
 
-- [ ] T029 [P] [US3] Add backend detail, replace, archive, restore, downstream-activity restore blocking, audit, and stale-write coverage in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
-- [ ] T030 [P] [US3] Cover live detail, edit, archive, restore, PST-preserving schedule round-trip, and stale-write recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+- [X] T029 [P] [US3] Add backend detail, replace, archive, restore, downstream-activity restore blocking, audit, and stale-write coverage in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
+- [X] T030 [P] [US3] Cover live detail, edit, archive, restore, PST-preserving schedule round-trip, and stale-write recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
 
 ### Implementation for User Story 3
 
-- [ ] T031 [US3] Implement assignment detail, full `PUT` replacement, archive, and restore endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
-- [ ] T032 [P] [US3] Persist assignment audit events and pre-start restore guards in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
-- [ ] T033 [P] [US3] Extend the assignment client with detail, replace, archive, and restore calls in `apps/frontend/src/api/evaluations/periods.ts`
-- [ ] T034 [US3] Replace the preview detail panel with live audit history and scheduled-only actions in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [X] T031 [US3] Implement assignment detail, full `PUT` replacement, archive, and restore endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
+- [X] T032 [P] [US3] Persist assignment audit events and pre-start restore guards in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
+- [X] T033 [P] [US3] Extend the assignment client with detail, replace, archive, and restore calls in `apps/frontend/src/api/evaluations/periods.ts`
+- [X] T034 [US3] Replace the preview detail panel with live audit history and scheduled-only actions in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
 
 **Checkpoint**: Assignment detail, edit, archive, and restore behavior is live and traceable through persisted audit history.
 

@@ -463,6 +463,7 @@ type TemplateSetupStub = SharedTemplateSetupStub | SeparateTemplateSetupStub
 type AssignmentAuditEventStub = {
   id: number
   action: string
+  label?: string
   actor_name: string
   happened_at: string
   details: Record<string, unknown> | null
@@ -491,6 +492,10 @@ type PeriodStub = {
   can_archive?: boolean
   can_restore?: boolean
   audit_events?: AssignmentAuditEventStub[]
+  restore_guard?: {
+    has_tasks: boolean
+    has_submissions: boolean
+  }
   summary_snapshot?: {
     school_year_label?: string
     semester?: string
@@ -865,6 +870,7 @@ const defaultEvaluationState: EvaluationState = {
         {
           id: 901,
           action: 'EVALUATION_ASSIGNMENT_CREATED',
+          label: 'Assignment created',
           actor_name: 'Ava Admin',
           happened_at: new Date(Date.now() - 86400000).toISOString(),
           details: {
@@ -1070,6 +1076,94 @@ function buildNotificationListResponse() {
     ).length,
     items: evaluationState.notifications,
   }
+}
+
+function getNextAssignmentAuditId(): number {
+  return (
+    Math.max(
+      900,
+      ...evaluationState.periods.flatMap((period) =>
+        (period.audit_events ?? []).map((event) => event.id),
+      ),
+    ) + 1
+  )
+}
+
+function buildAuditLabel(action: string): string {
+  switch (action) {
+    case 'EVALUATION_ASSIGNMENT_CREATED':
+      return 'Assignment created'
+    case 'EVALUATION_ASSIGNMENT_UPDATED':
+      return 'Assignment updated'
+    case 'EVALUATION_ASSIGNMENT_ARCHIVED':
+      return 'Assignment archived'
+    case 'EVALUATION_ASSIGNMENT_RESTORED':
+      return 'Assignment restored'
+    default:
+      return action.replaceAll('_', ' ').toLowerCase()
+  }
+}
+
+function appendPeriodAuditEvent(
+  period: PeriodStub,
+  action: AssignmentAuditEventStub['action'],
+  details: Record<string, unknown> | null,
+): void {
+  const event: AssignmentAuditEventStub = {
+    id: getNextAssignmentAuditId(),
+    action,
+    label: buildAuditLabel(action),
+    actor_name: 'Ava Admin',
+    happened_at: new Date().toISOString(),
+    details,
+  }
+  period.audit_events = [event, ...(period.audit_events ?? [])]
+}
+
+function isPeriodPreStart(period: PeriodStub): boolean {
+  return new Date(period.start_at).getTime() > Date.now()
+}
+
+function syncPeriodActionFlags(period: PeriodStub): void {
+  const isPreStart = isPeriodPreStart(period)
+  period.can_edit = period.state === 'scheduled' && isPreStart
+  period.can_archive = period.state === 'scheduled' && isPreStart
+  period.can_restore =
+    period.state === 'archived' &&
+    isPreStart &&
+    !period.restore_guard?.has_tasks &&
+    !period.restore_guard?.has_submissions
+}
+
+function createPeriodDetailsSnapshot(period: PeriodStub): Record<string, unknown> {
+  return {
+    state: period.state,
+    school_year_id: period.school_year_id,
+    term_id: period.term_id,
+    modality_id: period.modality_id,
+    assessment_period: period.assessment_period,
+    start_at: period.start_at,
+    end_at: period.end_at,
+    notification_enabled: period.notification_enabled,
+    template_setup: period.template_setup,
+  }
+}
+
+function changedPeriodFields(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): string[] {
+  return [
+    'state',
+    'school_year_id',
+    'term_id',
+    'modality_id',
+    'assessment_period',
+    'start_at',
+    'end_at',
+    'notification_enabled',
+    'template_setup',
+  ].filter((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]))
 }
 
 export function getEvaluationHandlers(): HttpHandler[] {
@@ -1652,6 +1746,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
           {
             id: evaluationState.nextNotificationId++,
             action: 'EVALUATION_ASSIGNMENT_CREATED',
+            label: 'Assignment created',
             actor_name: 'Ava Admin',
             happened_at: new Date().toISOString(),
             details: {
@@ -1676,9 +1771,8 @@ export function getEvaluationHandlers(): HttpHandler[] {
       evaluationState.periods.unshift(newPeriod)
       return HttpResponse.json(serializePeriodDetail(newPeriod), { status: 201 })
     }),
-    http.patch(`${API_BASE_URL}/evaluations/periods/:periodId`, async ({ params, request }) => {
+    http.get(`${API_BASE_URL}/evaluations/periods/:periodId`, ({ params }) => {
       const periodId = Number(params.periodId)
-      const payload = (await request.json()) as Partial<PeriodStub>
       const period = evaluationState.periods.find((item) => item.id === periodId)
       if (!period) {
         return HttpResponse.json(
@@ -1686,23 +1780,301 @@ export function getEvaluationHandlers(): HttpHandler[] {
           { status: 404 },
         )
       }
-      if (payload.start_at) period.start_at = payload.start_at
-      if (payload.end_at) period.end_at = payload.end_at
-      if (typeof payload.term_id === 'number') {
-        period.term_id = payload.term_id
-        period.term_label = resolveTermLabel(payload.term_id)
-      }
-      if (typeof payload.modality_id === 'number') {
-        period.modality_id = payload.modality_id
-        period.modality_label = resolveModalityLabel(payload.modality_id)
-      }
-      return HttpResponse.json(serializePeriodDetail(period))
+
+      syncPeriodActionFlags(period)
+      return HttpResponse.json(serializePeriodDetail(period), { status: 200 })
     }),
-    http.delete(`${API_BASE_URL}/evaluations/periods/:periodId`, ({ params }) => {
+    http.put(`${API_BASE_URL}/evaluations/periods/:periodId`, async ({ params, request }) => {
       const periodId = Number(params.periodId)
-      evaluationState.periods = evaluationState.periods.filter((item) => item.id !== periodId)
-      return HttpResponse.text('', { status: 204 })
+      const payload = (await request.json()) as {
+        version?: number
+        school_year_id?: number
+        term_id: number
+        modality_id: number
+        assessment_period: PeriodStub['assessment_period']
+        start_at: string
+        end_at: string
+        notification_enabled?: boolean
+        template_setup?:
+          | {
+              mode: 'shared'
+              shared_template_id: number
+            }
+          | {
+              mode: 'separate'
+              student_template_id: number
+              department_head_template_id: number
+            }
+      }
+      const period = evaluationState.periods.find((item) => item.id === periodId)
+      if (!period) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_NOT_FOUND',
+              message: 'The selected assignment could not be found.',
+            },
+            requestId: 'mock-period-missing',
+          },
+          { status: 404 },
+        )
+      }
+
+      if (payload.version !== period.version) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_VERSION_CONFLICT',
+              message: 'This assignment was changed by another admin. Refresh and try again.',
+              meta: { current_version: period.version },
+            },
+            requestId: 'mock-period-stale',
+          },
+          { status: 409 },
+        )
+      }
+
+      syncPeriodActionFlags(period)
+      if (!period.can_edit) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_UPDATE_BLOCKED',
+              message: 'Only scheduled pre-start assignments can be edited.',
+            },
+            requestId: 'mock-period-update-blocked',
+          },
+          { status: 409 },
+        )
+      }
+
+      if (payload.template_setup == null) {
+        return HttpResponse.json(
+          {
+            detail: [
+              {
+                type: 'missing',
+                loc: ['body', 'template_setup'],
+                msg: 'Field required',
+              },
+            ],
+          },
+          { status: 422 },
+        )
+      }
+
+      const validationError = buildAssignmentValidationError(payload.start_at, payload.end_at)
+      if (validationError) {
+        return HttpResponse.json(validationError, { status: 422 })
+      }
+
+      const nextStart = new Date(payload.start_at)
+      const nextEnd = new Date(payload.end_at)
+      const hasOverlap = evaluationState.periods.some((existing) => {
+        if (existing.id === periodId) return false
+        if (existing.term_id !== payload.term_id) return false
+        if (existing.modality_id !== payload.modality_id) return false
+        if (existing.assessment_period !== payload.assessment_period) return false
+        if (existing.state !== 'scheduled' && existing.state !== 'active') return false
+
+        const currentStart = new Date(existing.start_at)
+        const currentEnd = new Date(existing.end_at)
+        return nextStart < currentEnd && nextEnd > currentStart
+      })
+      if (hasOverlap) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_WINDOW_OVERLAP',
+              message: 'This schedule overlaps an existing scheduled or active assignment.',
+            },
+            requestId: 'mock-period-overlap',
+          },
+          { status: 409 },
+        )
+      }
+
+      const before = createPeriodDetailsSnapshot(period)
+      const schoolYearId =
+        payload.school_year_id ??
+        resolveSchoolYearIdForTerm(payload.term_id) ??
+        period.school_year_id
+      const schoolYearLabel =
+        schoolYearState.find((item) => item.id === schoolYearId)?.label ?? `AY ${schoolYearId}`
+      const termRecord = resolveTermRecord(payload.term_id)
+      const templateAssignments = buildAssignmentsFromTemplateSetup(payload.template_setup)
+      const serializedAssignments = templateAssignments.map((assignment) => {
+        const template = evaluationState.templates.find(
+          (item) => item.id === assignment.template_id,
+        )
+        return {
+          role: assignment.role,
+          template_id: assignment.template_id,
+          template_name: template?.name ?? `Template ${assignment.template_id}`,
+          intended_evaluator: template?.intended_evaluator ?? assignment.role,
+          state: 'scheduled' as const,
+        }
+      })
+      period.school_year_id = schoolYearId
+      period.school_year_label = schoolYearLabel
+      period.term_id = payload.term_id
+      period.semester = termRecord?.semester ?? period.semester
+      period.term_label = resolveTermLabel(payload.term_id)
+      period.modality_id = payload.modality_id
+      period.modality_label = resolveModalityLabel(payload.modality_id)
+      period.assessment_period = payload.assessment_period
+      period.start_at = payload.start_at
+      period.end_at = payload.end_at
+      period.notification_enabled = payload.notification_enabled ?? period.notification_enabled
+      period.version += 1
+      period.updated_at = new Date().toISOString()
+      period.template_assignments = serializedAssignments
+      period.template_setup = buildTemplateSetupFromAssignments(serializedAssignments)
+      syncPeriodActionFlags(period)
+      const after = createPeriodDetailsSnapshot(period)
+      appendPeriodAuditEvent(period, 'EVALUATION_ASSIGNMENT_UPDATED', {
+        before,
+        after,
+        changed_fields: changedPeriodFields(before, after),
+      })
+      return HttpResponse.json(serializePeriodDetail(period), { status: 200 })
     }),
+    http.post(
+      `${API_BASE_URL}/evaluations/periods/:periodId/archive`,
+      async ({ params, request }) => {
+        const periodId = Number(params.periodId)
+        const payload = (await request.json()) as { version?: number }
+        const period = evaluationState.periods.find((item) => item.id === periodId)
+        if (!period) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_NOT_FOUND',
+                message: 'The selected assignment could not be found.',
+              },
+              requestId: 'mock-period-missing',
+            },
+            { status: 404 },
+          )
+        }
+        if (payload.version !== period.version) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_VERSION_CONFLICT',
+                message: 'This assignment was changed by another admin. Refresh and try again.',
+                meta: { current_version: period.version },
+              },
+              requestId: 'mock-period-stale',
+            },
+            { status: 409 },
+          )
+        }
+
+        syncPeriodActionFlags(period)
+        if (!period.can_archive) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_ARCHIVE_BLOCKED',
+                message: 'Only scheduled pre-start assignments can be archived.',
+              },
+              requestId: 'mock-period-archive-blocked',
+            },
+            { status: 409 },
+          )
+        }
+
+        const before = createPeriodDetailsSnapshot(period)
+        period.state = 'archived'
+        period.version += 1
+        period.updated_at = new Date().toISOString()
+        syncPeriodActionFlags(period)
+        const after = createPeriodDetailsSnapshot(period)
+        appendPeriodAuditEvent(period, 'EVALUATION_ASSIGNMENT_ARCHIVED', {
+          before,
+          after,
+          changed_fields: changedPeriodFields(before, after),
+        })
+        return HttpResponse.json(serializePeriodDetail(period), { status: 200 })
+      },
+    ),
+    http.post(
+      `${API_BASE_URL}/evaluations/periods/:periodId/restore`,
+      async ({ params, request }) => {
+        const periodId = Number(params.periodId)
+        const payload = (await request.json()) as { version?: number }
+        const period = evaluationState.periods.find((item) => item.id === periodId)
+        if (!period) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_NOT_FOUND',
+                message: 'The selected assignment could not be found.',
+              },
+              requestId: 'mock-period-missing',
+            },
+            { status: 404 },
+          )
+        }
+        if (payload.version !== period.version) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_VERSION_CONFLICT',
+                message: 'This assignment was changed by another admin. Refresh and try again.',
+                meta: { current_version: period.version },
+              },
+              requestId: 'mock-period-stale',
+            },
+            { status: 409 },
+          )
+        }
+
+        if (period.state !== 'archived' || !isPeriodPreStart(period)) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_RESTORE_STATE_INVALID',
+                message: 'Only archived pre-start assignments can be restored.',
+              },
+              requestId: 'mock-period-restore-invalid',
+            },
+            { status: 409 },
+          )
+        }
+        if (period.restore_guard?.has_tasks || period.restore_guard?.has_submissions) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_RESTORE_BLOCKED',
+                message:
+                  'Archived assignments cannot be restored after downstream tasks or submissions exist.',
+                meta: {
+                  has_tasks: Boolean(period.restore_guard.has_tasks),
+                  has_submissions: Boolean(period.restore_guard.has_submissions),
+                },
+              },
+              requestId: 'mock-period-restore-blocked',
+            },
+            { status: 409 },
+          )
+        }
+
+        const before = createPeriodDetailsSnapshot(period)
+        period.state = 'scheduled'
+        period.version += 1
+        period.updated_at = new Date().toISOString()
+        syncPeriodActionFlags(period)
+        const after = createPeriodDetailsSnapshot(period)
+        appendPeriodAuditEvent(period, 'EVALUATION_ASSIGNMENT_RESTORED', {
+          before,
+          after,
+          changed_fields: changedPeriodFields(before, after),
+        })
+        return HttpResponse.json(serializePeriodDetail(period), { status: 200 })
+      },
+    ),
     http.get(`${API_BASE_URL}/evaluations/templates/:templateId/usage`, ({ params }) => {
       const templateId = Number(params.templateId)
       const periods = evaluationState.periods
@@ -2061,6 +2433,7 @@ export function getAcademicReferenceHandlers(): HttpHandler[] {
 }
 
 function serializePeriodSummary(period: PeriodStub) {
+  syncPeriodActionFlags(period)
   const templateSetup =
     period.template_setup ?? buildTemplateSetupFromAssignments(period.template_assignments)
   return {
@@ -2090,7 +2463,10 @@ function serializePeriodDetail(period: PeriodStub) {
     can_edit: period.can_edit ?? true,
     can_archive: period.can_archive ?? true,
     can_restore: period.can_restore ?? false,
-    audit_events: period.audit_events ?? [],
+    audit_events: (period.audit_events ?? []).map((event) => ({
+      ...event,
+      label: event.label ?? buildAuditLabel(event.action),
+    })),
   }
 }
 

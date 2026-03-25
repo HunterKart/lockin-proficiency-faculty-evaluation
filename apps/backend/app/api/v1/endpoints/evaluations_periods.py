@@ -33,20 +33,25 @@ from app.schemas.evaluations.assignments import (
     AssignmentMetaResponse,
     AssignmentPage,
     AssignmentPagination,
+    AssignmentReplaceRequest,
     AssignmentSummary,
     AssignmentTemplateRead,
     AssignmentValidateRequest,
     TemplateUsageFilterContext,
     TemplateUsagePeriod,
     TemplateUsageResponse,
+    VersionedActionRequest,
 )
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
 from app.services.evaluations.assignment_lifecycle import (
     AssignmentAuditAction,
+    AssignmentLifecycleConflictError,
     AssignmentLifecycleService,
     build_assignment_audit_log,
     derive_assignment_action_flags,
+    ensure_assignment_edit_allowed,
+    ensure_assignment_version,
 )
 from app.services.evaluations.assignment_usage import (
     AssignmentUsageService,
@@ -64,11 +69,6 @@ periods_router = APIRouter(prefix='/periods', tags=['Evaluation Periods'])
 templates_router = APIRouter(prefix='/templates', tags=['Evaluation Templates'])
 
 SessionUser = Annotated[User, Depends(require_session_user)]
-
-DISABLED_CODE = 'EVALUATION_ASSIGNMENT_DISABLED'
-DISABLED_MESSAGE = (
-    'Evaluation Assignment management beyond one-off scheduling is reserved for later stories.'
-)
 
 _STATE_SEARCH_ALIASES: dict[str, PeriodState] = {
     'closed': PeriodState.ENDED,
@@ -128,6 +128,7 @@ async def _validate_assignment_payload(
     university_id: int,
     payload: AssignmentValidateRequest,
     lock_overlap: bool,
+    exclude_period_id: int | None = None,
 ) -> tuple[SchoolTerm, Modality, Any, Any]:
     term = await service.validate_school_year_term(
         university_id=university_id,
@@ -147,6 +148,7 @@ async def _validate_assignment_payload(
         assessment_period=payload.assessment_period,
         start_at=window.start_at,
         end_at=window.end_at,
+        exclude_period_id=exclude_period_id,
         lock=lock_overlap,
     )
     if overlapping_period is not None:
@@ -156,15 +158,6 @@ async def _validate_assignment_payload(
             meta={'conflicting_period_id': overlapping_period.id},
         )
     return term, modality, window, pinned_template_setup
-
-
-def _disabled_response(request: Request) -> Response:
-    return error_response(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        code=DISABLED_CODE,
-        message=DISABLED_MESSAGE,
-        request_id=getattr(request.state, 'request_id', None),
-    )
 
 
 def _format_school_year_label(period: EvaluationPeriod) -> str:
@@ -445,6 +438,7 @@ async def _load_period(
     session: AsyncSession,
     university_id: int | None,
     period_id: int,
+    lock: bool = False,
 ) -> EvaluationPeriod | None:
     stmt = (
         select(EvaluationPeriod)
@@ -463,7 +457,96 @@ async def _load_period(
             EvaluationPeriod.id == period_id,
         )
     )
+    if lock:
+        stmt = stmt.with_for_update()
     return await session.scalar(stmt)
+
+
+def _assignment_not_found_response(
+    *,
+    request: Request,
+    message: str = 'The selected assignment could not be found.',
+) -> Response:
+    return error_response(
+        status_code=status.HTTP_404_NOT_FOUND,
+        code='ASSIGNMENT_NOT_FOUND',
+        message=message,
+        request_id=getattr(request.state, 'request_id', None),
+    )
+
+
+def _build_assignment_signature(period: EvaluationPeriod) -> dict[str, Any]:
+    school_year = period.term.school_year if period.term is not None else None
+    return {
+        'state': period.state.value if hasattr(period.state, 'value') else str(period.state),
+        'school_year_id': school_year.id if school_year is not None else None,
+        'term_id': period.term_id,
+        'modality_id': period.modality_id,
+        'assessment_period': period.assessment_period,
+        'start_at': period.start_at.isoformat(),
+        'end_at': period.end_at.isoformat(),
+        'notification_enabled': period.notification_enabled,
+        'template_setup': _serialize_template_setup(period),
+    }
+
+
+def _changed_assignment_fields(
+    *,
+    before_signature: dict[str, Any],
+    after_signature: dict[str, Any],
+) -> list[str]:
+    return [
+        field
+        for field in (
+            'school_year_id',
+            'term_id',
+            'modality_id',
+            'assessment_period',
+            'start_at',
+            'end_at',
+            'template_setup',
+            'notification_enabled',
+            'state',
+        )
+        if before_signature.get(field) != after_signature.get(field)
+    ]
+
+
+def _sync_period_template_bindings(
+    *,
+    period: EvaluationPeriod,
+    assigned_by: int,
+    pinned_template_setup: Any,
+) -> tuple[int, ...]:
+    existing_by_role = {binding.evaluator_role: binding for binding in period.assignments}
+    touched_template_ids: set[int] = {binding.template_id for binding in period.assignments}
+
+    for pinned_binding in pinned_template_setup.bindings:
+        touched_template_ids.add(pinned_binding.template.id)
+        existing_binding = existing_by_role.get(pinned_binding.evaluator_role)
+        if existing_binding is None:
+            period.assignments.append(
+                EvaluationPeriodTemplate(
+                    period_id=period.id,
+                    template_id=pinned_binding.template.id,
+                    template_version_id=pinned_binding.template_version.id,
+                    evaluator_role=pinned_binding.evaluator_role,
+                    assigned_state=AssignmentState.SCHEDULED,
+                    assigned_by=assigned_by,
+                )
+            )
+            existing_binding = period.assignments[-1]
+        else:
+            existing_binding.template_id = pinned_binding.template.id
+            existing_binding.template_version_id = pinned_binding.template_version.id
+            existing_binding.assigned_state = AssignmentState.SCHEDULED
+            existing_binding.released_at = None
+            existing_binding.assigned_by = assigned_by
+
+        existing_binding.template = pinned_binding.template
+        existing_binding.template_version = pinned_binding.template_version
+
+    return tuple(sorted(touched_template_ids))
 
 
 async def _load_assignment_audit_events(
@@ -790,48 +873,319 @@ async def create_period(
     return _serialize_assignment_detail(created_period, audit_events=audit_events)
 
 
-@periods_router.get('/{period_id}')
+@periods_router.get('/{period_id}', response_model=AssignmentDetail)
 async def get_period(
     request: Request,
     user: SessionUser,
     period_id: int,
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> Response:
-    _ = period_id
+) -> AssignmentDetail | Response:
     access_denied = await _ensure_admin_access(request=request, session=session, user=user)
     if access_denied is not None:
         return access_denied
-    return _disabled_response(request)
+
+    period = await _load_period(
+        session=session,
+        university_id=user.university_id,
+        period_id=period_id,
+    )
+    if period is None:
+        return _assignment_not_found_response(request=request)
+
+    audit_events = await _load_assignment_audit_events(session=session, period_id=period_id)
+    return _serialize_assignment_detail(period, audit_events=audit_events)
 
 
-@periods_router.patch('/{period_id}')
+@periods_router.put('/{period_id}', response_model=AssignmentDetail)
 async def update_period(
     request: Request,
     user: SessionUser,
     period_id: int,
-    payload: dict[str, Any],
-    session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> Response:
-    _ = period_id
-    _ = payload
-    access_denied = await _ensure_admin_access(request=request, session=session, user=user)
+    payload: AssignmentReplaceRequest,
+    service: AssignmentsService = Depends(get_assignments_service),  # noqa: B008
+    lifecycle: AssignmentLifecycleService = Depends(get_assignment_lifecycle_service),  # noqa: B008
+) -> AssignmentDetail | Response:
+    access_denied = await _ensure_admin_access(
+        request=request,
+        session=service.session,
+        user=user,
+    )
     if access_denied is not None:
         return access_denied
-    return _disabled_response(request)
+
+    request_id = getattr(request.state, 'request_id', None)
+    period = await _load_period(
+        session=service.session,
+        university_id=user.university_id,
+        period_id=period_id,
+        lock=True,
+    )
+    if period is None:
+        return _assignment_not_found_response(request=request)
+
+    before_signature = _build_assignment_signature(period)
+
+    try:
+        ensure_assignment_version(period, expected_version=payload.version)
+        ensure_assignment_edit_allowed(period)
+        term, modality, window, pinned_template_setup = await _validate_assignment_payload(
+            service=service,
+            university_id=user.university_id,
+            payload=payload,
+            lock_overlap=True,
+            exclude_period_id=period.id,
+        )
+    except AssignmentLifecycleConflictError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentTemplateEligibilityError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentConflictError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+
+    summary_snapshot = service.build_summary_snapshot(
+        term=term,
+        modality=modality,
+        assessment_period=payload.assessment_period,
+        window=window,
+        notification_enabled=payload.notification_enabled,
+        template_setup=pinned_template_setup,
+    )
+
+    period.term_id = payload.term_id
+    period.term = term
+    period.modality_id = payload.modality_id
+    period.modality = modality
+    period.assessment_period = summary_snapshot['assessment_period']
+    period.start_at = window.start_at
+    period.end_at = window.end_at
+    period.template_mode = pinned_template_setup.mode
+    period.notification_enabled = payload.notification_enabled
+    period.summary_snapshot = summary_snapshot
+    period.updated_by = user.id
+    period.version += 1
+
+    touched_template_ids = _sync_period_template_bindings(
+        period=period,
+        assigned_by=user.id,
+        pinned_template_setup=pinned_template_setup,
+    )
+    await service.session.flush()
+    await lifecycle.recalculate_template_lock_state(
+        university_id=user.university_id,
+        template_ids=touched_template_ids,
+    )
+
+    after_signature = _build_assignment_signature(period)
+    service.session.add(
+        build_assignment_audit_log(
+            action=AssignmentAuditAction.UPDATED,
+            period=period,
+            actor_user_id=user.id,
+            ip_address=request.client.host if request.client is not None else None,
+            before_summary=before_signature,
+            after_summary=after_signature,
+            changed_fields=_changed_assignment_fields(
+                before_signature=before_signature,
+                after_signature=after_signature,
+            ),
+        )
+    )
+    await service.session.commit()
+
+    updated_period = await _load_period(
+        session=service.session,
+        university_id=user.university_id,
+        period_id=period.id,
+    )
+    if updated_period is None:
+        return _assignment_not_found_response(
+            request=request,
+            message='The updated assignment could not be loaded.',
+        )
+
+    audit_events = await _load_assignment_audit_events(session=service.session, period_id=period.id)
+    return _serialize_assignment_detail(updated_period, audit_events=audit_events)
 
 
-@periods_router.delete('/{period_id}')
-async def cancel_period(
+@periods_router.post('/{period_id}/archive', response_model=AssignmentDetail)
+async def archive_period(
     request: Request,
     user: SessionUser,
     period_id: int,
-    session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> Response:
-    _ = period_id
-    access_denied = await _ensure_admin_access(request=request, session=session, user=user)
+    payload: VersionedActionRequest,
+    service: AssignmentsService = Depends(get_assignments_service),  # noqa: B008
+    lifecycle: AssignmentLifecycleService = Depends(get_assignment_lifecycle_service),  # noqa: B008
+) -> AssignmentDetail | Response:
+    access_denied = await _ensure_admin_access(
+        request=request,
+        session=service.session,
+        user=user,
+    )
     if access_denied is not None:
         return access_denied
-    return _disabled_response(request)
+
+    request_id = getattr(request.state, 'request_id', None)
+    period = await _load_period(
+        session=service.session,
+        university_id=user.university_id,
+        period_id=period_id,
+        lock=True,
+    )
+    if period is None:
+        return _assignment_not_found_response(request=request)
+
+    before_signature = _build_assignment_signature(period)
+
+    try:
+        ensure_assignment_version(period, expected_version=payload.version)
+        await lifecycle.apply_period_transition(period=period, to_state=PeriodState.ARCHIVED)
+    except AssignmentLifecycleConflictError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+
+    period.updated_by = user.id
+    period.version += 1
+    await service.session.flush()
+
+    after_signature = _build_assignment_signature(period)
+    service.session.add(
+        build_assignment_audit_log(
+            action=AssignmentAuditAction.ARCHIVED,
+            period=period,
+            actor_user_id=user.id,
+            ip_address=request.client.host if request.client is not None else None,
+            before_summary=before_signature,
+            after_summary=after_signature,
+            changed_fields=_changed_assignment_fields(
+                before_signature=before_signature,
+                after_signature=after_signature,
+            ),
+        )
+    )
+    await service.session.commit()
+
+    archived_period = await _load_period(
+        session=service.session,
+        university_id=user.university_id,
+        period_id=period.id,
+    )
+    if archived_period is None:
+        return _assignment_not_found_response(
+            request=request,
+            message='The archived assignment could not be loaded.',
+        )
+
+    audit_events = await _load_assignment_audit_events(session=service.session, period_id=period.id)
+    return _serialize_assignment_detail(archived_period, audit_events=audit_events)
+
+
+@periods_router.post('/{period_id}/restore', response_model=AssignmentDetail)
+async def restore_period(
+    request: Request,
+    user: SessionUser,
+    period_id: int,
+    payload: VersionedActionRequest,
+    service: AssignmentsService = Depends(get_assignments_service),  # noqa: B008
+    lifecycle: AssignmentLifecycleService = Depends(get_assignment_lifecycle_service),  # noqa: B008
+) -> AssignmentDetail | Response:
+    access_denied = await _ensure_admin_access(
+        request=request,
+        session=service.session,
+        user=user,
+    )
+    if access_denied is not None:
+        return access_denied
+
+    request_id = getattr(request.state, 'request_id', None)
+    period = await _load_period(
+        session=service.session,
+        university_id=user.university_id,
+        period_id=period_id,
+        lock=True,
+    )
+    if period is None:
+        return _assignment_not_found_response(request=request)
+
+    before_signature = _build_assignment_signature(period)
+
+    try:
+        ensure_assignment_version(period, expected_version=payload.version)
+        await lifecycle.ensure_restore_allowed(period=period)
+        await lifecycle.apply_period_transition(period=period, to_state=PeriodState.SCHEDULED)
+    except AssignmentLifecycleConflictError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+
+    period.updated_by = user.id
+    period.version += 1
+    await service.session.flush()
+
+    after_signature = _build_assignment_signature(period)
+    service.session.add(
+        build_assignment_audit_log(
+            action=AssignmentAuditAction.RESTORED,
+            period=period,
+            actor_user_id=user.id,
+            ip_address=request.client.host if request.client is not None else None,
+            before_summary=before_signature,
+            after_summary=after_signature,
+            changed_fields=_changed_assignment_fields(
+                before_signature=before_signature,
+                after_signature=after_signature,
+            ),
+        )
+    )
+    await service.session.commit()
+
+    restored_period = await _load_period(
+        session=service.session,
+        university_id=user.university_id,
+        period_id=period.id,
+    )
+    if restored_period is None:
+        return _assignment_not_found_response(
+            request=request,
+            message='The restored assignment could not be loaded.',
+        )
+
+    audit_events = await _load_assignment_audit_events(session=service.session, period_id=period.id)
+    return _serialize_assignment_detail(restored_period, audit_events=audit_events)
 
 
 @templates_router.get('/{template_id}/usage', response_model=TemplateUsageResponse)

@@ -146,6 +146,32 @@ def derive_assignment_action_flags(
     )
 
 
+def ensure_assignment_version(
+    period: EvaluationPeriod,
+    *,
+    expected_version: int,
+) -> None:
+    if period.version != expected_version:
+        raise AssignmentLifecycleConflictError(
+            'This assignment was changed by another admin. Refresh and try again.',
+            code='ASSIGNMENT_VERSION_CONFLICT',
+            meta={'current_version': period.version},
+        )
+
+
+def ensure_assignment_edit_allowed(
+    period: EvaluationPeriod,
+    *,
+    reference_time: datetime | None = None,
+) -> None:
+    flags = derive_assignment_action_flags(period, reference_time=reference_time)
+    if not flags.can_edit:
+        raise AssignmentLifecycleConflictError(
+            'Only scheduled pre-start assignments can be edited.',
+            code='ASSIGNMENT_UPDATE_BLOCKED',
+        )
+
+
 def transition_period_state(
     period: EvaluationPeriod,
     *,
@@ -397,6 +423,8 @@ __all__ = [
     'build_assignment_audit_log',
     'derive_assignment_action_flags',
     'derive_binding_state',
+    'ensure_assignment_edit_allowed',
+    'ensure_assignment_version',
     'lifecycle_reference_time',
     'sync_assignment_binding_states',
     'transition_period_state',

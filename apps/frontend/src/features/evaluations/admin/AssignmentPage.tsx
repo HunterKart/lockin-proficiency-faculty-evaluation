@@ -74,7 +74,9 @@ import {
   type AssignmentAssessmentPeriod,
   type AssignmentTemplateSetupInput,
   type AssignmentValidationInput,
+  useEvaluationAssignmentDetail,
   type EvaluatorRole,
+  type PeriodRead,
   type PeriodListSummary,
   type PeriodSummary,
   type PeriodState,
@@ -153,6 +155,8 @@ const ASSESSMENT_PERIOD_OPTIONS: Array<{
 
 type TemplateMode = 'shared' | 'separate'
 type TemplateWizardMode = 'create' | 'import'
+type AssignmentMutationMode = 'create' | 'edit'
+type AssignmentDetailAction = 'archive' | 'restore'
 type PeriodStatusFilter = 'all' | PeriodState
 type PeriodRoleFilter = 'all' | EvaluatorRole
 type PeriodSchoolYearFilter = 'all' | `${number}`
@@ -196,6 +200,10 @@ type ComposerDraftState = {
   notifyParticipants: boolean
   startTimeDraft: string
   endTimeDraft: string
+}
+type EditingAssignmentContext = {
+  id: number
+  version: number
 }
 type PendingComposerExit =
   | { type: 'close' }
@@ -807,6 +815,40 @@ function buildInitialFormState(
   }
 }
 
+function buildEditFormState(period: PeriodRead) {
+  const startAt = formatDateTimeForPstInput(new Date(period.start_at))
+  const endAt = formatDateTimeForPstInput(new Date(period.end_at))
+  const startParts = splitDateTimeInput(startAt)
+  const endParts = splitDateTimeInput(endAt)
+
+  return {
+    formState: {
+      schoolYearId: String(period.school_year_id),
+      termId: String(period.term_id),
+      modalityId: String(period.modality_id),
+      assessmentPeriod: period.assessment_period,
+      startAt,
+      endAt,
+      templateMode: period.template_setup.mode,
+      sharedTemplateId:
+        period.template_setup.mode === 'shared'
+          ? String(period.template_setup.shared_template.template_id)
+          : '',
+      studentTemplateId:
+        period.template_setup.mode === 'separate'
+          ? String(period.template_setup.student_template.template_id)
+          : '',
+      departmentHeadTemplateId:
+        period.template_setup.mode === 'separate'
+          ? String(period.template_setup.department_head_template.template_id)
+          : '',
+    },
+    notificationEnabled: period.notification_enabled,
+    startTimeDraft: startParts.time || '06:00',
+    endTimeDraft: endParts.time || '23:59',
+  }
+}
+
 function buildComposerDraftState(
   formState: AssignmentFormState,
   notifyParticipants: boolean,
@@ -1359,6 +1401,7 @@ function AssignmentTable({
   hasActiveFilters,
   onRetry,
   onClearFilters,
+  onOpenDetail,
 }: {
   periods: PeriodSummary[]
   isLoading: boolean
@@ -1366,16 +1409,18 @@ function AssignmentTable({
   hasActiveFilters: boolean
   onRetry: () => void
   onClearFilters: () => void
+  onOpenDetail: (periodId: number) => void
 }) {
   if (isLoading) {
     return (
       <Table className="table-fixed" aria-hidden="true">
         <TableHeader className="bg-muted/35">
           <TableRow className="hover:bg-transparent">
-            <TableHead className="w-[28%] px-4 py-3">Academic Slice</TableHead>
+            <TableHead className="w-[25%] px-4 py-3">Academic Slice</TableHead>
             <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
-            <TableHead className="w-[32%] px-4 py-3">Templates</TableHead>
-            <TableHead className="w-[18%] px-4 py-3 text-center">Status</TableHead>
+            <TableHead className="w-[27%] px-4 py-3">Templates</TableHead>
+            <TableHead className="w-[12%] px-4 py-3 text-center">Status</TableHead>
+            <TableHead className="w-[14%] px-4 py-3 text-right">Actions</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -1395,6 +1440,9 @@ function AssignmentTable({
               </TableCell>
               <TableCell className="px-4 py-4">
                 <Skeleton className="mx-auto h-6 w-20 rounded-full" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="ml-auto h-9 w-24 rounded-lg" />
               </TableCell>
             </TableRow>
           ))}
@@ -1434,13 +1482,14 @@ function AssignmentTable({
   }
 
   return (
-    <Table className="table-fixed min-w-[920px]" aria-label="Evaluation assignments">
+    <Table className="table-fixed min-w-[1040px]" aria-label="Evaluation assignments">
       <TableHeader className="bg-muted/35">
         <TableRow className="hover:bg-transparent">
-          <TableHead className="w-[28%] px-4 py-3">Academic Slice</TableHead>
+          <TableHead className="w-[25%] px-4 py-3">Academic Slice</TableHead>
           <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
-          <TableHead className="w-[32%] px-4 py-3">Templates</TableHead>
-          <TableHead className="w-[18%] px-4 py-3 text-center">Status</TableHead>
+          <TableHead className="w-[27%] px-4 py-3">Templates</TableHead>
+          <TableHead className="w-[12%] px-4 py-3 text-center">Status</TableHead>
+          <TableHead className="w-[14%] px-4 py-3 text-right">Actions</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -1508,6 +1557,18 @@ function AssignmentTable({
                   >
                     {formatPeriodStateLabel(period.state)}
                   </span>
+                </div>
+              </TableCell>
+              <TableCell className="px-4 py-3 align-middle">
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onOpenDetail(period.id)}
+                  >
+                    View details
+                  </Button>
                 </div>
               </TableCell>
             </TableRow>
@@ -1852,9 +1913,331 @@ function TemplateUsageSummary({
   )
 }
 
+function readAuditChangedFields(details: Record<string, unknown> | null | undefined): string[] {
+  const changedFields = details?.changed_fields
+  if (!Array.isArray(changedFields)) {
+    return []
+  }
+  return changedFields.filter((value): value is string => typeof value === 'string')
+}
+
+function getAssignmentDetailStatusMessage(period: PeriodRead): string | null {
+  if (period.state === 'active') {
+    return 'This assignment is view-only because it has already started.'
+  }
+  if (period.state === 'ended') {
+    return 'This assignment is view-only because it has already ended.'
+  }
+  if (period.state === 'archived' && period.can_restore) {
+    return 'This assignment is archived. Restore it to scheduled before making changes.'
+  }
+  if (period.state === 'archived') {
+    return 'This assignment is archived and can no longer be restored.'
+  }
+  return null
+}
+
+function AssignmentDetailDialog({
+  open,
+  period,
+  isLoading,
+  isError,
+  actionError,
+  onOpenChange,
+  onRetry,
+  onEdit,
+  onArchive,
+  onRestore,
+  isArchiving,
+  isRestoring,
+}: {
+  open: boolean
+  period: PeriodRead | null | undefined
+  isLoading: boolean
+  isError: boolean
+  actionError: string | null
+  onOpenChange: (open: boolean) => void
+  onRetry: () => void
+  onEdit: () => void
+  onArchive: () => void
+  onRestore: () => void
+  isArchiving: boolean
+  isRestoring: boolean
+}) {
+  const templateRows = period ? getAssignmentTemplateRows(period) : []
+  const statusMessage = period ? getAssignmentDetailStatusMessage(period) : null
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[min(96vw,760px)] !max-w-[760px] gap-0 overflow-hidden p-0">
+        <div className="flex max-h-[88vh] flex-col">
+          <DialogHeader className="border-b border-border px-5 py-4 text-left sm:px-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <DialogTitle>Assignment details</DialogTitle>
+                <DialogDescription>
+                  Review the assignment configuration, audit history, and any pre-start actions.
+                </DialogDescription>
+              </div>
+              {period ? (
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5',
+                    periodStatePillClass(period.state),
+                  )}
+                >
+                  {formatPeriodStateLabel(period.state)}
+                </span>
+              ) : null}
+            </div>
+          </DialogHeader>
+
+          <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+            {isLoading ? (
+              <div className="space-y-4" aria-hidden="true">
+                <Skeleton className="h-24 w-full rounded-lg" />
+                <Skeleton className="h-32 w-full rounded-lg" />
+                <Skeleton className="h-36 w-full rounded-lg" />
+              </div>
+            ) : null}
+
+            {isError ? (
+              <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border px-6 py-12 text-center">
+                <p className="text-base font-semibold text-foreground">
+                  Unable to load assignment details
+                </p>
+                <p className="max-w-md text-sm text-muted-foreground">
+                  Refresh the detail view and try again.
+                </p>
+                <Button variant="outline" onClick={onRetry}>
+                  Retry
+                </Button>
+              </div>
+            ) : null}
+
+            {!isLoading && !isError && period ? (
+              <div className="space-y-5">
+                <section className="grid gap-3 rounded-lg border border-border bg-muted/20 p-4 md:grid-cols-2">
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">Academic term</p>
+                    <p className="text-sm font-semibold text-foreground">
+                      {buildAssignmentTermLabel(period)}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {formatAssessmentLabel(period.assessment_period)} • {period.modality_label}
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">Schedule window</p>
+                    <p className="text-sm font-semibold text-foreground">
+                      {formatDateRange(period.start_at, period.end_at)}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {formatTimeOnly(period.start_at)} - {formatTimeOnly(period.end_at)}
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">Notifications</p>
+                    <p className="text-sm text-foreground">
+                      {period.notification_enabled ? 'Enabled' : 'Disabled'}
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">Version</p>
+                    <p className="text-sm text-foreground">v{period.version}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Updated {MANILA_DATE_TIME_FORMATTER.format(new Date(period.updated_at))} PST
+                    </p>
+                  </div>
+                </section>
+
+                {statusMessage ? (
+                  <div className="rounded-lg border border-border bg-muted/15 px-4 py-3 text-sm text-muted-foreground">
+                    {statusMessage}
+                  </div>
+                ) : null}
+
+                {actionError ? (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+                  >
+                    {actionError}
+                  </div>
+                ) : null}
+
+                <section className="space-y-3 rounded-lg border border-border p-4">
+                  <div className="flex items-center gap-2">
+                    <FileText className="size-4 text-muted-foreground" aria-hidden="true" />
+                    <h3 className="text-sm font-semibold text-foreground">Template setup</h3>
+                  </div>
+                  <div className="space-y-2">
+                    {templateRows.map((assignment) => (
+                      <div
+                        key={`${period.id}-${assignment.id}`}
+                        className="rounded-lg border border-border bg-muted/20 px-3 py-2.5"
+                      >
+                        <p className="text-sm font-medium text-foreground">
+                          {assignment.templateName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">{assignment.audienceLabel}</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="space-y-3 rounded-lg border border-border p-4">
+                  <div className="flex items-center gap-2">
+                    <Clock3 className="size-4 text-muted-foreground" aria-hidden="true" />
+                    <h3 className="text-sm font-semibold text-foreground">Audit history</h3>
+                  </div>
+                  {period.audit_events.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No persisted audit events are available yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {period.audit_events.map((event) => {
+                        const changedFields = readAuditChangedFields(event.details)
+                        const description =
+                          typeof event.details?.description === 'string'
+                            ? event.details.description
+                            : null
+                        return (
+                          <div
+                            key={event.id}
+                            className="rounded-lg border border-border bg-muted/20 px-3 py-3"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-medium text-foreground">{event.label}</p>
+                                <p className="text-xs text-muted-foreground">
+                                  {event.actor_name ?? 'System'}
+                                </p>
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                {MANILA_DATE_TIME_FORMATTER.format(new Date(event.happened_at))} PST
+                              </p>
+                            </div>
+                            {description ? (
+                              <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+                            ) : null}
+                            {changedFields.length > 0 ? (
+                              <p className="mt-2 text-xs text-muted-foreground">
+                                Changed: {changedFields.join(', ')}
+                              </p>
+                            ) : null}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+            ) : null}
+          </div>
+
+          <DialogFooter className="border-t border-border px-5 py-4 sm:px-6">
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+            {period?.can_restore ? (
+              <Button onClick={onRestore} disabled={isRestoring || isArchiving}>
+                {isRestoring ? (
+                  <span className="inline-flex items-center">
+                    <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                    Restoring...
+                  </span>
+                ) : (
+                  'Restore assignment'
+                )}
+              </Button>
+            ) : null}
+            {period?.can_archive ? (
+              <Button variant="outline" onClick={onArchive} disabled={isRestoring || isArchiving}>
+                {isArchiving ? (
+                  <span className="inline-flex items-center">
+                    <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                    Archiving...
+                  </span>
+                ) : (
+                  'Archive assignment'
+                )}
+              </Button>
+            ) : null}
+            {period?.can_edit ? (
+              <Button variant="outline" onClick={onEdit} disabled={isRestoring || isArchiving}>
+                Edit assignment
+              </Button>
+            ) : null}
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function AssignmentLifecycleActionDialog({
+  open,
+  action,
+  errorMessage,
+  isSubmitting,
+  onOpenChange,
+  onConfirm,
+}: {
+  open: boolean
+  action: AssignmentDetailAction | null
+  errorMessage: string | null
+  isSubmitting: boolean
+  onOpenChange: (open: boolean) => void
+  onConfirm: () => void
+}) {
+  const isArchive = action === 'archive'
+  const title = isArchive ? 'Archive assignment' : 'Restore assignment'
+  const description = isArchive
+    ? 'Archive this scheduled pre-start assignment. It will stay viewable with a persisted audit entry.'
+    : 'Restore this archived pre-start assignment back to scheduled status.'
+  const actionLabel = isArchive ? 'Archive assignment' : 'Restore assignment'
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader className="text-left">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {errorMessage ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+          >
+            {errorMessage}
+          </div>
+        ) : null}
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
+            Cancel
+          </Button>
+          <Button onClick={onConfirm} disabled={isSubmitting}>
+            {isSubmitting ? (
+              <span className="inline-flex items-center">
+                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                Saving...
+              </span>
+            ) : (
+              actionLabel
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function SummaryDialog({
   open,
   snapshot,
+  mode,
   confirmationValue,
   errorMessage,
   isSubmitting,
@@ -1864,6 +2247,7 @@ function SummaryDialog({
 }: {
   open: boolean
   snapshot: ReviewSnapshot | null
+  mode: AssignmentMutationMode
   confirmationValue: string
   errorMessage: string | null
   isSubmitting: boolean
@@ -1872,16 +2256,21 @@ function SummaryDialog({
   onConfirm: () => Promise<void>
 }) {
   const canConfirm =
-    Boolean(snapshot) && confirmationValue.trim() === SUMMARY_CONFIRM_PHRASE && !isSubmitting
+    Boolean(snapshot) &&
+    (mode === 'edit' || confirmationValue.trim() === SUMMARY_CONFIRM_PHRASE) &&
+    !isSubmitting
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Review assignment schedule</DialogTitle>
+          <DialogTitle>
+            {mode === 'edit' ? 'Review assignment changes' : 'Review assignment schedule'}
+          </DialogTitle>
           <DialogDescription>
-            Confirm the academic term, schedule window, and template specification before the
-            assignment is saved.
+            {mode === 'edit'
+              ? 'Review the replacement details before the scheduled assignment is updated.'
+              : 'Confirm the academic term, schedule window, and template specification before the assignment is saved.'}
           </DialogDescription>
         </DialogHeader>
         {snapshot ? (
@@ -1956,22 +2345,29 @@ function SummaryDialog({
               </div>
             </section>
 
-            <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-4">
-              <Label htmlFor="assignment-confirmation" className="font-semibold text-amber-950">
-                Type {SUMMARY_CONFIRM_PHRASE} to confirm
-              </Label>
-              <Input
-                id="assignment-confirmation"
-                value={confirmationValue}
-                onChange={(event) => onConfirmationChange(event.target.value)}
-                placeholder={SUMMARY_CONFIRM_PHRASE}
-                className="mt-2"
-                sensitive
-              />
-              <p className="mt-2 text-sm leading-5 text-amber-900/80">
-                The assignment will be scheduled immediately after confirmation.
-              </p>
-            </section>
+            {mode === 'create' ? (
+              <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-4">
+                <Label htmlFor="assignment-confirmation" className="font-semibold text-amber-950">
+                  Type {SUMMARY_CONFIRM_PHRASE} to confirm
+                </Label>
+                <Input
+                  id="assignment-confirmation"
+                  value={confirmationValue}
+                  onChange={(event) => onConfirmationChange(event.target.value)}
+                  placeholder={SUMMARY_CONFIRM_PHRASE}
+                  className="mt-2"
+                  sensitive
+                />
+                <p className="mt-2 text-sm leading-5 text-amber-900/80">
+                  The assignment will be scheduled immediately after confirmation.
+                </p>
+              </section>
+            ) : (
+              <section className="rounded-xl border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+                Ordinary pre-start edits use full replacement and optimistic locking. A typed
+                confirmation phrase is not required for this update.
+              </section>
+            )}
 
             {errorMessage ? (
               <div
@@ -1991,8 +2387,10 @@ function SummaryDialog({
             {isSubmitting ? (
               <span className="inline-flex items-center">
                 <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                Scheduling...
+                {mode === 'edit' ? 'Saving...' : 'Scheduling...'}
               </span>
+            ) : mode === 'edit' ? (
+              'Save changes'
             ) : (
               'Confirm schedule'
             )}
@@ -2049,6 +2447,12 @@ export default function AssignmentPage() {
   const [showSingleTermEditSchoolYearConfirmDialog, setShowSingleTermEditSchoolYearConfirmDialog] =
     useState(false)
   const [showAssignmentComposer, setShowAssignmentComposer] = useState(false)
+  const [editingAssignment, setEditingAssignment] = useState<EditingAssignmentContext | null>(null)
+  const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null)
+  const [detailActionError, setDetailActionError] = useState<string | null>(null)
+  const [pendingDetailAction, setPendingDetailAction] = useState<AssignmentDetailAction | null>(
+    null,
+  )
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [summarySnapshot, setSummarySnapshot] = useState<ReviewSnapshot | null>(null)
   const [summaryConfirmationValue, setSummaryConfirmationValue] = useState('')
@@ -2194,6 +2598,9 @@ export default function AssignmentPage() {
 
   const selectedPeriodSchoolYearId =
     periodSchoolYearFilter === 'all' ? undefined : Number(periodSchoolYearFilter)
+  const assignmentMutationMode: AssignmentMutationMode =
+    editingAssignment == null ? 'create' : 'edit'
+  const assignmentDetailOpen = selectedPeriodId != null && !showAssignmentComposer
 
   const {
     periodsQuery,
@@ -2211,6 +2618,15 @@ export default function AssignmentPage() {
     page: periodPage,
     pageSize: periodPageSize,
   })
+  const {
+    detailQuery: assignmentDetailQuery,
+    replacePeriod,
+    archivePeriod,
+    restorePeriod,
+    isReplacing,
+    isArchiving,
+    isRestoring,
+  } = useEvaluationAssignmentDetail(selectedPeriodId)
 
   const periodsPagination = periodsQuery.data?.pagination
   const periodTotalItems = periodsPagination?.total_items ?? 0
@@ -2246,6 +2662,13 @@ export default function AssignmentPage() {
     schoolYearManagerQuery.isFetching && Boolean(schoolYearManagerQuery.data),
     250,
   )
+  const isAssignmentMutationPending = isSaving || isReplacing
+  const isDetailActionPending =
+    pendingDetailAction === 'archive'
+      ? isArchiving
+      : pendingDetailAction === 'restore'
+        ? isRestoring
+        : false
   const updatingSchoolYearId = isUpdatingSchoolYear
     ? (updatingSchoolYearVariables?.schoolYearId ?? null)
     : null
@@ -2822,6 +3245,7 @@ export default function AssignmentPage() {
         },
       )
       setFormState(initial.formState)
+      setEditingAssignment(null)
       setNotifyParticipants(initial.notificationEnabled)
       setStartTimeDraft(initial.startTimeDraft)
       setEndTimeDraft(initial.endTimeDraft)
@@ -2836,6 +3260,8 @@ export default function AssignmentPage() {
       setTemplateRecoveryChoiceOpen(false)
       setUnsavedPromptOpen(false)
       setPendingComposerExit(null)
+      setDetailActionError(null)
+      setPendingDetailAction(null)
       composerBaselineRef.current =
         baselineMode === 'capture'
           ? serializeComposerDraftState(
@@ -2969,10 +3395,141 @@ export default function AssignmentPage() {
     pendingComposerExit,
   ])
 
-  const openComposer = () => {
-    resetComposer('capture')
-    setShowAssignmentComposer(true)
-  }
+  const openComposerWithDraft = useCallback(
+    (
+      draft: {
+        formState: AssignmentFormState
+        notificationEnabled: boolean
+        startTimeDraft: string
+        endTimeDraft: string
+      },
+      nextEditingAssignment: EditingAssignmentContext | null,
+    ) => {
+      setEditingAssignment(nextEditingAssignment)
+      setFormState(draft.formState)
+      setNotifyParticipants(draft.notificationEnabled)
+      setStartTimeDraft(draft.startTimeDraft)
+      setEndTimeDraft(draft.endTimeDraft)
+      setUsageTemplateId(null)
+      setSectionErrors(EMPTY_SECTION_ERRORS)
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+      setSummarySnapshot(null)
+      setSummaryOpen(false)
+      setActiveComposerPicker(null)
+      setTemplateSectionUnlocked(false)
+      setTemplateRecoveryChoiceOpen(false)
+      setUnsavedPromptOpen(false)
+      setPendingComposerExit(null)
+      setDetailActionError(null)
+      setPendingDetailAction(null)
+      composerBaselineRef.current = serializeComposerDraftState(
+        buildComposerDraftState(
+          draft.formState,
+          draft.notificationEnabled,
+          draft.startTimeDraft,
+          draft.endTimeDraft,
+        ),
+      )
+      setShowAssignmentComposer(true)
+    },
+    [],
+  )
+
+  const openCreateComposer = useCallback(() => {
+    setSelectedPeriodId(null)
+    openComposerWithDraft(
+      buildInitialFormState(periodMetaQuery.data?.default_notification_enabled ?? true, {
+        defaultStartTime: schedulingDefaults.defaultStartTime,
+        defaultEndTime: schedulingDefaults.defaultEndTime,
+      }),
+      null,
+    )
+  }, [
+    openComposerWithDraft,
+    periodMetaQuery.data?.default_notification_enabled,
+    schedulingDefaults.defaultEndTime,
+    schedulingDefaults.defaultStartTime,
+  ])
+
+  const handleAssignmentDetailOpenChange = useCallback((open: boolean) => {
+    if (open) {
+      return
+    }
+    setSelectedPeriodId(null)
+    setDetailActionError(null)
+    setPendingDetailAction(null)
+  }, [])
+
+  const openAssignmentDetail = useCallback((periodId: number) => {
+    setSelectedPeriodId(periodId)
+    setDetailActionError(null)
+    setPendingDetailAction(null)
+  }, [])
+
+  const openEditComposer = useCallback(() => {
+    const period = assignmentDetailQuery.data
+    if (!period) {
+      return
+    }
+
+    openComposerWithDraft(buildEditFormState(period), {
+      id: period.id,
+      version: period.version,
+    })
+  }, [assignmentDetailQuery.data, openComposerWithDraft])
+
+  const openAssignmentDetailAction = useCallback((action: AssignmentDetailAction) => {
+    setDetailActionError(null)
+    setPendingDetailAction(action)
+  }, [])
+
+  const handleAssignmentDetailActionDialogOpenChange = useCallback((open: boolean) => {
+    if (open) {
+      return
+    }
+    setPendingDetailAction(null)
+    setDetailActionError(null)
+  }, [])
+
+  const submitAssignmentDetailAction = useCallback(async () => {
+    const period = assignmentDetailQuery.data
+    if (!period || pendingDetailAction == null) {
+      return
+    }
+
+    try {
+      if (pendingDetailAction === 'archive') {
+        await archivePeriod({
+          periodId: period.id,
+          payload: { version: period.version },
+        })
+        toast.success('Assignment archived.')
+      } else {
+        await restorePeriod({
+          periodId: period.id,
+          payload: { version: period.version },
+        })
+        toast.success('Assignment restored.')
+      }
+      setDetailActionError(null)
+      setPendingDetailAction(null)
+    } catch (error) {
+      const message =
+        isAxiosError(error) && error.response?.data?.error?.message
+          ? error.response.data.error.message
+          : `Unable to ${pendingDetailAction} the assignment. Please try again.`
+      setDetailActionError(message)
+      if (isAxiosError(error) && error.response?.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['evaluation-period', period.id] })
+        void queryClient.invalidateQueries({ queryKey: ['evaluation-periods'] })
+      }
+      logger.error({
+        error,
+        context: `AssignmentPage:${pendingDetailAction}Period`,
+      })
+    }
+  }, [archivePeriod, assignmentDetailQuery.data, pendingDetailAction, queryClient, restorePeriod])
 
   const openEvaluationTemplates = () => {
     setTemplateRecoveryChoiceOpen(true)
@@ -3451,12 +4008,14 @@ export default function AssignmentPage() {
     return null
   }
 
-  const canReviewSchedule = !reviewValidationFailure() && !isSaving && !isValidatingSchedule
+  const canReviewSchedule =
+    !reviewValidationFailure() && !isSaving && !isReplacing && !isValidatingSchedule
   const composerBlockedByMissingTemplates =
     showAssignmentComposer &&
     !periodMetaQuery.isLoading &&
     !periodMetaQuery.isError &&
-    hasZeroSchedulingTemplates
+    hasZeroSchedulingTemplates &&
+    assignmentMutationMode === 'create'
 
   const buildValidationPayload = (): AssignmentValidationInput | null => {
     if (!startAtDate || !endAtDate || formState.templateMode == null) {
@@ -3512,22 +4071,33 @@ export default function AssignmentPage() {
       return
     }
 
+    const reviewSnapshot: ReviewSnapshot = {
+      schoolYearLabel: selectedYear.label,
+      semesterLabel: selectedTerm.label,
+      modalityLabel: selectedModality.label,
+      assessmentLabel: formatAssessmentLabel(formState.assessmentPeriod),
+      startAt: payload.start_at,
+      endAt: payload.end_at,
+      notificationEnabled: notifyParticipants,
+      templateMode: formState.templateMode,
+      assignments: resolveSelectedTemplates(),
+    }
+
+    if (assignmentMutationMode === 'edit') {
+      setSectionErrors(EMPTY_SECTION_ERRORS)
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+      setSummarySnapshot(reviewSnapshot)
+      setSummaryOpen(true)
+      return
+    }
+
     try {
       await validatePeriod(payload)
       setSectionErrors(EMPTY_SECTION_ERRORS)
       setSummaryConfirmationValue('')
       setSummaryError(null)
-      setSummarySnapshot({
-        schoolYearLabel: selectedYear.label,
-        semesterLabel: selectedTerm.label,
-        modalityLabel: selectedModality.label,
-        assessmentLabel: formatAssessmentLabel(formState.assessmentPeriod),
-        startAt: payload.start_at,
-        endAt: payload.end_at,
-        notificationEnabled: notifyParticipants,
-        templateMode: formState.templateMode,
-        assignments: resolveSelectedTemplates(),
-      })
+      setSummarySnapshot(reviewSnapshot)
       setSummaryOpen(true)
     } catch (error) {
       const code =
@@ -3555,6 +4125,41 @@ export default function AssignmentPage() {
     if (!payload) {
       setSummaryConfirmationValue('')
       setSummaryError('The schedule window could not be parsed. Please review the inputs again.')
+      return
+    }
+
+    if (editingAssignment) {
+      try {
+        await replacePeriod({
+          periodId: editingAssignment.id,
+          payload: {
+            ...payload,
+            version: editingAssignment.version,
+          },
+        })
+        toast.success('Assignment updated.')
+        closeComposerImmediately()
+      } catch (error) {
+        const code =
+          isAxiosError(error) && typeof error.response?.data?.error?.code === 'string'
+            ? error.response.data.error.code
+            : undefined
+        const message =
+          isAxiosError(error) && error.response?.data?.error?.message
+            ? error.response.data.error.message
+            : 'Unable to update the assignment. Please try again.'
+        if (code === 'ASSIGNMENT_VERSION_CONFLICT') {
+          void queryClient.invalidateQueries({
+            queryKey: ['evaluation-period', editingAssignment.id],
+          })
+          void queryClient.invalidateQueries({ queryKey: ['evaluation-periods'] })
+        }
+        setSummaryError(message)
+        logger.error({
+          error,
+          context: 'AssignmentPage:replacePeriod',
+        })
+      }
       return
     }
 
@@ -3614,7 +4219,7 @@ export default function AssignmentPage() {
             <Button variant="outline" onClick={() => setShowSchoolYearManager(true)}>
               Manage School Years
             </Button>
-            <Button onClick={openComposer}>
+            <Button onClick={openCreateComposer}>
               <Plus className="mr-2 size-4" aria-hidden="true" />
               New Assignment
             </Button>
@@ -3835,6 +4440,7 @@ export default function AssignmentPage() {
           hasActiveFilters={hasActiveTableFilters}
           onRetry={() => periodsQuery.refetch()}
           onClearFilters={clearPeriodFilters}
+          onOpenDetail={openAssignmentDetail}
         />
         {periodsPagination ? (
           <div className="border-t border-border px-4 py-3">
@@ -3870,6 +4476,30 @@ export default function AssignmentPage() {
           </div>
         ) : null}
       </div>
+
+      <AssignmentDetailDialog
+        open={assignmentDetailOpen}
+        period={assignmentDetailQuery.data}
+        isLoading={assignmentDetailQuery.isLoading}
+        isError={assignmentDetailQuery.isError && !assignmentDetailQuery.data}
+        actionError={detailActionError}
+        onOpenChange={handleAssignmentDetailOpenChange}
+        onRetry={() => assignmentDetailQuery.refetch()}
+        onEdit={openEditComposer}
+        onArchive={() => openAssignmentDetailAction('archive')}
+        onRestore={() => openAssignmentDetailAction('restore')}
+        isArchiving={isArchiving}
+        isRestoring={isRestoring}
+      />
+
+      <AssignmentLifecycleActionDialog
+        open={pendingDetailAction != null}
+        action={pendingDetailAction}
+        errorMessage={detailActionError}
+        isSubmitting={isDetailActionPending}
+        onOpenChange={handleAssignmentDetailActionDialogOpenChange}
+        onConfirm={submitAssignmentDetailAction}
+      />
 
       <Dialog open={showSchoolYearManager} onOpenChange={setShowSchoolYearManager}>
         <DialogContent className="w-[min(96vw,1100px)] !max-w-[1100px] gap-0 overflow-hidden p-0">
@@ -4323,7 +4953,9 @@ export default function AssignmentPage() {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <DialogTitle className="text-2xl font-semibold text-foreground">
-                    Schedule one-off assignment
+                    {assignmentMutationMode === 'edit'
+                      ? 'Edit assignment'
+                      : 'Schedule one-off assignment'}
                   </DialogTitle>
                 </div>
                 <Button
@@ -4678,11 +5310,13 @@ export default function AssignmentPage() {
                     onClick={() => void handleReviewAssignment()}
                     disabled={!canReviewSchedule}
                   >
-                    {isValidatingSchedule ? (
+                    {assignmentMutationMode === 'create' && isValidatingSchedule ? (
                       <span className="inline-flex items-center">
                         <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
                         Checking schedule...
                       </span>
+                    ) : assignmentMutationMode === 'edit' ? (
+                      'Review changes'
                     ) : (
                       'Review schedule'
                     )}
@@ -4704,9 +5338,10 @@ export default function AssignmentPage() {
       <SummaryDialog
         open={summaryOpen}
         snapshot={summarySnapshot}
+        mode={assignmentMutationMode}
         confirmationValue={summaryConfirmationValue}
         errorMessage={summaryError}
-        isSubmitting={isSaving}
+        isSubmitting={assignmentMutationMode === 'edit' ? isReplacing : isSaving}
         onOpenChange={handleSummaryOpenChange}
         onConfirmationChange={setSummaryConfirmationValue}
         onConfirm={submitPeriodSchedule}
@@ -4721,8 +5356,8 @@ export default function AssignmentPage() {
         leaveLabel="Discard Changes"
         onContinue={handleContinueEditing}
         onLeave={handleDiscardChanges}
-        isLeaveDisabled={isSaving}
-        isContinueDisabled={isSaving}
+        isLeaveDisabled={isAssignmentMutationPending}
+        isContinueDisabled={isAssignmentMutationPending}
       />
     </section>
   )
