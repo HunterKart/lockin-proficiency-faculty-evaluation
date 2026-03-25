@@ -1724,7 +1724,7 @@ describe('AssignmentPage US1', () => {
     })
 
     expect(await screen.findByText(/filtered by template usage/i)).toBeVisible()
-    expect(screen.getByText(/AY 2025 - 2026 · 1st Semester/i)).toBeVisible()
+    expect(await screen.findByText(/AY 2025 - 2026 · 1st Semester/i)).toBeVisible()
   })
 
   it('prompts before applying the template usage filter when the composer is dirty', async () => {
@@ -2295,6 +2295,119 @@ describe('AssignmentPage US3', () => {
         within(detailDialog).getByRole('button', { name: /archive assignment/i }),
       ).toBeVisible()
     })
+  })
+
+  it('keeps archived assignments viewable but hides restore when downstream activity blocks it', async () => {
+    mockUniversityAdminSession()
+
+    const archivedPeriod = {
+      id: 61,
+      school_year_id: 2,
+      school_year_label: 'AY 2025 - 2026',
+      term_id: 4,
+      semester: '1st Semester' as const,
+      modality_id: 2,
+      modality_label: 'Face-to-Face',
+      assessment_period: 'midterm' as const,
+      state: 'archived' as const,
+      notification_enabled: true,
+      version: 5,
+      start_at: '2027-07-10T01:00:00.000Z',
+      end_at: '2027-07-14T09:00:00.000Z',
+      created_at: '2027-06-20T01:00:00.000Z',
+      updated_at: '2027-06-25T08:30:00.000Z',
+      template_setup: {
+        mode: 'separate' as const,
+        student_template: {
+          template_id: 1,
+          template_name: 'Student Faculty Evaluation',
+          intended_evaluator: 'student' as const,
+          template_version_id: 1001,
+          template_version_number: 1,
+        },
+        department_head_template: {
+          template_id: 2,
+          template_name: 'Department Head Evaluation',
+          intended_evaluator: 'department_head' as const,
+          template_version_id: 1002,
+          template_version_number: 1,
+        },
+      },
+      can_edit: false,
+      can_archive: false,
+      can_restore: false,
+      audit_events: [
+        {
+          id: 950,
+          action: 'EVALUATION_ASSIGNMENT_ARCHIVED',
+          label: 'Assignment archived',
+          actor_name: 'Ava Admin',
+          happened_at: '2027-06-25T08:30:00.000Z',
+          details: null,
+        },
+      ],
+    }
+    const listPeriods = [archivedPeriod]
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods`, () =>
+        HttpResponse.json({
+          data: listPeriods.map((period) => ({
+            id: period.id,
+            school_year_id: period.school_year_id,
+            school_year_label: period.school_year_label,
+            term_id: period.term_id,
+            semester: period.semester,
+            modality_id: period.modality_id,
+            modality_label: period.modality_label,
+            assessment_period: period.assessment_period,
+            state: period.state,
+            notification_enabled: period.notification_enabled,
+            version: period.version,
+            start_at: period.start_at,
+            end_at: period.end_at,
+            template_setup: period.template_setup,
+          })),
+          pagination: {
+            page: 1,
+            page_size: 5,
+            total_items: listPeriods.length,
+            total_pages: 1,
+          },
+          summary: buildAssignmentSummary(listPeriods),
+        }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/:periodId`, ({ params }) => {
+        const periodId = Number(params.periodId)
+        const period = listPeriods.find((item) => item.id === periodId)
+        if (!period) {
+          return HttpResponse.json(
+            { error: { code: 'ASSIGNMENT_NOT_FOUND', message: 'Missing assignment.' } },
+            { status: 404 },
+          )
+        }
+        return HttpResponse.json(period, { status: 200 })
+      }),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+
+    const detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
+    expect(
+      within(detailDialog).getByText(/this assignment is archived and can no longer be restored/i),
+    ).toBeVisible()
+    expect(
+      within(detailDialog).queryByRole('button', { name: /restore assignment/i }),
+    ).not.toBeInTheDocument()
   })
 
   it('keeps the review dialog open and surfaces stale write conflicts during edit', async () => {

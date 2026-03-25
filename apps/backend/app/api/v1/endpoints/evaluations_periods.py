@@ -49,7 +49,6 @@ from app.services.evaluations.assignment_lifecycle import (
     AssignmentLifecycleConflictError,
     AssignmentLifecycleService,
     build_assignment_audit_log,
-    derive_assignment_action_flags,
     ensure_assignment_edit_allowed,
     ensure_assignment_version,
 )
@@ -311,13 +310,14 @@ def _serialize_audit_event(log: AuditLog) -> AssignmentAuditEvent:
     )
 
 
-def _serialize_assignment_detail(
+async def _serialize_assignment_detail(
     period: EvaluationPeriod,
     *,
+    lifecycle: AssignmentLifecycleService,
     audit_events: list[AssignmentAuditEvent],
 ) -> AssignmentDetail:
     summary = _serialize_assignment_summary(period)
-    flags = derive_assignment_action_flags(period)
+    flags = await lifecycle.get_assignment_action_flags(period=period)
     return AssignmentDetail(
         **summary.model_dump(),
         created_at=period.created_at,
@@ -870,7 +870,11 @@ async def create_period(
             request_id=request_id,
         )
     audit_events = await _load_assignment_audit_events(session=service.session, period_id=period.id)
-    return _serialize_assignment_detail(created_period, audit_events=audit_events)
+    return await _serialize_assignment_detail(
+        created_period,
+        lifecycle=lifecycle,
+        audit_events=audit_events,
+    )
 
 
 @periods_router.get('/{period_id}', response_model=AssignmentDetail)
@@ -879,6 +883,7 @@ async def get_period(
     user: SessionUser,
     period_id: int,
     session: AsyncSession = Depends(get_session),  # noqa: B008
+    lifecycle: AssignmentLifecycleService = Depends(get_assignment_lifecycle_service),  # noqa: B008
 ) -> AssignmentDetail | Response:
     access_denied = await _ensure_admin_access(request=request, session=session, user=user)
     if access_denied is not None:
@@ -893,7 +898,11 @@ async def get_period(
         return _assignment_not_found_response(request=request)
 
     audit_events = await _load_assignment_audit_events(session=session, period_id=period_id)
-    return _serialize_assignment_detail(period, audit_events=audit_events)
+    return await _serialize_assignment_detail(
+        period,
+        lifecycle=lifecycle,
+        audit_events=audit_events,
+    )
 
 
 @periods_router.put('/{period_id}', response_model=AssignmentDetail)
@@ -1030,7 +1039,11 @@ async def update_period(
         )
 
     audit_events = await _load_assignment_audit_events(session=service.session, period_id=period.id)
-    return _serialize_assignment_detail(updated_period, audit_events=audit_events)
+    return await _serialize_assignment_detail(
+        updated_period,
+        lifecycle=lifecycle,
+        audit_events=audit_events,
+    )
 
 
 @periods_router.post('/{period_id}/archive', response_model=AssignmentDetail)
@@ -1107,7 +1120,11 @@ async def archive_period(
         )
 
     audit_events = await _load_assignment_audit_events(session=service.session, period_id=period.id)
-    return _serialize_assignment_detail(archived_period, audit_events=audit_events)
+    return await _serialize_assignment_detail(
+        archived_period,
+        lifecycle=lifecycle,
+        audit_events=audit_events,
+    )
 
 
 @periods_router.post('/{period_id}/restore', response_model=AssignmentDetail)
@@ -1185,7 +1202,11 @@ async def restore_period(
         )
 
     audit_events = await _load_assignment_audit_events(session=service.session, period_id=period.id)
-    return _serialize_assignment_detail(restored_period, audit_events=audit_events)
+    return await _serialize_assignment_detail(
+        restored_period,
+        lifecycle=lifecycle,
+        audit_events=audit_events,
+    )
 
 
 @templates_router.get('/{template_id}/usage', response_model=TemplateUsageResponse)

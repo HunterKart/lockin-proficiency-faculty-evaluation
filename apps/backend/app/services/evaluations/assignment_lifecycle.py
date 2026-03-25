@@ -293,6 +293,23 @@ def build_assignment_audit_log(
 class AssignmentLifecycleService(BaseEvaluationService):
     """Lifecycle helpers shared by assignment writes and scheduler jobs."""
 
+    async def get_assignment_action_flags(
+        self,
+        *,
+        period: EvaluationPeriod,
+        reference_time: datetime | None = None,
+    ) -> AssignmentActionFlags:
+        flags = derive_assignment_action_flags(period, reference_time=reference_time)
+        if not flags.can_restore:
+            return flags
+
+        guard = await self.get_restore_guard_status(period_id=period.id)
+        return AssignmentActionFlags(
+            can_edit=flags.can_edit,
+            can_archive=flags.can_archive,
+            can_restore=guard.can_restore,
+        )
+
     async def get_restore_guard_status(self, *, period_id: int) -> RestoreGuardStatus:
         task_count = await self.session.scalar(
             select(func.count(EvaluationTask.id)).where(EvaluationTask.period_id == period_id)

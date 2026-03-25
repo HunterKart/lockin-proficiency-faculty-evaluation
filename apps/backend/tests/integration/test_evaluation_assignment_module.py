@@ -540,6 +540,12 @@ async def test_assignment_replace_detects_stale_writes_and_restore_blocks_downst
     )
     await db_session.commit()
 
+    archived_detail_response = await api_client.get(f'/api/v1/evaluations/periods/{assignment_id}')
+    assert archived_detail_response.status_code == status.HTTP_200_OK
+    archived_detail = archived_detail_response.json()
+    assert archived_detail['state'] == 'archived'
+    assert archived_detail['can_restore'] is False
+
     restore_response = await api_client.post(
         f'/api/v1/evaluations/periods/{assignment_id}/restore',
         json={'version': archived['version']},
