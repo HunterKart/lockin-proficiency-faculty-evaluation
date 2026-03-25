@@ -222,6 +222,19 @@ def normalize_assignment_datetime(value: datetime) -> datetime:
     return ensure_timezone(value, target=PREFERRED_TIMEZONE)
 
 
+def normalize_assignment_record_datetime(value: datetime) -> datetime:
+    """Normalize a persisted assignment timestamp into Manila time.
+
+    MySQL stores assignment windows in `DATETIME`; when drivers hand those values back without
+    tzinfo, they represent Manila wall-clock time because the app writes them in that timezone.
+    Treating those naive values as UTC would shift lifecycle checks and API responses by 8 hours.
+    """
+
+    if value.tzinfo is None or value.tzinfo.utcoffset(value) is None:
+        return value.replace(tzinfo=PREFERRED_TIMEZONE)
+    return ensure_timezone(value, target=PREFERRED_TIMEZONE)
+
+
 def normalize_assessment_period(
     value: str,
     *,
@@ -438,7 +451,7 @@ class AssignmentsService(BaseEvaluationService):
         *,
         start_at: datetime,
         end_at: datetime,
-        require_future_start: bool = True,
+        enforce_live_start_rules: bool = True,
         reference_time: datetime | None = None,
     ) -> NormalizedAssignmentWindow:
         normalized_start = normalize_assignment_datetime(start_at)
@@ -460,7 +473,7 @@ class AssignmentsService(BaseEvaluationService):
             )
 
         current_time = _round_to_minute(reference_time or now())
-        if require_future_start and normalized_start < current_time:
+        if enforce_live_start_rules and normalized_start < current_time:
             raise AssignmentValidationError(
                 'Assignments cannot start in the past.',
                 code='ASSIGNMENT_START_IN_PAST',
@@ -469,7 +482,7 @@ class AssignmentsService(BaseEvaluationService):
             reference_time=current_time,
             min_start_lead_hours=self.settings.evaluation_min_start_lead_hours,
         )
-        if require_future_start and normalized_start < minimum_start_time:
+        if enforce_live_start_rules and normalized_start < minimum_start_time:
             raise AssignmentValidationError(
                 'Assignments must start at least '
                 f'{self.settings.evaluation_min_start_lead_hours} hours from now.',

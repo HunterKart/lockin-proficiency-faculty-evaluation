@@ -243,7 +243,7 @@ curl -sS 'http://localhost:8000/api/v1/evaluations/periods/123' \
 Confirm:
 
 - detail includes academic slice labels, lifecycle state, notification preference, version, `template_setup`, and audit events
-- `can_edit`, `can_archive`, and `can_restore` reflect the current state correctly
+- `can_edit`, `can_archive`, and `can_restore` reflect the current state correctly, including the 30-minute lock window before `start_at`
 
 ### 7. Replace a scheduled pre-start assignment
 
@@ -273,6 +273,7 @@ Confirm:
 - template pinning updates correctly for the new selection
 - a visible audit entry is added
 - ordinary pre-start replacement uses the full request body plus `version`; it does not require the create/batch confirmation phrase
+- ordinary pre-start replacement remains allowed while the assignment is still more than 30 minutes from `start_at`, even if live time has moved inside the original create-only 2-hour lead window
 
 Stale-write sample:
 
@@ -306,7 +307,7 @@ Archive:
 curl -sS -X POST 'http://localhost:8000/api/v1/evaluations/periods/123/archive' \
   -H 'content-type: application/json' \
   -b cookies.txt \
-  -d '{ "version": 2 }' | jq .
+  -d '{ "version": 2, "confirmation_phrase": "Archive Assignment" }' | jq .
 ```
 
 Restore:
@@ -320,7 +321,8 @@ curl -sS -X POST 'http://localhost:8000/api/v1/evaluations/periods/123/restore' 
 
 Confirm:
 
-- archive is blocked for active or ended assignments
+- archive is blocked for active or ended assignments and for scheduled assignments inside the final 30 minutes before `start_at`
+- archive requires the typed confirmation phrase `Archive Assignment`
 - restore is blocked if tasks or submissions already exist
 - audit entries exist for both actions
 - templates referenced only by archived assignments are eligible to be released from the template `assigned` state once no scheduled or active assignment still references them

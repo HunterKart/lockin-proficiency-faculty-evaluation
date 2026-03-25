@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
 
@@ -20,6 +20,7 @@ from app.models.evaluations import (
     PeriodState,
     TemplateStatus,
 )
+from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from app.services.evaluations.base import BaseEvaluationService
 
 ASSIGNMENT_TARGET_ENTITY = 'evaluation_period'
@@ -121,6 +122,16 @@ def lifecycle_reference_time(reference_time: datetime | None = None) -> datetime
     return ensure_timezone(reference_time or now())
 
 
+def action_lock_cutoff(
+    period: EvaluationPeriod,
+    *,
+    action_lock_minutes: int,
+) -> datetime:
+    return normalize_assignment_record_datetime(period.start_at) - timedelta(
+        minutes=action_lock_minutes
+    )
+
+
 def derive_binding_state(period_state: PeriodState) -> AssignmentState:
     if period_state is PeriodState.SCHEDULED:
         return AssignmentState.SCHEDULED
@@ -132,12 +143,17 @@ def derive_binding_state(period_state: PeriodState) -> AssignmentState:
 def derive_assignment_action_flags(
     period: EvaluationPeriod,
     *,
+    action_lock_minutes: int = 0,
     reference_time: datetime | None = None,
 ) -> AssignmentActionFlags:
     current_time = lifecycle_reference_time(reference_time)
-    is_pre_start = ensure_timezone(period.start_at) > current_time
-    can_edit = period.state is PeriodState.SCHEDULED and is_pre_start
-    can_archive = period.state is PeriodState.SCHEDULED and is_pre_start
+    is_before_action_lock = current_time < action_lock_cutoff(
+        period,
+        action_lock_minutes=action_lock_minutes,
+    )
+    is_pre_start = normalize_assignment_record_datetime(period.start_at) > current_time
+    can_edit = period.state is PeriodState.SCHEDULED and is_before_action_lock
+    can_archive = period.state is PeriodState.SCHEDULED and is_before_action_lock
     can_restore = period.state is PeriodState.ARCHIVED and is_pre_start
     return AssignmentActionFlags(
         can_edit=can_edit,
@@ -162,12 +178,18 @@ def ensure_assignment_version(
 def ensure_assignment_edit_allowed(
     period: EvaluationPeriod,
     *,
+    action_lock_minutes: int = 0,
     reference_time: datetime | None = None,
 ) -> None:
-    flags = derive_assignment_action_flags(period, reference_time=reference_time)
+    flags = derive_assignment_action_flags(
+        period,
+        action_lock_minutes=action_lock_minutes,
+        reference_time=reference_time,
+    )
     if not flags.can_edit:
         raise AssignmentLifecycleConflictError(
-            'Only scheduled pre-start assignments can be edited.',
+            'Only scheduled assignments that are more than '
+            f'{action_lock_minutes} minutes away from start can be edited.',
             code='ASSIGNMENT_UPDATE_BLOCKED',
         )
 
@@ -176,16 +198,20 @@ def transition_period_state(
     period: EvaluationPeriod,
     *,
     to_state: PeriodState,
+    action_lock_minutes: int = 0,
     reference_time: datetime | None = None,
 ) -> PeriodState:
     current_time = lifecycle_reference_time(reference_time)
-    start_at = ensure_timezone(period.start_at)
-    end_at = ensure_timezone(period.end_at)
+    start_at = normalize_assignment_record_datetime(period.start_at)
+    end_at = normalize_assignment_record_datetime(period.end_at)
 
     if to_state is PeriodState.ARCHIVED:
-        if period.state is not PeriodState.SCHEDULED or start_at <= current_time:
+        if period.state is not PeriodState.SCHEDULED or current_time >= action_lock_cutoff(
+            period, action_lock_minutes=action_lock_minutes
+        ):
             raise AssignmentLifecycleConflictError(
-                'Only scheduled pre-start assignments can be archived.',
+                'Only scheduled assignments that are more than '
+                f'{action_lock_minutes} minutes away from start can be archived.',
                 code='ASSIGNMENT_ARCHIVE_BLOCKED',
             )
     elif to_state is PeriodState.SCHEDULED:
@@ -299,7 +325,11 @@ class AssignmentLifecycleService(BaseEvaluationService):
         period: EvaluationPeriod,
         reference_time: datetime | None = None,
     ) -> AssignmentActionFlags:
-        flags = derive_assignment_action_flags(period, reference_time=reference_time)
+        flags = derive_assignment_action_flags(
+            period,
+            action_lock_minutes=self.settings.evaluation_assignment_action_lock_minutes,
+            reference_time=reference_time,
+        )
         if not flags.can_restore:
             return flags
 
@@ -333,7 +363,7 @@ class AssignmentLifecycleService(BaseEvaluationService):
         current_time = lifecycle_reference_time(reference_time)
         if (
             period.state is not PeriodState.ARCHIVED
-            or ensure_timezone(period.start_at) <= current_time
+            or normalize_assignment_record_datetime(period.start_at) <= current_time
         ):
             raise AssignmentLifecycleConflictError(
                 'Only archived pre-start assignments can be restored.',
@@ -416,7 +446,12 @@ class AssignmentLifecycleService(BaseEvaluationService):
         to_state: PeriodState,
         reference_time: datetime | None = None,
     ) -> TemplateLockRecalculationResult:
-        transition_period_state(period, to_state=to_state, reference_time=reference_time)
+        transition_period_state(
+            period,
+            to_state=to_state,
+            action_lock_minutes=self.settings.evaluation_assignment_action_lock_minutes,
+            reference_time=reference_time,
+        )
         template_ids = sync_assignment_binding_states(period, effective_at=reference_time)
         return await self.recalculate_template_lock_state(
             university_id=period.university_id,
@@ -436,6 +471,7 @@ __all__ = [
     'AssignmentRestoreGuardError',
     'RestoreGuardStatus',
     'TemplateLockRecalculationResult',
+    'action_lock_cutoff',
     'build_assignment_audit_details',
     'build_assignment_audit_log',
     'derive_assignment_action_flags',

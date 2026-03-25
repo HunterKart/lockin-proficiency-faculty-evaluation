@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from app.core.timezone import PREFERRED_TIMEZONE
 from app.models.academic import Modality, ModalityName, SchoolTerm, SchoolYear, TermSemester
 from app.models.evaluations import (
     AssignmentState,
@@ -290,6 +291,7 @@ async def test_assignment_meta_returns_configured_limits(
     assert body['max_window_days'] == 365
     assert body['allowed_assessment_periods'] == ['midterm', 'final']
     assert body['min_start_lead_hours'] == 2
+    assert body['action_lock_minutes'] == 30
     assert body['default_start_time'] == '06:00'
     assert body['default_end_time'] == '23:59'
     assert body['min_end_offset_days'] == 3
@@ -735,6 +737,159 @@ async def test_assignment_create_returns_live_detail_and_refreshes_list(
     assert list_body['data'][0]['template_setup']['mode'] == 'separate'
     assert list_body['data'][0]['school_year_label'] == 'AY 2025 - 2026'
     assert list_body['data'][0]['semester'] == '1st Semester'
+
+
+@pytest.mark.asyncio
+async def test_assignment_detail_and_archive_honor_action_lock_for_naive_persisted_windows(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    create_now = datetime(2026, 5, 31, 5, 0, tzinfo=PREFERRED_TIMEZONE)
+    locked_now = datetime(2026, 6, 1, 7, 45, tzinfo=PREFERRED_TIMEZONE)
+    monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: create_now)
+    monkeypatch.setattr('app.services.evaluations.assignment_lifecycle.now', lambda: create_now)
+    await login_admin(api_client, admin_context)
+
+    student_template = await evaluation_template_factory(
+        university=admin_context.university,
+        intended=IntendedEvaluator.STUDENT,
+        status=TemplateStatus.ACTIVE,
+    )
+    department_template = await evaluation_template_factory(
+        university=admin_context.university,
+        intended=IntendedEvaluator.DEPARTMENT_HEAD,
+        status=TemplateStatus.ACTIVE,
+    )
+    await db_session.commit()
+
+    school_year_id, term_id = await _get_tenant_assignment_slice(
+        db_session=db_session,
+        admin_context=admin_context,
+    )
+    face_to_face_modality_id = await _get_modality_id(
+        db_session=db_session,
+        modality_name=ModalityName.FACE_TO_FACE,
+    )
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=_build_assignment_create_payload(
+            school_year_id=school_year_id,
+            term_id=term_id,
+            modality_id=face_to_face_modality_id,
+            student_template_id=student_template.id,
+            department_template_id=department_template.id,
+            start_at=datetime(2026, 6, 1, 8, 0, tzinfo=PREFERRED_TIMEZONE),
+            end_at=datetime(2026, 6, 5, 23, 59, tzinfo=PREFERRED_TIMEZONE),
+        ),
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+    created = create_response.json()
+    assignment_id = created['id']
+
+    period = await db_session.get(EvaluationPeriod, assignment_id)
+    assert period is not None
+    period.start_at = datetime(2026, 6, 1, 8, 0)
+    period.end_at = datetime(2026, 6, 5, 23, 59)
+    await db_session.commit()
+
+    monkeypatch.setattr('app.services.evaluations.assignment_lifecycle.now', lambda: locked_now)
+    detail_response = await api_client.get(f'/api/v1/evaluations/periods/{assignment_id}')
+    assert detail_response.status_code == status.HTTP_200_OK
+    detail = detail_response.json()
+    assert detail['can_edit'] is False
+    assert detail['can_archive'] is False
+    assert detail['start_at'].endswith('+08:00')
+
+    archive_response = await api_client.post(
+        f'/api/v1/evaluations/periods/{assignment_id}/archive',
+        json={
+            'version': detail['version'],
+            'confirmation_phrase': 'Archive Assignment',
+        },
+    )
+    assert archive_response.status_code == status.HTTP_409_CONFLICT
+    assert archive_response.json()['error']['code'] == 'ASSIGNMENT_ARCHIVE_BLOCKED'
+
+
+@pytest.mark.asyncio
+async def test_assignment_update_allows_non_schedule_edits_after_create_lead_time_has_elapsed(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    create_now = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
+    edit_now = create_now + timedelta(hours=1, minutes=10)
+    monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: create_now)
+    monkeypatch.setattr('app.services.evaluations.assignment_lifecycle.now', lambda: create_now)
+    await login_admin(api_client, admin_context)
+
+    student_template = await evaluation_template_factory(
+        university=admin_context.university,
+        intended=IntendedEvaluator.STUDENT,
+        status=TemplateStatus.ACTIVE,
+    )
+    department_template = await evaluation_template_factory(
+        university=admin_context.university,
+        intended=IntendedEvaluator.DEPARTMENT_HEAD,
+        status=TemplateStatus.ACTIVE,
+    )
+    await db_session.commit()
+
+    school_year_id, term_id = await _get_tenant_assignment_slice(
+        db_session=db_session,
+        admin_context=admin_context,
+    )
+    face_to_face_modality_id = await _get_modality_id(
+        db_session=db_session,
+        modality_name=ModalityName.FACE_TO_FACE,
+    )
+    start_at = create_now + timedelta(hours=2)
+    end_at = create_now + timedelta(days=4)
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=_build_assignment_create_payload(
+            school_year_id=school_year_id,
+            term_id=term_id,
+            modality_id=face_to_face_modality_id,
+            student_template_id=student_template.id,
+            department_template_id=department_template.id,
+            start_at=start_at,
+            end_at=end_at,
+        ),
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+    created = create_response.json()
+
+    monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: edit_now)
+    monkeypatch.setattr('app.services.evaluations.assignment_lifecycle.now', lambda: edit_now)
+    update_response = await api_client.put(
+        f'/api/v1/evaluations/periods/{created["id"]}',
+        json={
+            'version': created['version'],
+            'school_year_id': school_year_id,
+            'term_id': term_id,
+            'modality_id': face_to_face_modality_id,
+            'assessment_period': 'final',
+            'start_at': created['start_at'],
+            'end_at': created['end_at'],
+            'template_setup': {
+                'mode': 'separate',
+                'student_template_id': student_template.id,
+                'department_head_template_id': department_template.id,
+            },
+            'notification_enabled': False,
+        },
+    )
+    assert update_response.status_code == status.HTTP_200_OK
+    updated = update_response.json()
+    assert updated['assessment_period'] == 'final'
+    assert updated['notification_enabled'] is False
+    assert updated['version'] == 2
 
 
 @pytest.mark.asyncio

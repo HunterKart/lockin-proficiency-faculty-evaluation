@@ -170,6 +170,7 @@ class Settings(BaseSettings):
     evaluation_max_window_days: int = 365
     evaluation_allowed_assessment_periods: tuple[str, ...] = ('midterm', 'final')
     evaluation_min_start_lead_hours: int = Field(default=2, ge=0)
+    evaluation_assignment_action_lock_minutes: int = Field(default=30, ge=0)
     evaluation_default_start_time: str = '06:00'
     evaluation_default_end_time: str = '23:59'
     evaluation_min_end_offset_days: int = Field(default=3, ge=1)

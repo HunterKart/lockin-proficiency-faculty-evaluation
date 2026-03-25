@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from app.core.config import get_settings
-from app.core.timezone import ensure_timezone
+from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone
 from app.models.evaluations import (
     AssignmentState,
     EvaluationPeriod,
@@ -32,6 +32,8 @@ from app.services.evaluations.assignment_lifecycle import (
     transition_period_state,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+
+ACTION_LOCK_MINUTES = 30
 
 
 def _build_period(
@@ -96,11 +98,15 @@ def test_derive_binding_state_maps_period_states() -> None:
     assert derive_binding_state(PeriodState.ARCHIVED) is AssignmentState.RELEASED
 
 
-def test_derive_assignment_action_flags_follow_pre_start_rules() -> None:
+def test_derive_assignment_action_flags_follow_action_lock_and_restore_rules() -> None:
     reference_time = datetime(2026, 4, 20, 8, 0, tzinfo=UTC)
     scheduled_period = _build_period(
         state=PeriodState.SCHEDULED,
         start_at=reference_time + timedelta(days=2),
+    )
+    locked_scheduled_period = _build_period(
+        state=PeriodState.SCHEDULED,
+        start_at=reference_time + timedelta(minutes=20),
     )
     archived_period = _build_period(
         state=PeriodState.ARCHIVED,
@@ -114,23 +120,55 @@ def test_derive_assignment_action_flags_follow_pre_start_rules() -> None:
 
     scheduled_flags = derive_assignment_action_flags(
         scheduled_period,
+        action_lock_minutes=ACTION_LOCK_MINUTES,
+        reference_time=reference_time,
+    )
+    locked_scheduled_flags = derive_assignment_action_flags(
+        locked_scheduled_period,
+        action_lock_minutes=ACTION_LOCK_MINUTES,
         reference_time=reference_time,
     )
     archived_flags = derive_assignment_action_flags(
         archived_period,
+        action_lock_minutes=ACTION_LOCK_MINUTES,
         reference_time=reference_time,
     )
-    active_flags = derive_assignment_action_flags(active_period, reference_time=reference_time)
+    active_flags = derive_assignment_action_flags(
+        active_period,
+        action_lock_minutes=ACTION_LOCK_MINUTES,
+        reference_time=reference_time,
+    )
 
     assert scheduled_flags.can_edit is True
     assert scheduled_flags.can_archive is True
     assert scheduled_flags.can_restore is False
+    assert locked_scheduled_flags.can_edit is False
+    assert locked_scheduled_flags.can_archive is False
+    assert locked_scheduled_flags.can_restore is False
     assert archived_flags.can_edit is False
     assert archived_flags.can_archive is False
     assert archived_flags.can_restore is True
     assert active_flags.can_edit is False
     assert active_flags.can_archive is False
     assert active_flags.can_restore is False
+
+
+def test_derive_assignment_action_flags_treat_naive_period_datetimes_as_manila_time() -> None:
+    reference_time = datetime(2026, 4, 20, 7, 45, tzinfo=PREFERRED_TIMEZONE)
+    locked_scheduled_period = _build_period(
+        state=PeriodState.SCHEDULED,
+        start_at=datetime(2026, 4, 20, 8, 0),
+    )
+
+    flags = derive_assignment_action_flags(
+        locked_scheduled_period,
+        action_lock_minutes=ACTION_LOCK_MINUTES,
+        reference_time=reference_time,
+    )
+
+    assert flags.can_edit is False
+    assert flags.can_archive is False
+    assert flags.can_restore is False
 
 
 def test_transition_period_state_accepts_valid_archive_and_restore() -> None:
@@ -143,11 +181,13 @@ def test_transition_period_state_accepts_valid_archive_and_restore() -> None:
     archived_state = transition_period_state(
         scheduled_period,
         to_state=PeriodState.ARCHIVED,
+        action_lock_minutes=ACTION_LOCK_MINUTES,
         reference_time=reference_time,
     )
     restored_state = transition_period_state(
         scheduled_period,
         to_state=PeriodState.SCHEDULED,
+        action_lock_minutes=ACTION_LOCK_MINUTES,
         reference_time=reference_time,
     )
 
@@ -191,7 +231,12 @@ def test_transition_period_state_blocks_invalid_transitions(
     )
 
     with pytest.raises(AssignmentLifecycleConflictError) as exc_info:
-        transition_period_state(period, to_state=to_state, reference_time=reference_time)
+        transition_period_state(
+            period,
+            to_state=to_state,
+            action_lock_minutes=ACTION_LOCK_MINUTES,
+            reference_time=reference_time,
+        )
 
     assert exc_info.value.code == expected_code
 

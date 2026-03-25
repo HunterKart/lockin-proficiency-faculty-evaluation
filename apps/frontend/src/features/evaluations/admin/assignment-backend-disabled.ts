@@ -12,6 +12,7 @@ import {
   validateEvaluationPeriod,
   type AssessmentPeriod,
   type AssignmentRole,
+  type ArchiveEvaluationPeriodPayload,
   type CreateEvaluationPeriodPayload,
   type EvaluationPeriodDetail,
   type EvaluationPeriodListSummary,
@@ -35,6 +36,7 @@ export type AssignmentAssessmentPeriod = AssessmentPeriod
 export type AssignmentValidationInput = ValidateEvaluationPeriodPayload
 export type AssignmentReplaceInput = ReplaceEvaluationPeriodPayload
 export type AssignmentVersionedActionInput = VersionedEvaluationPeriodActionPayload
+export type AssignmentArchiveActionInput = ArchiveEvaluationPeriodPayload
 export type AssignmentTemplateDisplayRow = {
   id: string
   templateId: number
@@ -211,7 +213,7 @@ export function useEvaluationAssignmentDetail(periodId: number | null) {
       payload,
     }: {
       periodId: number
-      payload: VersionedEvaluationPeriodActionPayload
+      payload: ArchiveEvaluationPeriodPayload
     }) => archiveEvaluationPeriod(periodId, payload),
     onSuccess: invalidateAssignmentQueries,
   })

@@ -88,6 +88,7 @@ export type EvaluationPeriodMeta = {
   max_window_days: number
   allowed_assessment_periods: AssessmentPeriod[]
   min_start_lead_hours: number
+  action_lock_minutes: number
   default_start_time: string
   default_end_time: string
   min_end_offset_days: number
@@ -175,6 +176,10 @@ export type VersionedEvaluationPeriodActionPayload = {
   version: number
 }
 
+export type ArchiveEvaluationPeriodPayload = VersionedEvaluationPeriodActionPayload & {
+  confirmation_phrase: 'Archive Assignment'
+}
+
 export async function getEvaluationPeriodMeta(): Promise<EvaluationPeriodMeta> {
   const response = await apiClient.get<EvaluationPeriodMeta>('/api/v1/evaluations/periods/meta')
   return response.data
@@ -260,7 +265,7 @@ export async function replaceEvaluationPeriod(
 
 export async function archiveEvaluationPeriod(
   periodId: number,
-  payload: VersionedEvaluationPeriodActionPayload,
+  payload: ArchiveEvaluationPeriodPayload,
 ): Promise<EvaluationPeriodDetail> {
   const response = await apiClient.post<EvaluationPeriodDetail>(
     `/api/v1/evaluations/periods/${periodId}/archive`,

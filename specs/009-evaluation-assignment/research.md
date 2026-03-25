@@ -107,7 +107,7 @@ The service layer is responsible for expanding the public shared-template select
 
 ## Decision 4: Ordinary pre-start edits may change the full assignment configuration without reusing create-only confirmation
 
-**Decision**: While an assignment remains `scheduled` and `start_at` is still in the future, the edit flow may change:
+**Decision**: While an assignment remains `scheduled` and is still more than 30 minutes away from `start_at`, the edit flow may change:
 
 - school year / semester
 - teaching modality
@@ -116,14 +116,16 @@ The service layer is responsible for expanding the public shared-template select
 - template mode and selected templates
 - notification preference
 
-All edits must pass the same validation rules as create, and the request must include the current assignment `version`.
+Edits still require the current assignment `version`, must keep a valid window shape, minimum end offset, duration limit, template eligibility, and overlap safety, but they do not rerun the create-only live-time lead rule once the assignment already exists.
 Ordinary pre-start replacement does not require the typed `SCHEDULE` phrase; that confirmation stays limited to new assignment creation and multi-window batch confirmation per FR-014.
+Archiving stays a destructive action and therefore requires the typed phrase `Archive Assignment`.
 
 **Rationale**:
 
 - The spec does not limit pre-start edits to a subset of fields.
 - FR-014 only requires typed confirmation before a new assignment or multi-window planning run is confirmed, not before ordinary edits.
 - Allowing the whole configuration to be corrected before start is the most useful operational behavior and matches the product intent in User Story 3.
+- The create-only 2-hour lead check exists to stop unsafe first-time scheduling; once an assignment is already scheduled, live time naturally advances, so reapplying that same rule to unrelated edits would incorrectly block ordinary correction work before the 30-minute lifecycle lock window.
 - Because evaluator tasks are not created before start, changing pre-start academic context does not invalidate persisted evaluator work.
 
 **Alternatives considered**:

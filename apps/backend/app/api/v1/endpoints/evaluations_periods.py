@@ -26,6 +26,7 @@ from app.models.evaluations import (
 from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.evaluations.assignments import (
+    AssignmentArchiveRequest,
     AssignmentAuditEvent,
     AssignmentCreateRequest,
     AssignmentDetail,
@@ -61,6 +62,7 @@ from app.services.evaluations.assignments import (
     AssignmentsService,
     AssignmentTemplateEligibilityError,
     AssignmentValidationError,
+    normalize_assignment_record_datetime,
 )
 
 router = APIRouter()
@@ -78,6 +80,7 @@ _ASSESSMENT_SEARCH_ALIASES: dict[str, str] = {
     'final': 'final',
     'finals': 'final',
 }
+_ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE = 'Archive Assignment'
 _ROLE_ORDER = {
     IntendedEvaluator.STUDENT.value: 0,
     IntendedEvaluator.DEPARTMENT_HEAD.value: 1,
@@ -128,6 +131,7 @@ async def _validate_assignment_payload(
     payload: AssignmentValidateRequest,
     lock_overlap: bool,
     exclude_period_id: int | None = None,
+    enforce_live_start_rules: bool = True,
 ) -> tuple[SchoolTerm, Modality, Any, Any]:
     term = await service.validate_school_year_term(
         university_id=university_id,
@@ -135,7 +139,11 @@ async def _validate_assignment_payload(
         term_id=payload.term_id,
     )
     modality = await service.validate_modality(modality_id=payload.modality_id)
-    window = service.normalize_window(start_at=payload.start_at, end_at=payload.end_at)
+    window = service.normalize_window(
+        start_at=payload.start_at,
+        end_at=payload.end_at,
+        enforce_live_start_rules=enforce_live_start_rules,
+    )
     pinned_template_setup = await service.pin_template_setup(
         university_id=university_id,
         template_setup=payload.template_setup,
@@ -278,8 +286,8 @@ def _serialize_assignment_summary(period: EvaluationPeriod) -> AssignmentSummary
         state=period.state,
         notification_enabled=period.notification_enabled,
         version=period.version,
-        start_at=period.start_at,
-        end_at=period.end_at,
+        start_at=normalize_assignment_record_datetime(period.start_at),
+        end_at=normalize_assignment_record_datetime(period.end_at),
         template_setup=_serialize_template_setup(period),
     )
 
@@ -599,6 +607,7 @@ async def get_period_meta(
         max_window_days=settings.evaluation_max_window_days,
         allowed_assessment_periods=list(settings.evaluation_allowed_assessment_periods),
         min_start_lead_hours=settings.evaluation_min_start_lead_hours,
+        action_lock_minutes=settings.evaluation_assignment_action_lock_minutes,
         default_start_time=settings.evaluation_default_start_time,
         default_end_time=settings.evaluation_default_end_time,
         min_end_offset_days=settings.evaluation_min_end_offset_days,
@@ -936,13 +945,17 @@ async def update_period(
 
     try:
         ensure_assignment_version(period, expected_version=payload.version)
-        ensure_assignment_edit_allowed(period)
+        ensure_assignment_edit_allowed(
+            period,
+            action_lock_minutes=service.settings.evaluation_assignment_action_lock_minutes,
+        )
         term, modality, window, pinned_template_setup = await _validate_assignment_payload(
             service=service,
             university_id=user.university_id,
             payload=payload,
             lock_overlap=True,
             exclude_period_id=period.id,
+            enforce_live_start_rules=False,
         )
     except AssignmentLifecycleConflictError as exc:
         return error_response(
@@ -1051,7 +1064,7 @@ async def archive_period(
     request: Request,
     user: SessionUser,
     period_id: int,
-    payload: VersionedActionRequest,
+    payload: AssignmentArchiveRequest,
     service: AssignmentsService = Depends(get_assignments_service),  # noqa: B008
     lifecycle: AssignmentLifecycleService = Depends(get_assignment_lifecycle_service),  # noqa: B008
 ) -> AssignmentDetail | Response:
@@ -1072,6 +1085,14 @@ async def archive_period(
     )
     if period is None:
         return _assignment_not_found_response(request=request)
+
+    if payload.confirmation_phrase.strip() != _ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code='ASSIGNMENT_ARCHIVE_CONFIRMATION_INVALID',
+            message='The archive confirmation phrase did not match.',
+            request_id=request_id,
+        )
 
     before_signature = _build_assignment_signature(period)
 

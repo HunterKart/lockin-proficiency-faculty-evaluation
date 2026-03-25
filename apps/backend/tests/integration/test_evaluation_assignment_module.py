@@ -30,6 +30,7 @@ pytestmark = pytest.mark.anyio('asyncio')
 
 password_helper = PasswordHelper()
 ADMIN_PIN = '123456'
+ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE = 'Archive Assignment'
 
 
 @dataclass(slots=True)
@@ -249,6 +250,7 @@ async def test_evaluation_assignment_workflow_scaffold_exposes_phase_one_default
     assert body['max_window_days'] == 365
     assert body['allowed_assessment_periods'] == ['midterm', 'final']
     assert body['min_start_lead_hours'] == 2
+    assert body['action_lock_minutes'] == 30
     assert body['default_start_time'] == '06:00'
     assert body['default_end_time'] == '23:59'
     assert body['min_end_offset_days'] == 3
@@ -415,9 +417,25 @@ async def test_assignment_detail_replace_archive_and_restore_flow(
     )
     assert replaced['audit_events'][0]['action'] == 'EVALUATION_ASSIGNMENT_UPDATED'
 
+    invalid_archive_response = await api_client.post(
+        f'/api/v1/evaluations/periods/{assignment_id}/archive',
+        json={
+            'version': replaced['version'],
+            'confirmation_phrase': 'Archive evaluation assignment',
+        },
+    )
+    assert invalid_archive_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert (
+        invalid_archive_response.json()['error']['code']
+        == 'ASSIGNMENT_ARCHIVE_CONFIRMATION_INVALID'
+    )
+
     archived_response = await api_client.post(
         f'/api/v1/evaluations/periods/{assignment_id}/archive',
-        json={'version': replaced['version']},
+        json={
+            'version': replaced['version'],
+            'confirmation_phrase': ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE,
+        },
     )
     assert archived_response.status_code == status.HTTP_200_OK
     archived = archived_response.json()
@@ -514,7 +532,10 @@ async def test_assignment_replace_detects_stale_writes_and_restore_blocks_downst
 
     archive_response = await api_client.post(
         f'/api/v1/evaluations/periods/{assignment_id}/archive',
-        json={'version': replaced['version']},
+        json={
+            'version': replaced['version'],
+            'confirmation_phrase': ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE,
+        },
     )
     assert archive_response.status_code == status.HTTP_200_OK
     archived = archive_response.json()
@@ -621,7 +642,10 @@ async def test_active_and_ended_assignments_stay_viewable_but_read_only(
 
     active_archive = await api_client.post(
         f'/api/v1/evaluations/periods/{assignment_id}/archive',
-        json={'version': active_detail['version']},
+        json={
+            'version': active_detail['version'],
+            'confirmation_phrase': ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE,
+        },
     )
     assert active_archive.status_code == status.HTTP_409_CONFLICT
     assert active_archive.json()['error']['code'] == 'ASSIGNMENT_ARCHIVE_BLOCKED'

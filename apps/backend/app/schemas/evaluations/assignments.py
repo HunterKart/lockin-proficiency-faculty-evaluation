@@ -15,6 +15,7 @@ class AssignmentMetaResponse(BaseModel):
     max_window_days: int
     allowed_assessment_periods: list[Literal['midterm', 'final']]
     min_start_lead_hours: int
+    action_lock_minutes: int
     default_start_time: str
     default_end_time: str
     min_end_offset_days: int
@@ -205,6 +206,10 @@ class VersionedActionRequest(BaseModel):
     version: int
 
 
+class AssignmentArchiveRequest(VersionedActionRequest):
+    confirmation_phrase: str
+
+
 class TemplateUsageFilterContext(BaseModel):
     template_id: int
 
@@ -286,6 +291,7 @@ PeriodMetaResponse = AssignmentMetaResponse
 
 
 __all__ = [
+    'AssignmentArchiveRequest',
     'AssignmentAuditEvent',
     'AssignmentBatchCreateRequest',
     'AssignmentBatchCreateResponse',

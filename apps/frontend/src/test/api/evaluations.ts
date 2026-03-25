@@ -7,10 +7,12 @@ const API_BASE_URL = `${getTestApiBase()}/api/v1`
 const MANILA_TIME_ZONE = 'Asia/Manila'
 const MOCK_ASSIGNMENT_SERVER_NOW = '2026-03-24T08:00:00+08:00'
 const MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS = 2
+const MOCK_ASSIGNMENT_ACTION_LOCK_MINUTES = 30
 const MOCK_ASSIGNMENT_DEFAULT_START_TIME = '06:00'
 const MOCK_ASSIGNMENT_DEFAULT_END_TIME = '23:59'
 const MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS = 3
 const MOCK_ASSIGNMENT_MAX_WINDOW_DAYS = 365
+const ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE = 'Archive Assignment'
 
 const COUNT_WORDS: Record<number, string> = {
   0: 'Zero',
@@ -127,6 +129,9 @@ function buildMinimumMockAssignmentEnd(startAtIso: string): {
 function buildAssignmentValidationError(
   startAtIso: string,
   endAtIso: string,
+  options?: {
+    enforceLiveStartRules?: boolean
+  },
 ): {
   error: {
     code: string
@@ -156,24 +161,26 @@ function buildAssignmentValidationError(
   }
 
   const currentTime = roundToMinute(new Date(MOCK_ASSIGNMENT_SERVER_NOW))
-  if (startAt.getTime() < currentTime.getTime()) {
-    return {
-      error: {
-        code: 'ASSIGNMENT_START_IN_PAST',
-        message: 'Assignments cannot start in the past.',
-      },
+  if (options?.enforceLiveStartRules !== false) {
+    if (startAt.getTime() < currentTime.getTime()) {
+      return {
+        error: {
+          code: 'ASSIGNMENT_START_IN_PAST',
+          message: 'Assignments cannot start in the past.',
+        },
+      }
     }
-  }
 
-  const minimumStartAt = new Date(
-    currentTime.getTime() + MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS * 60 * 60 * 1000,
-  )
-  if (startAt.getTime() < minimumStartAt.getTime()) {
-    return {
-      error: {
-        code: 'ASSIGNMENT_START_TOO_SOON',
-        message: `Assignments must start at least ${MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS} hours from now.`,
-      },
+    const minimumStartAt = new Date(
+      currentTime.getTime() + MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS * 60 * 60 * 1000,
+    )
+    if (startAt.getTime() < minimumStartAt.getTime()) {
+      return {
+        error: {
+          code: 'ASSIGNMENT_START_TOO_SOON',
+          message: `Assignments must start at least ${MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS} hours from now.`,
+        },
+      }
     }
   }
 
@@ -1124,10 +1131,18 @@ function isPeriodPreStart(period: PeriodStub): boolean {
   return new Date(period.start_at).getTime() > Date.now()
 }
 
+function isPeriodBeforeActionLock(period: PeriodStub): boolean {
+  return (
+    new Date(period.start_at).getTime() - MOCK_ASSIGNMENT_ACTION_LOCK_MINUTES * 60 * 1000 >
+    Date.now()
+  )
+}
+
 function syncPeriodActionFlags(period: PeriodStub): void {
   const isPreStart = isPeriodPreStart(period)
-  period.can_edit = period.state === 'scheduled' && isPreStart
-  period.can_archive = period.state === 'scheduled' && isPreStart
+  const isBeforeActionLock = isPeriodBeforeActionLock(period)
+  period.can_edit = period.state === 'scheduled' && isBeforeActionLock
+  period.can_archive = period.state === 'scheduled' && isBeforeActionLock
   period.can_restore =
     period.state === 'archived' &&
     isPreStart &&
@@ -1176,6 +1191,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
           max_window_days: MOCK_ASSIGNMENT_MAX_WINDOW_DAYS,
           allowed_assessment_periods: ['midterm', 'final'],
           min_start_lead_hours: MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS,
+          action_lock_minutes: MOCK_ASSIGNMENT_ACTION_LOCK_MINUTES,
           default_start_time: MOCK_ASSIGNMENT_DEFAULT_START_TIME,
           default_end_time: MOCK_ASSIGNMENT_DEFAULT_END_TIME,
           min_end_offset_days: MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS,
@@ -1193,7 +1209,9 @@ export function getEvaluationHandlers(): HttpHandler[] {
         modality_id: number
         assessment_period: PeriodStub['assessment_period']
       }
-      const validationError = buildAssignmentValidationError(payload.start_at, payload.end_at)
+      const validationError = buildAssignmentValidationError(payload.start_at, payload.end_at, {
+        enforceLiveStartRules: false,
+      })
       if (validationError) {
         return HttpResponse.json(validationError, { status: 422 })
       }
@@ -1840,7 +1858,8 @@ export function getEvaluationHandlers(): HttpHandler[] {
           {
             error: {
               code: 'ASSIGNMENT_UPDATE_BLOCKED',
-              message: 'Only scheduled pre-start assignments can be edited.',
+              message:
+                'Only scheduled assignments that are more than 30 minutes away from start can be edited.',
             },
             requestId: 'mock-period-update-blocked',
           },
@@ -1943,7 +1962,10 @@ export function getEvaluationHandlers(): HttpHandler[] {
       `${API_BASE_URL}/evaluations/periods/:periodId/archive`,
       async ({ params, request }) => {
         const periodId = Number(params.periodId)
-        const payload = (await request.json()) as { version?: number }
+        const payload = (await request.json()) as {
+          version?: number
+          confirmation_phrase?: string
+        }
         const period = evaluationState.periods.find((item) => item.id === periodId)
         if (!period) {
           return HttpResponse.json(
@@ -1970,6 +1992,18 @@ export function getEvaluationHandlers(): HttpHandler[] {
             { status: 409 },
           )
         }
+        if (payload.confirmation_phrase !== ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_ARCHIVE_CONFIRMATION_INVALID',
+                message: 'The archive confirmation phrase did not match.',
+              },
+              requestId: 'mock-period-archive-confirmation-invalid',
+            },
+            { status: 422 },
+          )
+        }
 
         syncPeriodActionFlags(period)
         if (!period.can_archive) {
@@ -1977,7 +2011,8 @@ export function getEvaluationHandlers(): HttpHandler[] {
             {
               error: {
                 code: 'ASSIGNMENT_ARCHIVE_BLOCKED',
-                message: 'Only scheduled pre-start assignments can be archived.',
+                message:
+                  'Only scheduled assignments that are more than 30 minutes away from start can be archived.',
               },
               requestId: 'mock-period-archive-blocked',
             },
