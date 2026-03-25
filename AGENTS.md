@@ -99,6 +99,7 @@ Do:
 - Read the relevant code before editing; do not rely on guesses.
 - Prefer existing repo patterns over introducing new abstractions.
 - Design shared behavior to be reusable across roles; put policy differences in configuration and permissions rather than duplicated code.
+- Keep operational data tables and matrix-style admin lists on the shared frontend standard: reuse `TablePagination`, debounce query inputs, reset pagination on query changes, and use explicit action controls instead of row-click as the primary record-opening pattern unless a documented exception is approved.
 - Keep errors user-safe and traceable with a `requestId`.
 - Use environment variables and `.env` files; update the relevant `.env.example` file when settings change.
 - Use `git worktree` or a clean rebase for pre-`apps/` legacy branches; do not expect one working tree to safely carry both layouts.
@@ -170,6 +171,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 - Branch-switching, worktree, repo-sanity, or secret-scan workflow changes: update `README.md`, `DEVELOPER-SETUP.md`, `docs/README.md`, and the relevant runbook together.
 - Auth, session, and navigation flows: update this file, the relevant scoped `AGENTS.md`, and `helpful-standards/testing-guidelines.md` when new guardrails emerge.
 - Shared theme switching, color-mode motion, or shell-level presentation rules: update `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md` together.
+- Shared data-table or matrix interaction rules such as pagination, search/filter coupling, and row-vs-action behavior: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and `docs/README.md` together.
 - Codex UI/UX guardrails: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and the doc-index files when the frontend skill policy or fallback rules change.
 
 ## Tooling and infra notes

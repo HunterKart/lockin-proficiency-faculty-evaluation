@@ -425,6 +425,15 @@ export default function TemplatesPage() {
     (template) => template.status === 'archived',
   )
   const multipleSelectionActive = selectedTemplateIds.length > 1
+  const openTemplatePreview = useCallback(
+    (templateId: number) => {
+      if (multipleSelectionActive) {
+        return
+      }
+      setPreviewTemplateId(templateId)
+    },
+    [multipleSelectionActive],
+  )
   const loadBulkArchivePhrase = useCallback(async () => {
     if (!hasSelection) {
       setBulkArchivePhrase('')
@@ -1077,7 +1086,7 @@ export default function TemplatesPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => setPreviewTemplateId(template.id)}
+                      onClick={() => openTemplatePreview(template.id)}
                       disabled={multipleSelectionActive}
                     >
                       Preview
@@ -1146,7 +1155,6 @@ export default function TemplatesPage() {
                   <TableRow
                     key={`desktop-${template.id}`}
                     data-state={selectedTemplateIds.includes(template.id) ? 'selected' : undefined}
-                    className="hover:bg-muted/40"
                   >
                     <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
                       <Checkbox
@@ -1207,7 +1215,7 @@ export default function TemplatesPage() {
                               size="icon"
                               className="size-8 text-muted-foreground hover:text-primary"
                               aria-label={`Preview ${template.name}`}
-                              onClick={() => setPreviewTemplateId(template.id)}
+                              onClick={() => openTemplatePreview(template.id)}
                               disabled={multipleSelectionActive}
                             >
                               <Eye className="size-4" aria-hidden="true" />

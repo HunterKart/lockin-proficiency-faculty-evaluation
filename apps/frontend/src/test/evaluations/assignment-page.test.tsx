@@ -156,9 +156,9 @@ async function fillScheduleWindow(
   fireEvent.blur(within(dialog).getByRole('textbox', { name: /^End time$/i }))
 }
 
-async function getAssignmentDataRows() {
+async function getAssignmentDetailButtons() {
   const table = await screen.findByRole('table', { name: /evaluation assignments/i })
-  return within(table).getAllByRole('row').slice(1)
+  return within(table).getAllByRole('button', { name: /view details for/i })
 }
 
 describe('AssignmentPage US1', () => {
@@ -2208,9 +2208,13 @@ describe('AssignmentPage US3', () => {
     )
 
     const user = userEvent.setup()
-    const [assignmentRow] = await getAssignmentDataRows()
-    assignmentRow.focus()
-    await user.keyboard('{Enter}')
+    const table = await screen.findByRole('table', { name: /evaluation assignments/i })
+    const [assignmentRow] = within(table).getAllByRole('row').slice(1)
+    await user.click(assignmentRow)
+    expect(screen.queryByRole('dialog', { name: /assignment details/i })).not.toBeInTheDocument()
+
+    const [detailButton] = within(table).getAllByRole('button', { name: /view details for/i })
+    await user.click(detailButton)
 
     let detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
     expect(within(detailDialog).getByText(/^v1$/i)).toBeVisible()
@@ -2283,8 +2287,8 @@ describe('AssignmentPage US3', () => {
     )
 
     const user = userEvent.setup()
-    const [assignmentRow] = await getAssignmentDataRows()
-    await user.click(assignmentRow)
+    const [detailButton] = await getAssignmentDetailButtons()
+    await user.click(detailButton)
 
     const detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
     await user.click(within(detailDialog).getByRole('button', { name: /edit assignment/i }))
@@ -2448,8 +2452,8 @@ describe('AssignmentPage US3', () => {
     )
 
     const user = userEvent.setup()
-    const [assignmentRow] = await getAssignmentDataRows()
-    await user.click(assignmentRow)
+    const [detailButton] = await getAssignmentDetailButtons()
+    await user.click(detailButton)
 
     const detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
     await user.click(within(detailDialog).getByRole('button', { name: /edit assignment/i }))
@@ -2531,8 +2535,8 @@ describe('AssignmentPage US3', () => {
     )
 
     const user = userEvent.setup()
-    const [assignmentRow] = await getAssignmentDataRows()
-    await user.click(assignmentRow)
+    const [detailButton] = await getAssignmentDetailButtons()
+    await user.click(detailButton)
 
     const detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
     await user.click(within(detailDialog).getByRole('button', { name: /edit assignment/i }))
@@ -2576,8 +2580,8 @@ describe('AssignmentPage US3', () => {
     )
 
     const user = userEvent.setup()
-    const [assignmentRow] = await getAssignmentDataRows()
-    await user.click(assignmentRow)
+    const [detailButton] = await getAssignmentDetailButtons()
+    await user.click(detailButton)
 
     let detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
     await user.click(within(detailDialog).getByRole('button', { name: /archive assignment/i }))
@@ -2706,8 +2710,8 @@ describe('AssignmentPage US3', () => {
     )
 
     const user = userEvent.setup()
-    const [assignmentRow] = await getAssignmentDataRows()
-    await user.click(assignmentRow)
+    const [detailButton] = await getAssignmentDetailButtons()
+    await user.click(detailButton)
 
     const detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
     expect(within(detailDialog).getByText(/within 30 minutes of its start time/i)).toBeVisible()
@@ -2824,8 +2828,8 @@ describe('AssignmentPage US3', () => {
     )
 
     const user = userEvent.setup()
-    const [assignmentRow] = await getAssignmentDataRows()
-    await user.click(assignmentRow)
+    const [detailButton] = await getAssignmentDetailButtons()
+    await user.click(detailButton)
 
     const detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
     expect(
@@ -2848,8 +2852,8 @@ describe('AssignmentPage US3', () => {
     )
 
     const user = userEvent.setup()
-    const [assignmentRow] = await getAssignmentDataRows()
-    await user.click(assignmentRow)
+    const [detailButton] = await getAssignmentDetailButtons()
+    await user.click(detailButton)
     const detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
     await user.click(within(detailDialog).getByRole('button', { name: /edit assignment/i }))
 
@@ -3004,9 +3008,9 @@ describe('AssignmentPage US3', () => {
     )
 
     const user = userEvent.setup()
-    const rows = await getAssignmentDataRows()
+    const detailButtons = await getAssignmentDetailButtons()
 
-    await user.click(rows[0])
+    await user.click(detailButtons[0])
     let detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
     expect(
       within(detailDialog).getByText(
@@ -3021,7 +3025,7 @@ describe('AssignmentPage US3', () => {
     ).not.toBeInTheDocument()
     await user.click(within(detailDialog).getAllByRole('button', { name: /close/i })[0])
 
-    await user.click(rows[1])
+    await user.click(detailButtons[1])
     detailDialog = await screen.findByRole('dialog', { name: /assignment details/i })
     expect(
       within(detailDialog).getByText(/this assignment is view-only because it has already ended/i),

@@ -138,6 +138,11 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 - Include a shared page-size selector and page summary on every paginated table or matrix.
 - Reset pagination to page 1 when query-affecting inputs change (search, filter, tab, sort, or page size).
 - Avoid relying on long-scroll lists for operational workflows with growing datasets.
+- Treat rows and stacked cards as non-interactive containers by default. Do not rely on row-click or card-click as the primary path for opening records unless a documented exception is approved first.
+- Desktop tables should expose primary record actions in an explicit action column. Use icon actions with accessible labels and tooltips for preview/details/edit flows instead of making the row itself the target. For primary view/preview/details actions, standardize on the shared eye glyph unless a documented exception is approved.
+- Mobile card equivalents should expose the same primary actions through explicit labeled buttons sized for touch targets rather than whole-card taps.
+- Selection checkboxes, inline toggles, overflow menus, reveal/hide controls, and other utility actions must never trigger preview/detail state indirectly.
+- When a detail view includes audit history or other growing operational timelines, keep that content in a separate secondary surface such as a sheet, side card, or dedicated audit panel instead of inlining it into an already dense primary dialog body.
 
 #### **Dropdown Selection Behavior**
 

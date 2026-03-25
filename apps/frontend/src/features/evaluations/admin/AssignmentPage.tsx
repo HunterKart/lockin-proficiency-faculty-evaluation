@@ -14,9 +14,9 @@ import {
   AlertTriangle,
   Archive,
   CalendarDays,
-  ChevronRight,
   CheckCircle2,
   Clock3,
+  Eye,
   FileText,
   GraduationCap,
   Loader2,
@@ -1430,9 +1430,7 @@ function AssignmentTable({
             <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
             <TableHead className="w-[27%] px-4 py-3">Templates</TableHead>
             <TableHead className="w-[12%] px-4 py-3 text-center">Status</TableHead>
-            <TableHead className="w-[6%] px-4 py-3 text-right">
-              <span className="sr-only">Open details</span>
-            </TableHead>
+            <TableHead className="w-[8%] px-4 py-3 text-center">Action</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -1454,7 +1452,7 @@ function AssignmentTable({
                 <Skeleton className="mx-auto h-6 w-20 rounded-full" />
               </TableCell>
               <TableCell className="px-4 py-4">
-                <Skeleton className="ml-auto h-5 w-5 rounded-md" />
+                <Skeleton className="mx-auto h-8 w-8 rounded-md" />
               </TableCell>
             </TableRow>
           ))}
@@ -1501,29 +1499,14 @@ function AssignmentTable({
           <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
           <TableHead className="w-[27%] px-4 py-3">Templates</TableHead>
           <TableHead className="w-[12%] px-4 py-3 text-center">Status</TableHead>
-          <TableHead className="w-[6%] px-4 py-3 text-right">
-            <span className="sr-only">Open details</span>
-          </TableHead>
+          <TableHead className="w-[8%] px-4 py-3 text-center">Action</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {periods.map((period) => {
           const templateRows = getAssignmentTemplateRows(period)
           return (
-            <TableRow
-              key={period.id}
-              tabIndex={0}
-              aria-label={`Open assignment details for ${buildAssignmentTermLabel(period)}, ${formatAssessmentLabel(period.assessment_period)}, ${formatDateRange(period.start_at, period.end_at)}`}
-              className="cursor-pointer hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => onOpenDetail(period.id)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') {
-                  return
-                }
-                event.preventDefault()
-                onOpenDetail(period.id)
-              }}
-            >
+            <TableRow key={period.id}>
               <TableCell className="px-4 py-3 align-middle">
                 <div className="min-w-0">
                   <p className="truncate font-semibold text-foreground">
@@ -1586,10 +1569,24 @@ function AssignmentTable({
                   </span>
                 </div>
               </TableCell>
-              <TableCell className="px-4 py-3 align-middle text-right">
-                <div className="flex justify-end text-muted-foreground">
-                  <ChevronRight className="size-4" aria-hidden="true" />
-                </div>
+              <TableCell className="px-4 py-3 align-middle text-center">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 text-muted-foreground hover:text-primary"
+                      aria-label={`View details for ${buildAssignmentTermLabel(period)} ${formatAssessmentLabel(period.assessment_period)}`}
+                      onClick={() => onOpenDetail(period.id)}
+                    >
+                      <Eye className="size-4" aria-hidden="true" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" sideOffset={6}>
+                    View details
+                  </TooltipContent>
+                </Tooltip>
               </TableCell>
             </TableRow>
           )

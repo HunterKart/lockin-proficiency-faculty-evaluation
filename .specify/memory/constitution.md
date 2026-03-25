@@ -1,7 +1,7 @@
 <!--
 Sync Impact Report:
-- Version change: 1.4.1 → 1.4.2 (patch: clarified constitution scope vs. tool-specific planning workflows)
-- Modified principles: Prompt-Aware and Evidence-Based Planning; Development Workflow
+- Version change: 1.4.2 → 1.4.3 (patch: clarified shared data-table and matrix interaction governance)
+- Modified principles: Consistent and High-Quality User Experience
 - Added principles: N/A
 - Added sections: N/A
 - Removed sections: N/A
@@ -22,7 +22,7 @@ Every feature and implementation must prioritize simplicity and maintainability.
 
 ### II. Consistent and High-Quality User Experience
 
-The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `apps/frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. Motion and transitions must be intentional, lightweight, and respectful of `prefers-reduced-motion`, avoiding patterns that trigger layout thrash or perceptible jank. UI work must also avoid ornamental or generic AI-style treatments that weaken hierarchy, readability, or fidelity to the product's existing visual language. User instructions, supplied mockups/reference screens, committed frontend patterns, and repo-defined tokens outrank skill defaults or improvised aesthetics. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
+The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `apps/frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. Motion and transitions must be intentional, lightweight, and respectful of `prefers-reduced-motion`, avoiding patterns that trigger layout thrash or perceptible jank. UI work must also avoid ornamental or generic AI-style treatments that weaken hierarchy, readability, or fidelity to the product's existing visual language. Operational data tables and matrix-style views must follow one shared interaction model defined in `helpful-standards/ui-ux-principles.md` and the frontend guide, including explicit action-based record access as the default rather than row-wide click targets unless an approved exception is documented. User instructions, supplied mockups/reference screens, committed frontend patterns, and repo-defined tokens outrank skill defaults or improvised aesthetics. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
 
 ### III. Rigorous Testing and Quality Assurance
 
@@ -89,4 +89,4 @@ This Constitution is the authoritative guide for the project. All development, r
 -   **Amendments:** Changes to this constitution require a pull request, discussion, and approval. Approved changes must be reflected in a version bump.
 -   **Versioning:** MAJOR for incompatible governance/principle removals or redefinitions; MINOR for new sections or materially expanded guidance; PATCH for clarifications, wording, and non-semantic refinements.
 
-**Version**: 1.4.2 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-03-14
+**Version**: 1.4.3 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-03-25

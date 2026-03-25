@@ -35,7 +35,7 @@ describe('TemplatesPage actions layout', () => {
     )
   }
 
-  it('shows Preview/Edit inline with Export/Archive inside a menu', async () => {
+  it('shows Preview/Edit inline with Export/Archive inside a menu and opens preview from the explicit action', async () => {
     mockUniversityAdminSession()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const history = createMemoryHistory({
@@ -69,6 +69,22 @@ describe('TemplatesPage actions layout', () => {
     ).toBeVisible()
 
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    await user.click(row as HTMLTableRowElement)
+    expect(
+      screen.queryByRole('dialog', { name: /student faculty evaluation/i }),
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      within(actionsCell).getByRole('button', { name: /preview student faculty evaluation/i }),
+    )
+    expect(await screen.findByRole('dialog', { name: /student faculty evaluation/i })).toBeVisible()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: /student faculty evaluation/i }),
+      ).not.toBeInTheDocument(),
+    )
+
     await user.click(
       within(actionsCell).getByRole('button', {
         name: /More actions for Student Faculty Evaluation/i,
@@ -83,9 +99,55 @@ describe('TemplatesPage actions layout', () => {
 
     // Bulk selection bar appears and bulk export remains usable
     fireEvent.click(screen.getByLabelText('Select Student Faculty Evaluation'))
+    expect(
+      screen.queryByRole('dialog', { name: /student faculty evaluation/i }),
+    ).not.toBeInTheDocument()
     expect(await screen.findByText(/Selected 1 template/)).toBeVisible()
     await user.click(screen.getByRole('button', { name: /bulk export/i }))
     expect(await screen.findByRole('menuitem', { name: /Export as XLSX/i })).toBeVisible()
+  })
+
+  it('does not open preview when edit is canceled', async () => {
+    mockUniversityAdminSession()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: ['/university-admin/dashboard?view=evaluation_form'],
+    })
+    const router = createAppRouter(queryClient, { history })
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+
+    const table = await screen.findByRole('table', undefined, { timeout: 5000 })
+    const rows = within(table).getAllByRole('row')
+    const row = rows.find((candidate) =>
+      within(candidate).queryByText('Student Faculty Evaluation'),
+    )
+    expect(row).toBeTruthy()
+
+    await user.click(
+      within(row as HTMLTableRowElement).getByRole('button', {
+        name: /edit student faculty evaluation/i,
+      }),
+    )
+    expect(await screen.findByRole('heading', { name: /edit evaluation template/i })).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }))
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('heading', { name: /edit evaluation template/i }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.queryByRole('dialog', { name: /student faculty evaluation/i }),
+    ).not.toBeInTheDocument()
   })
 
   it('enforces acknowledgement and server-provided phrase for bulk archive', async () => {

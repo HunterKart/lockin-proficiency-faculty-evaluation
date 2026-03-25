@@ -2202,7 +2202,7 @@ export default function AccessCodesPage({
                   <TableHead className="w-[16%]">Status</TableHead>
                   <TableHead className="w-[14%]">Usage</TableHead>
                   <TableHead className="w-[16%]">Expiration</TableHead>
-                  <TableHead className="w-[2%]" />
+                  <TableHead className="w-[6%] text-center">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2214,33 +2214,7 @@ export default function AccessCodesPage({
                       data-state={
                         selectedAccessCodeIds.includes(record.id) ? 'selected' : undefined
                       }
-                      role="button"
-                      tabIndex={0}
-                      className="cursor-pointer transition-colors hover:bg-muted/30 data-[state=selected]:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={(event) => {
-                        const target = event.target as HTMLElement
-                        const currentTarget = event.currentTarget as HTMLElement
-                        const interactiveTarget = target.closest(
-                          'input,button,a,[role="button"],label',
-                        )
-                        if (interactiveTarget != null && interactiveTarget !== currentTarget) {
-                          return
-                        }
-                        openDetails(record.id)
-                      }}
-                      onKeyDown={(event) => {
-                        const target = event.target as HTMLElement
-                        const currentTarget = event.currentTarget as HTMLElement
-                        const interactiveTarget = target.closest(
-                          'input,button,a,[role="button"],label',
-                        )
-                        if (interactiveTarget != null && interactiveTarget !== currentTarget) {
-                          return
-                        }
-                        if (event.key !== 'Enter' && event.key !== ' ') return
-                        event.preventDefault()
-                        openDetails(record.id)
-                      }}
+                      className="data-[state=selected]:bg-primary/10"
                     >
                       <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
                         <Checkbox
@@ -2289,8 +2263,24 @@ export default function AccessCodesPage({
                           {formatIsoForDisplay(record.expiresAt)}
                         </span>
                       </TableCell>
-                      <TableCell className="text-right">
-                        <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      <TableCell className="text-center">
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-primary"
+                              onClick={() => openDetails(record.id)}
+                              aria-label={`View details for ${record.code}`}
+                            >
+                              <Eye className="h-4 w-4" aria-hidden />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top" sideOffset={6}>
+                            View details
+                          </TooltipContent>
+                        </Tooltip>
                       </TableCell>
                     </TableRow>
                   )

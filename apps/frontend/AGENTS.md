@@ -50,6 +50,9 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - Respect `prefers-reduced-motion` and avoid layout-janky transitions when adding motion.
 - Search inputs should debounce updates and keep a local input state.
 - Reuse shared UI patterns when they fit, especially `src/components/common/StatusFilterDropdown.tsx` and `src/components/common/TablePagination.tsx`.
+- Keep operational tables and matrix-style admin lists on the shared interaction model from `helpful-standards/ui-ux-principles.md`: rows/cards are non-clickable by default, desktop tables use explicit action-column icons for preview/details/edit, primary view actions use the shared eye glyph by default, and mobile card variants use explicit labeled buttons.
+- Keep selection checkboxes, inline toggles, reveal/hide controls, and overflow menus isolated from primary preview/detail actions; interacting with a secondary control must never open the record indirectly.
+- When detail views include audit logs or other timelines that can grow, keep them in a secondary surface such as a sheet or side panel instead of embedding the full feed inside an already dense primary dialog body.
 - Provide loading, empty, error, and success states, plus accessible labels, roles, and keyboard support.
 - Interactive controls should show pointer cursors; disabled states should stay visually consistent.
 - `/api/v1/auth/me` and `/api/v1/users/me` may return `email: null` for username-only accounts; keep read models and UI resilient to missing email values.

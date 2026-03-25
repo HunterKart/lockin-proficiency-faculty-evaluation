@@ -38,6 +38,11 @@ async function chooseStatusFilter(
   await user.click(await screen.findByRole('menuitem', { name: new RegExp(`^${label}$`, 'i') }))
 }
 
+async function getAccessCodeDetailButtons() {
+  const table = await screen.findByRole('table', undefined, { timeout: 5000 })
+  return within(table).getAllByRole('button', { name: /view details for/i })
+}
+
 describe('AccessCodesPage', { timeout: 45000 }, () => {
   it('keeps the page title, primary action, and visible KPI toggle in the same header band', async () => {
     renderWithQueryClient(<AccessCodesPage />)
@@ -568,6 +573,20 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
 
+  it('opens details from the explicit action and not from the row', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    const table = await screen.findByRole('table')
+    const [firstRow] = within(table).getAllByRole('row').slice(1)
+    await user.click(firstRow)
+    expect(screen.queryByText('Access Code Details')).not.toBeInTheDocument()
+
+    const [detailButton] = within(table).getAllByRole('button', { name: /view details for/i })
+    await user.click(detailButton)
+    expect(await screen.findByText('Access Code Details')).toBeInTheDocument()
+  })
+
   it('shows conflict toast when edit request returns 409', async () => {
     const user = userEvent.setup()
     toastError.mockReset()
@@ -590,10 +609,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     renderWithQueryClient(<AccessCodesPage />)
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
     await user.click(await screen.findByRole('button', { name: 'Edit Limits' }))
 
@@ -613,10 +630,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
     await user.click(await screen.findByRole('button', { name: 'Edit Limits' }))
 
@@ -636,10 +651,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
 
     expect(screen.getByRole('button', { name: 'Edit Expiry' })).toBeInTheDocument()
@@ -661,10 +674,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
     await user.click(screen.getByRole('button', { name: 'Edit Expiry' }))
 
@@ -692,10 +703,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     await user.keyboard('{Escape}')
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
     await user.click(screen.getByRole('button', { name: 'Edit Expiry' }))
 
@@ -719,10 +728,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
       expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
     })
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
     await user.click(screen.getByRole('button', { name: 'Archive Code' }))
 
@@ -757,8 +764,14 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     await waitFor(() => {
       expect(screen.getByText('Page 1 of 1 (3 total)')).toBeInTheDocument()
     })
-    const table = screen.getByRole('table')
-    await user.click(within(table).getByText('Archived'))
+    const table = await screen.findByRole('table', undefined, { timeout: 5000 })
+    const archivedRow = within(table)
+      .getAllByRole('row')
+      .find((row) => within(row).queryByText(/^Archived$/))
+    expect(archivedRow).toBeTruthy()
+    await user.click(
+      within(archivedRow as HTMLTableRowElement).getByRole('button', { name: /view details for/i }),
+    )
     await screen.findByText('Access Code Details')
 
     await user.click(screen.getByRole('button', { name: 'Reactivate Code' }))
@@ -781,8 +794,14 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     await waitFor(() => {
       expect(screen.getByText('Page 1 of 1 (3 total)')).toBeInTheDocument()
     })
-    const table = screen.getByRole('table')
-    await user.click(within(table).getByText('Archived'))
+    const table = await screen.findByRole('table', undefined, { timeout: 5000 })
+    const archivedRow = within(table)
+      .getAllByRole('row')
+      .find((row) => within(row).queryByText(/^Archived$/))
+    expect(archivedRow).toBeTruthy()
+    await user.click(
+      within(archivedRow as HTMLTableRowElement).getByRole('button', { name: /view details for/i }),
+    )
     await screen.findByText('Access Code Details')
 
     await user.click(screen.getByRole('button', { name: 'Reactivate Code' }))
