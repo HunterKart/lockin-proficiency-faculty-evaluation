@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import String, and_, case, cast, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -37,6 +38,7 @@ router = APIRouter(prefix='/academic', tags=['Academic References'])
 SessionUser = Annotated[User, Depends(require_session_user)]
 TERM_SEMESTER_ORDER = {semester: index for index, semester in enumerate(TermSemester)}
 LOCKED_TERM_REASON = 'This term already has linked records and cannot be removed.'
+SCHOOL_YEAR_DUPLICATE_MESSAGE = 'This school year already exists for your university.'
 
 
 async def _require_university_admin(
@@ -403,7 +405,7 @@ async def create_school_year(
         return error_response(
             status_code=status.HTTP_409_CONFLICT,
             code='SCHOOL_YEAR_DUPLICATE',
-            message='This school year already exists for your university.',
+            message=SCHOOL_YEAR_DUPLICATE_MESSAGE,
             request_id=request_id,
         )
 
@@ -415,7 +417,16 @@ async def create_school_year(
         version=1,
     )
     session.add(school_year)
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError:
+        await session.rollback()
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='SCHOOL_YEAR_DUPLICATE',
+            message=SCHOOL_YEAR_DUPLICATE_MESSAGE,
+            request_id=request_id,
+        )
     session.add_all(
         [
             SchoolTerm(
@@ -472,7 +483,7 @@ async def validate_school_year_create(
             year_start=year_start,
             year_end=year_end,
             can_create=False,
-            message='This school year already exists for your university.',
+            message=SCHOOL_YEAR_DUPLICATE_MESSAGE,
         )
 
     return SchoolYearCreateValidationResponse(

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from app.api.v1.endpoints import academic as academic_module
 from app.models.academic import (
     Modality,
     SchoolTerm,
@@ -17,6 +18,7 @@ from app.models.evaluations import EvaluationPeriod, PeriodState, TemplateMode
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import AdminContext, login_admin, login_context
@@ -233,6 +235,63 @@ async def test_school_year_create_validation_reports_duplicate_availability(
         'can_create': True,
         'message': None,
     }
+
+
+@pytest.mark.asyncio
+async def test_school_year_create_returns_conflict_when_flush_loses_duplicate_race(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    original_flush = academic_module.AsyncSession.flush
+    triggered = False
+
+    async def flush_with_duplicate_race(
+        session: AsyncSession,
+        *args: object,
+        **kwargs: object,
+    ) -> object:
+        nonlocal triggered
+        if not triggered and any(
+            isinstance(obj, SchoolYear)
+            and obj.university_id == admin_context.university.id
+            and obj.year_start == 2027
+            and obj.year_end == 2028
+            for obj in session.new
+        ):
+            triggered = True
+            raise IntegrityError(
+                statement='INSERT INTO school_years ...',
+                params={},
+                orig=Exception('(1062, "Duplicate entry for key \'uq_school_year_university\'")'),
+            )
+        return await original_flush(session, *args, **kwargs)
+
+    monkeypatch.setattr(academic_module.AsyncSession, 'flush', flush_with_duplicate_race)
+
+    response = await api_client.post(
+        '/api/v1/academic/school-years',
+        json={'year_start': 2027, 'terms': ['1st Semester', '2nd Semester']},
+    )
+
+    assert triggered is True
+    assert response.status_code == status.HTTP_409_CONFLICT, response.text
+    body = response.json()
+    assert body['error']['code'] == 'SCHOOL_YEAR_DUPLICATE'
+    assert body['error']['message'] == 'This school year already exists for your university.'
+    assert body['requestId']
+
+    created_year = await db_session.scalar(
+        select(SchoolYear.id).where(
+            SchoolYear.university_id == admin_context.university.id,
+            SchoolYear.year_start == 2027,
+            SchoolYear.year_end == 2028,
+        )
+    )
+    assert created_year is None
 
 
 @pytest.mark.asyncio
