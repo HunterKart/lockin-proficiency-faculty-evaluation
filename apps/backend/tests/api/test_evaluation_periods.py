@@ -118,6 +118,7 @@ async def _seed_periods(
     )
     _, first_term_2024_id = term_lookup[(2024, TermSemester.FIRST)]
     school_year_2024_id, second_term_2024_id = term_lookup[(2024, TermSemester.SECOND)]
+    _, summer_term_2024_id = term_lookup[(2024, TermSemester.SUMMER)]
     _, first_term_2025_id = term_lookup[(2025, TermSemester.FIRST)]
     online_modality_id = await _get_modality_id(
         db_session=db_session,
@@ -217,6 +218,28 @@ async def _seed_periods(
             created_by=admin_context.user.id,
             updated_by=admin_context.user.id,
         ),
+        EvaluationPeriod(
+            university_id=admin_context.university.id,
+            term_id=second_term_2024_id,
+            modality_id=hybrid_modality_id,
+            assessment_period='final',
+            state=PeriodState.SCHEDULED,
+            start_at=now + timedelta(days=60),
+            end_at=now + timedelta(days=70),
+            created_by=admin_context.user.id,
+            updated_by=admin_context.user.id,
+        ),
+        EvaluationPeriod(
+            university_id=admin_context.university.id,
+            term_id=summer_term_2024_id,
+            modality_id=hybrid_modality_id,
+            assessment_period='midterm',
+            state=PeriodState.SCHEDULED,
+            start_at=now + timedelta(days=90),
+            end_at=now + timedelta(days=100),
+            created_by=admin_context.user.id,
+            updated_by=admin_context.user.id,
+        ),
     ]
     db_session.add_all(periods)
     await db_session.flush()
@@ -260,6 +283,24 @@ async def _seed_periods(
                 assigned_by=admin_context.user.id,
                 assigned_at=now,
             ),
+            EvaluationPeriodTemplate(
+                period_id=periods[3].id,
+                template_id=student_template.id,
+                template_version_id=student_template_version.id,
+                evaluator_role=IntendedEvaluator.STUDENT,
+                assigned_state=AssignmentState.SCHEDULED,
+                assigned_by=admin_context.user.id,
+                assigned_at=now,
+            ),
+            EvaluationPeriodTemplate(
+                period_id=periods[4].id,
+                template_id=student_template.id,
+                template_version_id=student_template_version.id,
+                evaluator_role=IntendedEvaluator.STUDENT,
+                assigned_state=AssignmentState.SCHEDULED,
+                assigned_by=admin_context.user.id,
+                assigned_at=now,
+            ),
         ]
     )
     await db_session.commit()
@@ -267,6 +308,7 @@ async def _seed_periods(
         'school_year_2024_id': school_year_2024_id,
         'first_term_2024_id': first_term_2024_id,
         'second_term_2024_id': second_term_2024_id,
+        'summer_term_2024_id': summer_term_2024_id,
         'first_term_2025_id': first_term_2025_id,
         'online_modality_id': online_modality_id,
         'face_to_face_modality_id': face_to_face_modality_id,
@@ -297,6 +339,10 @@ async def test_assignment_meta_returns_configured_limits(
     assert body['min_end_offset_days'] == 3
     assert body['default_notification_enabled'] is True
     assert body['server_now']
+    assert body['planner_occupancy'] == {
+        'occupied_slots': [],
+        'occupied_windows': [],
+    }
     assert body['template_availability'] == {
         'has_any_eligible_templates': False,
         'has_shared_templates': False,
@@ -313,8 +359,11 @@ async def test_assignment_template_mode_availability_is_enforced_in_meta_validat
     admin_context: AdminContext,
     db_session: AsyncSession,
     evaluation_template_factory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await login_admin(api_client, admin_context)
+    fixed_now = datetime(2025, 6, 1, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: fixed_now)
 
     student_template = await evaluation_template_factory(
         university=admin_context.university,
@@ -331,8 +380,7 @@ async def test_assignment_template_mode_availability_is_enforced_in_meta_validat
         db_session=db_session,
         modality_name=ModalityName.ONLINE,
     )
-    now = datetime.now(tz=UTC)
-    start_at = now + timedelta(days=14)
+    start_at = fixed_now + timedelta(days=14)
     end_at = start_at + timedelta(days=5)
 
     meta_response = await api_client.get('/api/v1/evaluations/periods/meta')
@@ -402,7 +450,7 @@ async def test_assignment_validate_prechecks_without_persisting_and_returns_cont
 ) -> None:
     await login_admin(api_client, admin_context)
 
-    fixed_now = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
+    fixed_now = datetime(2025, 6, 1, 0, 0, tzinfo=UTC)
     monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: fixed_now)
 
     student_template = await evaluation_template_factory(
@@ -499,7 +547,7 @@ async def test_assignment_validate_prechecks_without_persisting_and_returns_cont
     overlap_response = await api_client.post('/api/v1/evaluations/periods/validate', json=payload)
     assert overlap_response.status_code == status.HTTP_409_CONFLICT
     overlap_body = overlap_response.json()
-    assert overlap_body['error']['code'] == 'ASSIGNMENT_WINDOW_OVERLAP'
+    assert overlap_body['error']['code'] == 'ASSIGNMENT_SLOT_OCCUPIED'
     assert overlap_body['requestId']
 
 
@@ -526,22 +574,25 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     assert first_page_body['pagination'] == {
         'page': 1,
         'page_size': 2,
-        'total_items': 3,
-        'total_pages': 2,
+        'total_items': 5,
+        'total_pages': 3,
     }
     assert first_page_body['summary'] == {
-        'total': 3,
-        'scheduled': 1,
+        'total': 5,
+        'scheduled': 3,
         'active': 1,
         'ended': 1,
         'archived': 0,
     }
     assert len(first_page_body['data']) == 2
-    assert first_page_body['data'][0]['school_year_label'] == 'AY 2024 - 2025'
+    assert first_page_body['data'][0]['school_year_label'] == 'AY 2025 - 2026'
     assert first_page_body['data'][0]['semester'] == '1st Semester'
+    assert first_page_body['data'][0]['assessment_period'] == 'final'
+    assert first_page_body['data'][1]['school_year_label'] == 'AY 2024 - 2025'
+    assert first_page_body['data'][1]['semester'] == 'Summer'
     assert first_page_body['data'][0]['template_setup']['mode'] == 'separate'
     assert (
-        first_page_body['data'][0]['template_setup']['student_template']['template_id']
+        first_page_body['data'][1]['template_setup']['student_template']['template_id']
         == (seeded['student_template_id'])
     )
 
@@ -551,16 +602,40 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     )
     assert second_page.status_code == status.HTTP_200_OK
     second_page_body = second_page.json()
-    assert second_page_body['pagination']['total_items'] == 3
-    assert len(second_page_body['data']) == 1
+    assert second_page_body['pagination']['total_items'] == 5
+    assert len(second_page_body['data']) == 2
+    assert [(row['semester'], row['assessment_period']) for row in second_page_body['data']] == [
+        ('2nd Semester', 'final'),
+        ('2nd Semester', 'midterm'),
+    ]
+
+    ordered = await api_client.get(
+        '/api/v1/evaluations/periods',
+        params={'page': 1, 'page_size': 10},
+    )
+    assert ordered.status_code == status.HTTP_200_OK
+    assert [
+        (
+            row['school_year_label'],
+            row['semester'],
+            row['assessment_period'],
+        )
+        for row in ordered.json()['data']
+    ] == [
+        ('AY 2025 - 2026', '1st Semester', 'final'),
+        ('AY 2024 - 2025', 'Summer', 'midterm'),
+        ('AY 2024 - 2025', '2nd Semester', 'final'),
+        ('AY 2024 - 2025', '2nd Semester', 'midterm'),
+        ('AY 2024 - 2025', '1st Semester', 'midterm'),
+    ]
 
     by_state = await api_client.get('/api/v1/evaluations/periods', params={'state': 'active'})
     assert by_state.status_code == status.HTTP_200_OK
     by_state_body = by_state.json()
     assert by_state_body['pagination']['total_items'] == 1
     assert by_state_body['summary'] == {
-        'total': 3,
-        'scheduled': 1,
+        'total': 5,
+        'scheduled': 3,
         'active': 1,
         'ended': 1,
         'archived': 0,
@@ -572,7 +647,7 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     )
     assert by_student_role.status_code == status.HTTP_200_OK
     by_student_role_body = by_student_role.json()
-    assert by_student_role_body['pagination']['total_items'] == 2
+    assert by_student_role_body['pagination']['total_items'] == 4
     assert {row['state'] for row in by_student_role_body['data']} == {'scheduled', 'ended'}
 
     by_department_role = await api_client.get(
@@ -590,8 +665,8 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     )
     assert by_term.status_code == status.HTTP_200_OK
     by_term_body = by_term.json()
-    assert by_term_body['pagination']['total_items'] == 1
-    assert by_term_body['data'][0]['term_id'] == seeded['second_term_2024_id']
+    assert by_term_body['pagination']['total_items'] == 2
+    assert {row['assessment_period'] for row in by_term_body['data']} == {'midterm', 'final'}
 
     by_search = await api_client.get('/api/v1/evaluations/periods', params={'q': 'closed'})
     assert by_search.status_code == status.HTTP_200_OK
@@ -614,8 +689,8 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     )
     assert by_assessment.status_code == status.HTTP_200_OK
     by_assessment_body = by_assessment.json()
-    assert by_assessment_body['pagination']['total_items'] == 1
-    assert by_assessment_body['data'][0]['assessment_period'] == 'final'
+    assert by_assessment_body['pagination']['total_items'] == 2
+    assert {row['assessment_period'] for row in by_assessment_body['data']} == {'final'}
 
     by_template = await api_client.get(
         '/api/v1/evaluations/periods',
@@ -623,7 +698,7 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     )
     assert by_template.status_code == status.HTTP_200_OK
     by_template_body = by_template.json()
-    assert by_template_body['pagination']['total_items'] == 2
+    assert by_template_body['pagination']['total_items'] == 4
     assert {row['state'] for row in by_template_body['data']} == {'scheduled', 'ended'}
 
     by_school_year = await api_client.get(
@@ -632,10 +707,11 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     )
     assert by_school_year.status_code == status.HTTP_200_OK
     by_school_year_body = by_school_year.json()
-    assert by_school_year_body['pagination']['total_items'] == 2
+    assert by_school_year_body['pagination']['total_items'] == 4
     assert {row['term_id'] for row in by_school_year_body['data']} == {
         seeded['first_term_2024_id'],
         seeded['second_term_2024_id'],
+        seeded['summer_term_2024_id'],
     }
 
 
@@ -645,8 +721,12 @@ async def test_assignment_create_returns_live_detail_and_refreshes_list(
     admin_context: AdminContext,
     db_session: AsyncSession,
     evaluation_template_factory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await login_admin(api_client, admin_context)
+    fixed_now = datetime(2025, 6, 1, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: fixed_now)
+    monkeypatch.setattr('app.services.evaluations.assignment_lifecycle.now', lambda: fixed_now)
 
     student_template = await evaluation_template_factory(
         university=admin_context.university,
@@ -668,7 +748,7 @@ async def test_assignment_create_returns_live_detail_and_refreshes_list(
         db_session=db_session,
         modality_name=ModalityName.FACE_TO_FACE,
     )
-    start_at = datetime.now(tz=UTC) + timedelta(days=14)
+    start_at = fixed_now + timedelta(days=14)
     end_at = start_at + timedelta(days=5)
     create_response = await api_client.post(
         '/api/v1/evaluations/periods',
@@ -747,8 +827,8 @@ async def test_assignment_detail_and_archive_honor_action_lock_for_naive_persist
     evaluation_template_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    create_now = datetime(2026, 5, 31, 5, 0, tzinfo=PREFERRED_TIMEZONE)
-    locked_now = datetime(2026, 6, 1, 7, 45, tzinfo=PREFERRED_TIMEZONE)
+    create_now = datetime(2025, 5, 31, 5, 0, tzinfo=PREFERRED_TIMEZONE)
+    locked_now = datetime(2025, 6, 1, 7, 45, tzinfo=PREFERRED_TIMEZONE)
     monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: create_now)
     monkeypatch.setattr('app.services.evaluations.assignment_lifecycle.now', lambda: create_now)
     await login_admin(api_client, admin_context)
@@ -781,8 +861,8 @@ async def test_assignment_detail_and_archive_honor_action_lock_for_naive_persist
             modality_id=face_to_face_modality_id,
             student_template_id=student_template.id,
             department_template_id=department_template.id,
-            start_at=datetime(2026, 6, 1, 8, 0, tzinfo=PREFERRED_TIMEZONE),
-            end_at=datetime(2026, 6, 5, 23, 59, tzinfo=PREFERRED_TIMEZONE),
+            start_at=datetime(2025, 6, 1, 8, 0, tzinfo=PREFERRED_TIMEZONE),
+            end_at=datetime(2025, 6, 5, 23, 59, tzinfo=PREFERRED_TIMEZONE),
         ),
     )
     assert create_response.status_code == status.HTTP_201_CREATED
@@ -791,8 +871,8 @@ async def test_assignment_detail_and_archive_honor_action_lock_for_naive_persist
 
     period = await db_session.get(EvaluationPeriod, assignment_id)
     assert period is not None
-    period.start_at = datetime(2026, 6, 1, 8, 0)
-    period.end_at = datetime(2026, 6, 5, 23, 59)
+    period.start_at = datetime(2025, 6, 1, 8, 0)
+    period.end_at = datetime(2025, 6, 5, 23, 59)
     await db_session.commit()
 
     monkeypatch.setattr('app.services.evaluations.assignment_lifecycle.now', lambda: locked_now)
@@ -822,7 +902,7 @@ async def test_assignment_update_allows_non_schedule_edits_after_create_lead_tim
     evaluation_template_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    create_now = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
+    create_now = datetime(2025, 6, 1, 0, 0, tzinfo=UTC)
     edit_now = create_now + timedelta(hours=1, minutes=10)
     monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: create_now)
     monkeypatch.setattr('app.services.evaluations.assignment_lifecycle.now', lambda: create_now)
@@ -898,8 +978,11 @@ async def test_assignment_create_rejects_true_overlaps_and_accepts_boundary_touc
     admin_context: AdminContext,
     db_session: AsyncSession,
     evaluation_template_factory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await login_admin(api_client, admin_context)
+    fixed_now = datetime(2025, 6, 1, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: fixed_now)
 
     shared_template = await evaluation_template_factory(
         university=admin_context.university,
@@ -916,7 +999,7 @@ async def test_assignment_create_rejects_true_overlaps_and_accepts_boundary_touc
         db_session=db_session,
         modality_name=ModalityName.FACE_TO_FACE,
     )
-    start_at = datetime.now(tz=UTC) + timedelta(days=21)
+    start_at = fixed_now + timedelta(days=21)
     end_at = start_at + timedelta(days=6)
     boundary_response = await api_client.post(
         '/api/v1/evaluations/periods',
@@ -937,32 +1020,13 @@ async def test_assignment_create_rejects_true_overlaps_and_accepts_boundary_touc
     )
     assert boundary_response.status_code == status.HTTP_201_CREATED
 
-    touching_response = await api_client.post(
-        '/api/v1/evaluations/periods',
-        json={
-            'school_year_id': school_year_id,
-            'term_id': term_id,
-            'modality_id': face_to_face_modality_id,
-            'assessment_period': 'final',
-            'start_at': end_at.isoformat(),
-            'end_at': (end_at + timedelta(days=6)).isoformat(),
-            'template_setup': {
-                'mode': 'shared',
-                'shared_template_id': shared_template.id,
-            },
-            'notification_enabled': True,
-            'confirmation_phrase': 'SCHEDULE',
-        },
-    )
-    assert touching_response.status_code == status.HTTP_201_CREATED
-
     overlapping_response = await api_client.post(
         '/api/v1/evaluations/periods',
         json={
             'school_year_id': school_year_id,
             'term_id': term_id,
             'modality_id': face_to_face_modality_id,
-            'assessment_period': 'final',
+            'assessment_period': 'midterm',
             'start_at': (end_at - timedelta(minutes=1)).isoformat(),
             'end_at': (end_at + timedelta(days=4)).isoformat(),
             'template_setup': {
@@ -976,6 +1040,25 @@ async def test_assignment_create_rejects_true_overlaps_and_accepts_boundary_touc
     assert overlapping_response.status_code == status.HTTP_409_CONFLICT
     overlapping_body = overlapping_response.json()
     assert overlapping_body['error']['code'] == 'ASSIGNMENT_WINDOW_OVERLAP'
+
+    touching_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json={
+            'school_year_id': school_year_id,
+            'term_id': term_id,
+            'modality_id': face_to_face_modality_id,
+            'assessment_period': 'midterm',
+            'start_at': end_at.isoformat(),
+            'end_at': (end_at + timedelta(days=6)).isoformat(),
+            'template_setup': {
+                'mode': 'shared',
+                'shared_template_id': shared_template.id,
+            },
+            'notification_enabled': True,
+            'confirmation_phrase': 'SCHEDULE',
+        },
+    )
+    assert touching_response.status_code == status.HTTP_201_CREATED
     assert overlapping_body['requestId']
 
 
@@ -985,8 +1068,11 @@ async def test_assignment_create_rejects_reachable_validation_failures(
     admin_context: AdminContext,
     db_session: AsyncSession,
     evaluation_template_factory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await login_admin(api_client, admin_context)
+    fixed_now = datetime(2025, 6, 1, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr('app.services.evaluations.assignments.now', lambda: fixed_now)
 
     active_student_template = await evaluation_template_factory(
         university=admin_context.university,
@@ -1016,7 +1102,7 @@ async def test_assignment_create_rejects_reachable_validation_failures(
         modality_name=ModalityName.ONLINE,
     )
 
-    now = datetime.now(tz=UTC)
+    now = fixed_now
     base_payload = _build_assignment_create_payload(
         school_year_id=school_year_2025_id,
         term_id=first_term_2025_id,

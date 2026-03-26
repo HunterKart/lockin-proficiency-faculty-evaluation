@@ -6,7 +6,37 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.evaluations import IntendedEvaluator, PeriodState
-from app.schemas.common import ErrorDetail, ErrorResponse
+
+AssignmentBatchSemester = Literal['1st Semester', '2nd Semester', 'Summer']
+
+
+class AssignmentPlannerOccupiedSlot(BaseModel):
+    school_year_id: int
+    school_year_label: str
+    year_start: int
+    year_end: int
+    term_id: int
+    semester: AssignmentBatchSemester
+    assessment_period: Literal['midterm', 'final']
+    period_id: int
+
+
+class AssignmentPlannerOccupiedWindow(BaseModel):
+    school_year_id: int
+    school_year_label: str
+    year_start: int
+    year_end: int
+    term_id: int
+    semester: AssignmentBatchSemester
+    assessment_period: Literal['midterm', 'final']
+    period_id: int
+    start_at: datetime
+    end_at: datetime
+
+
+class AssignmentPlannerOccupancySummary(BaseModel):
+    occupied_slots: list[AssignmentPlannerOccupiedSlot]
+    occupied_windows: list[AssignmentPlannerOccupiedWindow]
 
 
 class AssignmentMetaResponse(BaseModel):
@@ -20,6 +50,7 @@ class AssignmentMetaResponse(BaseModel):
     default_end_time: str
     min_end_offset_days: int
     default_notification_enabled: bool
+    planner_occupancy: AssignmentPlannerOccupancySummary
     template_availability: AssignmentTemplateAvailabilitySummary
 
 
@@ -156,50 +187,70 @@ class AssignmentReplaceRequest(AssignmentWriteBaseRequest):
     version: int
 
 
-class AssignmentBatchWindow(BaseModel):
-    assessment_period: Literal['midterm', 'final']
-    start_at: datetime
-    end_at: datetime
-
-
-class AssignmentBatchCreateRequest(BaseModel):
-    school_year_id: int
-    term_id: int
-    modality_id: int
-    template_setup: AssignmentTemplateSetupWrite
-    notification_enabled: bool
-    windows: list[AssignmentBatchWindow] = Field(min_length=2)
-    confirmation_phrase: Literal['SCHEDULE']
-
-
 class AssignmentPage(BaseModel):
     data: list[AssignmentSummary]
     pagination: AssignmentPagination
     summary: AssignmentListSummary
 
 
+class AssignmentBatchSchoolYearSnapshot(BaseModel):
+    school_year_id: int | None = None
+    year_start: int
+    year_end: int
+    label: str
+    auto_created: bool
+
+
+class AssignmentBatchSlotWrite(BaseModel):
+    semester: AssignmentBatchSemester
+    assessment_period: Literal['midterm', 'final']
+    start_at: datetime
+    end_at: datetime
+
+
+# Legacy internal alias retained so older batch helpers can still import during app startup.
+AssignmentBatchWindow = AssignmentBatchSlotWrite
+
+
+class AssignmentBatchValidateRequest(BaseModel):
+    start_school_year_id: int = Field(..., ge=1)
+    academic_year_count: int = Field(..., ge=0)
+    modality_id: int = Field(..., ge=1)
+    shared_template_id: int = Field(..., ge=1)
+    notification_enabled: bool
+    slots: list[AssignmentBatchSlotWrite] = Field(min_length=1, max_length=6)
+
+
+class AssignmentBatchCreateRequest(AssignmentBatchValidateRequest):
+    confirmation_phrase: Literal['SCHEDULE MULTIPLE']
+
+
+class AssignmentBatchSlotRead(BaseModel):
+    semester: AssignmentBatchSemester
+    assessment_period: Literal['midterm', 'final']
+    assessment_label: str
+    first_start_at: datetime
+    first_end_at: datetime
+
+
+class AssignmentBatchPreview(BaseModel):
+    start_school_year_id: int
+    start_school_year_label: str
+    academic_year_count: int
+    covered_span_label: str
+    modality_id: int
+    modality_label: str
+    notification_enabled: bool
+    template: AssignmentTemplateRead
+    covered_school_years: list[AssignmentBatchSchoolYearSnapshot]
+    auto_created_school_years: list[AssignmentBatchSchoolYearSnapshot]
+    slots: list[AssignmentBatchSlotRead]
+    enabled_slot_count: int
+    generated_assignment_count: int
+
+
 class AssignmentBatchCreateResponse(BaseModel):
     data: list[AssignmentSummary]
-
-
-class AssignmentBatchWindowError(BaseModel):
-    window_index: int = Field(..., ge=0)
-    field: str | None = None
-    code: str
-    message: str
-
-
-class AssignmentBatchValidationErrorMeta(BaseModel):
-    window_errors: list[AssignmentBatchWindowError] = Field(min_length=1)
-
-
-class AssignmentBatchValidationErrorDetail(ErrorDetail):
-    code: Literal['ASSIGNMENT_BATCH_VALIDATION_FAILED']
-    meta: AssignmentBatchValidationErrorMeta
-
-
-class AssignmentBatchValidationErrorResponse(ErrorResponse):
-    error: AssignmentBatchValidationErrorDetail
 
 
 class VersionedActionRequest(BaseModel):
@@ -295,16 +346,21 @@ __all__ = [
     'AssignmentAuditEvent',
     'AssignmentBatchCreateRequest',
     'AssignmentBatchCreateResponse',
-    'AssignmentBatchValidationErrorDetail',
-    'AssignmentBatchValidationErrorMeta',
-    'AssignmentBatchValidationErrorResponse',
+    'AssignmentBatchPreview',
+    'AssignmentBatchSchoolYearSnapshot',
+    'AssignmentBatchSemester',
+    'AssignmentBatchSlotRead',
+    'AssignmentBatchSlotWrite',
     'AssignmentBatchWindow',
-    'AssignmentBatchWindowError',
+    'AssignmentBatchValidateRequest',
     'AssignmentCreateRequest',
     'AssignmentDetail',
     'AssignmentMetaResponse',
     'AssignmentPage',
     'AssignmentPagination',
+    'AssignmentPlannerOccupiedSlot',
+    'AssignmentPlannerOccupiedWindow',
+    'AssignmentPlannerOccupancySummary',
     'AssignmentReplaceRequest',
     'AssignmentSeparateTemplateSetupRead',
     'AssignmentSeparateTemplateSetupWrite',

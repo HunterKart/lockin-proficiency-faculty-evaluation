@@ -12,7 +12,7 @@ from app.api.responses import error_response
 from app.core.config import get_settings
 from app.core.timezone import now
 from app.db.session import get_session
-from app.models.academic import Modality, SchoolTerm, SchoolYear
+from app.models.academic import Modality, SchoolTerm, SchoolYear, TermSemester
 from app.models.audit_log import AuditLog
 from app.models.evaluations import (
     AssignmentState,
@@ -28,6 +28,11 @@ from app.models.user import User
 from app.schemas.evaluations.assignments import (
     AssignmentArchiveRequest,
     AssignmentAuditEvent,
+    AssignmentBatchCreateRequest,
+    AssignmentBatchCreateResponse,
+    AssignmentBatchPreview,
+    AssignmentBatchSlotRead,
+    AssignmentBatchValidateRequest,
     AssignmentCreateRequest,
     AssignmentDetail,
     AssignmentListSummary,
@@ -64,6 +69,7 @@ from app.services.evaluations.assignments import (
     AssignmentValidationError,
     normalize_assignment_record_datetime,
 )
+from app.services.evaluations.recurring_plans import AssignmentBatchPlanningService
 
 router = APIRouter()
 periods_router = APIRouter(prefix='/periods', tags=['Evaluation Periods'])
@@ -86,6 +92,15 @@ _ROLE_ORDER = {
     IntendedEvaluator.DEPARTMENT_HEAD.value: 1,
     IntendedEvaluator.SHARED.value: 2,
 }
+_SEMESTER_SORT_ORDER = {
+    TermSemester.SUMMER.value: 0,
+    TermSemester.SECOND.value: 1,
+    TermSemester.FIRST.value: 2,
+}
+_ASSESSMENT_SORT_ORDER = {
+    'final': 0,
+    'midterm': 1,
+}
 
 
 def get_assignments_service(
@@ -104,6 +119,12 @@ def get_assignment_usage_service(
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AssignmentUsageService:
     return AssignmentUsageService(session=session, settings=get_settings())
+
+
+def get_assignment_batch_service(
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> AssignmentBatchPlanningService:
+    return AssignmentBatchPlanningService(session=session, settings=get_settings())
 
 
 async def _ensure_admin_access(
@@ -132,6 +153,7 @@ async def _validate_assignment_payload(
     lock_overlap: bool,
     exclude_period_id: int | None = None,
     enforce_live_start_rules: bool = True,
+    enforce_anchor_year: bool = True,
 ) -> tuple[SchoolTerm, Modality, Any, Any]:
     term = await service.validate_school_year_term(
         university_id=university_id,
@@ -144,15 +166,31 @@ async def _validate_assignment_payload(
         end_at=payload.end_at,
         enforce_live_start_rules=enforce_live_start_rules,
     )
+    if enforce_anchor_year:
+        service.validate_term_anchor_year(term=term, window=window)
     pinned_template_setup = await service.pin_template_setup(
         university_id=university_id,
         template_setup=payload.template_setup,
     )
-    overlapping_period = await service.find_overlapping_period(
+    occupied_slot_period = await service.find_slot_occupied_period(
         university_id=university_id,
         term_id=payload.term_id,
-        modality_id=payload.modality_id,
         assessment_period=payload.assessment_period,
+        exclude_period_id=exclude_period_id,
+        lock=lock_overlap,
+    )
+    if occupied_slot_period is not None:
+        raise AssignmentConflictError(
+            'This semester and assessment period already has a scheduled assignment.',
+            code='ASSIGNMENT_SLOT_OCCUPIED',
+            meta={
+                'conflicting_period_id': occupied_slot_period.id,
+                'assessment_period': payload.assessment_period,
+            },
+        )
+    overlapping_period = await service.find_same_term_window_conflict(
+        university_id=university_id,
+        term_id=payload.term_id,
         start_at=window.start_at,
         end_at=window.end_at,
         exclude_period_id=exclude_period_id,
@@ -292,6 +330,48 @@ def _serialize_assignment_summary(period: EvaluationPeriod) -> AssignmentSummary
     )
 
 
+def _serialize_assignment_batch_preview(
+    preview: Any,
+) -> AssignmentBatchPreview:
+    template_binding = next(
+        binding
+        for binding in preview.template_setup.bindings
+        if binding.evaluator_role is IntendedEvaluator.STUDENT
+    )
+    return AssignmentBatchPreview(
+        start_school_year_id=preview.start_school_year.id,
+        start_school_year_label=(
+            f'AY {preview.start_school_year.year_start} - {preview.start_school_year.year_end}'
+        ),
+        academic_year_count=preview.academic_year_count,
+        covered_span_label=preview.covered_span_label,
+        modality_id=preview.modality.id,
+        modality_label=(
+            preview.modality.name.value
+            if hasattr(preview.modality.name, 'value')
+            else str(preview.modality.name)
+        ),
+        notification_enabled=preview.notification_enabled,
+        template=template_binding.to_read_model(),
+        covered_school_years=[year.to_snapshot() for year in preview.covered_school_years],
+        auto_created_school_years=[
+            year.to_snapshot() for year in preview.covered_school_years if year.auto_created
+        ],
+        slots=[
+            AssignmentBatchSlotRead(
+                semester=slot.semester.value,
+                assessment_period=slot.assessment_period,
+                assessment_label=slot.assessment_label,
+                first_start_at=slot.window.start_at,
+                first_end_at=slot.window.end_at,
+            )
+            for slot in preview.slots
+        ],
+        enabled_slot_count=len(preview.slots),
+        generated_assignment_count=len(preview.generated_assignments),
+    )
+
+
 def _actor_name(user: User | None) -> str | None:
     if user is None:
         return None
@@ -413,6 +493,44 @@ def _searchable_period_ids_stmt(
             stmt = stmt.where(clause)
 
     return stmt
+
+
+def _assignment_list_order_clauses() -> tuple[Any, ...]:
+    semester_rank = case(
+        *(
+            (cast(SchoolTerm.semester, String) == semester, rank)
+            for semester, rank in _SEMESTER_SORT_ORDER.items()
+        ),
+        else_=99,
+    )
+    assessment_rank = case(
+        *(
+            (EvaluationPeriod.assessment_period == period, rank)
+            for period, rank in _ASSESSMENT_SORT_ORDER.items()
+        ),
+        else_=99,
+    )
+    return (
+        SchoolYear.year_start.desc(),
+        SchoolYear.year_end.desc(),
+        semester_rank.asc(),
+        assessment_rank.asc(),
+        EvaluationPeriod.start_at.desc(),
+        EvaluationPeriod.id.desc(),
+    )
+
+
+def _assignment_python_sort_key(period: EvaluationPeriod) -> tuple[Any, ...]:
+    school_year = period.term.school_year if period.term is not None else None
+    semester = _format_semester(period)
+    return (
+        -(school_year.year_start if school_year is not None else 0),
+        -(school_year.year_end if school_year is not None else 0),
+        _SEMESTER_SORT_ORDER.get(semester, 99),
+        _ASSESSMENT_SORT_ORDER.get(period.assessment_period, 99),
+        -normalize_assignment_record_datetime(period.start_at).timestamp(),
+        -period.id,
+    )
 
 
 async def _load_assignment_list_summary(
@@ -601,6 +719,7 @@ async def get_period_meta(
     template_availability = await service.get_scheduling_template_availability(
         university_id=user.university_id,
     )
+    planner_occupancy = await service.get_planner_occupancy(university_id=user.university_id)
     return AssignmentMetaResponse(
         server_now=current_time,
         min_window_days=settings.evaluation_min_window_days,
@@ -612,6 +731,10 @@ async def get_period_meta(
         default_end_time=settings.evaluation_default_end_time,
         min_end_offset_days=settings.evaluation_min_end_offset_days,
         default_notification_enabled=settings.evaluation_default_notification_enabled,
+        planner_occupancy={
+            'occupied_slots': list(planner_occupancy.occupied_slots),
+            'occupied_windows': list(planner_occupancy.occupied_windows),
+        },
         template_availability=template_availability.to_meta_dict(),
     )
 
@@ -635,6 +758,7 @@ async def validate_period(
             university_id=user.university_id,
             payload=payload,
             lock_overlap=False,
+            enforce_anchor_year=True,
         )
     except AssignmentTemplateEligibilityError as exc:
         return error_response(
@@ -662,6 +786,51 @@ async def validate_period(
         )
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@periods_router.post('/batch/validate', response_model=AssignmentBatchPreview)
+async def validate_period_batch(
+    request: Request,
+    user: SessionUser,
+    payload: AssignmentBatchValidateRequest,
+    service: AssignmentBatchPlanningService = Depends(get_assignment_batch_service),  # noqa: B008
+) -> AssignmentBatchPreview | Response:
+    access_denied = await _ensure_admin_access(request=request, session=service.session, user=user)
+    if access_denied is not None:
+        return access_denied
+
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        preview = await service.preview_batch(
+            university_id=user.university_id,
+            payload=payload,
+        )
+    except AssignmentTemplateEligibilityError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentConflictError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+
+    return _serialize_assignment_batch_preview(preview)
 
 
 @periods_router.get('', response_model=AssignmentPage)
@@ -705,7 +874,7 @@ async def list_periods(
     page_ids = (
         (
             await session.execute(
-                base_stmt.order_by(EvaluationPeriod.start_at.desc(), EvaluationPeriod.id.desc())
+                base_stmt.order_by(*_assignment_list_order_clauses())
                 .offset((page - 1) * page_size)
                 .limit(page_size)
             )
@@ -784,6 +953,7 @@ async def create_period(
             university_id=user.university_id,
             payload=payload,
             lock_overlap=True,
+            enforce_anchor_year=True,
         )
     except AssignmentTemplateEligibilityError as exc:
         return error_response(
@@ -886,6 +1056,108 @@ async def create_period(
     )
 
 
+@periods_router.post(
+    '/batch',
+    response_model=AssignmentBatchCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_period_batch(
+    request: Request,
+    user: SessionUser,
+    payload: AssignmentBatchCreateRequest,
+    service: AssignmentBatchPlanningService = Depends(get_assignment_batch_service),  # noqa: B008
+    lifecycle: AssignmentLifecycleService = Depends(get_assignment_lifecycle_service),  # noqa: B008
+) -> AssignmentBatchCreateResponse | Response:
+    access_denied = await _ensure_admin_access(request=request, session=service.session, user=user)
+    if access_denied is not None:
+        return access_denied
+
+    request_id = getattr(request.state, 'request_id', None)
+    if payload.confirmation_phrase != 'SCHEDULE MULTIPLE':
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code='ASSIGNMENT_CONFIRMATION_INVALID',
+            message='The confirmation phrase did not match.',
+            request_id=request_id,
+        )
+
+    try:
+        created = await service.create_batch(
+            university_id=user.university_id,
+            actor_user_id=user.id,
+            payload=payload,
+        )
+    except AssignmentTemplateEligibilityError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentConflictError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+    except AssignmentValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code=exc.code,
+            message=str(exc),
+            request_id=request_id,
+            meta=exc.meta,
+        )
+
+    for period, generated in zip(
+        created.created_periods,
+        created.preview.generated_assignments,
+        strict=True,
+    ):
+        service.session.add(
+            build_assignment_audit_log(
+                action=AssignmentAuditAction.CREATED,
+                period=period,
+                actor_user_id=user.id,
+                ip_address=request.client.host if request.client is not None else None,
+                after_summary=generated.summary_snapshot,
+                extra_details={
+                    'notification_enabled': created.preview.notification_enabled,
+                    'generated_by_batch': True,
+                },
+            )
+        )
+
+    await lifecycle.recalculate_template_lock_state(
+        university_id=user.university_id,
+        template_ids=list(created.touched_template_ids),
+    )
+    await service.session.commit()
+
+    result = await service.session.execute(
+        select(EvaluationPeriod)
+        .options(
+            selectinload(EvaluationPeriod.assignments).selectinload(
+                EvaluationPeriodTemplate.template
+            ),
+            selectinload(EvaluationPeriod.assignments).selectinload(
+                EvaluationPeriodTemplate.template_version
+            ),
+            selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
+            selectinload(EvaluationPeriod.modality),
+        )
+        .where(EvaluationPeriod.id.in_([period.id for period in created.created_periods]))
+    )
+    loaded_periods = list(result.scalars().unique().all())
+    loaded_periods.sort(key=_assignment_python_sort_key)
+    return AssignmentBatchCreateResponse(
+        data=[_serialize_assignment_summary(period) for period in loaded_periods]
+    )
+
+
 @periods_router.get('/{period_id}', response_model=AssignmentDetail)
 async def get_period(
     request: Request,
@@ -956,6 +1228,7 @@ async def update_period(
             lock_overlap=True,
             exclude_period_id=period.id,
             enforce_live_start_rules=False,
+            enforce_anchor_year=False,
         )
     except AssignmentLifecycleConflictError as exc:
         return error_response(

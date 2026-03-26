@@ -23,7 +23,7 @@ from app.models.user_role import UserRole
 from fastapi import status
 from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.anyio('asyncio')
@@ -31,6 +31,7 @@ pytestmark = pytest.mark.anyio('asyncio')
 password_helper = PasswordHelper()
 ADMIN_PIN = '123456'
 ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE = 'Archive Assignment'
+ASSIGNMENT_BATCH_CONFIRMATION_PHRASE = 'SCHEDULE MULTIPLE'
 
 
 @dataclass(slots=True)
@@ -108,35 +109,66 @@ def build_assignment_batch_payload(
     **overrides: Any,
 ) -> dict[str, Any]:
     settings = get_settings()
-    first_start = now() + timedelta(days=21)
+    reference = now()
+    first_start = reference.replace(
+        month=6,
+        day=18,
+        hour=9,
+        minute=15,
+        second=0,
+        microsecond=0,
+    )
     first_end = first_start + timedelta(days=settings.evaluation_min_window_days + 2)
-    second_start = first_end
+    second_start = reference.replace(
+        year=reference.year + 1,
+        month=3,
+        day=12,
+        hour=8,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
     second_end = second_start + timedelta(days=settings.evaluation_min_window_days + 3)
     payload: dict[str, Any] = {
-        'school_year_id': workflow.default_school_year_id,
-        'term_id': workflow.default_term_id,
+        'start_school_year_id': workflow.default_school_year_id,
+        'academic_year_count': 3,
         'modality_id': workflow.default_modality_id,
-        'template_setup': {
-            'mode': 'shared',
-            'shared_template_id': workflow.template_ids.shared,
-        },
+        'shared_template_id': workflow.template_ids.shared,
         'notification_enabled': settings.evaluation_default_notification_enabled,
-        'windows': [
+        'slots': [
             {
+                'semester': '1st Semester',
                 'assessment_period': 'midterm',
                 'start_at': first_start.isoformat(),
                 'end_at': first_end.isoformat(),
             },
             {
+                'semester': '2nd Semester',
                 'assessment_period': 'final',
                 'start_at': second_start.isoformat(),
                 'end_at': second_end.isoformat(),
             },
         ],
-        'confirmation_phrase': settings.evaluation_assignment_confirmation_phrase,
+        'confirmation_phrase': ASSIGNMENT_BATCH_CONFIRMATION_PHRASE,
     }
     payload.update(overrides)
     return payload
+
+
+async def lookup_term_id(
+    db_session: AsyncSession,
+    *,
+    school_year_id: int,
+    semester: TermSemester,
+) -> int:
+    term_id = await db_session.scalar(
+        select(SchoolTerm.id).where(
+            SchoolTerm.school_year_id == school_year_id,
+            SchoolTerm.semester == semester,
+        )
+    )
+    assert term_id is not None
+    return int(term_id)
 
 
 @pytest.fixture
@@ -168,7 +200,7 @@ async def evaluation_assignment_workflow(
     await db_session.flush()
 
     tenant_slices: dict[tuple[int, TermSemester], tuple[int, int]] = {}
-    for year_start, year_end in ((2024, 2025), (2025, 2026)):
+    for year_start, year_end in ((2024, 2025), (2025, 2026), (2026, 2027)):
         school_year = SchoolYear(
             university_id=university.id,
             year_start=year_start,
@@ -188,7 +220,7 @@ async def evaluation_assignment_workflow(
             await db_session.flush()
             tenant_slices[(year_start, semester)] = (school_year.id, term.id)
 
-    default_school_year_id, default_term_id = tenant_slices[(2025, TermSemester.FIRST)]
+    default_school_year_id, default_term_id = tenant_slices[(2026, TermSemester.FIRST)]
     default_modality_id = await db_session.scalar(
         select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE)
     )
@@ -256,6 +288,10 @@ async def test_evaluation_assignment_workflow_scaffold_exposes_phase_one_default
     assert body['min_end_offset_days'] == 3
     assert body['default_notification_enabled'] is True
     assert body['server_now']
+    assert body['planner_occupancy'] == {
+        'occupied_slots': [],
+        'occupied_windows': [],
+    }
     assert body['template_availability'] == {
         'has_any_eligible_templates': True,
         'has_shared_templates': True,
@@ -287,20 +323,17 @@ async def test_evaluation_assignment_workflow_scaffold_exposes_phase_one_default
         days=get_settings().evaluation_min_window_days + 2
     )
 
-    batch_payload = build_assignment_batch_payload(evaluation_assignment_workflow)
+    recurring_payload = build_assignment_batch_payload(evaluation_assignment_workflow)
+    assert recurring_payload['confirmation_phrase'] == ASSIGNMENT_BATCH_CONFIRMATION_PHRASE
     assert (
-        batch_payload['confirmation_phrase']
-        == get_settings().evaluation_assignment_confirmation_phrase
+        recurring_payload['shared_template_id']
+        == evaluation_assignment_workflow.template_ids.shared
     )
-    assert batch_payload['template_setup'] == {
-        'mode': 'shared',
-        'shared_template_id': evaluation_assignment_workflow.template_ids.shared,
-    }
-    assert [window['assessment_period'] for window in batch_payload['windows']] == [
+    assert [slot['assessment_period'] for slot in recurring_payload['slots']] == [
         'midterm',
         'final',
     ]
-    first_window, second_window = batch_payload['windows']
+    first_window, second_window = recurring_payload['slots']
     first_window_start = datetime.fromisoformat(first_window['start_at'])
     first_window_end = datetime.fromisoformat(first_window['end_at'])
     second_window_start = datetime.fromisoformat(second_window['start_at'])
@@ -308,7 +341,6 @@ async def test_evaluation_assignment_workflow_scaffold_exposes_phase_one_default
     assert first_window_end - first_window_start == timedelta(
         days=get_settings().evaluation_min_window_days + 2
     )
-    assert second_window_start == first_window_end
     assert second_window_end - second_window_start == timedelta(
         days=get_settings().evaluation_min_window_days + 3
     )
@@ -458,6 +490,311 @@ async def test_assignment_detail_replace_archive_and_restore_flow(
     assert restored['can_archive'] is True
     assert restored['can_restore'] is False
     assert restored['audit_events'][0]['action'] == 'EVALUATION_ASSIGNMENT_RESTORED'
+
+
+@pytest.mark.asyncio
+async def test_assignment_batch_create_generates_future_school_years_and_assignments(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    payload = build_assignment_batch_payload(evaluation_assignment_workflow)
+
+    create_response = await api_client.post('/api/v1/evaluations/periods/batch', json=payload)
+    assert create_response.status_code == status.HTTP_201_CREATED
+    body = create_response.json()
+    assert len(body['data']) == 8
+    assert body['data'][0]['semester'] == '2nd Semester'
+    assert body['data'][0]['assessment_period'] == 'final'
+    assert body['data'][-1]['semester'] == '1st Semester'
+    assert body['data'][-1]['assessment_period'] == 'midterm'
+    school_year_starts = [
+        int(item['school_year_label'].removeprefix('AY ').split(' - ')[0]) for item in body['data']
+    ]
+    assert school_year_starts == sorted(school_year_starts, reverse=True)
+    assert body['data'][0]['school_year_label'] != body['data'][-1]['school_year_label']
+    assert all(
+        item['template_setup']['shared_template']['template_id']
+        == evaluation_assignment_workflow.template_ids.shared
+        for item in body['data']
+    )
+
+    created_period_count = await db_session.scalar(
+        select(func.count(EvaluationPeriod.id)).where(
+            EvaluationPeriod.university_id == evaluation_assignment_workflow.university.id
+        )
+    )
+    assert created_period_count == 8
+
+    school_year_count = await db_session.scalar(
+        select(func.count(SchoolYear.id)).where(
+            SchoolYear.university_id == evaluation_assignment_workflow.university.id
+        )
+    )
+    assert school_year_count == 6
+
+
+@pytest.mark.asyncio
+async def test_assignment_batch_create_blocks_overlaps_without_partial_writes(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    existing_start = now() + timedelta(days=30)
+    existing_end = existing_start + timedelta(days=6)
+    create_existing = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(
+            evaluation_assignment_workflow,
+            assessment_period='midterm',
+            start_at=existing_start,
+            end_at=existing_end,
+        ),
+    )
+    assert create_existing.status_code == status.HTTP_201_CREATED
+
+    payload = build_assignment_batch_payload(
+        evaluation_assignment_workflow,
+        slots=[
+            {
+                'semester': '1st Semester',
+                'assessment_period': 'final',
+                'start_at': (existing_end - timedelta(hours=1)).isoformat(),
+                'end_at': (existing_end + timedelta(days=5)).isoformat(),
+            },
+            {
+                'semester': '2nd Semester',
+                'assessment_period': 'final',
+                'start_at': now()
+                .replace(year=now().year + 1, month=3, day=12, hour=8, minute=0, second=0)
+                .isoformat(),
+                'end_at': now()
+                .replace(year=now().year + 1, month=3, day=17, hour=17, minute=0, second=0)
+                .isoformat(),
+            },
+        ],
+    )
+
+    create_response = await api_client.post('/api/v1/evaluations/periods/batch', json=payload)
+    assert create_response.status_code == status.HTTP_409_CONFLICT
+    body = create_response.json()
+    assert body['error']['code'] == 'ASSIGNMENT_WINDOW_OVERLAP'
+    assert body['requestId']
+    assert body['error']['meta']['conflicting_period_id']
+
+    created_period_count = await db_session.scalar(
+        select(func.count(EvaluationPeriod.id)).where(
+            EvaluationPeriod.university_id == evaluation_assignment_workflow.university.id
+        )
+    )
+    assert created_period_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('semester', 'term_semester', 'invalid_year_attr', 'expected_year_attr', 'month', 'day'),
+    [
+        ('1st Semester', TermSemester.FIRST, 'year_end', 'year_start', 1, 10),
+        ('2nd Semester', TermSemester.SECOND, 'year_start', 'year_end', 12, 10),
+        ('Summer', TermSemester.SUMMER, 'year_start', 'year_end', 12, 18),
+    ],
+)
+async def test_assignment_create_rejects_term_dates_outside_anchor_year(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+    semester: str,
+    term_semester: TermSemester,
+    invalid_year_attr: str,
+    expected_year_attr: str,
+    month: int,
+    day: int,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    school_year = await db_session.get(
+        SchoolYear, evaluation_assignment_workflow.default_school_year_id
+    )
+    assert school_year is not None
+    term_id = await lookup_term_id(
+        db_session,
+        school_year_id=school_year.id,
+        semester=term_semester,
+    )
+    invalid_year = getattr(school_year, invalid_year_attr)
+    expected_year = getattr(school_year, expected_year_attr)
+    start_at = now().replace(
+        year=invalid_year,
+        month=month,
+        day=day,
+        hour=9,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+    end_at = start_at + timedelta(days=get_settings().evaluation_min_window_days + 1)
+
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(
+            evaluation_assignment_workflow,
+            school_year_id=school_year.id,
+            term_id=term_id,
+            start_at=start_at,
+            end_at=end_at,
+        ),
+    )
+    assert create_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    body = create_response.json()
+    assert body['error']['code'] == 'ASSIGNMENT_TERM_YEAR_MISMATCH'
+    assert str(expected_year) in body['error']['message']
+    assert semester in body['error']['message']
+
+    created_period_count = await db_session.scalar(
+        select(func.count(EvaluationPeriod.id)).where(
+            EvaluationPeriod.university_id == evaluation_assignment_workflow.university.id
+        )
+    )
+    assert created_period_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('semester', 'assessment_period', 'invalid_year_attr', 'expected_year_attr', 'month', 'day'),
+    [
+        ('1st Semester', 'midterm', 'year_end', 'year_start', 1, 10),
+        ('2nd Semester', 'final', 'year_start', 'year_end', 12, 10),
+        ('Summer', 'midterm', 'year_start', 'year_end', 12, 18),
+    ],
+)
+async def test_assignment_batch_create_rejects_slot_dates_outside_anchor_year(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+    semester: str,
+    assessment_period: str,
+    invalid_year_attr: str,
+    expected_year_attr: str,
+    month: int,
+    day: int,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    school_year = await db_session.get(
+        SchoolYear, evaluation_assignment_workflow.default_school_year_id
+    )
+    assert school_year is not None
+    invalid_year = getattr(school_year, invalid_year_attr)
+    expected_year = getattr(school_year, expected_year_attr)
+    invalid_start_at = now().replace(
+        year=invalid_year,
+        month=month,
+        day=day,
+        hour=9,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+    invalid_end_at = invalid_start_at + timedelta(
+        days=get_settings().evaluation_min_window_days + 1
+    )
+
+    payload = build_assignment_batch_payload(
+        evaluation_assignment_workflow,
+        slots=[
+            {
+                'semester': semester,
+                'assessment_period': assessment_period,
+                'start_at': invalid_start_at.isoformat(),
+                'end_at': invalid_end_at.isoformat(),
+            },
+            {
+                'semester': '2nd Semester',
+                'assessment_period': 'final',
+                'start_at': now()
+                .replace(year=school_year.year_end, month=3, day=12, hour=8, minute=0, second=0)
+                .isoformat(),
+                'end_at': now()
+                .replace(year=school_year.year_end, month=3, day=17, hour=17, minute=0, second=0)
+                .isoformat(),
+            }
+            if semester != '2nd Semester'
+            else {
+                'semester': '1st Semester',
+                'assessment_period': 'midterm',
+                'start_at': now()
+                .replace(
+                    year=school_year.year_start,
+                    month=6,
+                    day=18,
+                    hour=9,
+                    minute=15,
+                    second=0,
+                )
+                .isoformat(),
+                'end_at': now()
+                .replace(
+                    year=school_year.year_start,
+                    month=6,
+                    day=23,
+                    hour=18,
+                    minute=45,
+                    second=0,
+                )
+                .isoformat(),
+            },
+        ],
+    )
+
+    create_response = await api_client.post('/api/v1/evaluations/periods/batch', json=payload)
+    assert create_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    body = create_response.json()
+    assert body['error']['code'] == 'ASSIGNMENT_BATCH_SLOT_YEAR_MISMATCH'
+    assert str(expected_year) in body['error']['message']
+    assert semester in body['error']['message']
+
+    created_period_count = await db_session.scalar(
+        select(func.count(EvaluationPeriod.id)).where(
+            EvaluationPeriod.university_id == evaluation_assignment_workflow.university.id
+        )
+    )
+    assert created_period_count == 0
 
 
 @pytest.mark.asyncio
