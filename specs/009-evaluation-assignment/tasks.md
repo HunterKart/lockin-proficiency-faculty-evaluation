@@ -36,7 +36,7 @@
 - [x] T005 [P] Add assignment `template_mode`, `notification_enabled`, `version`, and template-version relationships in `apps/backend/app/models/evaluations.py`
 - [x] T006 [P] Add school-year optimistic-locking fields in `apps/backend/app/models/academic.py`
 - [x] T060 Add `Subject`, `SubjectOffering`, and `Enrollment` ORM models plus relationships in `apps/backend/app/models/academic.py` and register them in `apps/backend/app/db/base.py`
-- [x] T007 [P] Replace read-only assignment DTOs with list/detail/create/replace/batch/audit contracts in `apps/backend/app/schemas/evaluations/assignments.py`
+- [x] T007 [P] Replace read-only assignment DTOs with live list/detail/create/replace/multi-year-batch/audit contracts in `apps/backend/app/schemas/evaluations/assignments.py`
 - [x] T008 [P] Add versioned school-year request and response schemas in `apps/backend/app/schemas/academic.py`
 - [x] T009 Create shared assignment validation, PST-aware normalization, half-open interval overlap detection with boundary-touching acceptance, template pinning, and summary-snapshot helpers in `apps/backend/app/services/evaluations/assignments.py`
 - [x] T010 [P] Create lifecycle transition, assignment-binding state, template lock/release recalculation, audit, and restore-guard helpers in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
@@ -113,15 +113,15 @@
 
 ### Tests for User Story 3
 
-- [X] T029 [P] [US3] Add backend detail, replace, archive, restore, downstream-activity restore blocking, audit, and stale-write coverage in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
-- [X] T030 [P] [US3] Cover live detail, edit, archive, restore, PST-preserving schedule round-trip, and stale-write recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
+- [x] T029 [P] [US3] Add backend detail, replace, archive, restore, downstream-activity restore blocking, audit, and stale-write coverage in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
+- [x] T030 [P] [US3] Cover live detail, edit, archive, restore, PST-preserving schedule round-trip, and stale-write recovery in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
 
 ### Implementation for User Story 3
 
-- [X] T031 [US3] Implement assignment detail, full `PUT` replacement, archive, and restore endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
-- [X] T032 [P] [US3] Persist assignment audit events and pre-start restore guards in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
-- [X] T033 [P] [US3] Extend the assignment client with detail, replace, archive, and restore calls in `apps/frontend/src/api/evaluations/periods.ts`
-- [X] T034 [US3] Replace the preview detail panel with live audit history and scheduled-only actions in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
+- [x] T031 [US3] Implement assignment detail, full `PUT` replacement, archive, and restore endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
+- [x] T032 [P] [US3] Persist assignment audit events and pre-start restore guards in `apps/backend/app/services/evaluations/assignment_lifecycle.py`
+- [x] T033 [P] [US3] Extend the assignment client with detail, replace, archive, and restore calls in `apps/frontend/src/api/evaluations/periods.ts`
+- [x] T034 [US3] Replace the preview detail panel with live audit history and scheduled-only actions in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`
 
 **Checkpoint**: Assignment detail, edit, archive, and restore behavior is live and traceable through persisted audit history.
 
@@ -129,23 +129,23 @@
 
 ## Phase 6: User Story 4 - Plan Multiple Future Assignments in One Run (Priority: P2)
 
-**Goal**: Let a University Admin create several future assignments in one explicit batch flow that reuses one shared academic context, template specification, and notification preference while enforcing all-or-nothing validation.
+**Goal**: Let a University Admin create multi-year evaluation assignments in one run, reusing one shared template, one modality, and fixed valid academic slots across a configurable academic-year range while enforcing all-or-nothing validation.
 
-**Independent Test**: Start a multi-window planning flow, choose one shared school year, semester, teaching modality, template specification, and notification preference, add at least two valid future windows, confirm the batch, and verify that each created window appears as a normal scheduled assignment; then retry with one invalid row and verify that the batch is blocked with row-specific feedback.
+**Independent Test**: Start a multi-year planning flow, choose one starting academic year, one academic-year count, one teaching modality, one shared template, and at least two valid fixed slots, confirm the review with `SCHEDULE MULTIPLE`, and verify that the generated assignments are saved, missing future academic years are auto-created when needed, and the generated assignments appear as normal scheduled assignments; then retry with one invalid slot and verify that the run is blocked with specific feedback.
 
 ### Tests for User Story 4
 
-- [ ] T035 [P] [US4] Add atomic batch-create success and row-specific validation failure coverage, including boundary-touching window acceptance and `error.meta.window_errors[]` assertions with zero-based `window_index`, in `apps/backend/tests/integration/test_evaluation_assignment_module.py`
-- [ ] T036 [P] [US4] Cover multi-window planning review, PST-preserving schedule rows, row errors, and all-or-nothing behavior in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`, asserting zero-based `window_index` mapping from `error.meta.window_errors[]` to UI feedback
+- [x] T035 [P] [US4] Add multi-year batch create coverage in `apps/backend/tests/integration/test_evaluation_assignment_module.py`, including auto-creation of missing future academic years, generated assignments, and all-or-nothing overlap rejection
+- [x] T036 [P] [US4] Cover multi-year review, PST-preserving fixed-slot schedules, validation failures, typed confirmation with `SCHEDULE MULTIPLE`, and the single-table assignment workspace behavior in `apps/frontend/src/test/evaluations/assignment-page.test.tsx`
 
 ### Implementation for User Story 4
 
-- [ ] T037 [US4] Implement `POST /api/v1/evaluations/periods/batch` in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`, returning `error.code = ASSIGNMENT_BATCH_VALIDATION_FAILED` plus `error.meta.window_errors[]` for row-scoped failures
-- [ ] T038 [P] [US4] Add transactional multi-window validation and batch-create orchestration in `apps/backend/app/services/evaluations/assignments.py`, emitting zero-based `window_index`, optional `field`, stable row `code`, and display-ready `message` for row-scoped failures while leaving shared batch-context failures on the generic `ErrorResponse` path
-- [ ] T039 [P] [US4] Extend the assignment client with batch-create mutations in `apps/frontend/src/api/evaluations/periods.ts`, preserving structured `error.meta.window_errors[]` data for UI mapping
-- [ ] T040 [US4] Build the multi-window planning flow with shared context and row-level validation feedback in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`, mapping zero-based `window_index` values from `error.meta.window_errors[]` back to the submitted rows
+- [x] T037 [US4] Implement multi-year batch validate/create endpoints in `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
+- [x] T038 [P] [US4] Add transactional multi-year batch validation and create orchestration in `apps/backend/app/services/evaluations/recurring_plans.py`, enforcing the fixed valid slot set, semester/year anchoring, future academic-year auto-creation, gap-fill-aware minimum-slot rules, and no-partial-write behavior
+- [x] T039 [P] [US4] Extend the assignment client with multi-year batch validate/create support in `apps/frontend/src/api/evaluations/periods.ts` and `apps/frontend/src/features/evaluations/admin/assignment-backend-disabled.ts`
+- [x] T040 [US4] Replace the old multi-window planner in `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx` with the multi-year scheduling flow, reusing one-off date/time pickers, `Review Schedule`, typed confirmation, and a single assignment table
 
-**Checkpoint**: Multi-window planning creates ordinary assignments atomically and rejects partial failures with specific feedback.
+**Checkpoint**: Multi-year scheduling creates generated ordinary assignments atomically, auto-creates missing future academic years, and rejects partial failures with specific feedback.
 
 ---
 
@@ -211,7 +211,7 @@
 - In US1, T015, T016, T018, T019, T020, and T022 can run in parallel while T017 is being finalized
 - In US2, T023, T024, T026, and T027 can run in parallel before T028 merges the UI
 - In US3, T029, T030, T032, and T033 can run in parallel before T034 lands the full detail flow
-- In US4, T035, T036, T038, and T039 can run in parallel before T040 lands the batch UI
+- In US4, T035, T036, T038, and T039 can run in parallel before T040 lands the multi-year scheduling UI
 - In Phase 7, T041-T043, T045-T046, T048, T050-T052, T058-T059, T064-T065, and the documentation tasks can be split across contributors once the target interfaces are settled; T057 should follow the shared lifecycle job interfaces because it also edits `apps/backend/app/jobs/evaluations.py` and depends on T061
 - Frontend work for US1-US4 converges on `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx` and `apps/frontend/src/test/evaluations/assignment-page.test.tsx`, so those merges should be sequenced carefully even when backend work is parallelized
 
@@ -249,10 +249,10 @@ Task T033 - Extend the assignment client with detail, replace, archive, and rest
 ## Parallel Example: User Story 4
 
 ```bash
-# Batch create backend and client work after US1:
-Task T035 - Add atomic batch-create success and row-specific validation failure coverage in apps/backend/tests/integration/test_evaluation_assignment_module.py
-Task T038 - Add transactional multi-window validation and batch-create orchestration in apps/backend/app/services/evaluations/assignments.py
-Task T039 - Extend the assignment client with batch-create mutations in apps/frontend/src/api/evaluations/periods.ts
+# Recurring-plan backend and client work after US1:
+Task T035 - Add multi-year batch create and no-partial-write overlap coverage in apps/backend/tests/integration/test_evaluation_assignment_module.py
+Task T038 - Add transactional multi-year batch validation and create orchestration in apps/backend/app/services/evaluations/recurring_plans.py
+Task T039 - Extend the assignment client with multi-year batch validate/create mutations in apps/frontend/src/api/evaluations/periods.ts
 ```
 
 ---
@@ -273,7 +273,7 @@ Task T039 - Extend the assignment client with batch-create mutations in apps/fro
 2. Ship US1 for live scheduling
 3. Ship US2 so planners can manage future school years without leaving the module
 4. Ship US3 for detail, edit, archive, restore, and visible auditability
-5. Ship US4 for multi-window planning
+5. Ship US4 for recurring multi-year planning
 6. Finish Phase 7 for required lifecycle activation, notifications, scheduler runtime, validation, and documentation alignment
 
 ### Parallel Team Strategy

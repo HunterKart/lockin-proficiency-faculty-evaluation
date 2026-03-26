@@ -142,7 +142,7 @@ paths:
           $ref: "#/components/responses/Forbidden"
   /api/v1/evaluations/periods/batch:
     post:
-      summary: Create multiple future assignments in one atomic planning run
+      summary: Create multi-year evaluation assignments
       tags: [Evaluation Assignments]
       requestBody:
         required: true
@@ -152,25 +152,54 @@ paths:
               $ref: "#/components/schemas/AssignmentBatchCreateRequest"
       responses:
         "201":
-          description: All assignments created successfully
+          description: Assignment batch created
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AssignmentBatchCreateResponse"
         "409":
-          description: One or more submitted windows failed row-specific validation, such as overlap or duplicate-window checks; nothing was created and `error.meta.window_errors` identifies the failing rows
+          description: Overlap or multi-year batch business-rule conflict
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AssignmentBatchValidationErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "422":
-          description: Shared batch-context validation failure, such as an invalid academic slice or template specification, or a row-scoped batch validation failure that must also return `error.meta.window_errors`
+          description: Domain validation failure
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: "#/components/schemas/ErrorResponse"
-                  - $ref: "#/components/schemas/AssignmentBatchValidationErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/evaluations/periods/batch/validate:
+    post:
+      summary: Validate a multi-year evaluation batch before review
+      tags: [Evaluation Assignments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignmentBatchValidateRequest"
+      responses:
+        "200":
+          description: Assignment batch preview is ready for review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentBatchPreview"
+        "409":
+          description: Overlap or multi-year batch business-rule conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Domain validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
           $ref: "#/components/responses/Forbidden"
   /api/v1/evaluations/periods/{periodId}:
@@ -918,10 +947,13 @@ components:
           properties:
             version:
               type: integer
-    AssignmentBatchWindow:
+    AssignmentBatchSlotWrite:
       type: object
-      required: [assessment_period, start_at, end_at]
+      required: [semester, assessment_period, start_at, end_at]
       properties:
+        semester:
+          type: string
+          enum: ["1st Semester", "2nd Semester", "Summer"]
         assessment_period:
           type: string
           enum: [midterm, final]
@@ -931,37 +963,152 @@ components:
         end_at:
           type: string
           format: date-time
-    AssignmentBatchCreateRequest:
+    AssignmentBatchValidateRequest:
       type: object
       required:
-        - school_year_id
-        - term_id
+        - start_school_year_id
+        - academic_year_count
         - modality_id
-        - template_setup
+        - shared_template_id
         - notification_enabled
-        - windows
-        - confirmation_phrase
+        - slots
+      properties:
+        start_school_year_id:
+          type: integer
+          minimum: 1
+        academic_year_count:
+          type: integer
+          minimum: 0
+        modality_id:
+          type: integer
+          minimum: 1
+        shared_template_id:
+          type: integer
+          minimum: 1
+        notification_enabled:
+          type: boolean
+        slots:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/AssignmentBatchSlotWrite"
+    AssignmentBatchCreateRequest:
+      allOf:
+        - $ref: "#/components/schemas/AssignmentBatchValidateRequest"
+        - type: object
+          required: [confirmation_phrase]
+          properties:
+            confirmation_phrase:
+              type: string
+              enum: ["SCHEDULE MULTIPLE"]
+    AssignmentBatchSchoolYearSnapshot:
+      type: object
+      required: [year_start, year_end, label, auto_created]
       properties:
         school_year_id:
           type: integer
-          description: Shared school year context for every window in the batch; the server must reject the batch if `term_id` does not belong to this school year
-        term_id:
+          nullable: true
+        year_start:
           type: integer
-          description: Shared semester term for every window in the batch and canonical academic relation used by the created assignments
+        year_end:
+          type: integer
+        label:
+          type: string
+        auto_created:
+          type: boolean
+    AssignmentBatchTemplateSummary:
+      type: object
+      required:
+        - template_id
+        - template_name
+        - intended_evaluator
+        - template_version_id
+        - template_version_number
+      properties:
+        template_id:
+          type: integer
+        template_name:
+          type: string
+        intended_evaluator:
+          type: string
+          enum: [shared]
+        template_version_id:
+          type: integer
+        template_version_number:
+          type: integer
+    AssignmentBatchSlotRead:
+      type: object
+      required:
+        - semester
+        - assessment_period
+        - assessment_label
+        - first_start_at
+        - first_end_at
+      properties:
+        semester:
+          type: string
+          enum: ["1st Semester", "2nd Semester", "Summer"]
+        assessment_period:
+          type: string
+          enum: [midterm, final]
+        assessment_label:
+          type: string
+        first_start_at:
+          type: string
+          format: date-time
+        first_end_at:
+          type: string
+          format: date-time
+    AssignmentBatchPreview:
+      type: object
+      required:
+        - start_school_year_id
+        - start_school_year_label
+        - academic_year_count
+        - covered_span_label
+        - modality_id
+        - modality_label
+        - notification_enabled
+        - template
+        - covered_school_years
+        - auto_created_school_years
+        - slots
+        - enabled_slot_count
+        - generated_assignment_count
+      properties:
+        start_school_year_id:
+          type: integer
+        start_school_year_label:
+          type: string
+        academic_year_count:
+          type: integer
+        covered_span_label:
+          type: string
         modality_id:
           type: integer
-        template_setup:
-          $ref: "#/components/schemas/AssignmentTemplateSetupWrite"
+        modality_label:
+          type: string
         notification_enabled:
           type: boolean
-        windows:
+        template:
+          $ref: "#/components/schemas/AssignmentBatchTemplateSummary"
+        covered_school_years:
           type: array
-          minItems: 2
           items:
-            $ref: "#/components/schemas/AssignmentBatchWindow"
-        confirmation_phrase:
-          type: string
-          enum: [SCHEDULE]
+            $ref: "#/components/schemas/AssignmentBatchSchoolYearSnapshot"
+        auto_created_school_years:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssignmentBatchSchoolYearSnapshot"
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssignmentBatchSlotRead"
+        enabled_slot_count:
+          type: integer
+        generated_assignment_count:
+          type: integer
     AssignmentBatchCreateResponse:
       type: object
       required: [data]
@@ -977,7 +1124,7 @@ components:
         window_index:
           type: integer
           minimum: 0
-          description: Zero-based index into the submitted `windows[]` array.
+          description: Zero-based index into the submitted `slots[]` array.
         field:
           type: string
           nullable: true

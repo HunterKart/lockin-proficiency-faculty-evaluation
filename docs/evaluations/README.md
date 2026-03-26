@@ -1,22 +1,29 @@
-# Evaluations — Period Metadata Cheatsheet
+# Evaluations — Assignment Scheduling Cheatsheet
 
 This note summarizes how evaluation periods are keyed and validated after the 006 faculty-evaluation updates.
 
 ## Current Implementation Status
 
-- Evaluation Assignment is live for one-off scheduling while later assignment-detail and lifecycle stories remain disabled.
+- Evaluation Assignment is live for one-off scheduling, multi-year assignment scheduling, assignment detail, pre-start edit, archive, restore, and school-year management.
 - The following endpoints are implemented and currently serve normal responses:
   - `GET /api/v1/evaluations/periods`
   - `GET /api/v1/evaluations/periods/meta`
   - `POST /api/v1/evaluations/periods/validate`
   - `POST /api/v1/evaluations/periods`
-  - `GET /api/v1/evaluations/templates/{templateId}/usage`
-- The following endpoints currently return `501` with code `EVALUATION_ASSIGNMENT_DISABLED`:
   - `GET /api/v1/evaluations/periods/{periodId}`
-  - `PATCH /api/v1/evaluations/periods/{periodId}`
-  - `DELETE /api/v1/evaluations/periods/{periodId}`
-- The Evaluation Assignment page and navigation entry remain visible in the frontend; one-off create, list, filtering, pagination, metadata reads, template-usage navigation, and pre-review validation use the active backend endpoints, while detail/edit/delete actions remain disabled for later stories.
-- Existing database schema/migrations for evaluation periods now support the live one-off scheduling path.
+  - `PUT /api/v1/evaluations/periods/{periodId}`
+  - `POST /api/v1/evaluations/periods/{periodId}/archive`
+  - `POST /api/v1/evaluations/periods/{periodId}/restore`
+  - `POST /api/v1/evaluations/periods/batch/validate`
+  - `POST /api/v1/evaluations/periods/batch`
+  - `GET /api/v1/evaluations/templates/{templateId}/usage`
+- The Evaluation Assignment page now supports:
+  - one-off scheduling with the existing review flow
+  - multi-year scheduling with fixed semester/assessment slots
+  - assignment detail, pre-start edit, archive, and restore flows
+  - school-year management inside the same workspace
+  - one assignment table ordered by academic year, semester, and assessment period
+- Multi-year scheduling creates ordinary `evaluation_periods` rows only; there is no separate recurring-plan resource or saved-plan workspace.
 
 ## Template Import / Export
 
@@ -59,5 +66,24 @@ This note summarizes how evaluation periods are keyed and validated after the 00
 - Assessment-period selections are restricted to the configured allow-list (currently Midterms and Finals) at both schema and service layers. Attempts to submit `prelim`/`custom` payloads return `PERIOD_CONFIGURATION_INVALID`.
 - `evaluation_periods.modality_id` no longer carries a server default; missing modality IDs fail validation rather than silently defaulting to Face-to-Face.
 - `_ensure_no_overlaps` now selects conflicting slices with `FOR UPDATE` to avoid race conditions when two admins try to schedule identical term/modality/assessment windows concurrently.
+
+## Current Multi-Year Scheduling Notes
+
+- Multi-year scheduling reuses one shared evaluation form template, one modality, one starting academic year, and one academic-year count.
+- The only valid fixed slots are:
+  - `1st Semester - Midterm`
+  - `1st Semester - Final`
+  - `2nd Semester - Midterm`
+  - `2nd Semester - Final`
+  - `Summer - Midterm`
+  - `Summer - Final`
+- A multi-year run normally enables 2 to 6 fixed slots. A 1-slot run is allowed only when it is filling an uncovered 1st Semester or 2nd Semester gap left by existing assignments across the selected span.
+- Slot schedules are entered as first-year PST date-times using the same date/time picker components and validation tone as one-off scheduling.
+- Semester/year anchoring is enforced:
+  - `1st Semester` dates must fall in the starting calendar year of the selected academic year.
+  - `2nd Semester` and `Summer` dates must fall in the ending calendar year.
+- `POST /api/v1/evaluations/periods/batch/validate` drives the multi-year review step. The review dialog uses the same `Review Schedule` pattern as one-off mode and requires typing `SCHEDULE MULTIPLE` before save.
+- Multi-year saves auto-create any missing future tenant school years needed for the covered academic-year range. Missing future years are not a blocker.
+- Successful saves create only ordinary scheduled assignments. The generated rows appear immediately in the main Assignment table.
 
 Use this file as a quick reference when wiring future evaluator flows or documentation. For broader requirements, see `specs/006-faculty-evaluation-flow/spec.md`, and confirm any still-disabled behavior against current code before implementation.

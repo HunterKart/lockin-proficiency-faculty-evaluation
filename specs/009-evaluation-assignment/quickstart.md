@@ -141,97 +141,97 @@ Confirm:
 - reading the same assignment back through list/detail preserves the intended Philippine Standard Time schedule window rather than drifting to the browser's local timezone
 - submitting a `term_id` that does not belong to the selected `school_year_id` returns a domain validation error instead of creating the assignment
 
-### 5. Create a multi-window batch
+### 5. Create multi-year evaluation assignments
 
 ```bash
 curl -sS -X POST 'http://localhost:8000/api/v1/evaluations/periods/batch' \
   -H 'content-type: application/json' \
   -b cookies.txt \
   -d '{
-    "school_year_id": 101,
-    "term_id": 301,
+    "start_school_year_id": 101,
+    "academic_year_count": 3,
     "modality_id": 2,
-    "template_setup": {
-      "mode": "shared",
-      "shared_template_id": 15
-    },
+    "shared_template_id": 15,
     "notification_enabled": true,
-    "windows": [
+    "slots": [
       {
+        "semester": "1st Semester",
         "assessment_period": "midterm",
         "start_at": "2026-08-10T08:00:00+08:00",
         "end_at": "2026-08-20T17:00:00+08:00"
       },
       {
+        "semester": "2nd Semester",
         "assessment_period": "final",
-        "start_at": "2026-10-10T08:00:00+08:00",
-        "end_at": "2026-10-20T17:00:00+08:00"
+        "start_at": "2027-03-10T08:00:00+08:00",
+        "end_at": "2027-03-20T17:00:00+08:00"
       }
     ],
-    "confirmation_phrase": "SCHEDULE"
+    "confirmation_phrase": "SCHEDULE MULTIPLE"
   }' | jq .
 ```
 
 Confirm:
 
-- each row is created as an ordinary assignment
-- no hidden scheduler or blueprint record is created
-- one invalid row blocks the entire batch with row-indexed feedback
+- the response is a batch creation result containing ordinary assignment summaries
+- the plan creates ordinary scheduled assignments for every enabled slot across the covered academic-year range, including the selected start year plus the requested additional years
+- missing future school years are auto-created when required
+- the same shared template is reused across the plan
+- one invalid slot blocks the entire plan with no partial writes
 
-Row-scoped batch failure sample:
+Multi-year validation preview sample:
 
 ```json
 {
-  "error": {
-    "code": "ASSIGNMENT_BATCH_VALIDATION_FAILED",
-    "message": "One or more assignment windows failed validation.",
-    "meta": {
-      "window_errors": [
-        {
-          "window_index": 1,
-          "field": "start_at",
-          "code": "ASSIGNMENT_WINDOW_OVERLAP",
-          "message": "This window overlaps an existing scheduled assignment."
-        }
-      ]
+  "start_school_year_id": 101,
+  "start_school_year_label": "AY 2026 - 2027",
+  "academic_year_count": 3,
+  "covered_span_label": "AY 2026 - 2027 to AY 2029 - 2030",
+  "auto_created_school_years": [
+    {
+      "school_year_id": null,
+      "year_start": 2028,
+      "year_end": 2029,
+      "label": "AY 2028 - 2029",
+      "auto_created": true
+    },
+    {
+      "school_year_id": null,
+      "year_start": 2029,
+      "year_end": 2030,
+      "label": "AY 2029 - 2030",
+      "auto_created": true
     }
-  },
-  "requestId": "req_1234567890"
+  ],
+  "slots": [
+    {
+      "semester": "1st Semester",
+      "assessment_period": "midterm",
+      "assessment_label": "Midterm",
+      "first_start_at": "2026-08-10T00:00:00.000Z",
+      "first_end_at": "2026-08-20T09:00:00.000Z"
+    },
+    {
+      "semester": "2nd Semester",
+      "assessment_period": "final",
+      "assessment_label": "Final",
+      "first_start_at": "2027-03-10T00:00:00.000Z",
+      "first_end_at": "2027-03-20T09:00:00.000Z"
+    }
+  ],
+  "enabled_slot_count": 2,
+  "generated_assignment_count": 8
 }
 ```
 
 Confirm:
 
-- `window_index` is zero-based and maps directly to the submitted `windows[]` array
-- row-scoped batch failures populate `error.meta.window_errors[]`
-- shared batch-context failures that are not attributable to a specific row may still return the generic `ErrorResponse` shape without `window_errors`
-
-Boundary-touching acceptance check:
-
-```bash
-curl -sS -X POST 'http://localhost:8000/api/v1/evaluations/periods' \
-  -H 'content-type: application/json' \
-  -b cookies.txt \
-  -d '{
-    "school_year_id": 101,
-    "term_id": 301,
-    "modality_id": 2,
-    "assessment_period": "final",
-    "start_at": "2026-08-20T17:00:00+08:00",
-    "end_at": "2026-08-30T17:00:00+08:00",
-    "template_setup": {
-      "mode": "shared",
-      "shared_template_id": 15
-    },
-    "notification_enabled": true,
-    "confirmation_phrase": "SCHEDULE"
-  }' | jq .
-```
-
-Confirm:
-
-- a second assignment whose `start_at` exactly matches the first assignment's `end_at` is accepted
-- changing the second assignment so it starts before `2026-08-20T17:00:00+08:00` is rejected as a true overlap
+- the covered academic-year span is correct for the selected start year plus the requested additional years
+- auto-created school years are listed explicitly
+- only the fixed valid slots are returned
+- `generated_assignment_count` equals `enabled slots x (academic_year_count + 1)`
+- a single enabled slot is accepted only when the run is filling an uncovered 1st Semester or 2nd Semester gap that existing assignments already leave otherwise complete
+- the review step should require typing `SCHEDULE MULTIPLE`
 
 ### 6. Read assignment detail + audit history
 
@@ -272,7 +272,7 @@ Confirm:
 - optimistic versioning works
 - template pinning updates correctly for the new selection
 - a visible audit entry is added
-- ordinary pre-start replacement uses the full request body plus `version`; it does not require the create/batch confirmation phrase
+- ordinary pre-start replacement uses the full request body plus `version`; it does not require the one-off `SCHEDULE` or multi-year `SCHEDULE MULTIPLE` confirmation phrase
 - ordinary pre-start replacement remains allowed while the assignment is still more than 30 minutes from `start_at`, even if live time has moved inside the original create-only 2-hour lead window
 
 Stale-write sample:
@@ -529,7 +529,8 @@ Confirm:
    - no ordinary delete action exists
    - no template-role mismatch override flow exists
    - school-year management is in-module and version-aware
-   - one-off and batch flows both require typing `SCHEDULE`
+   - one-off flow requires typing `SCHEDULE`
+   - multi-year scheduling requires typing `SCHEDULE MULTIPLE`
    - the detail drawer/modal shows persisted audit history
    - shared mode uses one user-facing shared-template selection rather than mirrored role rows
    - list, review, and detail schedule windows preserve Philippine Standard Time semantics

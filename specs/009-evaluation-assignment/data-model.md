@@ -37,7 +37,8 @@ Represents one ordinary scheduled evaluation assignment for one university and o
 
 - One assignment belongs to exactly one university.
 - One assignment belongs to exactly one school term, one modality, and one assessment term.
-- Every create/update/batch request supplies both `school_year_id` and `term_id`, and the selected term must belong to the selected school year.
+- Every one-off create/update request supplies both `school_year_id` and `term_id`, and the selected term must belong to the selected school year.
+- Multi-year batch creates supply `start_school_year_id` plus fixed slots; generated assignments derive their concrete `term_id` values from the covered school year plus each slot's semester.
 - Persisted school-year identity is derived from `term.school_year_id`; assignment storage does not duplicate a second `school_year_id` foreign key.
 - `start_at < end_at`.
 - `start_at` may be on the current PST day but must be at least 2 hours after the current PST time when creating.
@@ -118,9 +119,56 @@ Tenant-scoped operational year used for assignment planning.
 - New future/present years default to `is_active = true`.
 - New genuinely past years are forced inactive.
 - Past years remain inactive and cannot be reactivated.
+- Multi-year batch creation may auto-create missing future tenant-owned school years needed for the configured covered span.
 - Legacy system rows are transitional compatibility data only; tenant-owned operational years must be seeded before Assignment hides those rows from manager/selectors.
 
-## 4. Legacy Data Bridge Notes
+## 4. Multi-Year Scheduling Payload
+
+**Backed by**: request/response contracts for `POST /api/v1/evaluations/periods/batch` and `POST /api/v1/evaluations/periods/batch/validate`
+
+Represents one non-persisted scheduling payload that reuses one shared template and one modality across a configurable range of academic years.
+
+### Batch header fields
+
+| Field                           | Type                                    | Source | Notes                                                  |
+| ------------------------------- | --------------------------------------- | ------ | ------------------------------------------------------ |
+| `start_school_year_id`          | FK -> `school_years.id`                 | new    | First covered academic year                            |
+| `shared_template_id`            | FK -> `evaluation_templates.id`         | new    | Shared template reused across the full run             |
+| `shared_template_version_id`    | FK -> `evaluation_template_versions.id` | new    | Pinned immutable version snapshot in preview           |
+| `modality_id`                   | FK -> `modalities.id`                   | new    | Shared modality                                        |
+| `academic_year_count`           | integer                                 | new    | Additional academic years covered after the start year |
+| `enabled_slot_count`            | integer                                 | new    | Derived count of enabled fixed slots                   |
+| `generated_assignment_count`    | integer                                 | new    | Derived total number of generated assignments          |
+| `notification_enabled`          | boolean                                 | new    | Shared notification preference                         |
+| `template_snapshot`             | JSON                                    | new    | Stable template display snapshot used by the UI review |
+| `covered_school_years_snapshot` | JSON                                    | new    | Covered school-year labels and auto-created flags      |
+
+### Fixed slot fields
+
+| Field               | Type         | Source | Notes                                           |
+| ------------------- | ------------ | ------ | ----------------------------------------------- |
+| `semester`          | enum/string  | new    | One of `1st Semester`, `2nd Semester`, `Summer` |
+| `assessment_period` | enum/string  | new    | `midterm` or `final`                            |
+| `first_start_at`    | datetime(tz) | new    | First-year PST schedule seed                    |
+| `first_end_at`      | datetime(tz) | new    | First-year PST schedule seed                    |
+
+### Invariants
+
+- A multi-year batch reuses one shared template only; separate-template mode remains a one-off assignment concern.
+- Only the fixed slot set is valid:
+  - `1st Semester - Midterm`
+  - `1st Semester - Final`
+  - `2nd Semester - Midterm`
+  - `2nd Semester - Final`
+  - `Summer - Midterm`
+  - `Summer - Final`
+- Each run normally enables 2 to 6 slots. A 1-slot run is allowed only when the draft plus existing assignments already satisfy 1st Semester and 2nd Semester coverage for every covered year.
+- `1st Semester` slot dates must fall in the starting calendar year of the selected academic year.
+- `2nd Semester` and `Summer` slot dates must fall in the ending calendar year of the selected academic year.
+- The same slot schedules recur by adding one calendar year for each later covered academic year.
+- Saving a batch may create missing future school years, but it must remain atomic with assignment generation.
+
+## 5. Legacy Data Bridge Notes
 
 The approved implementation includes an explicit bridge for existing data instead of assuming the repository is already in the target state.
 
@@ -130,7 +178,7 @@ The approved implementation includes an explicit bridge for existing data instea
 - Visible system `school_years` rows are seeded into tenant-owned operational rows before Assignment stops depending on mixed reads.
 - System rows may remain in the database for compatibility, but they are not the long-term operational planning source for this module.
 
-## 5. School Term
+## 6. School Term
 
 **Backed by**: `school_terms`
 
@@ -147,7 +195,7 @@ Existing semester rows associated with a school year.
   - `Summer`
 - Feature 009 restricts the assignment `assessment_period`, not the term semester set.
 
-## 6. Planned Roster Eligibility Foundation
+## 7. Planned Roster Eligibility Foundation
 
 **Backed by**: planned repo-owned `subjects`, `subject_offerings`, `enrollments`
 
@@ -161,7 +209,7 @@ Feature 009 owns the repo-backed roster schema required for student eligibility 
 - Student eligibility uses only subject offerings that match the assignment `university_id`, `term_id`, and `modality_id`.
 - Feature 009 does not add a second source of truth for faculty department membership; student eligibility depends on roster tables, while department-head eligibility depends on roles plus `users.department_id`.
 
-## 7. Assignment Audit Event
+## 8. Assignment Audit Event
 
 **Backed by**: `audit_logs`
 
@@ -188,7 +236,7 @@ Visible assignment activity shown in the assignment detail experience.
 - `EVALUATION_ASSIGNMENT_ARCHIVED`
 - `EVALUATION_ASSIGNMENT_RESTORED`
 
-## 8. Recipient Notification
+## 9. Recipient Notification
 
 **Backed by**: `notifications`
 
