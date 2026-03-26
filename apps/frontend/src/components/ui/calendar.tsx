@@ -18,7 +18,7 @@ import {
 import { cn } from '@/lib/utils'
 
 function CalendarDropdown(props: DropdownProps) {
-  const { options, value, onChange, disabled, 'aria-label': ariaLabel } = props
+  const { options, value, onChange, disabled, className, style, 'aria-label': ariaLabel } = props
 
   const handleValueChange = (nextValue: string) => {
     if (!onChange) return
@@ -34,7 +34,8 @@ function CalendarDropdown(props: DropdownProps) {
       <SelectTrigger
         aria-label={ariaLabel}
         size="sm"
-        className="w-auto min-w-[7rem] gap-1 text-sm font-medium shadow-sm"
+        className={cn('w-auto min-w-[7rem] gap-1 text-sm font-medium shadow-sm', className)}
+        style={style}
       >
         <SelectValue />
       </SelectTrigger>
@@ -79,17 +80,17 @@ function Calendar({
         months: cn('flex gap-4 flex-col md:flex-row relative', defaultClassNames.months),
         month: cn('flex flex-col w-full gap-4', defaultClassNames.month),
         nav: cn(
-          'flex items-center gap-1 w-full absolute top-0 inset-x-0 justify-between',
+          'pointer-events-none flex items-center gap-1 w-full absolute top-0 inset-x-0 justify-between',
           defaultClassNames.nav,
         ),
         button_previous: cn(
           'inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-muted hover:text-foreground',
-          'size-(--cell-size) aria-disabled:opacity-50 p-0 select-none',
+          'pointer-events-auto size-(--cell-size) aria-disabled:opacity-50 p-0 select-none',
           defaultClassNames.button_previous,
         ),
         button_next: cn(
           'inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-muted hover:text-foreground',
-          'size-(--cell-size) aria-disabled:opacity-50 p-0 select-none',
+          'pointer-events-auto size-(--cell-size) aria-disabled:opacity-50 p-0 select-none',
           defaultClassNames.button_next,
         ),
         month_caption: cn(

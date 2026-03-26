@@ -161,7 +161,9 @@ describe('AssignmentPage navigation guard', () => {
     expect(getSearchFromHref(router.state.location.href)).toMatchObject({
       view: 'evaluation_assignment',
     })
-    expect(within(composerDialog).getByText(/AY 2025 - 2026/i)).toBeVisible()
+    expect(
+      within(composerDialog).getByRole('combobox', { name: /^School year$/i }),
+    ).toHaveTextContent('AY 2025 - 2026')
 
     await act(async () => {
       history.push('/university-admin/dashboard?view=home')
