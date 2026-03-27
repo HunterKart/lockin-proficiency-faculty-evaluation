@@ -2,16 +2,17 @@
 
 Date: 2026-03-27
 Status: Ready for manual QA
-Scope: Core admin flows, Phase 7A lifecycle automation, and Phase 7B recipient notifications
+Scope: Core admin flows, assigned-template edit and selective-cascade hardening, Phase 7A lifecycle automation, and Phase 7B recipient notifications
 
 ## Purpose
 
-This document captures the manual verification scenarios for the completed Evaluation Assignment module through Phase 7. Use it to validate the shipped behavior against the current branch and to spot implementation drift that automated coverage may not surface clearly in UI flows.
+This document captures the manual verification scenarios for the completed Evaluation Assignment module through Phase 7, plus the assigned-template edit and selective-cascade hardening follow-up. Use it to validate the shipped behavior against the current branch and to spot implementation drift that automated coverage may not surface clearly in UI flows.
 
 ## Environment Notes
 
 - Start from the current Phase 7-complete branch.
 - Use the supported worker topology with scheduler enabled.
+- Keep one additional University Admin session or browser profile available for stale-version and concurrency checks.
 - If the worker container predates the scheduler command change, recreate it:
 
 ```bash
@@ -24,12 +25,30 @@ docker compose -f infra/docker-compose.dev.yml up -d --no-deps --force-recreate 
 
 | Scenario | Setup / Preconditions | Actions | Expected Result | Incorrect If |
 |---|---|---|---|---|
-| One-off scheduling | Admin account; valid school year; active templates | Create one assignment with notifications enabled and a valid future window | Save succeeds; assignment appears as `Scheduled`; referenced templates show as in use | Save fails unexpectedly; assignment appears in the wrong state; templates remain freely editable or archivable |
+| One-off scheduling | Admin account; valid school year; active templates | Create one assignment with notifications enabled and a valid future window | Save succeeds; assignment appears as `Scheduled`; referenced templates show as in use and move to `Assigned`; use the assigned-template section below for detailed edit/archive action checks | Save fails unexpectedly; assignment appears in the wrong state; templates do not move to `Assigned` or show as in use |
 | Multi-year scheduling | Admin account; recurring-plan path available | Create a multi-year batch assignment run | All intended future periods are created | Missing years or periods; batch emits immediate recipient `scheduled` notifications |
 | Pre-start replace | Existing `Scheduled` assignment | Edit the period before start, then save | Assignment updates in place; version increments; assignment remains pre-start | Replace is blocked too early; old window or templates remain; duplicate period appears |
 | Archive and restore | Existing `Scheduled` assignment with no downstream tasks yet | Archive the assignment, then restore it | Archive succeeds; restore succeeds; assignment returns to a live pre-start state | Archived assignment still behaves live; restore is unavailable before start; reminder still fires while archived |
 | School-year management | Admin account with school-year controls | Create, activate, and archive school years through the UI | Valid transitions succeed; invalid operations are blocked with clear messages | State rules are bypassed; assignment flows use invalid or archived school years |
 | Template-usage jump | Template currently referenced by at least one assignment | Open template usage details and jump into Assignment | Usage details are visible and navigation lands on the correct assignment context | Usage count is stale; linked assignment is missing or wrong |
+
+## Assigned Template Edit and Selective Cascade
+
+| Scenario | Setup / Preconditions | Actions | Expected Result | Incorrect If |
+|---|---|---|---|---|
+| Assigned template remains editable before the lock window | Template is `Assigned`; all linked live assignments are `Scheduled` and still more than 30 minutes before `start_at` | Open the template list and the direct edit route | Edit remains visibly available; archive remains unavailable; direct edit route loads the wizard instead of blocking | Edit is hidden or blocked too early; archive appears available; direct route still hard-blocks the template |
+| Assigned template becomes view-only inside the lock window | Template is `Assigned`; at least one linked scheduled assignment is within the 30-minute action lock | Inspect list actions and try the direct edit route | Edit stays visible but muted with concise plain-language explanation; direct route blocks with concise feedback | Edit disappears entirely; copy is verbose or misleading; direct route still allows editing |
+| Assigned template becomes view-only when an active assignment exists | Template is `Assigned`; at least one linked assignment is already `Active` | Inspect actions and try to open edit | Edit stays visible but unavailable with an active-state reason; archive remains unavailable | Edit remains available; archive becomes available; message blames the wrong condition |
+| Audience stays locked while assigned | Template is `Assigned` and otherwise editable | Enter the wizard and inspect the intended evaluator control | Audience is read-only or unavailable; the rest of the permitted content remains editable | Audience can still be changed; allowed content fields are blocked with it |
+| Draft-save path is unavailable while assigned | Template is `Assigned` and otherwise editable | Open the wizard and inspect exit actions and leave prompts | `Save as draft and exit` is hidden or disabled consistently; the assigned edit flow remains activation-ready only | Draft-save remains available from any assigned-template path |
+| Cascade dialog shows assignment-level impact rows | Template is `Assigned` and linked to multiple future scheduled assignments | Save an eligible edit and inspect the impact dialog | The dialog shows one row per assignment, not duplicate rows per binding; each row shows the current pinned version and whether it can cascade | Shared-template assignments appear as duplicate checklist rows; pinned-version context is missing |
+| Shared-template impact is explicit | At least one linked assignment uses the template in shared mode | Open the cascade dialog for an eligible assigned-template edit | The affected-role label makes it clear that both evaluator-role bindings move together when selected | The row looks like a single-role update or leaves the impact ambiguous |
+| Zero-selected cascade keeps existing assignments pinned | Template is `Assigned` and editable with eligible scheduled links | Save an assigned-template edit without selecting any cascade rows | Template saves successfully; a new template version exists; linked assignments remain pinned to their previous versions | Save fails only because no rows were selected; any linked assignment silently moves anyway |
+| Selective cascade moves only chosen eligible assignments | Template is `Assigned` and editable with a mix of eligible scheduled links | Select only some eligible rows and save | Only the selected assignments repoint to the new template version; unselected assignments keep their previous pinned version | All eligible assignments move regardless of selection; unselected assignments lose their old version pin |
+| Ineligible rows stay pinned with concise reasons | Template is `Assigned` and linked to active or near-start scheduled assignments | Open the cascade dialog | Ineligible rows are shown read-only with concise reasons and cannot be selected | Ineligible rows remain selectable or are hidden without explanation |
+| Stale cascade selection is rejected atomically | Two admin sessions open the same assigned template; eligible scheduled assignments exist | In session A open the cascade dialog. In session B change one selected assignment so its version changes or it becomes ineligible. In session A finish the save. | The save fails with a stale or now-ineligible selection error; no selected assignment partially moves to the new version | Some assignments repoint while others fail; stale selection is silently accepted |
+| Strict bulk archive gating for mixed selections | Select at least one archivable template and at least one non-archivable template | Inspect the bulk selection bar and archive action | Bulk archive stays visible but disabled; concise helper text explains that some selected templates cannot be archived | Bulk archive still opens and skips ineligible templates; helper text still promises skipping |
+| Bulk archive works only for fully eligible selections | Select only templates that are archivable | Open the bulk archive flow and confirm | The dialog opens and the batch archive succeeds normally | The action remains disabled without mixed eligibility; eligible batch archive is blocked unexpectedly |
 
 ## Phase 7A Lifecycle Checks
 
@@ -63,6 +82,8 @@ docker compose -f infra/docker-compose.dev.yml up -d --no-deps --force-recreate 
 
 - For lifecycle timing checks, prefer the controlled fixture path in [quickstart.md](/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/specs/009-evaluation-assignment/quickstart.md) instead of trying to create a public-API assignment only a few minutes in the future. The public API still enforces the configured minimum lead time.
 - For restore-block validation after tasks already exist, use the controlled fixture or scripted path described in the quickstart rather than a normal pre-start restore flow.
+- For assigned-template cascade checks, always capture both the template version before save and the pinned template version shown on each affected assignment after save.
+- For stale-selection checks, use two separate admin sessions so one session can invalidate the other without relying on devtools or direct database edits.
 - If a failure appears, capture:
   - the assignment or template ID
   - the current state shown in the UI

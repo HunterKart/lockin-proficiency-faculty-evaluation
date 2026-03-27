@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import { Archive, Eye, FileText, MoreVertical, Pencil, RotateCcw, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -90,7 +91,7 @@ type TemplateFiltersSearch = {
   templateStatus?: TemplateStatusFilter
   templateSearch?: string
   templateMode?: 'create' | 'edit' | 'import'
-  templateId?: string
+  templateId?: string | number
   assignmentStatus?: string
   assignmentRole?: string
   assignmentSchoolYearId?: string
@@ -245,6 +246,27 @@ function formatTemplateUsageLabel(template: TemplateSummary): string {
   return `${total} assignment${total === 1 ? '' : 's'} • ${parts.join(' • ')}`
 }
 
+function isAssignedTemplateLocked(template: Pick<TemplateSummary, 'status'>): boolean {
+  return template.status === 'assigned'
+}
+
+function getAssignedTemplateLockMessage(template: Pick<TemplateSummary, 'status'>): string | null {
+  if (!isAssignedTemplateLocked(template)) {
+    return null
+  }
+  return 'Locked while used by scheduled or active assignments. Open in Assignment to manage the linked schedule first.'
+}
+
+function getTemplateApiErrorMessage(error: unknown): { code?: string; message?: string } {
+  if (!isAxiosError<{ error?: { code?: string; message?: string } }>(error)) {
+    return {}
+  }
+  return {
+    code: error.response?.data?.error?.code,
+    message: error.response?.data?.error?.message,
+  }
+}
+
 export default function TemplatesPage() {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -261,7 +283,8 @@ export default function TemplatesPage() {
       ? searchState.templateMode
       : undefined
   const templateIdParam =
-    templateMode === 'edit' && typeof searchState.templateId === 'string'
+    templateMode === 'edit' &&
+    (typeof searchState.templateId === 'string' || typeof searchState.templateId === 'number')
       ? Number(searchState.templateId)
       : null
   const editingTemplateId =
@@ -736,8 +759,18 @@ export default function TemplatesPage() {
   }
 
   async function handleArchiveConfirm(templateId: number, phrase: string) {
-    await archiveTemplate({ templateId, confirmationPhrase: phrase })
-    setArchiveTemplateId(null)
+    try {
+      await archiveTemplate({ templateId, confirmationPhrase: phrase })
+      setArchiveTemplateId(null)
+    } catch (error) {
+      const { code, message } = getTemplateApiErrorMessage(error)
+      if (code === 'TEMPLATE_LOCKED' && message) {
+        toast.error(message)
+      } else {
+        toast.error('Unable to archive the template. Please try again.')
+      }
+      throw error
+    }
   }
 
   async function handleBulkArchiveConfirm() {
@@ -1036,94 +1069,104 @@ export default function TemplatesPage() {
         ) : (
           <>
             <div className="divide-y sm:hidden">
-              {pagedTemplates.map((template) => (
-                <div key={template.id} className="space-y-3 px-4 py-4 text-sm">
-                  <div>
-                    <p className="font-medium">{template.name}</p>
-                    <p className="text-xs leading-5 text-muted-foreground">Code: {template.code}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="text-xs leading-5 text-muted-foreground">
-                        {formatTemplateUsageLabel(template)}
-                      </span>
-                      {(template.assigned_counts?.active ?? 0) +
-                        (template.assigned_counts?.scheduled ?? 0) >
-                      0 ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-auto px-0 text-sm font-medium"
-                          onClick={() => openAssignmentUsage(template.id)}
-                        >
-                          Open in Assignment
-                        </Button>
+              {pagedTemplates.map((template) => {
+                const assignmentLockMessage = getAssignedTemplateLockMessage(template)
+                const isAssignmentLocked = assignmentLockMessage !== null
+
+                return (
+                  <div key={template.id} className="space-y-3 px-4 py-4 text-sm">
+                    <div>
+                      <p className="font-medium">{template.name}</p>
+                      <p className="text-xs leading-5 text-muted-foreground">Code: {template.code}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <span className="text-xs leading-5 text-muted-foreground">
+                          {formatTemplateUsageLabel(template)}
+                        </span>
+                        {(template.assigned_counts?.active ?? 0) +
+                          (template.assigned_counts?.scheduled ?? 0) >
+                        0 ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-auto px-0 text-sm font-medium"
+                            onClick={() => openAssignmentUsage(template.id)}
+                          >
+                            Open in Assignment
+                          </Button>
+                        ) : null}
+                      </div>
+                      {assignmentLockMessage ? (
+                        <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                          {assignmentLockMessage}
+                        </p>
                       ) : null}
                     </div>
-                  </div>
-                  <dl className="space-y-1 text-xs leading-5">
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Intended</dt>
-                      <dd>{formatIntendedEvaluator(template.intended_evaluator)}</dd>
-                    </div>
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Status</dt>
-                      <dd>
-                        <span
-                          className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5 capitalize',
-                            getStatusBadgeClass(template.status),
-                          )}
-                        >
-                          {template.status}
-                        </span>
-                      </dd>
-                    </div>
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Updated</dt>
-                      <dd>{formatUpdatedDate(template.updated_at)}</dd>
-                    </div>
-                  </dl>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => openTemplatePreview(template.id)}
-                      disabled={multipleSelectionActive}
-                    >
-                      Preview
-                    </Button>
-                    {template.status === 'archived' ? (
+                    <dl className="space-y-1 text-xs leading-5">
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Intended</dt>
+                        <dd>{formatIntendedEvaluator(template.intended_evaluator)}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Status</dt>
+                        <dd>
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5 capitalize',
+                              getStatusBadgeClass(template.status),
+                            )}
+                          >
+                            {template.status}
+                          </span>
+                        </dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Updated</dt>
+                        <dd>{formatUpdatedDate(template.updated_at)}</dd>
+                      </div>
+                    </dl>
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => setUnarchiveTemplateId(template.id)}
+                        onClick={() => openTemplatePreview(template.id)}
                         disabled={multipleSelectionActive}
                       >
-                        Unarchive
+                        Preview
                       </Button>
-                    ) : (
-                      <>
+                      {template.status === 'archived' ? (
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => openEditWizard(template.id)}
+                          onClick={() => setUnarchiveTemplateId(template.id)}
                           disabled={multipleSelectionActive}
                         >
-                          Edit
+                          Unarchive
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-destructive"
-                          onClick={() => setArchiveTemplateId(template.id)}
-                          disabled={multipleSelectionActive}
-                        >
-                          Archive
-                        </Button>
-                      </>
-                    )}
+                      ) : !isAssignmentLocked ? (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openEditWizard(template.id)}
+                            disabled={multipleSelectionActive}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive"
+                            onClick={() => setArchiveTemplateId(template.id)}
+                            disabled={multipleSelectionActive}
+                          >
+                            Archive
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
 
             <Table className="hidden table-fixed sm:table" aria-label="Evaluation templates">
@@ -1151,131 +1194,144 @@ export default function TemplatesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {pagedTemplates.map((template) => (
-                  <TableRow
-                    key={`desktop-${template.id}`}
-                    data-state={selectedTemplateIds.includes(template.id) ? 'selected' : undefined}
-                  >
-                    <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
-                      <Checkbox
-                        aria-label={`Select ${template.name}`}
-                        checked={selectedTemplateIds.includes(template.id)}
-                        onChange={(event) => toggleSelectOne(template.id, event.target.checked)}
-                      />
-                    </TableCell>
-                    <TableCell className="w-[35%] px-4 py-3 align-middle">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-foreground">{template.name}</p>
-                        <p className="truncate text-xs leading-5 text-muted-foreground">
-                          Code: {template.code}
-                        </p>
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <span className="text-xs leading-5 text-muted-foreground">
-                            {formatTemplateUsageLabel(template)}
-                          </span>
-                          {(template.assigned_counts?.active ?? 0) +
-                            (template.assigned_counts?.scheduled ?? 0) >
-                          0 ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-auto px-0 text-sm font-medium"
-                              onClick={() => openAssignmentUsage(template.id)}
-                            >
-                              Open in Assignment
-                            </Button>
+                {pagedTemplates.map((template) => {
+                  const assignmentLockMessage = getAssignedTemplateLockMessage(template)
+                  const isAssignmentLocked = assignmentLockMessage !== null
+
+                  return (
+                    <TableRow
+                      key={`desktop-${template.id}`}
+                      data-state={selectedTemplateIds.includes(template.id) ? 'selected' : undefined}
+                    >
+                      <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
+                        <Checkbox
+                          aria-label={`Select ${template.name}`}
+                          checked={selectedTemplateIds.includes(template.id)}
+                          onChange={(event) => toggleSelectOne(template.id, event.target.checked)}
+                        />
+                      </TableCell>
+                      <TableCell className="w-[35%] px-4 py-3 align-middle">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-foreground">{template.name}</p>
+                          <p className="truncate text-xs leading-5 text-muted-foreground">
+                            Code: {template.code}
+                          </p>
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <span className="text-xs leading-5 text-muted-foreground">
+                              {formatTemplateUsageLabel(template)}
+                            </span>
+                            {(template.assigned_counts?.active ?? 0) +
+                              (template.assigned_counts?.scheduled ?? 0) >
+                            0 ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-auto px-0 text-sm font-medium"
+                                onClick={() => openAssignmentUsage(template.id)}
+                              >
+                                Open in Assignment
+                              </Button>
+                            ) : null}
+                          </div>
+                          {assignmentLockMessage ? (
+                            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                              {assignmentLockMessage}
+                            </p>
                           ) : null}
                         </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
-                      {formatIntendedEvaluator(template.intended_evaluator)}
-                    </TableCell>
-                    <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
-                      <div className="flex justify-center">
-                        <span
-                          className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5 capitalize',
-                            getStatusBadgeClass(template.status),
-                          )}
-                        >
-                          {template.status}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="w-[15%] px-4 py-3 text-right text-sm text-muted-foreground whitespace-nowrap">
-                      {formatUpdatedDate(template.updated_at)}
-                    </TableCell>
-                    <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="size-8 text-muted-foreground hover:text-primary"
-                              aria-label={`Preview ${template.name}`}
-                              onClick={() => openTemplatePreview(template.id)}
-                              disabled={multipleSelectionActive}
-                            >
-                              <Eye className="size-4" aria-hidden="true" />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent side="top" sideOffset={6}>
-                            Preview
-                          </TooltipContent>
-                        </Tooltip>
-                        {template.status === 'archived' ? (
+                      </TableCell>
+                      <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                        {formatIntendedEvaluator(template.intended_evaluator)}
+                      </TableCell>
+                      <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                        <div className="flex justify-center">
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5 capitalize',
+                              getStatusBadgeClass(template.status),
+                            )}
+                          >
+                            {template.status}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="w-[15%] px-4 py-3 text-right text-sm text-muted-foreground whitespace-nowrap">
+                        {formatUpdatedDate(template.updated_at)}
+                      </TableCell>
+                      <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                        <div className="flex items-center justify-center gap-1.5">
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <Button
                                 variant="ghost"
                                 size="icon"
                                 className="size-8 text-muted-foreground hover:text-primary"
-                                aria-label={`Unarchive ${template.name}`}
-                                onClick={() => setUnarchiveTemplateId(template.id)}
+                                aria-label={`Preview ${template.name}`}
+                                onClick={() => openTemplatePreview(template.id)}
                                 disabled={multipleSelectionActive}
                               >
-                                <RotateCcw className="size-4" aria-hidden="true" />
+                                <Eye className="size-4" aria-hidden="true" />
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent side="top" sideOffset={6}>
-                              Unarchive
+                              Preview
                             </TooltipContent>
                           </Tooltip>
-                        ) : (
-                          <>
+                          {template.status === 'archived' ? (
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <Button
                                   variant="ghost"
                                   size="icon"
                                   className="size-8 text-muted-foreground hover:text-primary"
-                                  aria-label={`Edit ${template.name}`}
-                                  onClick={() => openEditWizard(template.id)}
+                                  aria-label={`Unarchive ${template.name}`}
+                                  onClick={() => setUnarchiveTemplateId(template.id)}
                                   disabled={multipleSelectionActive}
                                 >
-                                  <Pencil className="size-4" aria-hidden="true" />
+                                  <RotateCcw className="size-4" aria-hidden="true" />
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent side="top" sideOffset={6}>
-                                Edit
+                                Unarchive
                               </TooltipContent>
                             </Tooltip>
-                            <RowActionsMenu
-                              template={template}
-                              onExport={handleExport}
-                              onArchive={() => setArchiveTemplateId(template.id)}
-                              exportingTemplateId={exportingTemplateId}
-                              isMutatingExport={exportMutation.isPending}
-                              disabled={multipleSelectionActive}
-                            />
-                          </>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                          ) : (
+                            <>
+                              {!isAssignmentLocked ? (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="size-8 text-muted-foreground hover:text-primary"
+                                      aria-label={`Edit ${template.name}`}
+                                      onClick={() => openEditWizard(template.id)}
+                                      disabled={multipleSelectionActive}
+                                    >
+                                      <Pencil className="size-4" aria-hidden="true" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top" sideOffset={6}>
+                                    Edit
+                                  </TooltipContent>
+                                </Tooltip>
+                              ) : null}
+                              <RowActionsMenu
+                                template={template}
+                                onExport={handleExport}
+                                onArchive={() => setArchiveTemplateId(template.id)}
+                                exportingTemplateId={exportingTemplateId}
+                                isMutatingExport={exportMutation.isPending}
+                                disabled={multipleSelectionActive}
+                                showArchive={!isAssignmentLocked}
+                              />
+                            </>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
 
@@ -1414,6 +1470,7 @@ type RowActionsMenuProps = {
   onExport: (template: TemplateSummary, format: TemplateExportFormat) => void | Promise<void>
   onArchive: () => void
   disabled: boolean
+  showArchive?: boolean
 }
 
 function RowActionsMenu({
@@ -1423,6 +1480,7 @@ function RowActionsMenu({
   onExport,
   onArchive,
   disabled,
+  showArchive = true,
 }: RowActionsMenuProps) {
   const isExportingThisTemplate = exportingTemplateId === template.id
   const disableExport = isMutatingExport || isExportingThisTemplate || disabled
@@ -1466,10 +1524,14 @@ function RowActionsMenu({
             ))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onClick={onArchive} disabled={disabled}>
-          Archive
-        </DropdownMenuItem>
+        {showArchive ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={onArchive} disabled={disabled}>
+              Archive
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )

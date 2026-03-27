@@ -107,6 +107,89 @@ describe('TemplatesPage actions layout', () => {
     expect(await screen.findByRole('menuitem', { name: /Export as XLSX/i })).toBeVisible()
   })
 
+  it('hides edit and archive actions for assigned templates while keeping assignment navigation available', async () => {
+    mockUniversityAdminSession()
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, () =>
+        HttpResponse.json(
+          {
+            data: [
+              {
+                id: 701,
+                code: 'ASN-701',
+                name: 'Assigned Student Evaluation',
+                intended_evaluator: 'student',
+                status: 'assigned',
+                likert_scale: '5_point',
+                version: 3,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                assigned_counts: { active: 1, scheduled: 0 },
+              },
+            ],
+            pagination: {
+              page: 1,
+              page_size: 5,
+              total_items: 1,
+              total_pages: 1,
+            },
+            summary: {
+              total: 1,
+              draft: 0,
+              active: 0,
+              assigned: 1,
+              archived: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: ['/university-admin/dashboard?view=evaluation_form'],
+    })
+    const router = createAppRouter(queryClient, { history })
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+
+    const table = await screen.findByRole('table', { name: /evaluation templates/i })
+    const row = within(table)
+      .getAllByRole('row')
+      .find((candidate) => within(candidate).queryByText('Assigned Student Evaluation'))
+    expect(row).toBeTruthy()
+
+    expect(within(row as HTMLTableRowElement).getByText(/locked while used by scheduled or active assignments/i)).toBeVisible()
+    expect(
+      within(row as HTMLTableRowElement).queryByRole('button', {
+        name: /edit assigned student evaluation/i,
+      }),
+    ).toBeNull()
+
+    const actionsCell = within(row as HTMLTableRowElement).getAllByRole('cell').at(-1) as HTMLElement
+    expect(
+      within(actionsCell).queryByRole('button', { name: /more actions for assigned student evaluation/i }),
+    ).toBeVisible()
+
+    await user.click(
+      within(row as HTMLTableRowElement).getByRole('button', { name: /open in assignment/i }),
+    )
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/university-admin/dashboard')
+      expect(router.state.location.href).toContain('view=evaluation_assignment')
+      expect(decodeURIComponent(router.state.location.href)).toContain('assignmentTemplateId="701"')
+    })
+  })
+
   it('does not open preview when edit is canceled', async () => {
     mockUniversityAdminSession()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -193,6 +276,76 @@ describe('TemplatesPage actions layout', () => {
     await user.clear(input)
     await user.type(input, 'Archive-Confirm-Two-Templates')
     expect(archiveButton).toBeEnabled()
+  })
+
+  it('shows the backend lock message when a stale archive action is rejected', async () => {
+    mockUniversityAdminSession()
+    server.use(
+      http.delete(`${API_BASE_URL}/api/v1/evaluations/templates/1`, async ({ request }) => {
+        const payload = (await request.json().catch(() => ({ confirmation_phrase: '' }))) as {
+          confirmation_phrase?: string
+        }
+        if ((payload.confirmation_phrase ?? '') !== 'STU-001-Archive-Confirm') {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'TEMPLATE_ARCHIVE_CONFIRMATION_INVALID',
+                message: 'Invalid phrase.',
+              },
+            },
+            { status: 400 },
+          )
+        }
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'TEMPLATE_LOCKED',
+              message: 'Assigned templates cannot be archived until released.',
+            },
+          },
+          { status: 409 },
+        )
+      }),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const history = createMemoryHistory({
+      initialEntries: ['/university-admin/dashboard?view=evaluation_form'],
+    })
+    const router = createAppRouter(queryClient, { history })
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+
+    const table = await screen.findByRole('table', { name: /evaluation templates/i })
+    const row = within(table)
+      .getAllByRole('row')
+      .find((candidate) => within(candidate).queryByText('Student Faculty Evaluation'))
+    expect(row).toBeTruthy()
+
+    await user.click(
+      within(row as HTMLTableRowElement).getByRole('button', {
+        name: /more actions for student faculty evaluation/i,
+      }),
+    )
+    await user.click(await screen.findByRole('menuitem', { name: /archive/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /archive template/i })
+    const input = within(dialog).getByLabelText(/STU-001-Archive-Confirm/i)
+    await user.type(input, 'STU-001-Archive-Confirm')
+    await user.click(within(dialog).getByRole('button', { name: /archive template/i }))
+
+    expect(
+      await screen.findByText(/assigned templates cannot be archived until released\./i),
+    ).toBeVisible()
+    expect(screen.getByRole('dialog', { name: /archive template/i })).toBeVisible()
+    expect(screen.getByDisplayValue('STU-001-Archive-Confirm')).toBeVisible()
   })
 
   it('disables row-level actions when multiple templates are selected', async () => {

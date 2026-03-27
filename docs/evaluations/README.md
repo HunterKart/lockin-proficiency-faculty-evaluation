@@ -111,4 +111,10 @@ This note summarizes how evaluation periods are keyed and validated after the 00
 - Department-head task idempotency is enforced in the service layer; it does not rely only on the database uniqueness constraint because `subject_id` is nullable.
 - Templates remain `assigned` while any scheduled or active assignment still references them, and return to `active` only after the final live reference is gone.
 
+## Planned Assigned-Template Refinement
+
+- Planned: assigned-template edit/archive refinement is tracked in `docs/planning/plans/plan-evaluation-template-assigned-edit-and-selective-cascade.md`.
+- That follow-up keeps live-use lock state and archive protection, but narrows the blanket assigned-template edit lock for certain pre-start scheduled-only cases and introduces selective cascade of template version updates to linked assignments.
+- Until that follow-up is implemented, treat the refinement as planned direction rather than current live behavior and confirm the current code before assuming the newer rules already apply.
+
 Use this file as a quick reference when wiring future evaluator flows or documentation. For broader requirements, see `specs/006-faculty-evaluation-flow/spec.md`, and confirm any still-disabled behavior against current code before implementation.

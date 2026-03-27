@@ -65,8 +65,12 @@ export function TemplatePreviewAndArchive({
   async function handleArchive(event: FormEvent) {
     event.preventDefault()
     if (!archiveTemplate) return
-    await onConfirmArchive(archiveTemplate.id, confirmationPhrase.trim())
-    setConfirmationPhrase('')
+    try {
+      await onConfirmArchive(archiveTemplate.id, confirmationPhrase.trim())
+      setConfirmationPhrase('')
+    } catch {
+      return
+    }
   }
 
   async function handleUnarchive() {

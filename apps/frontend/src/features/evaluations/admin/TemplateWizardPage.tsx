@@ -51,6 +51,12 @@ function TemplateWizardPage({
   const loadError = templateDetailQuery.error as Error | null
   const hydratedTemplate =
     lastSubmittedTemplate ?? (mode === 'edit' ? (templateDetailQuery.data ?? null) : null)
+  const blockedEditMessage =
+    mode === 'edit' && hydratedTemplate?.status === 'assigned'
+      ? 'This template is locked while it is linked to scheduled or active assignments. Return to the templates list and use Open in Assignment to manage the linked schedule first.'
+      : mode === 'edit' && hydratedTemplate?.status === 'archived'
+        ? 'Archived templates must be restored before they can be edited. Return to the templates list and unarchive this template first.'
+        : null
 
   function handleBackToTemplates() {
     if (wizardRef.current) {
@@ -99,7 +105,16 @@ function TemplateWizardPage({
         </div>
       ) : null}
 
-      {mode === 'create' || mode === 'import' || (templateId && templateDetailQuery.data) ? (
+      {blockedEditMessage ? (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 text-sm text-amber-950">
+          <p className="font-semibold">This template can’t be edited right now.</p>
+          <p className="mt-1 leading-6">{blockedEditMessage}</p>
+        </div>
+      ) : null}
+
+      {(mode === 'create' ||
+        mode === 'import' ||
+        (templateId && templateDetailQuery.data && !blockedEditMessage)) ? (
         <TemplateWizard
           ref={wizardRef}
           mode={mode}

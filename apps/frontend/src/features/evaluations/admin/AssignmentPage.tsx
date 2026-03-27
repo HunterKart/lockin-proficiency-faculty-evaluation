@@ -2914,248 +2914,263 @@ function SummaryDialog({
     (mode === 'edit' || confirmationValue.trim() === confirmationPhrase) &&
     !isSubmitting
   const isRecurringSnapshot = snapshot?.kind === 'recurring'
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!canConfirm) return
+    void onConfirm()
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[min(90vh,52rem)] overflow-hidden p-0 sm:max-w-3xl">
-        <DialogHeader className="shrink-0 border-b border-border px-6 py-5">
-          <DialogTitle>
-            {mode === 'edit'
-              ? 'Review assignment changes'
-              : isRecurringSnapshot
-                ? 'Review multi-year schedule'
-                : 'Review assignment schedule'}
-          </DialogTitle>
-          <DialogDescription>
-            {mode === 'edit'
-              ? 'Review the replacement details before the scheduled assignment is updated.'
-              : isRecurringSnapshot
-                ? 'Confirm the academic span, fixed slots, and shared template before assignments are generated.'
-                : 'Confirm the academic term, schedule window, and template specification before the assignment is saved.'}
-          </DialogDescription>
-        </DialogHeader>
-        {snapshot ? (
-          <div className="flex max-h-[calc(min(90vh,52rem)-9rem)] flex-col">
-            <div className="space-y-5 overflow-y-auto px-6 py-5">
-              {snapshot.kind === 'single' ? (
-                <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-3">
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">School year</p>
-                    <p className="mt-1 font-semibold text-foreground">{snapshot.schoolYearLabel}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">Semester</p>
-                    <p className="mt-1 font-semibold text-foreground">{snapshot.semesterLabel}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">Modality</p>
-                    <p className="mt-1 font-semibold text-foreground">{snapshot.modalityLabel}</p>
-                  </div>
-                </section>
-              ) : (
-                <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-2">
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Starting academic year
-                    </p>
-                    <p className="mt-1 font-semibold text-foreground">
-                      {snapshot.startSchoolYearLabel}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">Additional years</p>
-                    <p className="mt-1 font-semibold text-foreground">
-                      {snapshot.academicYearCount}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">Resulting span</p>
-                    <p className="mt-1 font-semibold text-foreground">
-                      {snapshot.coveredSpanLabel}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">Modality</p>
-                    <p className="mt-1 font-semibold text-foreground">{snapshot.modalityLabel}</p>
-                  </div>
-                </section>
-              )}
-
-              {snapshot.kind === 'single' ? (
-                <section className="rounded-xl border border-border p-4">
-                  <div className="flex items-center gap-2">
-                    <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-                    <h3 className="font-semibold text-foreground">Schedule window</h3>
-                  </div>
-                  <div className="mt-3 grid gap-3 md:grid-cols-2">
-                    <div className="rounded-xl border border-border bg-muted/20 p-3">
-                      <p className="text-sm font-medium text-muted-foreground">Starts</p>
-                      <p className="mt-1 text-sm font-semibold text-foreground">
-                        {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.startAt))} PST
-                      </p>
+      <DialogContent className="!flex max-h-[min(90dvh,52rem)] flex-col overflow-hidden p-0 sm:max-w-3xl">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <DialogHeader className="shrink-0 border-b border-border px-6 py-5">
+            <DialogTitle>
+              {mode === 'edit'
+                ? 'Review assignment changes'
+                : isRecurringSnapshot
+                  ? 'Review multi-year schedule'
+                  : 'Review assignment schedule'}
+            </DialogTitle>
+            <DialogDescription>
+              {mode === 'edit'
+                ? 'Review the replacement details before the scheduled assignment is updated.'
+                : isRecurringSnapshot
+                  ? 'Confirm the academic span, fixed slots, and shared template before assignments are generated.'
+                  : 'Confirm the academic term, schedule window, and template specification before the assignment is saved.'}
+            </DialogDescription>
+          </DialogHeader>
+          {snapshot ? (
+            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+              <div className="space-y-5">
+                {snapshot.kind === 'single' ? (
+                  <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-3">
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">School year</p>
+                      <p className="mt-1 font-semibold text-foreground">{snapshot.schoolYearLabel}</p>
                     </div>
-                    <div className="rounded-xl border border-border bg-muted/20 p-3">
-                      <p className="text-sm font-medium text-muted-foreground">Ends</p>
-                      <p className="mt-1 text-sm font-semibold text-foreground">
-                        {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.endAt))} PST
-                      </p>
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">Semester</p>
+                      <p className="mt-1 font-semibold text-foreground">{snapshot.semesterLabel}</p>
                     </div>
-                  </div>
-                </section>
-              ) : (
-                <>
-                  <section className="rounded-xl border border-border p-4">
-                    <div className="rounded-xl border border-border bg-muted/20 p-3">
-                      <p className="text-sm font-medium text-muted-foreground">
-                        Shared evaluation form
-                      </p>
-                      <p className="mt-1 text-sm font-semibold text-foreground">
-                        {snapshot.template.templateName}
-                      </p>
-                    </div>
-                    <div className="mt-3 rounded-xl border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-                      {snapshot.autoCreatedSchoolYears.length > 0
-                        ? `Will create: ${snapshot.autoCreatedSchoolYears.map((year) => year.label).join(', ')}.`
-                        : 'No new academic years needed.'}
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">Modality</p>
+                      <p className="mt-1 font-semibold text-foreground">{snapshot.modalityLabel}</p>
                     </div>
                   </section>
+                ) : (
+                  <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-2">
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">
+                        Starting academic year
+                      </p>
+                      <p className="mt-1 font-semibold text-foreground">
+                        {snapshot.startSchoolYearLabel}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">Additional years</p>
+                      <p className="mt-1 font-semibold text-foreground">
+                        {snapshot.academicYearCount}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">Resulting span</p>
+                      <p className="mt-1 font-semibold text-foreground">
+                        {snapshot.coveredSpanLabel}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">Modality</p>
+                      <p className="mt-1 font-semibold text-foreground">{snapshot.modalityLabel}</p>
+                    </div>
+                  </section>
+                )}
 
+                {snapshot.kind === 'single' ? (
                   <section className="rounded-xl border border-border p-4">
                     <div className="flex items-center gap-2">
                       <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-                      <h3 className="font-semibold text-foreground">Multi-year assessment slots</h3>
+                      <h3 className="font-semibold text-foreground">Schedule window</h3>
                     </div>
-                    <div className="mt-3 space-y-3">
-                      {snapshot.slots.map((slot) => (
-                        <div
-                          key={slot.id}
-                          className="rounded-xl border border-border bg-muted/20 px-3 py-3"
-                        >
-                          <div className="flex items-center justify-between gap-3">
-                            <p className="font-medium text-foreground">{slot.label}</p>
-                            <span className="text-xs leading-5 text-muted-foreground">
-                              {slot.assessmentLabel}
-                            </span>
+                    <div className="mt-3 grid gap-3 md:grid-cols-2">
+                      <div className="rounded-xl border border-border bg-muted/20 p-3">
+                        <p className="text-sm font-medium text-muted-foreground">Starts</p>
+                        <p className="mt-1 text-sm font-semibold text-foreground">
+                          {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.startAt))} PST
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-border bg-muted/20 p-3">
+                        <p className="text-sm font-medium text-muted-foreground">Ends</p>
+                        <p className="mt-1 text-sm font-semibold text-foreground">
+                          {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.endAt))} PST
+                        </p>
+                      </div>
+                    </div>
+                  </section>
+                ) : (
+                  <>
+                    <section className="rounded-xl border border-border p-4">
+                      <div className="rounded-xl border border-border bg-muted/20 p-3">
+                        <p className="text-sm font-medium text-muted-foreground">
+                          Shared evaluation form
+                        </p>
+                        <p className="mt-1 text-sm font-semibold text-foreground">
+                          {snapshot.template.templateName}
+                        </p>
+                      </div>
+                      <div className="mt-3 rounded-xl border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
+                        {snapshot.autoCreatedSchoolYears.length > 0
+                          ? `Will create: ${snapshot.autoCreatedSchoolYears.map((year) => year.label).join(', ')}.`
+                          : 'No new academic years needed.'}
+                      </div>
+                    </section>
+
+                    <section className="rounded-xl border border-border p-4">
+                      <div className="flex items-center gap-2">
+                        <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
+                        <h3 className="font-semibold text-foreground">Multi-year assessment slots</h3>
+                      </div>
+                      <div className="mt-3 space-y-3">
+                        {snapshot.slots.map((slot) => (
+                          <div
+                            key={slot.id}
+                            className="rounded-xl border border-border bg-muted/20 px-3 py-3"
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <p className="font-medium text-foreground">{slot.label}</p>
+                              <span className="text-xs leading-5 text-muted-foreground">
+                                {slot.assessmentLabel}
+                              </span>
+                            </div>
+                            <div className="mt-2 grid gap-3 md:grid-cols-2">
+                              <div>
+                                <p className="text-sm font-medium text-muted-foreground">Starts</p>
+                                <p className="mt-1 text-sm font-semibold text-foreground">
+                                  {MANILA_DATE_TIME_FORMATTER.format(new Date(slot.startAt))} PST
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-sm font-medium text-muted-foreground">Ends</p>
+                                <p className="mt-1 text-sm font-semibold text-foreground">
+                                  {MANILA_DATE_TIME_FORMATTER.format(new Date(slot.endAt))} PST
+                                </p>
+                              </div>
+                            </div>
                           </div>
-                          <div className="mt-2 grid gap-3 md:grid-cols-2">
-                            <div>
-                              <p className="text-sm font-medium text-muted-foreground">Starts</p>
-                              <p className="mt-1 text-sm font-semibold text-foreground">
-                                {MANILA_DATE_TIME_FORMATTER.format(new Date(slot.startAt))} PST
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-sm font-medium text-muted-foreground">Ends</p>
-                              <p className="mt-1 text-sm font-semibold text-foreground">
-                                {MANILA_DATE_TIME_FORMATTER.format(new Date(slot.endAt))} PST
-                              </p>
-                            </div>
+                        ))}
+                      </div>
+                    </section>
+                  </>
+                )}
+
+                {snapshot.kind === 'single' ? (
+                  <section className="rounded-xl border border-border p-4">
+                    <div className="flex items-center gap-2">
+                      <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
+                      <h3 className="font-semibold text-foreground">Template specification</h3>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-medium text-muted-foreground">
+                          Template specification
+                        </p>
+                        <p className="mt-1 text-sm font-semibold text-foreground">
+                          {snapshot.templateMode === 'shared'
+                            ? 'Shared template'
+                            : 'Separate templates'}
+                        </p>
+                      </div>
+                      <span className="rounded-full border border-border bg-muted/30 px-2.5 py-1 text-xs leading-5 text-muted-foreground">
+                        {snapshot.assessmentLabel}
+                      </span>
+                    </div>
+                    <div className="mt-3 space-y-2">
+                      {snapshot.assignments.map((assignment) => (
+                        <div
+                          key={assignment.id}
+                          className="rounded-xl border border-border bg-muted/20 px-3 py-2.5"
+                        >
+                          <div>
+                            <p className="font-medium text-foreground">{assignment.templateName}</p>
+                            <p className="text-xs leading-5 text-muted-foreground">
+                              {assignment.audienceLabel}
+                            </p>
                           </div>
                         </div>
                       ))}
                     </div>
-                  </section>
-                </>
-              )}
-
-              {snapshot.kind === 'single' ? (
-                <section className="rounded-xl border border-border p-4">
-                  <div className="flex items-center gap-2">
-                    <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-                    <h3 className="font-semibold text-foreground">Template specification</h3>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-medium text-muted-foreground">
-                        Template specification
-                      </p>
-                      <p className="mt-1 text-sm font-semibold text-foreground">
-                        {snapshot.templateMode === 'shared'
-                          ? 'Shared template'
-                          : 'Separate templates'}
-                      </p>
+                    <div className="mt-3 rounded-xl border border-border bg-muted/20 px-3 py-2.5 text-sm text-muted-foreground">
+                      Notifications: {snapshot.notificationEnabled ? 'Enabled' : 'Disabled'}
                     </div>
-                    <span className="rounded-full border border-border bg-muted/30 px-2.5 py-1 text-xs leading-5 text-muted-foreground">
-                      {snapshot.assessmentLabel}
-                    </span>
-                  </div>
-                  <div className="mt-3 space-y-2">
-                    {snapshot.assignments.map((assignment) => (
-                      <div
-                        key={assignment.id}
-                        className="rounded-xl border border-border bg-muted/20 px-3 py-2.5"
-                      >
-                        <div>
-                          <p className="font-medium text-foreground">{assignment.templateName}</p>
-                          <p className="text-xs leading-5 text-muted-foreground">
-                            {assignment.audienceLabel}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-3 rounded-xl border border-border bg-muted/20 px-3 py-2.5 text-sm text-muted-foreground">
-                    Notifications: {snapshot.notificationEnabled ? 'Enabled' : 'Disabled'}
-                  </div>
-                </section>
-              ) : null}
+                  </section>
+                ) : null}
 
-              {mode === 'create' ? (
-                <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-4">
-                  <Label htmlFor="assignment-confirmation" className="font-semibold text-amber-950">
-                    Type {confirmationPhrase} to confirm
-                  </Label>
-                  <Input
-                    id="assignment-confirmation"
-                    value={confirmationValue}
-                    onChange={(event) => onConfirmationChange(event.target.value)}
-                    placeholder={confirmationPhrase}
-                    className="mt-2"
-                    sensitive
-                  />
-                  <p className="mt-2 text-sm leading-5 text-amber-900/80">
-                    {snapshot.kind === 'recurring'
-                      ? 'This plan will be scheduled after confirmation.'
-                      : 'This schedule will be saved after confirmation.'}
-                  </p>
-                </section>
-              ) : (
-                <section className="rounded-xl border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-                  Ordinary pre-start edits use full replacement and optimistic locking. A typed
-                  confirmation phrase is not required for this update.
-                </section>
-              )}
+                {mode === 'create' ? (
+                  <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-4">
+                    <Label
+                      htmlFor="assignment-confirmation"
+                      className="font-semibold text-amber-950"
+                    >
+                      Type {confirmationPhrase} to confirm
+                    </Label>
+                    <Input
+                      id="assignment-confirmation"
+                      value={confirmationValue}
+                      onChange={(event) => onConfirmationChange(event.target.value)}
+                      placeholder={confirmationPhrase}
+                      className="mt-2"
+                      sensitive
+                    />
+                    <p className="mt-2 text-sm leading-5 text-amber-900/80">
+                      {snapshot.kind === 'recurring'
+                        ? 'This plan will be scheduled after confirmation.'
+                        : 'This schedule will be saved after confirmation.'}
+                    </p>
+                  </section>
+                ) : (
+                  <section className="rounded-xl border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+                    Ordinary pre-start edits use full replacement and optimistic locking. A typed
+                    confirmation phrase is not required for this update.
+                  </section>
+                )}
 
-              {errorMessage ? (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-                >
-                  {errorMessage}
-                </div>
-              ) : null}
+                {errorMessage ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+                  >
+                    {errorMessage}
+                  </div>
+                ) : null}
+              </div>
             </div>
-          </div>
-        ) : null}
-        <DialogFooter className="shrink-0 border-t border-border px-6 py-4">
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
-            Back
-          </Button>
-          <Button onClick={() => void onConfirm()} disabled={!canConfirm}>
-            {isSubmitting ? (
-              <span className="inline-flex items-center">
-                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                {mode === 'edit' ? 'Saving...' : 'Scheduling...'}
-              </span>
-            ) : mode === 'edit' ? (
-              'Save changes'
-            ) : snapshot?.kind === 'recurring' ? (
-              'Confirm schedule'
-            ) : (
-              'Confirm schedule'
-            )}
-          </Button>
-        </DialogFooter>
+          ) : null}
+          <DialogFooter className="shrink-0 border-t border-border px-6 py-4">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+              disabled={isSubmitting}
+            >
+              Back
+            </Button>
+            <Button type="submit" disabled={!canConfirm}>
+              {isSubmitting ? (
+                <span className="inline-flex items-center">
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  {mode === 'edit' ? 'Saving...' : 'Scheduling...'}
+                </span>
+              ) : mode === 'edit' ? (
+                'Save changes'
+              ) : snapshot?.kind === 'recurring' ? (
+                'Confirm schedule'
+              ) : (
+                'Confirm schedule'
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

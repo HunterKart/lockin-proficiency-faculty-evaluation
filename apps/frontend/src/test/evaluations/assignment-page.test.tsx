@@ -432,10 +432,11 @@ describe('AssignmentPage US1', () => {
     expect(within(summaryDialog).getByText(/Jun 19, 2027, 5:30 PM PST/i)).toBeVisible()
 
     const confirmButton = within(summaryDialog).getByRole('button', { name: /confirm schedule/i })
+    const confirmationInput = within(summaryDialog).getByLabelText(/type SCHEDULE to confirm/i)
     expect(confirmButton).toBeDisabled()
-    await user.type(within(summaryDialog).getByLabelText(/type SCHEDULE to confirm/i), 'SCHEDULE')
+    await user.type(confirmationInput, 'SCHEDULE')
     expect(confirmButton).toBeEnabled()
-    await user.click(confirmButton)
+    await user.keyboard('{Enter}')
 
     await waitFor(() => {
       expect(validateRequests).toHaveLength(1)
@@ -3324,12 +3325,13 @@ describe('AssignmentPage US3', () => {
     ).toBeVisible()
     expect(within(summaryDialog).getByText(/Aug 18, 2025, 9:15 AM PST/i)).toBeVisible()
     expect(within(summaryDialog).getByText(/Mar 12, 2026, 8:00 AM PST/i)).toBeVisible()
+    expect(within(summaryDialog).getByRole('button', { name: /confirm schedule/i })).toBeVisible()
 
-    await user.type(
-      within(summaryDialog).getByLabelText(/type SCHEDULE MULTIPLE to confirm/i),
-      'SCHEDULE MULTIPLE',
+    const recurringConfirmationInput = within(summaryDialog).getByLabelText(
+      /type SCHEDULE MULTIPLE to confirm/i,
     )
-    await user.click(within(summaryDialog).getByRole('button', { name: /confirm schedule/i }))
+    await user.type(recurringConfirmationInput, 'SCHEDULE MULTIPLE')
+    await user.keyboard('{Enter}')
 
     await waitFor(() => {
       expect(

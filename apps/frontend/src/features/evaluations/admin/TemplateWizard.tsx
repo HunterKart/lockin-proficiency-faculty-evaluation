@@ -234,6 +234,14 @@ type ApiErrorResponse = {
   }
 }
 
+type SubmitResult = {
+  success: boolean
+  detail?: TemplateDetail | void
+  blockedByBlankPrompts?: boolean
+  nameConflict?: boolean
+  handledError?: boolean
+}
+
 const CRITERIA_ERROR_PATTERNS = [
   /criteria must/i,
   /criterion weight/i,
@@ -1828,7 +1836,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
 
     const handleSubmit = useCallback(
-      async (intent: WizardIntent = 'activate', options?: SubmitOptions) => {
+      async (
+        intent: WizardIntent = 'activate',
+        options?: SubmitOptions,
+      ): Promise<SubmitResult> => {
         try {
           setFormError(null)
           setServerCriteriaErrors([])
@@ -1920,6 +1931,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 setStepIndex(/open[- ]ended/i.test(message) ? openEndedStepIndex : likertStepIndex)
               }
               return { success: false }
+            }
+            if (apiError?.code === 'TEMPLATE_LOCKED') {
+              setFormError(
+                apiError.message || 'Template edits are locked while assigned or archived.',
+              )
+              return { success: false, handledError: true }
             }
           }
           setFormError('Something went wrong while saving the template. Please try again.')
@@ -2144,7 +2161,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         if (result.blockedByBlankPrompts) {
           return
         }
-        toast.error('Unable to save the template. Review the errors and try again.')
+        if (!result.handledError) {
+          toast.error('Unable to save the template. Review the errors and try again.')
+        }
         return
       }
       const detail = result.detail
