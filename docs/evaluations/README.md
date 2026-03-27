@@ -4,7 +4,7 @@ This note summarizes how evaluation periods are keyed and validated after the 00
 
 ## Current Implementation Status
 
-- Evaluation Assignment is live for one-off scheduling, multi-year assignment scheduling, assignment detail, pre-start edit, archive, restore, and school-year management.
+- Evaluation Assignment is live for one-off scheduling, multi-year assignment scheduling, assignment detail, pre-start edit, archive, restore, school-year management, and scheduler-backed lifecycle automation.
 - The following endpoints are implemented and currently serve normal responses:
   - `GET /api/v1/evaluations/periods`
   - `GET /api/v1/evaluations/periods/meta`
@@ -17,6 +17,21 @@ This note summarizes how evaluation periods are keyed and validated after the 00
   - `POST /api/v1/evaluations/periods/batch/validate`
   - `POST /api/v1/evaluations/periods/batch`
   - `GET /api/v1/evaluations/templates/{templateId}/usage`
+  - `GET /api/v1/notifications`
+  - `POST /api/v1/notifications/{notificationId}/acknowledge`
+- Phase 7A is live:
+  - scheduled assignments now enqueue lifecycle jobs on create, batch create, replace, archive, and restore
+  - scheduler-backed workers now advance assignments from `scheduled -> active -> ended`
+  - evaluator tasks are materialized at activation time from the shared eligibility rules
+  - template lock/release state is recalculated from scheduled and active references during lifecycle changes
+- Phase 7B is also live:
+  - one-off create queues `scheduled` recipient notifications when notifications are enabled
+  - scheduled pre-start replace queues `updated` recipient notifications when notifications are enabled
+  - reminder delivery is scheduled per assignment period and backfills immediately when the reminder boundary is already past but the period is still pre-start
+  - activation emits the `started` recipient notification from the lifecycle job after the period becomes `active`
+  - the shared non-super-admin shell overlay now reads from the generic authenticated inbox and supports mark-as-read
+  - recipients with `email: null` still receive in-app notifications even when email delivery is skipped
+- The existing super-admin registration notification surface remains separate from the generic recipient inbox.
 - The Evaluation Assignment page now supports:
   - one-off scheduling with the existing review flow
   - multi-year scheduling with fixed semester/assessment slots
@@ -85,5 +100,15 @@ This note summarizes how evaluation periods are keyed and validated after the 00
 - `POST /api/v1/evaluations/periods/batch/validate` drives the multi-year review step. The review dialog uses the same `Review Schedule` pattern as one-off mode and requires typing `SCHEDULE MULTIPLE` before save.
 - Multi-year saves auto-create any missing future tenant school years needed for the covered academic-year range. Missing future years are not a blocker.
 - Successful saves create only ordinary scheduled assignments. The generated rows appear immediately in the main Assignment table.
+
+## Current Lifecycle Automation Notes
+
+- The supported worker command is now `rq worker --with-scheduler email default`. Without scheduler support, timed Evaluation Assignment lifecycle jobs will not promote assignments to `active` or `ended`.
+- Assignment creation, multi-year batch creation, pre-start replacement, archive, and restore all reconcile deterministic lifecycle jobs per assignment period.
+- Activation creates evaluator tasks exactly once per unique eligibility match:
+  - students: one task per unique student/faculty/subject combination from assignment-matching enrollments plus subject offerings
+  - department heads: one task per unique department-head/faculty pair in the same home department, with `subject_id = NULL`
+- Department-head task idempotency is enforced in the service layer; it does not rely only on the database uniqueness constraint because `subject_id` is nullable.
+- Templates remain `assigned` while any scheduled or active assignment still references them, and return to `active` only after the final live reference is gone.
 
 Use this file as a quick reference when wiring future evaluator flows or documentation. For broader requirements, see `specs/006-faculty-evaluation-flow/spec.md`, and confirm any still-disabled behavior against current code before implementation.

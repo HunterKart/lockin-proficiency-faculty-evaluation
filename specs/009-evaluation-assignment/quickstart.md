@@ -5,7 +5,9 @@
 **Contracts**: `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`
 **Date**: 2026-03-20
 
-This quickstart describes the intended dev and smoke-test flow for the Evaluation Assignment module after implementation lands.
+This quickstart describes the current dev and smoke-test flow for the Evaluation Assignment module.
+
+Phase 7B is now live in this slice: scheduler-backed lifecycle automation, activation-time evaluator-task materialization, template lock/release behavior, recipient assignment notifications, and the generic authenticated inbox.
 
 ## Prerequisites
 
@@ -29,12 +31,18 @@ make dev-backend
 make dev-frontend
 ```
 
-The module also needs an RQ worker. Scheduled reminder/start/end behavior is part of the approved feature scope, so the supported runtime must include at least one standard worker started with scheduler support in both `infra/docker-compose.dev.yml` and `infra/docker-compose.dokploy.yml`.
+The module also needs an RQ worker. Scheduled assignment lifecycle behavior is now part of the live feature surface, so the supported runtime must include at least one standard worker started with scheduler support in both `infra/docker-compose.dev.yml` and `infra/docker-compose.dokploy.yml`.
 
 Supported worker command shape:
 
 ```bash
 rq worker --with-scheduler email default
+```
+
+If your worker container was created before this command changed, recreate it so the running process actually picks up `--with-scheduler`:
+
+```bash
+docker compose -f infra/docker-compose.dev.yml up -d --no-deps --force-recreate worker
 ```
 
 For isolated local smoke tests outside the compose-managed path, a manual worker is acceptable only as a fallback:
@@ -415,7 +423,7 @@ Confirm:
 
 ### 10. Lifecycle automation and activation-time evaluator-task materialization
 
-Use a dedicated smoke-test assignment for this step. Reuse the create endpoint above, but pick a `start_at` roughly 5 minutes in the future and an `end_at` at least 3 days later so the assignment satisfies the scheduling rules while still activating during the smoke test.
+Use a dedicated seeded or disposable dev fixture for this step. The public API still enforces `min_start_lead_hours = 2`, so a create request only 5 minutes in the future correctly fails validation. For activation smoke, seed or adjust a fixture whose `start_at` is only a few minutes away while still keeping a valid assignment window.
 
 Before `start_at`, confirm no evaluator tasks exist yet:
 
@@ -459,7 +467,7 @@ Inspect the template states tied to the smoke-test assignment while it is still 
 docker compose -f infra/docker-compose.dev.yml exec db sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT id, status FROM evaluation_templates WHERE id IN (11, 12, 15);"'
 ```
 
-Then verify restore is blocked once downstream task rows exist:
+Because a real-time activated assignment is already post-start and therefore not restorable on state rules alone, verify restore-blocked with a controlled archived fixture that already has activation-created tasks (for example by replaying activation against a future scheduled assignment in a disposable test fixture, then marking it archived):
 
 ```bash
 curl -sS -X POST 'http://localhost:8000/api/v1/evaluations/periods/123/restore' \
@@ -518,6 +526,7 @@ Confirm:
 - opt-out assignments do not create new notifications
 - recipients without an email address still receive in-app notifications
 - notification execution and worker logs do not fail the flow merely because an eligible recipient has `email: null`
+- the bell badge clears after the unread item is acknowledged through the shared overlay
 
 ## UI smoke-test
 
@@ -541,8 +550,10 @@ Confirm:
    - `Open in Assignment` from template usage also honors the discard-confirmation flow before resetting the composer
 4. Login as Student and Department Head users.
 5. Confirm:
-   - the shell notification bell uses real data rather than placeholder copy
-   - unread notifications can be acknowledged
+   - lifecycle automation can be verified through backend state and task rows
+   - the non-super-admin notification bell shows unread state when a recipient has new assignment notifications
+   - the shared overlay lists inbox items newest-first and supports `Mark as read`
+   - acknowledging a recipient notification updates the unread bell state without changing the current dashboard URL
 
 ## Validation checklist before review
 
@@ -560,9 +571,9 @@ Then smoke-test:
 - tenant school-year seed-and-cutover behavior
 - adjacent-window acceptance
 - PST round-trip behavior
-- null-email notification fallback
 - template lock while in use, then release after the final scheduled or active reference ends or is removed
-- scheduler-backed reminder/start/end behavior using the supported worker topology
+- scheduler-backed start/end lifecycle behavior using the supported worker topology
+- recipient notifications, reminder/start events, and missing-email in-app fallback
 
 ## SC-003 validation scenario
 

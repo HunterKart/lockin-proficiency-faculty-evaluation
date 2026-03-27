@@ -364,6 +364,7 @@ From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
 
    - This will:
      - Build and start MySQL, Redis, worker, backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
+     - Start the checked-in RQ worker with scheduler support (`rq worker --with-scheduler email default`), which is required for Evaluation Assignment lifecycle automation.
 
 2. **Apply DB migrations inside Docker**
    - After the containers are up, in another PowerShell window:

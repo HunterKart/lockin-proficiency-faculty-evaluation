@@ -37,6 +37,8 @@ For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guid
 
 One-liner alternative (build + up + migrate): `make dc-start`
 
+The supported worker topology now includes RQ scheduler support. The checked-in Docker worker runs `rq worker --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation (`scheduled -> active -> ended`) to execute on time.
+
 Default ports (Docker dev stack):
 
 - Backend: http://localhost:8000
@@ -63,7 +65,7 @@ Run `make help` for the full list.
 | `make migrate` / `make migrate-dc`                                                             | Apply Alembic migrations locally or inside the Docker backend.                                                                                                                                                          |
 | `make fmt` / `make fmt-check`                                                                  | Apply or check formatting (Ruff + Prettier).                                                                                                                                                                            |
 | `make lint`, `make typecheck`, `make test`, `make ci`                                          | Run quality gates individually or together (`make test` runs backend pytest + frontend unit/integration Vitest suites).                                                                                                 |
-| `make test-backend` / `make test-frontend-unit` / `make test-frontend-integration`            | Run the long test checkpoints individually from the repo root so interrupted runs can resume from the smallest unfinished stage.                                                                                         |
+| `make test-backend` / `make test-frontend-unit` / `make test-frontend-integration`             | Run the long test checkpoints individually from the repo root so interrupted runs can resume from the smallest unfinished stage.                                                                                        |
 | `npm --prefix apps/frontend run test:unit` / `npm --prefix apps/frontend run test:integration` | Run the frontend unit tier or frontend integration tier directly.                                                                                                                                                       |
 | `make build-frontend`                                                                          | Build the frontend from the repo root (equivalent to `npm --prefix apps/frontend run build`).                                                                                                                           |
 | `make alembic-check`                                                                           | Ensure the Alembic graph has a single head revision.                                                                                                                                                                    |

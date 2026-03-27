@@ -515,6 +515,11 @@ CREATE TABLE `evaluation_questions` (
 -- Table: evaluation_periods
 -- Purpose: Defines a "live" evaluation window, activating forms.
 -- -----------------------------------------------------------------
+-- NOTE: this preserved DDL predates the current Evaluation Assignment implementation.
+-- The live schema now uses `term_id`, `assessment_period`, `state` values
+-- `scheduled|active|ended|archived`, `template_mode`, `notification_enabled`, `version`,
+-- role-scoped `evaluation_period_templates` rows with pinned `template_version_id`, and
+-- activation-time `evaluation_tasks` where department-head rows keep `subject_id = NULL`.
 CREATE TABLE `evaluation_periods` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `university_id` INT NOT NULL,
