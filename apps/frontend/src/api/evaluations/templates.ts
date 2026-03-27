@@ -38,6 +38,10 @@ export type TemplateSummary = {
   created_at: string
   updated_at: string
   assigned_counts?: TemplateAssignedCounts | null
+  can_edit: boolean
+  can_archive: boolean
+  edit_lock_message?: string | null
+  archive_lock_message?: string | null
 }
 
 export type TemplateDetail = TemplateSummary & {
@@ -90,6 +94,13 @@ export type TemplateUpsertPayload = {
   questions: TemplateQuestionInput[]
   version?: number
   intent?: 'activate' | 'save_draft'
+  assignment_cascade?: {
+    mode: 'keep_existing' | 'cascade_selected'
+    period_targets?: Array<{
+      period_id: number
+      version: number
+    }> | null
+  } | null
 }
 
 export type TemplateImportPreview = {

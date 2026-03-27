@@ -267,6 +267,7 @@ class TemplateUsageFilterContext(BaseModel):
 
 class TemplateUsagePeriod(BaseModel):
     period_id: int
+    period_version: int
     school_year_label: str
     semester: str
     modality_label: str
@@ -274,6 +275,12 @@ class TemplateUsagePeriod(BaseModel):
     state: PeriodState
     start_at: datetime
     end_at: datetime
+    template_mode: Literal['shared', 'separate']
+    affected_roles: list[Literal['student', 'department_head']]
+    pinned_template_version_id: int
+    pinned_template_version_number: int
+    cascade_eligible: bool
+    cascade_lock_message: str | None = None
 
     model_config = ConfigDict(use_enum_values=True, from_attributes=True)
 

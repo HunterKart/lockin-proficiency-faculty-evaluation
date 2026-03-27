@@ -141,6 +141,10 @@ const blockingTemplateDetail: TemplateDetail = {
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
   assigned_counts: { active: 0, scheduled: 0 },
+  can_edit: true,
+  can_archive: true,
+  edit_lock_message: null,
+  archive_lock_message: null,
   criteria: [
     { id: 10, order_index: 0, title: 'Instruction Clarity', description: null, weight_pct: 100 },
   ],
@@ -175,6 +179,76 @@ const blockingTemplateDetail: TemplateDetail = {
   ],
   activation_ready: false,
   activation_blockers: ['Criterion "Instruction Clarity" requires additional rating questions.'],
+}
+
+const editableAssignedTemplateDetail: TemplateDetail = {
+  id: 199,
+  code: 'TPL-ASSIGNED',
+  name: 'Assigned Template',
+  intended_evaluator: 'shared',
+  status: 'assigned',
+  likert_scale: '5_point',
+  version: 3,
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+  assigned_counts: { active: 0, scheduled: 2 },
+  can_edit: true,
+  can_archive: false,
+  edit_lock_message: null,
+  archive_lock_message: 'Archive unavailable while this template is in use.',
+  criteria: [
+    { id: 31, order_index: 0, title: 'Instruction Clarity', description: null, weight_pct: 50 },
+    { id: 32, order_index: 1, title: 'Engagement', description: null, weight_pct: 50 },
+  ],
+  questions: [
+    {
+      id: 401,
+      criterion_id: 31,
+      type: 'likert',
+      prompt: 'Explains objectives clearly',
+      placeholder: null,
+      is_required: true,
+      order_index: 0,
+    },
+    {
+      id: 402,
+      criterion_id: 31,
+      type: 'likert',
+      prompt: 'Provides structured lessons',
+      placeholder: null,
+      is_required: true,
+      order_index: 1,
+    },
+    {
+      id: 403,
+      criterion_id: 32,
+      type: 'likert',
+      prompt: 'Keeps sessions engaging',
+      placeholder: null,
+      is_required: true,
+      order_index: 2,
+    },
+    {
+      id: 404,
+      criterion_id: 32,
+      type: 'likert',
+      prompt: 'Encourages participation',
+      placeholder: null,
+      is_required: true,
+      order_index: 3,
+    },
+    {
+      id: 405,
+      criterion_id: null,
+      type: 'open_ended',
+      prompt: 'What helped most?',
+      placeholder: 'Share an example.',
+      is_required: false,
+      order_index: 4,
+    },
+  ],
+  activation_ready: true,
+  activation_blockers: [],
 }
 
 describe('TemplateWizard draft behaviour', () => {
@@ -387,6 +461,14 @@ async function navigateToPreviewStep(
   await fillLikertPrompts(user)
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
+}
+
+async function navigateExistingTemplateToReviewStep(user: ReturnType<typeof userEvent.setup>) {
+  for (let step = 0; step < 4; step += 1) {
+    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    await waitFor(() => expect(nextButton).toBeEnabled())
+    await user.click(nextButton)
+  }
 }
 
 describe('TemplateWizard import mode', () => {
@@ -1775,6 +1857,166 @@ describe('TemplateWizard preview rendering', () => {
     expect(
       screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Criteria/i }),
     ).toBeInTheDocument()
+  })
+})
+
+describe('TemplateWizard assigned-template flow', () => {
+  it('keeps save-as-draft unavailable and locks the intended evaluator for editable assigned templates', async () => {
+    const { user } = renderWizard({
+      mode: 'edit',
+      initialTemplate: editableAssignedTemplateDetail,
+    })
+
+    expect(
+      screen.queryByRole('button', { name: /save as draft and exit/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /intended evaluator/i })).toBeDisabled()
+    expect(
+      screen.getByText(/audience can't be changed after this template is assigned\./i),
+    ).toBeVisible()
+
+    await user.clear(screen.getByLabelText(/template name/i))
+    await user.type(screen.getByLabelText(/template name/i), 'Assigned Template Revised')
+
+    expect(
+      screen.queryByRole('button', { name: /save as draft and exit/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('opens the linked-assignment cascade review and submits selected versioned targets', async () => {
+    const onSubmit = vi.fn().mockResolvedValue({
+      ...editableAssignedTemplateDetail,
+      name: 'Assigned Template Revised',
+      version: 4,
+      updated_at: new Date().toISOString(),
+    })
+    const onLoadAssignmentUsage = vi.fn().mockResolvedValue({
+      template_id: editableAssignedTemplateDetail.id,
+      active_count: 1,
+      scheduled_count: 1,
+      periods: [
+        {
+          period_id: 501,
+          period_version: 4,
+          school_year_label: '2025-2026',
+          semester: '1st Semester',
+          modality_label: 'On-campus',
+          assessment_period: 'midterm',
+          state: 'scheduled',
+          start_at: '2026-08-01T08:00:00+08:00',
+          end_at: '2026-08-31T17:00:00+08:00',
+          template_mode: 'shared',
+          affected_roles: ['student', 'department_head'],
+          pinned_template_version_id: 3001,
+          pinned_template_version_number: 3,
+          cascade_eligible: true,
+          cascade_lock_message: null,
+        },
+        {
+          period_id: 502,
+          period_version: 7,
+          school_year_label: '2025-2026',
+          semester: '2nd Semester',
+          modality_label: 'Online',
+          assessment_period: 'final',
+          state: 'active',
+          start_at: '2026-10-01T08:00:00+08:00',
+          end_at: '2026-10-31T17:00:00+08:00',
+          template_mode: 'shared',
+          affected_roles: ['student'],
+          pinned_template_version_id: 3001,
+          pinned_template_version_number: 3,
+          cascade_eligible: false,
+          cascade_lock_message: 'Active assignments keep using the current version.',
+        },
+      ],
+      filter_context: {
+        template_id: editableAssignedTemplateDetail.id,
+      },
+    })
+    const { user } = renderWizard({
+      mode: 'edit',
+      initialTemplate: editableAssignedTemplateDetail,
+      onSubmit,
+      onLoadAssignmentUsage,
+    })
+
+    await user.clear(screen.getByLabelText(/template name/i))
+    await user.type(screen.getByLabelText(/template name/i), 'Assigned Template Revised')
+    await navigateExistingTemplateToReviewStep(user)
+    await user.click(screen.getByRole('button', { name: /update template/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /review linked assignments/i })
+    expect(onLoadAssignmentUsage).toHaveBeenCalledWith(editableAssignedTemplateDetail.id)
+    expect(within(dialog).getByText(/1 assignment can use the new version/i)).toBeVisible()
+
+    await user.click(within(dialog).getByLabelText(/select assignment 501/i))
+    await user.click(
+      within(dialog).getByRole('button', { name: /save with selected assignments/i }),
+    )
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0].assignment_cascade).toEqual({
+      mode: 'cascade_selected',
+      period_targets: [{ period_id: 501, version: 4 }],
+    })
+  })
+
+  it('submits keep-existing cascade intent when no linked assignments are selected', async () => {
+    const onSubmit = vi.fn().mockResolvedValue({
+      ...editableAssignedTemplateDetail,
+      name: 'Assigned Template Updated',
+      version: 4,
+      updated_at: new Date().toISOString(),
+    })
+    const onLoadAssignmentUsage = vi.fn().mockResolvedValue({
+      template_id: editableAssignedTemplateDetail.id,
+      active_count: 0,
+      scheduled_count: 1,
+      periods: [
+        {
+          period_id: 601,
+          period_version: 9,
+          school_year_label: '2026-2027',
+          semester: '1st Semester',
+          modality_label: 'Hybrid',
+          assessment_period: 'final',
+          state: 'scheduled',
+          start_at: '2026-11-01T08:00:00+08:00',
+          end_at: '2026-11-30T17:00:00+08:00',
+          template_mode: 'shared',
+          affected_roles: ['student', 'department_head'],
+          pinned_template_version_id: 3001,
+          pinned_template_version_number: 3,
+          cascade_eligible: true,
+          cascade_lock_message: null,
+        },
+      ],
+      filter_context: {
+        template_id: editableAssignedTemplateDetail.id,
+      },
+    })
+    const { user } = renderWizard({
+      mode: 'edit',
+      initialTemplate: editableAssignedTemplateDetail,
+      onSubmit,
+      onLoadAssignmentUsage,
+    })
+
+    await user.clear(screen.getByLabelText(/template name/i))
+    await user.type(screen.getByLabelText(/template name/i), 'Assigned Template Updated')
+    await navigateExistingTemplateToReviewStep(user)
+    await user.click(screen.getByRole('button', { name: /update template/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /review linked assignments/i })
+    await user.click(
+      within(dialog).getByRole('button', { name: /save and keep current versions/i }),
+    )
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0].assignment_cascade).toEqual({
+      mode: 'keep_existing',
+    })
   })
 })
 

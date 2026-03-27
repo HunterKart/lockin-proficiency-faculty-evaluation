@@ -2947,7 +2947,9 @@ function SummaryDialog({
                   <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-3">
                     <div>
                       <p className="text-sm font-medium text-muted-foreground">School year</p>
-                      <p className="mt-1 font-semibold text-foreground">{snapshot.schoolYearLabel}</p>
+                      <p className="mt-1 font-semibold text-foreground">
+                        {snapshot.schoolYearLabel}
+                      </p>
                     </div>
                     <div>
                       <p className="text-sm font-medium text-muted-foreground">Semester</p>
@@ -3029,7 +3031,9 @@ function SummaryDialog({
                     <section className="rounded-xl border border-border p-4">
                       <div className="flex items-center gap-2">
                         <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-                        <h3 className="font-semibold text-foreground">Multi-year assessment slots</h3>
+                        <h3 className="font-semibold text-foreground">
+                          Multi-year assessment slots
+                        </h3>
                       </div>
                       <div className="mt-3 space-y-3">
                         {snapshot.slots.map((slot) => (

@@ -468,6 +468,10 @@ type TemplateDetailStub = {
   version: number
   created_at: string
   updated_at: string
+  can_edit?: boolean
+  can_archive?: boolean
+  edit_lock_message?: string | null
+  archive_lock_message?: string | null
   criteria: TemplateCriterionStub[]
   questions: TemplateQuestionStub[]
 }
@@ -1010,6 +1014,7 @@ function toSummary(detail: TemplateDetailStub) {
     }
   }
 
+  const actionState = getTemplateActionState(detail)
   return {
     id: detail.id,
     code: detail.code,
@@ -1024,6 +1029,65 @@ function toSummary(detail: TemplateDetailStub) {
       active: activePeriodIds.size,
       scheduled: scheduledPeriodIds.size,
     },
+    can_edit: actionState.can_edit,
+    can_archive: actionState.can_archive,
+    edit_lock_message: actionState.edit_lock_message,
+    archive_lock_message: actionState.archive_lock_message,
+  }
+}
+
+function getTemplateActionState(detail: TemplateDetailStub) {
+  if (detail.status === 'archived') {
+    return {
+      can_edit: false,
+      can_archive: false,
+      edit_lock_message: 'Edit unavailable while this template is archived. Restore it first.',
+      archive_lock_message: 'Archive unavailable because this template is already archived.',
+    }
+  }
+
+  const linkedPeriods = evaluationState.periods.filter(
+    (period) =>
+      (period.state === 'scheduled' || period.state === 'active') &&
+      period.template_assignments.some((assignment) => assignment.template_id === detail.id),
+  )
+  if (linkedPeriods.length === 0) {
+    return {
+      can_edit: true,
+      can_archive: true,
+      edit_lock_message: null,
+      archive_lock_message: null,
+    }
+  }
+  if (linkedPeriods.some((period) => period.state === 'active')) {
+    return {
+      can_edit: false,
+      can_archive: false,
+      edit_lock_message: 'Edit unavailable while a linked assignment is active.',
+      archive_lock_message: 'Archive unavailable while this template is in use.',
+    }
+  }
+
+  const referenceTime = roundToMinute(new Date(MOCK_ASSIGNMENT_SERVER_NOW))
+  const hasLockedScheduledPeriod = linkedPeriods.some(
+    (period) =>
+      new Date(period.start_at).getTime() <=
+      referenceTime.getTime() + MOCK_ASSIGNMENT_ACTION_LOCK_MINUTES * 60 * 1000,
+  )
+  if (hasLockedScheduledPeriod) {
+    return {
+      can_edit: false,
+      can_archive: false,
+      edit_lock_message: `Edit unavailable within ${MOCK_ASSIGNMENT_ACTION_LOCK_MINUTES} minutes of a linked assignment start.`,
+      archive_lock_message: 'Archive unavailable while this template is in use.',
+    }
+  }
+
+  return {
+    can_edit: true,
+    can_archive: false,
+    edit_lock_message: null,
+    archive_lock_message: 'Archive unavailable while this template is in use.',
   }
 }
 
@@ -1077,6 +1141,10 @@ function createDetailFromPayload(
     version,
     created_at: now,
     updated_at: now,
+    can_edit: true,
+    can_archive: true,
+    edit_lock_message: null,
+    archive_lock_message: null,
     criteria: payload.criteria.map((criterion, index) => ({
       id: typeof criterion.id === 'number' ? criterion.id : evaluationState.nextCriterionId++,
       title: criterion.title,
@@ -1685,7 +1753,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
           { status: 404 },
         )
       }
-      return HttpResponse.json(detail, { status: 200 })
+      return HttpResponse.json({ ...detail, ...getTemplateActionState(detail) }, { status: 200 })
     }),
     http.post(`${API_BASE_URL}/evaluations/templates`, async ({ request }) => {
       const payload = (await request.json()) as TemplateUpsertPayload
@@ -1704,12 +1772,38 @@ export function getEvaluationHandlers(): HttpHandler[] {
           { status: 404 },
         )
       }
+      if (existing.status === 'assigned' && payload.intent === 'save_draft') {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'TEMPLATE_LOCKED',
+              message: 'Save as draft unavailable while this template is assigned.',
+            },
+          },
+          { status: 409 },
+        )
+      }
+      if (
+        existing.status === 'assigned' &&
+        payload.intended_evaluator !== existing.intended_evaluator
+      ) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'TEMPLATE_LOCKED',
+              message: "Audience can't be changed after this template is assigned.",
+            },
+          },
+          { status: 409 },
+        )
+      }
       const updated = createDetailFromPayload(payload, templateId, existing.version + 1)
       updated.code = existing.code
+      updated.status = existing.status === 'assigned' ? 'assigned' : updated.status
       evaluationState.templates = evaluationState.templates.map((template) =>
         template.id === templateId ? updated : template,
       )
-      return HttpResponse.json(updated, { status: 200 })
+      return HttpResponse.json({ ...updated, ...getTemplateActionState(updated) }, { status: 200 })
     }),
     http.post(`${API_BASE_URL}/evaluations/templates/export/batch`, async ({ request }) => {
       const payload = (await request.json()) as { template_ids: number[]; format: string }
@@ -1738,20 +1832,40 @@ export function getEvaluationHandlers(): HttpHandler[] {
           { status: 400 },
         )
       }
+      const selectedTemplates = evaluationState.templates.filter((template) =>
+        payload.template_ids.includes(template.id),
+      )
+      if (selectedTemplates.length !== payload.template_ids.length) {
+        return HttpResponse.json(
+          { error: { code: 'TEMPLATE_NOT_FOUND', message: 'Template not found.' } },
+          { status: 404 },
+        )
+      }
+      const blockedTemplate = selectedTemplates.find(
+        (template) => !getTemplateActionState(template).can_archive,
+      )
+      if (blockedTemplate) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'TEMPLATE_LOCKED',
+              message:
+                getTemplateActionState(blockedTemplate).archive_lock_message ??
+                'Archive unavailable while this template is in use.',
+            },
+          },
+          { status: 409 },
+        )
+      }
       const archivedIds: number[] = []
-      const failed: { id: number; reason: string }[] = []
       evaluationState.templates = evaluationState.templates.map((template) => {
-        if (payload.template_ids.includes(template.id)) {
-          if (template.status === 'assigned') {
-            failed.push({ id: template.id, reason: 'Assigned templates cannot be archived.' })
-            return template
-          }
-          archivedIds.push(template.id)
-          return { ...template, status: 'archived', updated_at: new Date().toISOString() }
+        if (!payload.template_ids.includes(template.id)) {
+          return template
         }
-        return template
+        archivedIds.push(template.id)
+        return { ...template, status: 'archived', updated_at: new Date().toISOString() }
       })
-      return HttpResponse.json({ archived: archivedIds, failed }, { status: 200 })
+      return HttpResponse.json({ archived: archivedIds, failed: [] }, { status: 200 })
     }),
     http.post(`${API_BASE_URL}/evaluations/templates/unarchive/batch`, async ({ request }) => {
       const payload = (await request.json()) as { template_ids: number[] }
@@ -1791,6 +1905,20 @@ export function getEvaluationHandlers(): HttpHandler[] {
               error: { code: 'TEMPLATE_ARCHIVE_CONFIRMATION_INVALID', message: 'Invalid phrase.' },
             },
             { status: 400 },
+          )
+        }
+        const actionState = getTemplateActionState(detail)
+        if (!actionState.can_archive) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'TEMPLATE_LOCKED',
+                message:
+                  actionState.archive_lock_message ??
+                  'Archive unavailable while this template is in use.',
+              },
+            },
+            { status: 409 },
           )
         }
         detail.status = 'archived'
@@ -2385,6 +2513,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
         )
         .map((period) => ({
           period_id: period.id,
+          period_version: period.version,
           school_year_label: period.school_year_label,
           semester: period.semester,
           modality_label: period.modality_label,
@@ -2392,6 +2521,29 @@ export function getEvaluationHandlers(): HttpHandler[] {
           state: period.state,
           start_at: period.start_at,
           end_at: period.end_at,
+          template_mode: period.template_setup.mode,
+          affected_roles: period.template_assignments
+            .filter((assignment) => assignment.template_id === templateId)
+            .map((assignment) => assignment.role),
+          pinned_template_version_id:
+            period.template_setup.mode === 'shared'
+              ? period.template_setup.shared_template.template_version_id
+              : period.template_setup.student_template.template_id === templateId
+                ? period.template_setup.student_template.template_version_id
+                : period.template_setup.department_head_template.template_version_id,
+          pinned_template_version_number:
+            period.template_setup.mode === 'shared'
+              ? period.template_setup.shared_template.template_version_number
+              : period.template_setup.student_template.template_id === templateId
+                ? period.template_setup.student_template.template_version_number
+                : period.template_setup.department_head_template.template_version_number,
+          cascade_eligible: period.state === 'scheduled' && Boolean(period.can_edit),
+          cascade_lock_message:
+            period.state === 'active'
+              ? 'Active assignments keep using the current version.'
+              : period.state === 'scheduled' && !period.can_edit
+                ? `Assignments starting within ${MOCK_ASSIGNMENT_ACTION_LOCK_MINUTES} minutes keep using the current version.`
+                : null,
         }))
       return HttpResponse.json({
         template_id: templateId,

@@ -395,6 +395,10 @@ describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
             activation_ready: true,
             activation_blockers: [],
             assigned_counts: { active: 0, scheduled: 1 },
+            can_edit: false,
+            can_archive: false,
+            edit_lock_message: 'Edit unavailable while a linked assignment is active.',
+            archive_lock_message: 'Archive unavailable while this template is in use.',
             criteria: [
               {
                 id: 11,
@@ -423,7 +427,9 @@ describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
 
     const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
-      initialEntries: ['/university-admin/dashboard?view=evaluation_form&templateMode=edit&templateId=1'],
+      initialEntries: [
+        '/university-admin/dashboard?view=evaluation_form&templateMode=edit&templateId=1',
+      ],
     })
     const router = createAppRouter(queryClient, { history })
 
@@ -435,12 +441,123 @@ describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
 
     expect(await screen.findByRole('heading', { name: /edit evaluation template/i })).toBeVisible()
     expect(
-      await screen.findByText(/this template can’t be edited right now\./i),
-    ).toBeVisible()
-    expect(
-      screen.getByText(/open in assignment to manage the linked schedule first\./i),
+      await screen.findByText(/edit unavailable while a linked assignment is active\./i),
     ).toBeVisible()
     expect(screen.queryByLabelText(/template name/i)).toBeNull()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /back to templates/i }))
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/university-admin/dashboard')
+      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+        view: 'evaluation_form',
+      })
+      expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateMode')
+    })
+  })
+
+  it('allows direct edit routes when an assigned template remains editable', async () => {
+    mockUniversityAdminSession()
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/templates/1`, () =>
+        HttpResponse.json(
+          {
+            id: 1,
+            code: 'STU-001',
+            name: 'Student Faculty Evaluation',
+            status: 'assigned',
+            intended_evaluator: 'student',
+            likert_scale: '5_point',
+            version: 3,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            activation_ready: true,
+            activation_blockers: [],
+            assigned_counts: { active: 0, scheduled: 2 },
+            can_edit: true,
+            can_archive: false,
+            edit_lock_message: null,
+            archive_lock_message: 'Archive unavailable while this template is in use.',
+            criteria: [
+              {
+                id: 11,
+                title: 'Instruction Clarity',
+                description: null,
+                weight_pct: 50,
+                order_index: 0,
+              },
+              {
+                id: 12,
+                title: 'Engagement',
+                description: null,
+                weight_pct: 50,
+                order_index: 1,
+              },
+            ],
+            questions: [
+              {
+                id: 101,
+                criterion_id: 11,
+                type: 'likert',
+                prompt: 'Explains objectives clearly',
+                placeholder: null,
+                is_required: true,
+                order_index: 0,
+              },
+              {
+                id: 102,
+                criterion_id: 11,
+                type: 'likert',
+                prompt: 'Provides structured lessons',
+                placeholder: null,
+                is_required: true,
+                order_index: 1,
+              },
+              {
+                id: 103,
+                criterion_id: 12,
+                type: 'likert',
+                prompt: 'Keeps sessions engaging',
+                placeholder: null,
+                is_required: true,
+                order_index: 2,
+              },
+              {
+                id: 104,
+                criterion_id: 12,
+                type: 'likert',
+                prompt: 'Encourages participation',
+                placeholder: null,
+                is_required: true,
+                order_index: 3,
+              },
+            ],
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    const queryClient = createTestQueryClient()
+    const history = createMemoryHistory({
+      initialEntries: [
+        '/university-admin/dashboard?view=evaluation_form&templateMode=edit&templateId=1',
+      ],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('heading', { name: /edit evaluation template/i })).toBeVisible()
+    expect(await screen.findByLabelText(/template name/i)).toBeVisible()
+    expect(
+      screen.queryByText(/edit unavailable while a linked assignment is active\./i),
+    ).not.toBeInTheDocument()
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /back to templates/i }))
@@ -554,7 +671,9 @@ describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
 
     const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
-      initialEntries: ['/university-admin/dashboard?view=evaluation_form&templateMode=edit&templateId=1'],
+      initialEntries: [
+        '/university-admin/dashboard?view=evaluation_form&templateMode=edit&templateId=1',
+      ],
     })
     const router = createAppRouter(queryClient, { history })
 

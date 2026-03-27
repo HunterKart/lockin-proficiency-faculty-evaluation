@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -12,19 +13,24 @@ from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.core.timezone import ensure_timezone, now
+from app.models.academic import Modality, SchoolTerm
 from app.models.evaluations import (
     AssignmentState,
+    EvaluationPeriod,
     EvaluationPeriodTemplate,
     EvaluationTemplate,
     EvaluationTemplateVersion,
     IntendedEvaluator,
+    PeriodState,
     QuestionType,
     TemplateCriterion,
+    TemplateMode,
     TemplateQuestion,
     TemplateStatus,
 )
 from app.schemas.evaluations.templates import (
     TemplateArchiveRequest,
+    TemplateAssignmentCascadeRequest,
     TemplateCreateRequest,
     TemplatesBatchActionFailure,
     TemplatesBatchArchiveRequest,
@@ -34,6 +40,14 @@ from app.schemas.evaluations.templates import (
     TemplatesBatchUnarchiveResponse,
     TemplateUpdateRequest,
 )
+from app.services.evaluations.assignment_lifecycle import (
+    AssignmentAuditAction,
+    TemplateActionState,
+    build_assignment_audit_log,
+    derive_template_action_state,
+    derive_template_cascade_eligibility,
+)
+from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from app.services.evaluations.base import BaseEvaluationService
 from app.services.evaluations.template_exporter import ExportResult, TemplateExporter
 
@@ -73,6 +87,21 @@ class TemplateLockedError(TemplateError):
     """Raised when lifecycle status prevents modifications."""
 
 
+class TemplateCascadeConflictError(TemplateError):
+    """Raised when cascade target validation fails at save time."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = 'TEMPLATE_CASCADE_CONFLICT',
+        meta: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.meta = meta
+
+
 class TemplateArchiveConfirmationError(TemplateError):
     """Raised when the typed archival confirmation phrase does not match."""
 
@@ -90,6 +119,7 @@ class TemplateSummaryRow:
     template: EvaluationTemplate
     active_assignments: int
     scheduled_assignments: int
+    action_state: TemplateActionState
 
 
 @dataclass(slots=True)
@@ -127,6 +157,40 @@ class PreparedTemplateStructure:
     questions: list[TemplateQuestion]
     activation_ready: bool
     activation_blockers: list[str]
+
+
+def _assessment_label(value: str) -> str:
+    labels = {
+        'midterm': 'Midterm',
+        'final': 'Final',
+    }
+    return labels.get(value, value.replace('_', ' ').title())
+
+
+def _school_year_label(term: SchoolTerm | None) -> str:
+    if term is None or term.school_year is None:
+        return 'Unknown school year'
+    return f'AY {term.school_year.year_start} - {term.school_year.year_end}'
+
+
+def _semester_label(term: SchoolTerm | None) -> str:
+    if term is None:
+        return 'Unknown semester'
+    return term.semester.value if hasattr(term.semester, 'value') else str(term.semester)
+
+
+def _modality_label(modality: Modality | None, modality_id: int) -> str:
+    if modality is None:
+        return f'Modality {modality_id}'
+    return modality.name.value if hasattr(modality.name, 'value') else str(modality.name)
+
+
+def _role_order(value: str) -> int:
+    return {
+        IntendedEvaluator.STUDENT.value: 0,
+        IntendedEvaluator.DEPARTMENT_HEAD.value: 1,
+        IntendedEvaluator.SHARED.value: 2,
+    }.get(value, 99)
 
 
 class TemplatesService(BaseEvaluationService):
@@ -228,14 +292,24 @@ class TemplatesService(BaseEvaluationService):
         )
 
         rows = await self.session.execute(stmt)
-        items = [
-            TemplateSummaryRow(
-                template=row[0],
-                active_assignments=int(row[1] or 0),
-                scheduled_assignments=int(row[2] or 0),
+        row_results = rows.all()
+        templates = [row[0] for row in row_results]
+        action_state_by_id = await self._get_template_action_states(
+            university_id=university_id,
+            templates=templates,
+        )
+        items: list[TemplateSummaryRow] = []
+        for template, active_count, scheduled_count in (
+            (row[0], row[1], row[2]) for row in row_results
+        ):
+            items.append(
+                TemplateSummaryRow(
+                    template=template,
+                    active_assignments=int(active_count or 0),
+                    scheduled_assignments=int(scheduled_count or 0),
+                    action_state=action_state_by_id[template.id],
+                )
             )
-            for row in rows.all()
-        ]
 
         return TemplateListResult(
             items=items,
@@ -265,7 +339,357 @@ class TemplatesService(BaseEvaluationService):
         if template is None:
             raise TemplateNotFoundError
         self._attach_activation_status(template)
+        action_state = await self._get_template_action_state(
+            university_id=university_id,
+            template=template,
+        )
+        self._attach_action_state(template, action_state)
         return template
+
+    def _attach_action_state(
+        self,
+        template: EvaluationTemplate,
+        action_state: TemplateActionState,
+    ) -> None:
+        template.can_edit = action_state.can_edit
+        template.can_archive = action_state.can_archive
+        template.edit_lock_message = action_state.edit_lock_message
+        template.archive_lock_message = action_state.archive_lock_message
+
+    async def _load_live_periods_by_template_id(
+        self,
+        *,
+        university_id: int,
+        template_ids: list[int],
+        lock: bool = False,
+    ) -> dict[int, list[EvaluationPeriod]]:
+        if not template_ids:
+            return {}
+
+        stmt = (
+            select(EvaluationPeriodTemplate.template_id, EvaluationPeriod)
+            .join(EvaluationPeriod, EvaluationPeriodTemplate.period_id == EvaluationPeriod.id)
+            .where(
+                EvaluationPeriod.university_id == university_id,
+                EvaluationPeriodTemplate.template_id.in_(template_ids),
+                EvaluationPeriod.state.in_((PeriodState.SCHEDULED, PeriodState.ACTIVE)),
+            )
+        )
+        if lock:
+            stmt = stmt.with_for_update()
+
+        result = await self.session.execute(stmt)
+        periods_by_template_id: dict[int, list[EvaluationPeriod]] = {
+            template_id: [] for template_id in template_ids
+        }
+        seen_pairs: set[tuple[int, int]] = set()
+        for template_id, period in result.all():
+            key = (int(template_id), period.id)
+            if key in seen_pairs:
+                continue
+            seen_pairs.add(key)
+            periods_by_template_id[int(template_id)].append(period)
+        return periods_by_template_id
+
+    async def _get_template_action_states(
+        self,
+        *,
+        university_id: int,
+        templates: list[EvaluationTemplate],
+        lock: bool = False,
+    ) -> dict[int, TemplateActionState]:
+        if not templates:
+            return {}
+
+        template_ids = [template.id for template in templates]
+        live_periods_by_template_id = await self._load_live_periods_by_template_id(
+            university_id=university_id,
+            template_ids=template_ids,
+            lock=lock,
+        )
+        return {
+            template.id: derive_template_action_state(
+                template_status=template.status,
+                live_periods=live_periods_by_template_id.get(template.id, []),
+                action_lock_minutes=self.settings.evaluation_assignment_action_lock_minutes,
+            )
+            for template in templates
+        }
+
+    async def _get_template_action_state(
+        self,
+        *,
+        university_id: int,
+        template: EvaluationTemplate,
+        lock: bool = False,
+    ) -> TemplateActionState:
+        states = await self._get_template_action_states(
+            university_id=university_id,
+            templates=[template],
+            lock=lock,
+        )
+        return states[template.id]
+
+    def _build_period_template_setup_snapshot(
+        self,
+        *,
+        period: EvaluationPeriod,
+    ) -> dict[str, Any] | None:
+        bindings = sorted(
+            period.assignments,
+            key=lambda binding: _role_order(
+                binding.evaluator_role.value
+                if hasattr(binding.evaluator_role, 'value')
+                else str(binding.evaluator_role)
+            ),
+        )
+        if not bindings:
+            return None
+
+        prior_summary = period.summary_snapshot if isinstance(period.summary_snapshot, dict) else {}
+        prior_setup = (
+            prior_summary.get('template_setup') if isinstance(prior_summary, dict) else None
+        )
+        if not isinstance(prior_setup, dict):
+            prior_setup = {}
+
+        def build_binding_snapshot(
+            binding: EvaluationPeriodTemplate,
+            *,
+            prior_key: str,
+        ) -> dict[str, Any]:
+            prior_binding = prior_setup.get(prior_key)
+            legacy_backfill_used = False
+            if isinstance(prior_binding, dict):
+                legacy_backfill_used = bool(prior_binding.get('legacy_backfill_used', False))
+
+            version_number = (
+                int(binding.template_version.version_number)
+                if binding.template_version is not None
+                else 0
+            )
+            template_name = (
+                binding.template.name
+                if binding.template is not None
+                else f'Template {binding.template_id}'
+            )
+            intended = (
+                binding.template.intended_evaluator.value
+                if binding.template is not None
+                else (
+                    binding.evaluator_role.value
+                    if hasattr(binding.evaluator_role, 'value')
+                    else str(binding.evaluator_role)
+                )
+            )
+            return {
+                'template_id': binding.template_id,
+                'template_name': template_name,
+                'intended_evaluator': intended,
+                'template_version_id': binding.template_version_id,
+                'template_version_number': version_number,
+                'legacy_backfill_used': legacy_backfill_used,
+            }
+
+        by_role = {binding.evaluator_role: binding for binding in bindings}
+        if period.template_mode is TemplateMode.SHARED:
+            shared_binding = by_role.get(IntendedEvaluator.STUDENT) or bindings[0]
+            return {
+                'mode': 'shared',
+                'shared_template': build_binding_snapshot(
+                    shared_binding,
+                    prior_key='shared_template',
+                ),
+            }
+
+        student_binding = by_role.get(IntendedEvaluator.STUDENT) or bindings[0]
+        department_head_binding = (
+            by_role.get(IntendedEvaluator.DEPARTMENT_HEAD)
+            or by_role.get(IntendedEvaluator.STUDENT)
+            or bindings[0]
+        )
+        return {
+            'mode': 'separate',
+            'student_template': build_binding_snapshot(
+                student_binding,
+                prior_key='student_template',
+            ),
+            'department_head_template': build_binding_snapshot(
+                department_head_binding,
+                prior_key='department_head_template',
+            ),
+        }
+
+    def _build_period_summary_snapshot(self, *, period: EvaluationPeriod) -> dict[str, Any]:
+        existing_snapshot = (
+            dict(period.summary_snapshot) if isinstance(period.summary_snapshot, dict) else {}
+        )
+        template_setup = self._build_period_template_setup_snapshot(period=period)
+        template_mode = (
+            period.template_mode.value
+            if hasattr(period.template_mode, 'value')
+            else str(period.template_mode)
+        )
+
+        existing_snapshot.update(
+            {
+                'school_year_label': _school_year_label(period.term),
+                'semester': _semester_label(period.term),
+                'modality_label': _modality_label(period.modality, period.modality_id),
+                'assessment_period': period.assessment_period,
+                'assessment_period_label': _assessment_label(period.assessment_period),
+                'start_at': normalize_assignment_record_datetime(period.start_at).isoformat(),
+                'end_at': normalize_assignment_record_datetime(period.end_at).isoformat(),
+                'template_mode': template_mode,
+                'notification_enabled': period.notification_enabled,
+                'template_setup': template_setup,
+            }
+        )
+        return existing_snapshot
+
+    def _normalize_assignment_cascade(
+        self,
+        assignment_cascade: TemplateAssignmentCascadeRequest | None,
+    ) -> tuple[str, dict[int, int]]:
+        if assignment_cascade is None or assignment_cascade.mode == 'keep_existing':
+            return ('keep_existing', {})
+
+        targets = assignment_cascade.period_targets or []
+        if not targets:
+            return ('keep_existing', {})
+
+        normalized_targets: dict[int, int] = {}
+        for target in targets:
+            if target.period_id in normalized_targets:
+                raise TemplateValidationError(
+                    'Assignment cascade targets must be unique per linked assignment.'
+                )
+            normalized_targets[target.period_id] = target.version
+        return ('cascade_selected', normalized_targets)
+
+    async def _apply_assignment_cascade(
+        self,
+        *,
+        university_id: int,
+        template: EvaluationTemplate,
+        new_version: EvaluationTemplateVersion,
+        assignment_cascade: TemplateAssignmentCascadeRequest | None,
+        user_id: int,
+    ) -> tuple[int, ...]:
+        cascade_mode, cascade_targets = self._normalize_assignment_cascade(assignment_cascade)
+        if cascade_mode == 'keep_existing' or not cascade_targets:
+            return ()
+
+        target_period_ids = list(cascade_targets)
+        stmt = (
+            select(EvaluationPeriod)
+            .options(
+                selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
+                selectinload(EvaluationPeriod.modality),
+                selectinload(EvaluationPeriod.assignments).selectinload(
+                    EvaluationPeriodTemplate.template
+                ),
+                selectinload(EvaluationPeriod.assignments).selectinload(
+                    EvaluationPeriodTemplate.template_version
+                ),
+            )
+            .where(
+                EvaluationPeriod.university_id == university_id,
+                EvaluationPeriod.id.in_(target_period_ids),
+                EvaluationPeriod.assignments.any(
+                    EvaluationPeriodTemplate.template_id == template.id
+                ),
+            )
+            .with_for_update()
+        )
+        periods = (await self.session.execute(stmt)).scalars().unique().all()
+        found_period_ids = {period.id for period in periods}
+        missing_period_ids = sorted(set(target_period_ids) - found_period_ids)
+        if missing_period_ids:
+            raise TemplateCascadeConflictError(
+                'One or more linked assignments changed. Refresh and try again.',
+                code='TEMPLATE_CASCADE_STALE_SELECTION',
+                meta={'period_ids': missing_period_ids},
+            )
+
+        updated_period_ids: list[int] = []
+        for period in periods:
+            expected_version = cascade_targets[period.id]
+            if period.version != expected_version:
+                raise TemplateCascadeConflictError(
+                    'One or more linked assignments changed. Refresh and try again.',
+                    code='TEMPLATE_CASCADE_STALE_SELECTION',
+                    meta={
+                        'period_id': period.id,
+                        'expected_version': expected_version,
+                        'current_version': period.version,
+                    },
+                )
+
+            cascade_eligibility = derive_template_cascade_eligibility(
+                period,
+                action_lock_minutes=self.settings.evaluation_assignment_action_lock_minutes,
+            )
+            if not cascade_eligibility.eligible:
+                raise TemplateCascadeConflictError(
+                    cascade_eligibility.lock_message
+                    or 'This linked assignment can no longer adopt the new version.',
+                    code='TEMPLATE_CASCADE_TARGET_LOCKED',
+                    meta={'period_id': period.id},
+                )
+
+            affected_bindings = [
+                binding for binding in period.assignments if binding.template_id == template.id
+            ]
+            if not affected_bindings:
+                raise TemplateCascadeConflictError(
+                    'One or more linked assignments changed. Refresh and try again.',
+                    code='TEMPLATE_CASCADE_STALE_SELECTION',
+                    meta={'period_id': period.id},
+                )
+
+            before_summary = (
+                dict(period.summary_snapshot) if isinstance(period.summary_snapshot, dict) else None
+            )
+            for binding in affected_bindings:
+                binding.template = template
+                binding.template_version = new_version
+                binding.template_version_id = new_version.id
+
+            period.version += 1
+            period.updated_by = user_id
+            after_summary = self._build_period_summary_snapshot(period=period)
+            period.summary_snapshot = after_summary
+
+            affected_roles = sorted(
+                {
+                    binding.evaluator_role.value
+                    if hasattr(binding.evaluator_role, 'value')
+                    else str(binding.evaluator_role)
+                    for binding in affected_bindings
+                },
+                key=_role_order,
+            )
+            audit_log = build_assignment_audit_log(
+                action=AssignmentAuditAction.UPDATED,
+                period=period,
+                actor_user_id=user_id,
+                ip_address=None,
+                before_summary=before_summary,
+                after_summary=after_summary,
+                changed_fields=['template_setup'],
+                extra_details={
+                    'update_source': 'template_cascade',
+                    'template_id': template.id,
+                    'template_version_id': new_version.id,
+                    'template_version_number': int(new_version.version_number),
+                    'affected_roles': affected_roles,
+                },
+            )
+            self.session.add(audit_log)
+            updated_period_ids.append(period.id)
+
+        return tuple(sorted(updated_period_ids))
 
     async def _ensure_unique_name(
         self,
@@ -351,14 +775,30 @@ class TemplatesService(BaseEvaluationService):
         template = await self._get_template_for_update(university_id, template_id)
         if template is None:
             raise TemplateNotFoundError
-        if template.status in {TemplateStatus.ASSIGNED, TemplateStatus.ARCHIVED}:
-            raise TemplateLockedError('Template edits are locked while assigned or archived.')
         if template.version != payload.version:
             raise TemplateVersionConflict
+        action_state = await self._get_template_action_state(
+            university_id=university_id,
+            template=template,
+            lock=True,
+        )
+        if not action_state.can_edit:
+            raise TemplateLockedError(
+                action_state.edit_lock_message or 'Template edits are not available right now.'
+            )
 
-        await self.session.refresh(template, attribute_names=['criteria', 'questions'])
+        live_periods_by_template_id = await self._load_live_periods_by_template_id(
+            university_id=university_id,
+            template_ids=[template.id],
+            lock=True,
+        )
+        has_live_assignments = bool(live_periods_by_template_id.get(template.id))
+        if has_live_assignments and payload.intent == 'save_draft':
+            raise TemplateLockedError('Save as draft unavailable while this template is assigned.')
+        if has_live_assignments and payload.intended_evaluator != template.intended_evaluator:
+            raise TemplateLockedError("Audience can't be changed after this template is assigned.")
 
-        allow_partial = payload.intent == 'save_draft'
+        allow_partial = payload.intent == 'save_draft' and not has_live_assignments
         normalized_name = payload.name.strip()
         await self._ensure_unique_name(
             university_id=university_id,
@@ -366,16 +806,22 @@ class TemplatesService(BaseEvaluationService):
             exclude_template_id=template.id,
         )
         structure = self._prepare_structure(payload, allow_partial=allow_partial)
+        if has_live_assignments and not structure.activation_ready:
+            raise TemplateValidationError('Assigned templates must remain activation-ready.')
+
         template.name = normalized_name
         template.intended_evaluator = payload.intended_evaluator
         template.likert_scale = payload.likert_scale
         template.status = (
-            TemplateStatus.DRAFT
+            TemplateStatus.ASSIGNED
+            if has_live_assignments
+            else TemplateStatus.DRAFT
             if allow_partial
             else TemplateStatus.ACTIVE
             if structure.activation_ready
             else TemplateStatus.DRAFT
         )
+        template.locked_at = now() if has_live_assignments else None
         template.version += 1
         template.updated_by = user_id
         await self.session.execute(
@@ -391,7 +837,16 @@ class TemplatesService(BaseEvaluationService):
             question.template_id = template.id
             self.session.add(question)
         await self.session.flush()
-        await self._create_version_snapshot(template)
+        await self.session.refresh(template, attribute_names=['criteria', 'questions'])
+        version_snapshot = await self._create_version_snapshot(template)
+        if has_live_assignments:
+            await self._apply_assignment_cascade(
+                university_id=university_id,
+                template=template,
+                new_version=version_snapshot,
+                assignment_cascade=payload.assignment_cascade,
+                user_id=user_id,
+            )
         await self.session.commit()
         return await self.get_template(university_id=university_id, template_id=template.id)
 
@@ -406,13 +861,18 @@ class TemplatesService(BaseEvaluationService):
         template = await self._get_template_for_update(university_id, template_id)
         if template is None:
             raise TemplateNotFoundError
+        action_state = await self._get_template_action_state(
+            university_id=university_id,
+            template=template,
+            lock=True,
+        )
+        if not action_state.can_archive:
+            raise TemplateLockedError(
+                action_state.archive_lock_message or 'Archive is not available for this template.'
+            )
         expected_phrase = build_archive_confirmation_phrase(template)
         if payload.confirmation_phrase.strip() != expected_phrase:
             raise TemplateArchiveConfirmationError(expected_phrase)
-        if template.status == TemplateStatus.ASSIGNED:
-            raise TemplateLockedError('Assigned templates cannot be archived until released.')
-        if template.status == TemplateStatus.ARCHIVED:
-            return
         template.status = TemplateStatus.ARCHIVED
         template.soft_delete_expires_at = now() + timedelta(days=SOFT_DELETE_DAYS)
         template.locked_at = None
@@ -510,23 +970,26 @@ class TemplatesService(BaseEvaluationService):
         )
         rows = await self.session.execute(stmt)
         templates = rows.scalars().all()
-
-        archived: list[int] = []
-        failed: list[dict[str, str | int]] = []
         found_ids = {template.id for template in templates}
         missing = set(payload.template_ids) - found_ids
-        for missing_id in missing:
-            failed.append({'id': missing_id, 'reason': 'Template not found.'})
+        if missing:
+            raise TemplateNotFoundError
 
+        action_state_by_id = await self._get_template_action_states(
+            university_id=university_id,
+            templates=templates,
+            lock=True,
+        )
         for template in templates:
-            if template.status == TemplateStatus.ASSIGNED:
-                failed.append(
-                    {'id': template.id, 'reason': 'Assigned templates cannot be archived.'}
+            action_state = action_state_by_id[template.id]
+            if not action_state.can_archive:
+                raise TemplateLockedError(
+                    action_state.archive_lock_message
+                    or 'Archive is not available for this template selection.'
                 )
-                continue
-            if template.status == TemplateStatus.ARCHIVED:
-                archived.append(template.id)
-                continue
+
+        archived: list[int] = []
+        for template in templates:
             template.status = TemplateStatus.ARCHIVED
             template.soft_delete_expires_at = now() + timedelta(days=SOFT_DELETE_DAYS)
             template.locked_at = None
@@ -535,7 +998,7 @@ class TemplatesService(BaseEvaluationService):
 
         self.session.add_all(templates)
         await self.session.commit()
-        return TemplatesBatchArchiveResponse(archived=archived, failed=failed)
+        return TemplatesBatchArchiveResponse(archived=archived, failed=[])
 
     async def unarchive_templates_batch(
         self,
@@ -612,11 +1075,15 @@ class TemplatesService(BaseEvaluationService):
                 EvaluationTemplate.university_id == university_id,
                 EvaluationTemplate.id == template_id,
             )
+            .with_for_update()
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def _create_version_snapshot(self, template: EvaluationTemplate) -> None:
+    async def _create_version_snapshot(
+        self,
+        template: EvaluationTemplate,
+    ) -> EvaluationTemplateVersion:
         payload = {
             'name': template.name,
             'intended_evaluator': template.intended_evaluator.value,
@@ -651,6 +1118,7 @@ class TemplatesService(BaseEvaluationService):
         )
         self.session.add(snapshot)
         await self.session.flush()
+        return snapshot
 
     def _prepare_structure(
         self,

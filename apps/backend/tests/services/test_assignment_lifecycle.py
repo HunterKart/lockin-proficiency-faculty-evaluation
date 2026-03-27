@@ -33,6 +33,8 @@ from app.services.evaluations.assignment_lifecycle import (
     build_assignment_audit_log,
     derive_assignment_action_flags,
     derive_binding_state,
+    derive_template_action_state,
+    derive_template_cascade_eligibility,
     sync_assignment_binding_states,
     transition_period_state,
 )
@@ -189,6 +191,103 @@ def test_derive_assignment_action_flags_treat_naive_period_datetimes_as_manila_t
     assert flags.can_edit is False
     assert flags.can_archive is False
     assert flags.can_restore is False
+
+
+def test_derive_template_action_state_follows_live_assignment_rules() -> None:
+    reference_time = datetime(2026, 4, 20, 8, 0, tzinfo=UTC)
+    editable_period = _build_period(
+        state=PeriodState.SCHEDULED,
+        start_at=reference_time + timedelta(days=2),
+    )
+    locked_period = _build_period(
+        state=PeriodState.SCHEDULED,
+        start_at=reference_time + timedelta(minutes=20),
+    )
+    active_period = _build_period(
+        state=PeriodState.ACTIVE,
+        start_at=reference_time - timedelta(days=1),
+        end_at=reference_time + timedelta(days=1),
+    )
+
+    editable_state = derive_template_action_state(
+        template_status=TemplateStatus.ASSIGNED,
+        live_periods=[editable_period],
+        action_lock_minutes=ACTION_LOCK_MINUTES,
+        reference_time=reference_time,
+    )
+    locked_state = derive_template_action_state(
+        template_status=TemplateStatus.ASSIGNED,
+        live_periods=[locked_period],
+        action_lock_minutes=ACTION_LOCK_MINUTES,
+        reference_time=reference_time,
+    )
+    active_state = derive_template_action_state(
+        template_status=TemplateStatus.ASSIGNED,
+        live_periods=[active_period],
+        action_lock_minutes=ACTION_LOCK_MINUTES,
+        reference_time=reference_time,
+    )
+
+    assert editable_state.can_edit is True
+    assert editable_state.can_archive is False
+    assert editable_state.edit_lock_message is None
+    assert (
+        editable_state.archive_lock_message == 'Archive unavailable while this template is in use.'
+    )
+
+    assert locked_state.can_edit is False
+    assert locked_state.can_archive is False
+    assert locked_state.edit_lock_message == (
+        'Edit unavailable within 30 minutes of a linked assignment start.'
+    )
+
+    assert active_state.can_edit is False
+    assert active_state.can_archive is False
+    assert active_state.edit_lock_message == 'Edit unavailable while a linked assignment is active.'
+
+
+def test_derive_template_cascade_eligibility_matches_assignment_lock_window() -> None:
+    reference_time = datetime(2026, 4, 20, 8, 0, tzinfo=UTC)
+    editable_period = _build_period(
+        state=PeriodState.SCHEDULED,
+        start_at=reference_time + timedelta(days=2),
+    )
+    locked_period = _build_period(
+        state=PeriodState.SCHEDULED,
+        start_at=reference_time + timedelta(minutes=20),
+    )
+    active_period = _build_period(
+        state=PeriodState.ACTIVE,
+        start_at=reference_time - timedelta(days=1),
+        end_at=reference_time + timedelta(days=1),
+    )
+
+    editable = derive_template_cascade_eligibility(
+        editable_period,
+        action_lock_minutes=ACTION_LOCK_MINUTES,
+        reference_time=reference_time,
+    )
+    locked = derive_template_cascade_eligibility(
+        locked_period,
+        action_lock_minutes=ACTION_LOCK_MINUTES,
+        reference_time=reference_time,
+    )
+    active = derive_template_cascade_eligibility(
+        active_period,
+        action_lock_minutes=ACTION_LOCK_MINUTES,
+        reference_time=reference_time,
+    )
+
+    assert editable.eligible is True
+    assert editable.lock_message is None
+
+    assert locked.eligible is False
+    assert locked.lock_message == (
+        'Assignments starting within 30 minutes keep using the current version.'
+    )
+
+    assert active.eligible is False
+    assert active.lock_message == 'Active assignments keep using the current version.'
 
 
 def test_transition_period_state_accepts_valid_archive_and_restore() -> None:

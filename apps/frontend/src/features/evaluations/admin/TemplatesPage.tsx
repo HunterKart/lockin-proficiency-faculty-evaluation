@@ -59,7 +59,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -246,15 +245,37 @@ function formatTemplateUsageLabel(template: TemplateSummary): string {
   return `${total} assignment${total === 1 ? '' : 's'} • ${parts.join(' • ')}`
 }
 
-function isAssignedTemplateLocked(template: Pick<TemplateSummary, 'status'>): boolean {
-  return template.status === 'assigned'
-}
+function getTemplateActionState(
+  template: Pick<
+    TemplateSummary,
+    'status' | 'can_edit' | 'can_archive' | 'edit_lock_message' | 'archive_lock_message'
+  >,
+) {
+  const fallbackEditLockMessage =
+    template.status === 'assigned'
+      ? 'Edit unavailable while this template is in use.'
+      : template.status === 'archived'
+        ? 'Edit unavailable while this template is archived. Restore it first.'
+        : null
+  const fallbackArchiveLockMessage =
+    template.status === 'assigned'
+      ? 'Archive unavailable while this template is in use.'
+      : template.status === 'archived'
+        ? 'Archive unavailable because this template is already archived.'
+        : null
 
-function getAssignedTemplateLockMessage(template: Pick<TemplateSummary, 'status'>): string | null {
-  if (!isAssignedTemplateLocked(template)) {
-    return null
+  return {
+    canEdit:
+      typeof template.can_edit === 'boolean'
+        ? template.can_edit
+        : template.status !== 'assigned' && template.status !== 'archived',
+    canArchive:
+      typeof template.can_archive === 'boolean'
+        ? template.can_archive
+        : template.status !== 'assigned' && template.status !== 'archived',
+    editLockMessage: template.edit_lock_message ?? fallbackEditLockMessage,
+    archiveLockMessage: template.archive_lock_message ?? fallbackArchiveLockMessage,
   }
-  return 'Locked while used by scheduled or active assignments. Open in Assignment to manage the linked schedule first.'
 }
 
 function getTemplateApiErrorMessage(error: unknown): { code?: string; message?: string } {
@@ -309,7 +330,16 @@ export default function TemplatesPage() {
   const [roleFilter, setRoleFilter] = useState<TemplateRoleFilter>('all')
   const [searchInput, setSearchInput] = useState(legacySearchTerm)
   const [selectedTemplateMeta, setSelectedTemplateMeta] = useState<
-    Record<number, { name: string; code: string; status: TemplateSummary['status'] }>
+    Record<
+      number,
+      {
+        name: string
+        code: string
+        status: TemplateSummary['status']
+        canArchive: boolean
+        archiveLockMessage: string | null
+      }
+    >
   >({})
   const phraseRequestIdRef = useRef(0)
   const hasHandledLegacyFiltersRef = useRef(false)
@@ -427,7 +457,14 @@ export default function TemplatesPage() {
       const next = { ...prev }
       for (const template of templates) {
         if (selectedTemplateIds.includes(template.id)) {
-          next[template.id] = { name: template.name, code: template.code, status: template.status }
+          const actionState = getTemplateActionState(template)
+          next[template.id] = {
+            name: template.name,
+            code: template.code,
+            status: template.status,
+            canArchive: actionState.canArchive,
+            archiveLockMessage: actionState.archiveLockMessage,
+          }
         }
       }
       return next
@@ -441,12 +478,21 @@ export default function TemplatesPage() {
       name: selectedTemplateMeta[id]?.name ?? `Template #${id}`,
       code: selectedTemplateMeta[id]?.code ?? String(id),
       status: selectedTemplateMeta[id]?.status,
+      canArchive: selectedTemplateMeta[id]?.canArchive ?? false,
+      archiveLockMessage: selectedTemplateMeta[id]?.archiveLockMessage ?? null,
     }))
     return list.sort((a, b) => a.name.localeCompare(b.name))
   }, [selectedTemplateIds, selectedTemplateMeta])
   const hasArchivedSelection = selectedTemplatesDetails.some(
     (template) => template.status === 'archived',
   )
+  const nonArchivableSelection = selectedTemplatesDetails.filter((template) => !template.canArchive)
+  const bulkArchiveDisabledReason =
+    nonArchivableSelection.length === 0
+      ? null
+      : nonArchivableSelection.length === 1
+        ? (nonArchivableSelection[0]?.archiveLockMessage ?? 'This template cannot be archived yet.')
+        : `${nonArchivableSelection.length} selected templates can’t be archived right now.`
   const multipleSelectionActive = selectedTemplateIds.length > 1
   const openTemplatePreview = useCallback(
     (templateId: number) => {
@@ -459,6 +505,12 @@ export default function TemplatesPage() {
   )
   const loadBulkArchivePhrase = useCallback(async () => {
     if (!hasSelection) {
+      setBulkArchivePhrase('')
+      setBulkPhraseError(null)
+      setIsBulkPhraseLoading(false)
+      return
+    }
+    if (bulkArchiveDisabledReason) {
       setBulkArchivePhrase('')
       setBulkPhraseError(null)
       setIsBulkPhraseLoading(false)
@@ -481,9 +533,10 @@ export default function TemplatesPage() {
         setIsBulkPhraseLoading(false)
       }
     }
-  }, [hasSelection, selectedTemplateIds])
+  }, [bulkArchiveDisabledReason, hasSelection, selectedTemplateIds])
   const isBulkArchiveActionDisabled =
     !hasSelection ||
+    Boolean(bulkArchiveDisabledReason) ||
     !bulkArchivePhrase ||
     bulkArchiveInput.trim() !== bulkArchivePhrase ||
     isBatchArchiving ||
@@ -621,7 +674,14 @@ export default function TemplatesPage() {
       setSelectedTemplateMeta((prev) => {
         const next = { ...prev }
         for (const template of pagedTemplates) {
-          next[template.id] = { name: template.name, code: template.code, status: template.status }
+          const actionState = getTemplateActionState(template)
+          next[template.id] = {
+            name: template.name,
+            code: template.code,
+            status: template.status,
+            canArchive: actionState.canArchive,
+            archiveLockMessage: actionState.archiveLockMessage,
+          }
         }
         return next
       })
@@ -642,9 +702,16 @@ export default function TemplatesPage() {
       setSelectedTemplateIds((prev) => (prev.includes(templateId) ? prev : [...prev, templateId]))
       const template = templates.find((item) => item.id === templateId)
       if (template) {
+        const actionState = getTemplateActionState(template)
         setSelectedTemplateMeta((prev) => ({
           ...prev,
-          [templateId]: { name: template.name, code: template.code, status: template.status },
+          [templateId]: {
+            name: template.name,
+            code: template.code,
+            status: template.status,
+            canArchive: actionState.canArchive,
+            archiveLockMessage: actionState.archiveLockMessage,
+          },
         }))
       }
     } else {
@@ -781,14 +848,19 @@ export default function TemplatesPage() {
     ) {
       return
     }
-    const result = await archiveBatch({
-      template_ids: selectedTemplateIds,
-      confirmation_phrase: bulkArchivePhrase,
-    })
-    setSelectedTemplateIds((prev) => prev.filter((id) => !result.archived.includes(id)))
-    setBulkArchiveInput('')
-    setBulkArchiveOpen(false)
-    setBulkArchiveAcknowledged(false)
+    try {
+      const result = await archiveBatch({
+        template_ids: selectedTemplateIds,
+        confirmation_phrase: bulkArchivePhrase,
+      })
+      setSelectedTemplateIds((prev) => prev.filter((id) => !result.archived.includes(id)))
+      setBulkArchiveInput('')
+      setBulkArchiveOpen(false)
+      setBulkArchiveAcknowledged(false)
+    } catch (error) {
+      const { message } = getTemplateApiErrorMessage(error)
+      toast.error(message || 'Unable to archive the selected templates. Please try again.')
+    }
   }
 
   async function handleBulkUnarchive() {
@@ -994,6 +1066,11 @@ export default function TemplatesPage() {
               Bulk actions apply to export, archive, and unarchive. Deselect to preview or edit a
               single template.
             </p>
+            {bulkArchiveDisabledReason ? (
+              <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                {bulkArchiveDisabledReason}
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <DropdownMenu>
@@ -1024,14 +1101,23 @@ export default function TemplatesPage() {
                 {isBatchUnarchiving ? 'Unarchiving…' : 'Bulk unarchive'}
               </Button>
             ) : null}
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={isBatchArchiving}
-              onClick={() => setBulkArchiveOpen(true)}
-            >
-              {isBatchArchiving ? 'Archiving…' : 'Bulk archive'}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex">
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={isBatchArchiving || Boolean(bulkArchiveDisabledReason)}
+                    onClick={() => setBulkArchiveOpen(true)}
+                  >
+                    {isBatchArchiving ? 'Archiving…' : 'Bulk archive'}
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={6}>
+                {bulkArchiveDisabledReason ?? 'Archive the current selection'}
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
       ) : null}
@@ -1070,14 +1156,15 @@ export default function TemplatesPage() {
           <>
             <div className="divide-y sm:hidden">
               {pagedTemplates.map((template) => {
-                const assignmentLockMessage = getAssignedTemplateLockMessage(template)
-                const isAssignmentLocked = assignmentLockMessage !== null
+                const actionState = getTemplateActionState(template)
 
                 return (
                   <div key={template.id} className="space-y-3 px-4 py-4 text-sm">
                     <div>
                       <p className="font-medium">{template.name}</p>
-                      <p className="text-xs leading-5 text-muted-foreground">Code: {template.code}</p>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        Code: {template.code}
+                      </p>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <span className="text-xs leading-5 text-muted-foreground">
                           {formatTemplateUsageLabel(template)}
@@ -1095,11 +1182,6 @@ export default function TemplatesPage() {
                           </Button>
                         ) : null}
                       </div>
-                      {assignmentLockMessage ? (
-                        <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                          {assignmentLockMessage}
-                        </p>
-                      ) : null}
                     </div>
                     <dl className="space-y-1 text-xs leading-5">
                       <div className="flex justify-between">
@@ -1142,27 +1224,27 @@ export default function TemplatesPage() {
                         >
                           Unarchive
                         </Button>
-                      ) : !isAssignmentLocked ? (
+                      ) : (
                         <>
-                          <Button
-                            variant="ghost"
-                            size="sm"
+                          <TemplateTextActionButton
+                            label="Edit"
                             onClick={() => openEditWizard(template.id)}
                             disabled={multipleSelectionActive}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-destructive"
+                            disabledReason={
+                              !actionState.canEdit ? actionState.editLockMessage : null
+                            }
+                          />
+                          <TemplateTextActionButton
+                            label="Archive"
                             onClick={() => setArchiveTemplateId(template.id)}
                             disabled={multipleSelectionActive}
-                          >
-                            Archive
-                          </Button>
+                            disabledReason={
+                              !actionState.canArchive ? actionState.archiveLockMessage : null
+                            }
+                            className="text-destructive"
+                          />
                         </>
-                      ) : null}
+                      )}
                     </div>
                   </div>
                 )
@@ -1195,13 +1277,14 @@ export default function TemplatesPage() {
               </TableHeader>
               <TableBody>
                 {pagedTemplates.map((template) => {
-                  const assignmentLockMessage = getAssignedTemplateLockMessage(template)
-                  const isAssignmentLocked = assignmentLockMessage !== null
+                  const actionState = getTemplateActionState(template)
 
                   return (
                     <TableRow
                       key={`desktop-${template.id}`}
-                      data-state={selectedTemplateIds.includes(template.id) ? 'selected' : undefined}
+                      data-state={
+                        selectedTemplateIds.includes(template.id) ? 'selected' : undefined
+                      }
                     >
                       <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
                         <Checkbox
@@ -1233,11 +1316,6 @@ export default function TemplatesPage() {
                               </Button>
                             ) : null}
                           </div>
-                          {assignmentLockMessage ? (
-                            <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                              {assignmentLockMessage}
-                            </p>
-                          ) : null}
                         </div>
                       </TableCell>
                       <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
@@ -1297,33 +1375,33 @@ export default function TemplatesPage() {
                             </Tooltip>
                           ) : (
                             <>
-                              {!isAssignmentLocked ? (
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="size-8 text-muted-foreground hover:text-primary"
-                                      aria-label={`Edit ${template.name}`}
-                                      onClick={() => openEditWizard(template.id)}
-                                      disabled={multipleSelectionActive}
-                                    >
-                                      <Pencil className="size-4" aria-hidden="true" />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top" sideOffset={6}>
-                                    Edit
-                                  </TooltipContent>
-                                </Tooltip>
-                              ) : null}
+                              <TemplateIconActionButton
+                                label={`Edit ${template.name}`}
+                                tooltipLabel="Edit"
+                                onClick={() => openEditWizard(template.id)}
+                                icon={<Pencil className="size-4" aria-hidden="true" />}
+                                disabled={multipleSelectionActive}
+                                disabledReason={
+                                  !actionState.canEdit ? actionState.editLockMessage : null
+                                }
+                              />
+                              <TemplateIconActionButton
+                                label={`Archive ${template.name}`}
+                                tooltipLabel="Archive"
+                                onClick={() => setArchiveTemplateId(template.id)}
+                                icon={<Archive className="size-4" aria-hidden="true" />}
+                                disabled={multipleSelectionActive}
+                                disabledReason={
+                                  !actionState.canArchive ? actionState.archiveLockMessage : null
+                                }
+                                destructive
+                              />
                               <RowActionsMenu
                                 template={template}
                                 onExport={handleExport}
-                                onArchive={() => setArchiveTemplateId(template.id)}
                                 exportingTemplateId={exportingTemplateId}
                                 isMutatingExport={exportMutation.isPending}
                                 disabled={multipleSelectionActive}
-                                showArchive={!isAssignmentLocked}
                               />
                             </>
                           )}
@@ -1388,7 +1466,7 @@ export default function TemplatesPage() {
                 <>
                   Type <span className="font-semibold text-foreground">{bulkArchivePhrase}</span> to
                   confirm archiving {selectedTemplateIds.length} template
-                  {selectedTemplateIds.length === 1 ? '' : 's'}. Assigned templates will be skipped.
+                  {selectedTemplateIds.length === 1 ? '' : 's'}.
                 </>
               ) : isBulkPhraseLoading ? (
                 'Loading the confirmation phrase…'
@@ -1463,14 +1541,118 @@ export default function TemplatesPage() {
   )
 }
 
+type TemplateIconActionButtonProps = {
+  label: string
+  tooltipLabel: string
+  icon: ReactNode
+  onClick: () => void
+  disabled?: boolean
+  disabledReason?: string | null
+  destructive?: boolean
+}
+
+function TemplateIconActionButton({
+  label,
+  tooltipLabel,
+  icon,
+  onClick,
+  disabled = false,
+  disabledReason,
+  destructive = false,
+}: TemplateIconActionButtonProps) {
+  const isUnavailable = Boolean(disabledReason)
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex">
+          <Button
+            variant="ghost"
+            size="icon"
+            className={cn(
+              'size-8',
+              destructive
+                ? 'text-destructive hover:text-destructive'
+                : 'text-muted-foreground hover:text-primary',
+              isUnavailable && 'cursor-not-allowed opacity-45 hover:bg-transparent',
+            )}
+            aria-label={label}
+            aria-disabled={isUnavailable ? true : undefined}
+            disabled={disabled}
+            onClick={(event) => {
+              if (disabled || isUnavailable) {
+                event.preventDefault()
+                return
+              }
+              onClick()
+            }}
+          >
+            {icon}
+          </Button>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6}>
+        {disabledReason ?? tooltipLabel}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+type TemplateTextActionButtonProps = {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+  disabledReason?: string | null
+  className?: string
+}
+
+function TemplateTextActionButton({
+  label,
+  onClick,
+  disabled = false,
+  disabledReason,
+  className,
+}: TemplateTextActionButtonProps) {
+  const isUnavailable = Boolean(disabledReason)
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex">
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              isUnavailable && 'cursor-not-allowed opacity-45 hover:bg-transparent',
+              className,
+            )}
+            aria-disabled={isUnavailable ? true : undefined}
+            disabled={disabled}
+            onClick={(event) => {
+              if (disabled || isUnavailable) {
+                event.preventDefault()
+                return
+              }
+              onClick()
+            }}
+          >
+            {label}
+          </Button>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6}>
+        {disabledReason ?? label}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 type RowActionsMenuProps = {
   template: TemplateSummary
   exportingTemplateId: number | null
   isMutatingExport: boolean
   onExport: (template: TemplateSummary, format: TemplateExportFormat) => void | Promise<void>
-  onArchive: () => void
   disabled: boolean
-  showArchive?: boolean
 }
 
 function RowActionsMenu({
@@ -1478,9 +1660,7 @@ function RowActionsMenu({
   exportingTemplateId,
   isMutatingExport,
   onExport,
-  onArchive,
   disabled,
-  showArchive = true,
 }: RowActionsMenuProps) {
   const isExportingThisTemplate = exportingTemplateId === template.id
   const disableExport = isMutatingExport || isExportingThisTemplate || disabled
@@ -1524,14 +1704,6 @@ function RowActionsMenu({
             ))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        {showArchive ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={onArchive} disabled={disabled}>
-              Archive
-            </DropdownMenuItem>
-          </>
-        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )

@@ -486,7 +486,7 @@ Confirm:
 - no student or department-head rows exist for negative roster or null-department cases that should be excluded
 - the assignment becomes non-restorable once persisted evaluator tasks exist
 - templates referenced by the assignment remain in the protected `assigned` state while any scheduled or active assignment still uses them
-- Supersede note: the follow-up scope in `docs/planning/plans/plan-evaluation-template-assigned-edit-and-selective-cascade.md` keeps this live-use lock state but refines whether some assigned templates remain editable before the assignment action-lock window. Treat that as planned direction until the follow-up is implemented.
+- Supersede note: the blanket assigned-template edit lock previously described here is now refined by `docs/planning/plans/plan-evaluation-template-assigned-edit-and-selective-cascade.md`. Current code still keeps live-use archive protection, but some assigned templates remain editable while every live linked assignment is still scheduled and outside the assignment action-lock window.
 - this backend behavior can be verified without any evaluator-facing UI
 
 End-transition verification:

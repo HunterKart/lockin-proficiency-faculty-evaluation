@@ -1667,16 +1667,27 @@ async def template_usage(
         active_count=usage.active_count,
         periods=[
             TemplateUsagePeriod(
-                period_id=period.id,
-                school_year_label=_format_school_year_label(period),
-                semester=_format_semester(period),
-                modality_label=_format_modality_label(period),
-                assessment_period=period.assessment_period,
-                state=period.state,
-                start_at=period.start_at,
-                end_at=period.end_at,
+                period_id=item.period.id,
+                period_version=item.period.version,
+                school_year_label=_format_school_year_label(item.period),
+                semester=_format_semester(item.period),
+                modality_label=_format_modality_label(item.period),
+                assessment_period=item.period.assessment_period,
+                state=item.period.state,
+                start_at=normalize_assignment_record_datetime(item.period.start_at),
+                end_at=normalize_assignment_record_datetime(item.period.end_at),
+                template_mode=(
+                    item.period.template_mode.value
+                    if hasattr(item.period.template_mode, 'value')
+                    else str(item.period.template_mode)
+                ),
+                affected_roles=list(item.affected_roles),
+                pinned_template_version_id=item.pinned_template_version_id,
+                pinned_template_version_number=item.pinned_template_version_number,
+                cascade_eligible=item.cascade_eligible,
+                cascade_lock_message=item.cascade_lock_message,
             )
-            for period in usage.periods
+            for item in usage.periods
         ],
         filter_context=TemplateUsageFilterContext(template_id=usage.template_id),
     )

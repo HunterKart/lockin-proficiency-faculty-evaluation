@@ -1298,6 +1298,26 @@ async def test_template_usage_returns_distinct_period_counts_and_filter_context(
     assert len(body['periods']) == 2
     assert {item['state'] for item in body['periods']} == {'scheduled', 'active'}
     assert {item['assessment_period'] for item in body['periods']} == {'midterm', 'final'}
+    scheduled_row = next(item for item in body['periods'] if item['state'] == 'scheduled')
+    active_row = next(item for item in body['periods'] if item['state'] == 'active')
+
+    assert scheduled_row['period_version'] == scheduled_period.version
+    assert scheduled_row['template_mode'] == 'shared'
+    assert scheduled_row['affected_roles'] == ['student', 'department_head']
+    assert scheduled_row['pinned_template_version_id'] == shared_version.id
+    assert scheduled_row['pinned_template_version_number'] == 1
+    assert scheduled_row['cascade_eligible'] is True
+    assert scheduled_row['cascade_lock_message'] is None
+
+    assert active_row['period_version'] == active_period.version
+    assert active_row['template_mode'] == 'shared'
+    assert active_row['affected_roles'] == ['student', 'department_head']
+    assert active_row['pinned_template_version_id'] == shared_version.id
+    assert active_row['pinned_template_version_number'] == 1
+    assert active_row['cascade_eligible'] is False
+    assert (
+        active_row['cascade_lock_message'] == 'Active assignments keep using the current version.'
+    )
 
 
 @pytest.mark.asyncio

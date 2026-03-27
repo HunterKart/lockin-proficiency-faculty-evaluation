@@ -138,6 +138,7 @@ export type AssignmentPlannerOccupancy = {
 
 export type EvaluationTemplateUsagePeriod = {
   period_id: number
+  period_version: number
   school_year_label: string
   semester: string
   modality_label: string
@@ -145,6 +146,12 @@ export type EvaluationTemplateUsagePeriod = {
   state: EvaluationPeriodState
   start_at: string
   end_at: string
+  template_mode: 'shared' | 'separate'
+  affected_roles: AssignmentRole[]
+  pinned_template_version_id: number
+  pinned_template_version_number: number
+  cascade_eligible: boolean
+  cascade_lock_message?: string | null
 }
 
 export type EvaluationTemplateUsage = {

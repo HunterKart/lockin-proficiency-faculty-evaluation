@@ -30,7 +30,7 @@ No implementation should silently diverge from this document. If execution disco
 
 - Date: 2026-03-27
 - Branch: `009-evaluation-assignment`
-- Scope status: Planning complete, implementation not yet started in this document
+- Scope status: Implemented on this branch with targeted backend/frontend verification complete
 
 ## Purpose
 
@@ -188,6 +188,21 @@ The branch contains WIP frontend changes that:
 - block direct edit routes with a verbose banner
 
 This plan intentionally replaces that direction with visible muted actions plus concise explanations.
+
+### 9. Current batch archive behavior is skip-based in both backend and frontend
+
+Current repository behavior is not just a list-action presentation issue:
+
+- `apps/backend/app/services/evaluations/templates.py` batch archive currently archives eligible templates and reports assigned templates in a `failed` list instead of rejecting the whole selection.
+- `apps/frontend/src/features/evaluations/admin/TemplatesPage.tsx` opens the bulk archive dialog even for mixed eligibility selections and currently tells admins that assigned templates will be skipped.
+
+This means the follow-up must change both backend and frontend behavior to reach the plan's strict mixed-selection rule.
+
+### 10. Current manual QA docs are ahead of the code for this follow-up
+
+`docs/planning/handoffs/2026-03-27-evaluation-assignment-phase-7-manual-test-matrix.md` already includes assigned-template edit and selective-cascade scenarios as if they are part of the current ready-for-QA branch surface.
+
+Repository code inspected during this realignment pass does not yet implement that behavior. Treat the assigned-template section in that matrix as target-state direction until this plan is delivered and the doc is updated in the same workstream.
 
 ## User-confirmed decisions locked by this plan
 
@@ -423,6 +438,35 @@ If implementation uncovers a real ambiguity, add it here before silently decidin
 - Bulk archive behavior must align with single-template archive logic or the UI will drift.
 - Tooltip-compatible disabled-action UX must respect current shared button behavior and accessibility expectations.
 - The branch already contains WIP in related frontend files; implementation must work with existing changes instead of assuming a clean baseline.
+- The current manual test matrix already speaks in delivered tense for this follow-up; do not treat that as proof the feature is implemented until code, tests, and docs are aligned.
+
+## Realignment execution map
+
+Already true:
+
+- Assignment lifecycle flags and the 30-minute action-lock calculation already exist on the assignment side and should be reused rather than reimplemented.
+- Assignment bindings already pin immutable `template_version_id` values, and assignment `summary_snapshot` data already exists and can be rewritten during cascade.
+- Template usage counts and the template-usage endpoint already exist, providing a natural surface to extend for save-time cascade impact review.
+
+Must change:
+
+- Template read models and responses need backend-owned action-state fields and assignment-level cascade impact detail.
+- Template update and archive paths need lifecycle-aware enforcement, assigned-template field restrictions, selective cascade handling, and strict bulk-archive validation.
+- Template list, direct edit routing, wizard behavior, and bulk archive UX need to move from hidden/fully blocked assigned-template behavior to visible muted actions with concise explanations and a save-time cascade flow.
+
+May conflict:
+
+- Current frontend code and tests assume assigned templates are fully locked for direct edit and ordinary actions.
+- Current batch archive API and tests assume partial-success skip semantics.
+- Current manual QA docs already describe the target behavior as if it were live.
+
+Safest implementation order:
+
+1. Backend contract additions and template action-state computation.
+2. Backend template update, archive, cascade, and strict bulk-archive enforcement.
+3. Frontend contract consumption plus list, route, and wizard changes.
+4. Backend and frontend regression updates.
+5. Documentation and manual-QA alignment after behavior is validated.
 
 ## Acceptance criteria
 
@@ -448,65 +492,65 @@ If implementation uncovers a real ambiguity, add it here before silently decidin
 
 ### Discovery and contract
 
-- [ ] Re-verify the current backend template read/update/archive surfaces before code changes start
-- [ ] Add template action-state fields to backend schemas and responses
-- [ ] Extend template usage/read contracts with assignment version, affected-role, pinned-version, and cascade-eligibility detail
-- [ ] Update frontend API typings/hooks for the new contract shape
+- [x] Re-verify the current backend template read/update/archive surfaces before code changes start
+- [x] Add template action-state fields to backend schemas and responses
+- [x] Extend template usage/read contracts with assignment version, affected-role, pinned-version, and cascade-eligibility detail
+- [x] Update frontend API typings/hooks for the new contract shape
 
 ### Backend
 
-- [ ] Implement backend template `can_edit` and `can_archive` computation from linked assignment lifecycle
-- [ ] Replace coarse assigned-template write/archive guards with action-state enforcement
-- [ ] Block assigned-template draft saves
-- [ ] Block assigned-template `intended_evaluator` changes
-- [ ] Preserve `assigned` status after eligible assigned-template saves
-- [ ] Implement selective cascade request handling
-- [ ] Validate versioned cascade targets and reject stale selections atomically
-- [ ] Repoint selected eligible scheduled assignments atomically
-- [ ] Increment each cascaded assignment version during repoint
-- [ ] Rewrite affected assignment summary snapshots during cascade
-- [ ] Append assignment audit entries for template-cascade updates
-- [ ] Keep evaluator notifications suppressed for version-only cascade updates
-- [ ] Align single and bulk archive behavior
-- [ ] Reject mixed-eligibility bulk archive batches at submit time
+- [x] Implement backend template `can_edit` and `can_archive` computation from linked assignment lifecycle
+- [x] Replace coarse assigned-template write/archive guards with action-state enforcement
+- [x] Block assigned-template draft saves
+- [x] Block assigned-template `intended_evaluator` changes
+- [x] Preserve `assigned` status after eligible assigned-template saves
+- [x] Implement selective cascade request handling
+- [x] Validate versioned cascade targets and reject stale selections atomically
+- [x] Repoint selected eligible scheduled assignments atomically
+- [x] Increment each cascaded assignment version during repoint
+- [x] Rewrite affected assignment summary snapshots during cascade
+- [x] Append assignment audit entries for template-cascade updates
+- [x] Keep evaluator notifications suppressed for version-only cascade updates
+- [x] Align single and bulk archive behavior
+- [x] Reject mixed-eligibility bulk archive batches at submit time
 
 ### Frontend
 
-- [ ] Replace hidden locked actions with visible muted Edit and Archive actions
-- [ ] Remove the current verbose lock subtitle/message
-- [ ] Implement concise tooltip/helper copy for unavailable actions
-- [ ] Update direct edit-route gating to follow backend `can_edit`
-- [ ] Lock audience selection while editing assigned templates
-- [ ] Hide or disable `Save as draft and exit` while assigned
-- [ ] Build the linked-assignment selective-cascade dialog/modal flow
-- [ ] Show affected-role labels for each cascade row, including shared-template rows that affect both roles
-- [ ] Submit cascade intent from the wizard save flow
-- [ ] Keep zero-selected flow mapped to `keep_existing`
-- [ ] Disable bulk archive for mixed archivable and non-archivable selections with concise helper copy
+- [x] Replace hidden locked actions with visible muted Edit and Archive actions
+- [x] Remove the current verbose lock subtitle/message
+- [x] Implement concise tooltip/helper copy for unavailable actions
+- [x] Update direct edit-route gating to follow backend `can_edit`
+- [x] Lock audience selection while editing assigned templates
+- [x] Hide or disable `Save as draft and exit` while assigned
+- [x] Build the linked-assignment selective-cascade dialog/modal flow
+- [x] Show affected-role labels for each cascade row, including shared-template rows that affect both roles
+- [x] Submit cascade intent from the wizard save flow
+- [x] Keep zero-selected flow mapped to `keep_existing`
+- [x] Disable bulk archive for mixed archivable and non-archivable selections with concise helper copy
 
 ### Tests
 
-- [ ] Add backend tests for template action-state matrix
-- [ ] Add backend regression tests for assigned-template edit restrictions
-- [ ] Add backend cascade tests for `keep_existing`
-- [ ] Add backend cascade tests for `cascade_selected`
-- [ ] Add backend stale-selection atomicity tests using versioned cascade targets
-- [ ] Add frontend tests for visible disabled-looking actions
-- [ ] Add frontend tests for concise lock copy
-- [ ] Add frontend tests for eligible and blocked direct edit routes
-- [ ] Add frontend tests for selective-cascade dialog behavior
-- [ ] Add frontend tests for affected-role display in cascade rows
-- [ ] Add frontend tests for zero-selection keep-existing behavior
-- [ ] Add frontend tests for strict mixed-selection bulk archive behavior
+- [x] Add backend tests for template action-state matrix
+- [x] Add backend regression tests for assigned-template edit restrictions
+- [x] Add backend cascade tests for `keep_existing`
+- [x] Add backend cascade tests for `cascade_selected`
+- [x] Add backend stale-selection atomicity tests using versioned cascade targets
+- [x] Add frontend tests for visible disabled-looking actions
+- [x] Add frontend tests for concise lock copy
+- [x] Add frontend tests for eligible and blocked direct edit routes
+- [x] Add frontend tests for selective-cascade dialog behavior
+- [x] Add frontend tests for affected-role display in cascade rows
+- [x] Add frontend tests for zero-selection keep-existing behavior
+- [x] Add frontend tests for strict mixed-selection bulk archive behavior
 
 ### Documentation and rollout
 
-- [ ] Update `docs/evaluations/README.md` with the delivered behavior
-- [ ] Update `docs/planning/handoffs/2026-03-27-evaluation-assignment-phase-7-manual-test-matrix.md` so assigned-template QA stays aligned with the delivered behavior
-- [ ] Add a supersede note in `specs/006-faculty-evaluation-flow/spec.md` for the legacy blanket assigned-template lock wording
-- [ ] Add a supersede note in `specs/009-evaluation-assignment/quickstart.md` for the legacy fully locked assigned-template wording
-- [ ] Update this plan with implementation notes and completed checklist items
-- [ ] Record any behavior changes or justified deviations in the execution log below
+- [x] Update `docs/evaluations/README.md` with the delivered behavior
+- [x] Update `docs/planning/handoffs/2026-03-27-evaluation-assignment-phase-7-manual-test-matrix.md` so assigned-template QA stays aligned with the delivered behavior
+- [x] Add a supersede note in `specs/006-faculty-evaluation-flow/spec.md` for the legacy blanket assigned-template lock wording
+- [x] Add a supersede note in `specs/009-evaluation-assignment/quickstart.md` for the legacy fully locked assigned-template wording
+- [x] Update this plan with implementation notes and completed checklist items
+- [x] Record any behavior changes or justified deviations in the execution log below
 
 ## Execution log
 
@@ -527,6 +571,48 @@ Use this section during implementation and debugging. Add dated entries for impo
   - cascade impact rows stay assignment-based and expose affected evaluator roles explicitly
   - shared-template selections move both role bindings together
   - template bulk archive is strict for the selected set and does not use skip semantics
+- Realignment and verification pass completed against current repo truth before implementation.
+- Confirmed current repo gaps relative to this plan:
+  - template read models do not yet expose backend-owned action-state fields
+  - template edit and archive enforcement is still coarse status-based
+  - template usage data does not yet expose assignment-level cascade impact metadata
+  - direct edit routing and wizard gating still treat assigned templates as fully locked
+  - batch archive still uses partial-success skip semantics
+  - the Phase 7 manual test matrix already describes this follow-up as if it were delivered
+- Locked execution order for implementation:
+  - backend action-state and contract work first
+  - backend template-mutation, cascade, and strict bulk-archive logic second
+  - frontend action-state rendering, direct-route gating, wizard restrictions, and cascade dialog third
+  - regression coverage and documentation alignment last
+- Backend implementation milestone completed and verified:
+  - template list/detail contracts now expose backend-owned `can_edit`, `can_archive`, `edit_lock_message`, and `archive_lock_message`
+  - template usage rows now expose period version, template mode, affected roles, pinned version metadata, and cascade eligibility/lock reasons
+  - template mutation rules now enforce lifecycle-aware edit/archive eligibility, block assigned-template draft saves, block assigned-template audience changes, preserve `assigned` status on eligible live edits, and support atomic selective cascade
+  - cascaded assignment updates now increment assignment versions, rewrite `summary_snapshot.template_setup`, and append assignment audit logs marked with `update_source = template_cascade`
+  - single and bulk archive now share the same lifecycle-aware non-archivable behavior; mixed batch selections fail atomically instead of skipping live templates
+  - focused backend verification completed with:
+    - `pytest apps/backend/tests/services/test_assignment_lifecycle.py -q`
+    - `pytest apps/backend/tests/api/test_evaluation_templates.py -q`
+    - `pytest apps/backend/tests/api/test_evaluation_periods.py -q -k template_usage_returns_distinct_period_counts_and_filter_context`
+    - combined rerun: `pytest apps/backend/tests/services/test_assignment_lifecycle.py apps/backend/tests/api/test_evaluation_templates.py apps/backend/tests/api/test_evaluation_periods.py -q -k 'template_usage_returns_distinct_period_counts_and_filter_context or not test_assignment_endpoints_require_university_admin_role'`
+- Frontend and documentation milestone completed and verified:
+  - frontend API types now consume backend-owned template action-state fields and assignment-level cascade metadata
+  - the templates list now keeps Edit and Archive visible for non-archived templates, uses muted tooltip-backed unavailable actions, removes the old verbose assigned lock subtitle, and disables bulk archive when the current selection includes any non-archivable template
+  - direct edit routing now follows backend `can_edit` instead of treating every assigned template as fully blocked
+  - the template wizard now hides draft-save for assigned templates, locks the audience selector while assigned, and opens a linked-assignment selective-cascade review dialog on save for eligible assigned-template edits
+  - the selective-cascade review now shows assignment-level rows, affected evaluator-role labels, current-version metadata, and zero-selection `keep_existing` behavior
+  - docs were updated so the evaluations cheatsheet, manual QA matrix, and legacy spec/quickstart wording no longer describe the assigned-template refinement as merely planned
+  - focused frontend verification completed with:
+    - `npm --prefix apps/frontend run typecheck`
+    - `npm --prefix apps/frontend run test:integration -- src/test/evaluations/template-wizard.test.tsx src/test/evaluations/template-wizard-routing.test.tsx src/test/evaluations/templates-list-actions.test.tsx`
+    - `npm --prefix apps/frontend run build`
+- Plain-language copy refinement and full ready-to-merge validation completed:
+  - remaining new tooltip and helper copy was shortened to avoid jargon-heavy terms such as "pinned" and "adopt" in the admin template edit flow
+  - the save-time assignment review dialog now prefers plain language such as "use the new version", "current version", and "used by" instead of more technical wording
+  - the full repo routine passed after those copy adjustments:
+    - `make fmt`
+    - `make ci`
+    - `npm --prefix apps/frontend run build`
 
 ## Debugging notes for later sessions
 

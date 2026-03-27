@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 
 import type { TemplateDetail, TemplateUpsertPayload } from '@/api/evaluations/templates'
+import { getTemplateUsage } from '@/api/evaluations/periods'
 import {
   TemplateWizard,
   type TemplateWizardHandle,
@@ -51,12 +52,17 @@ function TemplateWizardPage({
   const loadError = templateDetailQuery.error as Error | null
   const hydratedTemplate =
     lastSubmittedTemplate ?? (mode === 'edit' ? (templateDetailQuery.data ?? null) : null)
+  const canEditTemplate = hydratedTemplate
+    ? (hydratedTemplate.can_edit ??
+      (hydratedTemplate.status !== 'assigned' && hydratedTemplate.status !== 'archived'))
+    : true
   const blockedEditMessage =
-    mode === 'edit' && hydratedTemplate?.status === 'assigned'
-      ? 'This template is locked while it is linked to scheduled or active assignments. Return to the templates list and use Open in Assignment to manage the linked schedule first.'
-      : mode === 'edit' && hydratedTemplate?.status === 'archived'
-        ? 'Archived templates must be restored before they can be edited. Return to the templates list and unarchive this template first.'
-        : null
+    mode === 'edit' && hydratedTemplate && !canEditTemplate
+      ? (hydratedTemplate.edit_lock_message ??
+        (hydratedTemplate.status === 'archived'
+          ? 'Edit unavailable while this template is archived. Restore it first.'
+          : 'This template cannot be edited right now.'))
+      : null
 
   function handleBackToTemplates() {
     if (wizardRef.current) {
@@ -107,14 +113,13 @@ function TemplateWizardPage({
 
       {blockedEditMessage ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 text-sm text-amber-950">
-          <p className="font-semibold">This template can’t be edited right now.</p>
-          <p className="mt-1 leading-6">{blockedEditMessage}</p>
+          <p className="leading-6">{blockedEditMessage}</p>
         </div>
       ) : null}
 
-      {(mode === 'create' ||
-        mode === 'import' ||
-        (templateId && templateDetailQuery.data && !blockedEditMessage)) ? (
+      {mode === 'create' ||
+      mode === 'import' ||
+      (templateId && templateDetailQuery.data && !blockedEditMessage) ? (
         <TemplateWizard
           ref={wizardRef}
           mode={mode}
@@ -125,6 +130,7 @@ function TemplateWizardPage({
           onImportPreview={onImportPreview}
           onImportAnalyze={onImportAnalyze}
           onImportMetadata={onImportMetadata}
+          onLoadAssignmentUsage={mode === 'edit' ? getTemplateUsage : undefined}
           onDownloadExample={onDownloadExample}
           isDownloadingExample={isDownloadingExample}
           onCancel={onCancel}

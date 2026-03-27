@@ -6,11 +6,11 @@ Scope: Core admin flows, assigned-template edit and selective-cascade hardening,
 
 ## Purpose
 
-This document captures the manual verification scenarios for the completed Evaluation Assignment module through Phase 7, plus the assigned-template edit and selective-cascade hardening follow-up. Use it to validate the shipped behavior against the current branch and to spot implementation drift that automated coverage may not surface clearly in UI flows.
+This document captures the manual verification scenarios for the completed Evaluation Assignment module through Phase 7, including the assigned-template edit and selective-cascade hardening follow-up now implemented on the current branch. Use it to validate the shipped behavior against the current branch and to spot implementation drift that automated coverage may not surface clearly in UI flows.
 
 ## Environment Notes
 
-- Start from the current Phase 7-complete branch.
+- Start from the current branch with the assigned-template edit and selective-cascade follow-up included.
 - Use the supported worker topology with scheduler enabled.
 - Keep one additional University Admin session or browser profile available for stale-version and concurrency checks.
 - If the worker container predates the scheduler command change, recreate it:

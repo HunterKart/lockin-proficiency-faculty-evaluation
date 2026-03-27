@@ -16,6 +16,10 @@ const baseTemplate: TemplateDetail = {
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
   assigned_counts: { active: 0, scheduled: 0 },
+  can_edit: true,
+  can_archive: true,
+  edit_lock_message: null,
+  archive_lock_message: null,
   criteria: [
     {
       id: 11,
