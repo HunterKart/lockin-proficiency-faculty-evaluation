@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     evaluations,
     geo,
     health,
+    notifications,
     public_contact,
     public_manual_signup,
     public_university_registration,
@@ -28,6 +29,7 @@ api_router.include_router(auth.router)
 api_router.include_router(admin_email.router)
 api_router.include_router(academic.router)
 api_router.include_router(evaluations.router)
+api_router.include_router(notifications.router)
 api_router.include_router(users.router)
 api_router.include_router(admin_tickets.router)
 api_router.include_router(super_admin_registration_requests.router)

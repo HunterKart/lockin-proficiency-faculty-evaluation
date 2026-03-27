@@ -188,6 +188,13 @@ async def test_resolve_student_matches_excludes_cross_university_and_wrong_role_
         role_names=(RoleName.DEPARTMENT_HEAD,),
         department=department,
     )
+    null_department_faculty = await _create_user(
+        db_session,
+        university=university,
+        username='null-department.faculty',
+        roles=roles,
+        role_names=(RoleName.FACULTY,),
+    )
     other_student = await _create_user(
         db_session,
         university=other_university,
@@ -223,6 +230,12 @@ async def test_resolve_student_matches_excludes_cross_university_and_wrong_role_
         department=department,
         edp_code='STU-003',
     )
+    null_department_subject = await _create_subject(
+        db_session,
+        university=university,
+        department=department,
+        edp_code='STU-004',
+    )
     other_subject = await _create_subject(
         db_session,
         university=other_university,
@@ -254,6 +267,14 @@ async def test_resolve_student_matches_excludes_cross_university_and_wrong_role_
         term_id=1,
         modality_id=1,
     )
+    null_department_offering = await _create_subject_offering(
+        db_session,
+        university=university,
+        subject=null_department_subject,
+        faculty=null_department_faculty,
+        term_id=1,
+        modality_id=1,
+    )
     other_offering = await _create_subject_offering(
         db_session,
         university=other_university,
@@ -280,6 +301,12 @@ async def test_resolve_student_matches_excludes_cross_university_and_wrong_role_
         university=university,
         student=valid_student,
         offering=wrong_role_faculty_offering,
+    )
+    await _create_enrollment(
+        db_session,
+        university=university,
+        student=valid_student,
+        offering=null_department_offering,
     )
     await _create_enrollment(
         db_session,
@@ -517,6 +544,93 @@ async def test_resolve_for_period_returns_student_and_department_head_matches(
             department_id=department.id,
         ),
     )
+
+
+@pytest.mark.asyncio
+async def test_resolve_for_period_preserves_eligible_recipients_with_null_email(
+    db_session: AsyncSession,
+    university_factory,
+) -> None:
+    settings = get_settings()
+    resolver = AssignmentEligibilityResolver(session=db_session, settings=settings)
+    roles = await _seed_roles(db_session)
+    university = await university_factory(name='Eligibility Null Email University')
+    department = await _create_department(
+        db_session,
+        university=university,
+        name='College of Information Technology',
+    )
+    faculty = await _create_user(
+        db_session,
+        university=university,
+        username='null-email.faculty',
+        roles=roles,
+        role_names=(RoleName.FACULTY,),
+        department=department,
+    )
+    student = await _create_user(
+        db_session,
+        university=university,
+        username='null-email.student',
+        roles=roles,
+        role_names=(RoleName.STUDENT,),
+        department=department,
+    )
+    student.email = None
+    department_head = await _create_user(
+        db_session,
+        university=university,
+        username='null-email.head',
+        roles=roles,
+        role_names=(RoleName.DEPARTMENT_HEAD,),
+        department=department,
+    )
+    department_head.email = None
+    subject = await _create_subject(
+        db_session,
+        university=university,
+        department=department,
+        edp_code='NULL-001',
+    )
+    offering = await _create_subject_offering(
+        db_session,
+        university=university,
+        subject=subject,
+        faculty=faculty,
+        term_id=1,
+        modality_id=1,
+    )
+    await _create_enrollment(
+        db_session,
+        university=university,
+        student=student,
+        offering=offering,
+    )
+    await db_session.commit()
+
+    period = EvaluationPeriod(
+        university_id=university.id,
+        term_id=1,
+        modality_id=1,
+        assessment_period='final',
+        state=PeriodState.SCHEDULED,
+        template_mode=TemplateMode.SEPARATE,
+        notification_enabled=True,
+        version=1,
+        start_at=datetime.now(tz=UTC) + timedelta(days=5),
+        end_at=datetime.now(tz=UTC) + timedelta(days=10),
+        created_by=faculty.id,
+        updated_by=faculty.id,
+    )
+
+    resolution = await resolver.resolve_for_period(period)
+
+    assert resolution.recipients == (
+        resolution.department_head_matches[0].recipient(),
+        resolution.student_matches[0].recipient(),
+    )
+    assert resolution.student_matches[0].evaluator_email is None
+    assert resolution.department_head_matches[0].evaluator_email is None
 
 
 def test_assignment_eligibility_resolution_dedupes_recipients_by_role_and_user() -> None:

@@ -5,6 +5,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from app.core.config import get_settings
 from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone
+from app.jobs.evaluations import (
+    activation_job_id_for_period,
+    end_job_id_for_period,
+    reminder_job_id_for_period,
+)
 from app.models.evaluations import (
     AssignmentState,
     EvaluationPeriod,
@@ -89,6 +94,21 @@ def _build_template_version(template: EvaluationTemplate) -> EvaluationTemplateV
         version_number=template.version,
         payload={'snapshot': template.id},
     )
+
+
+def test_evaluation_job_ids_remain_rq_safe() -> None:
+    job_ids = (
+        activation_job_id_for_period(42),
+        end_job_id_for_period(42),
+        reminder_job_id_for_period(42),
+    )
+
+    assert job_ids == (
+        'evaluation-period-42-activate',
+        'evaluation-period-42-end',
+        'evaluation-period-42-reminder',
+    )
+    assert all(':' not in job_id for job_id in job_ids)
 
 
 def test_derive_binding_state_maps_period_states() -> None:

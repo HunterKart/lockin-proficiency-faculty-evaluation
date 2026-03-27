@@ -139,6 +139,7 @@ class AssignmentEligibilityResolver(BaseEvaluationService):
                 faculty_user.university_id == university_id,
                 SubjectOffering.school_term_id == term_id,
                 SubjectOffering.modality_id == modality_id,
+                faculty_user.department_id.is_not(None),
                 _role_exists_clause(
                     user_id_column=Enrollment.student_id,
                     role_name=RoleName.STUDENT,

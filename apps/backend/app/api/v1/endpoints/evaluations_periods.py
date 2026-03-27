@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 from typing import Annotated, Any
 
@@ -12,6 +13,13 @@ from app.api.responses import error_response
 from app.core.config import get_settings
 from app.core.timezone import now
 from app.db.session import get_session
+from app.jobs.evaluations import (
+    cancel_period_lifecycle_jobs,
+    cancel_period_notification_jobs,
+    ensure_period_lifecycle_jobs,
+    ensure_period_notification_jobs,
+    queue_assignment_notification_job,
+)
 from app.models.academic import Modality, SchoolTerm, SchoolYear, TermSemester
 from app.models.audit_log import AuditLog
 from app.models.evaluations import (
@@ -58,6 +66,10 @@ from app.services.evaluations.assignment_lifecycle import (
     ensure_assignment_edit_allowed,
     ensure_assignment_version,
 )
+from app.services.evaluations.assignment_notifications import (
+    ASSIGNMENT_NOTIFICATION_SCHEDULED,
+    ASSIGNMENT_NOTIFICATION_UPDATED,
+)
 from app.services.evaluations.assignment_usage import (
     AssignmentUsageService,
     TemplateUsageNotFoundError,
@@ -70,10 +82,12 @@ from app.services.evaluations.assignments import (
     normalize_assignment_record_datetime,
 )
 from app.services.evaluations.recurring_plans import AssignmentBatchPlanningService
+from app.services.queue.core import QueueJobError
 
 router = APIRouter()
 periods_router = APIRouter(prefix='/periods', tags=['Evaluation Periods'])
 templates_router = APIRouter(prefix='/templates', tags=['Evaluation Templates'])
+logger = logging.getLogger(__name__)
 
 SessionUser = Annotated[User, Depends(require_session_user)]
 
@@ -601,6 +615,101 @@ def _assignment_not_found_response(
     )
 
 
+def _schedule_period_lifecycle_jobs_after_commit(
+    *,
+    period: EvaluationPeriod,
+    request_id: str | None,
+) -> None:
+    try:
+        ensure_period_lifecycle_jobs(period=period, request_id=request_id)
+    except QueueJobError as exc:  # pragma: no cover - defensive logging path
+        logger.warning(
+            'evaluation_assignment.lifecycle_schedule_failed',
+            extra={
+                'period_id': period.id,
+                'request_id': request_id,
+                'reason': str(exc),
+            },
+        )
+
+
+def _cancel_period_lifecycle_jobs_after_commit(
+    *,
+    period_id: int,
+    request_id: str | None,
+) -> None:
+    try:
+        cancel_period_lifecycle_jobs(period_id=period_id)
+    except QueueJobError as exc:  # pragma: no cover - defensive logging path
+        logger.warning(
+            'evaluation_assignment.lifecycle_cancel_failed',
+            extra={
+                'period_id': period_id,
+                'request_id': request_id,
+                'reason': str(exc),
+            },
+        )
+
+
+def _schedule_period_notification_jobs_after_commit(
+    *,
+    period: EvaluationPeriod,
+    request_id: str | None,
+    immediate_action: str | None = None,
+    actor_user_id: int | None = None,
+) -> None:
+    try:
+        ensure_period_notification_jobs(period=period, request_id=request_id)
+    except QueueJobError as exc:  # pragma: no cover - defensive logging path
+        logger.warning(
+            'evaluation_assignment.notification_schedule_failed',
+            extra={
+                'period_id': period.id,
+                'request_id': request_id,
+                'reason': str(exc),
+            },
+        )
+
+    if immediate_action is None:
+        return
+
+    try:
+        queue_assignment_notification_job(
+            period=period,
+            action_type=immediate_action,
+            actor_user_id=actor_user_id,
+            request_id=request_id,
+        )
+    except QueueJobError as exc:  # pragma: no cover - defensive logging path
+        logger.warning(
+            'evaluation_assignment.notification_enqueue_failed',
+            extra={
+                'period_id': period.id,
+                'action_type': immediate_action,
+                'request_id': request_id,
+                'reason': str(exc),
+            },
+        )
+
+
+def _cancel_period_notification_jobs_after_commit(
+    *,
+    period_id: int,
+    request_id: str | None,
+) -> None:
+    try:
+        cancel_period_notification_jobs(period_id=period_id)
+    except QueueJobError as exc:  # pragma: no cover - defensive logging path
+        logger.warning(
+            'evaluation_assignment.notification_cancel_failed',
+            extra={
+                'period_id': period_id,
+                'request_id': request_id,
+                'reason': str(exc),
+            },
+        )
+
+
 def _build_assignment_signature(period: EvaluationPeriod) -> dict[str, Any]:
     school_year = period.term.school_year if period.term is not None else None
     return {
@@ -1035,6 +1144,15 @@ async def create_period(
     )
     service.session.add(audit_log)
     await service.session.commit()
+    _schedule_period_lifecycle_jobs_after_commit(period=period, request_id=request_id)
+    _schedule_period_notification_jobs_after_commit(
+        period=period,
+        request_id=request_id,
+        immediate_action=(
+            ASSIGNMENT_NOTIFICATION_SCHEDULED if period.notification_enabled else None
+        ),
+        actor_user_id=user.id,
+    )
 
     created_period = await _load_period(
         session=service.session,
@@ -1136,6 +1254,9 @@ async def create_period_batch(
         template_ids=list(created.touched_template_ids),
     )
     await service.session.commit()
+    for period in created.created_periods:
+        _schedule_period_lifecycle_jobs_after_commit(period=period, request_id=request_id)
+        _schedule_period_notification_jobs_after_commit(period=period, request_id=request_id)
 
     result = await service.session.execute(
         select(EvaluationPeriod)
@@ -1312,6 +1433,13 @@ async def update_period(
         )
     )
     await service.session.commit()
+    _schedule_period_lifecycle_jobs_after_commit(period=period, request_id=request_id)
+    _schedule_period_notification_jobs_after_commit(
+        period=period,
+        request_id=request_id,
+        immediate_action=ASSIGNMENT_NOTIFICATION_UPDATED if period.notification_enabled else None,
+        actor_user_id=user.id,
+    )
 
     updated_period = await _load_period(
         session=service.session,
@@ -1401,6 +1529,8 @@ async def archive_period(
         )
     )
     await service.session.commit()
+    _cancel_period_lifecycle_jobs_after_commit(period_id=period.id, request_id=request_id)
+    _cancel_period_notification_jobs_after_commit(period_id=period.id, request_id=request_id)
 
     archived_period = await _load_period(
         session=service.session,
@@ -1483,6 +1613,8 @@ async def restore_period(
         )
     )
     await service.session.commit()
+    _schedule_period_lifecycle_jobs_after_commit(period=period, request_id=request_id)
+    _schedule_period_notification_jobs_after_commit(period=period, request_id=request_id)
 
     restored_period = await _load_period(
         session=service.session,

@@ -14,6 +14,7 @@ from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from fastapi_users.password import PasswordHelper
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.evaluation_assignment_workflow_support import build_evaluation_assignment_workflow
 
 password_helper = PasswordHelper()
 
@@ -189,6 +190,21 @@ async def manual_signup_seed(
         'program': program,
         'codes': codes,
     }
+
+
+@pytest.fixture(name='evaluation_assignment_workflow')
+async def evaluation_assignment_workflow_fixture(
+    db_session: AsyncSession,
+    roles: dict[RoleName, Role],
+    university_factory,
+    evaluation_template_factory,
+):
+    return await build_evaluation_assignment_workflow(
+        db_session,
+        roles,
+        university_factory,
+        evaluation_template_factory,
+    )
 
 
 async def _create_user(

@@ -4,10 +4,23 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+import app.api.v1.endpoints.evaluations_periods as evaluation_periods_endpoint
 import pytest
 from app.core.config import get_settings
 from app.core.timezone import now
-from app.models.academic import Modality, ModalityName, SchoolTerm, SchoolYear, TermSemester
+from app.jobs.evaluations import run_activation_job, run_end_job
+from app.models.academic import (
+    Enrollment,
+    Modality,
+    ModalityName,
+    SchoolTerm,
+    SchoolYear,
+    Subject,
+    SubjectOffering,
+    SubjectType,
+    TermSemester,
+)
+from app.models.department import Department
 from app.models.evaluations import (
     EvaluationPeriod,
     EvaluationPeriodTemplate,
@@ -15,6 +28,7 @@ from app.models.evaluations import (
     EvaluationTemplate,
     IntendedEvaluator,
     PeriodState,
+    TemplateStatus,
 )
 from app.models.role import RoleName
 from app.models.university import University
@@ -51,6 +65,17 @@ class AssignmentWorkflowContext:
     default_school_year_id: int
     default_term_id: int
     default_modality_id: int
+
+
+@dataclass(slots=True)
+class AssignmentLifecycleRoster:
+    department_id: int
+    department_head_id: int
+    faculty_id: int
+    faculty_without_role_id: int
+    faculty_without_department_id: int
+    matched_student_id: int
+    matched_subject_ids: tuple[int, int]
 
 
 async def login_assignment_admin(
@@ -169,6 +194,189 @@ async def lookup_term_id(
     )
     assert term_id is not None
     return int(term_id)
+
+
+async def _assign_roles(
+    db_session: AsyncSession,
+    *,
+    user_id: int,
+    roles: dict[RoleName, object],
+    role_names: tuple[RoleName, ...],
+) -> None:
+    for role_name in role_names:
+        db_session.add(UserRole(user_id=user_id, role_id=roles[role_name].id))
+    await db_session.flush()
+
+
+async def seed_assignment_lifecycle_roster(
+    db_session: AsyncSession,
+    *,
+    workflow: AssignmentWorkflowContext,
+    roles: dict[RoleName, object],
+    user_factory,
+) -> AssignmentLifecycleRoster:
+    department = Department(
+        university_id=workflow.university.id,
+        name='Assignment Lifecycle Department',
+        short_name='ALD',
+    )
+    db_session.add(department)
+    await db_session.flush()
+
+    faculty = await user_factory(university=workflow.university, username='phase7a.faculty')
+    faculty.department_id = department.id
+    await _assign_roles(
+        db_session,
+        user_id=faculty.id,
+        roles=roles,
+        role_names=(RoleName.FACULTY,),
+    )
+
+    department_head = await user_factory(
+        university=workflow.university,
+        username='phase7a.department_head',
+    )
+    department_head.department_id = department.id
+    await _assign_roles(
+        db_session,
+        user_id=department_head.id,
+        roles=roles,
+        role_names=(RoleName.DEPARTMENT_HEAD, RoleName.FACULTY),
+    )
+
+    faculty_without_role = await user_factory(
+        university=workflow.university,
+        username='phase7a.nonfaculty',
+    )
+    faculty_without_role.department_id = department.id
+
+    faculty_without_department = await user_factory(
+        university=workflow.university,
+        username='phase7a.null_department_faculty',
+    )
+    await _assign_roles(
+        db_session,
+        user_id=faculty_without_department.id,
+        roles=roles,
+        role_names=(RoleName.FACULTY,),
+    )
+
+    matched_student = await user_factory(
+        university=workflow.university,
+        username='phase7a.student',
+    )
+    await _assign_roles(
+        db_session,
+        user_id=matched_student.id,
+        roles=roles,
+        role_names=(RoleName.STUDENT,),
+    )
+
+    student_without_role = await user_factory(
+        university=workflow.university,
+        username='phase7a.nonstudent',
+    )
+
+    first_subject = Subject(
+        university_id=workflow.university.id,
+        department_id=department.id,
+        edp_code='SUBJ-701',
+        subject_name_abbreviated='ALC1',
+        subject_full_name='Assignment Lifecycle Subject 1',
+        subject_type=SubjectType.STANDARD,
+    )
+    second_subject = Subject(
+        university_id=workflow.university.id,
+        department_id=department.id,
+        edp_code='SUBJ-702',
+        subject_name_abbreviated='ALC2',
+        subject_full_name='Assignment Lifecycle Subject 2',
+        subject_type=SubjectType.LAB,
+    )
+    third_subject = Subject(
+        university_id=workflow.university.id,
+        department_id=department.id,
+        edp_code='SUBJ-703',
+        subject_name_abbreviated='ALC3',
+        subject_full_name='Assignment Lifecycle Excluded Subject',
+        subject_type=SubjectType.STANDARD,
+    )
+    db_session.add_all([first_subject, second_subject, third_subject])
+    await db_session.flush()
+
+    offerings = [
+        SubjectOffering(
+            university_id=workflow.university.id,
+            subject_id=first_subject.id,
+            faculty_id=faculty.id,
+            school_term_id=workflow.default_term_id,
+            modality_id=workflow.default_modality_id,
+        ),
+        SubjectOffering(
+            university_id=workflow.university.id,
+            subject_id=first_subject.id,
+            faculty_id=faculty.id,
+            school_term_id=workflow.default_term_id,
+            modality_id=workflow.default_modality_id,
+        ),
+        SubjectOffering(
+            university_id=workflow.university.id,
+            subject_id=second_subject.id,
+            faculty_id=faculty.id,
+            school_term_id=workflow.default_term_id,
+            modality_id=workflow.default_modality_id,
+        ),
+        SubjectOffering(
+            university_id=workflow.university.id,
+            subject_id=third_subject.id,
+            faculty_id=faculty_without_role.id,
+            school_term_id=workflow.default_term_id,
+            modality_id=workflow.default_modality_id,
+        ),
+    ]
+    db_session.add_all(offerings)
+    await db_session.flush()
+
+    db_session.add_all(
+        [
+            Enrollment(
+                university_id=workflow.university.id,
+                student_id=matched_student.id,
+                subject_offering_id=offerings[0].id,
+            ),
+            Enrollment(
+                university_id=workflow.university.id,
+                student_id=matched_student.id,
+                subject_offering_id=offerings[1].id,
+            ),
+            Enrollment(
+                university_id=workflow.university.id,
+                student_id=matched_student.id,
+                subject_offering_id=offerings[2].id,
+            ),
+            Enrollment(
+                university_id=workflow.university.id,
+                student_id=matched_student.id,
+                subject_offering_id=offerings[3].id,
+            ),
+            Enrollment(
+                university_id=workflow.university.id,
+                student_id=student_without_role.id,
+                subject_offering_id=offerings[0].id,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    return AssignmentLifecycleRoster(
+        department_id=department.id,
+        department_head_id=department_head.id,
+        faculty_id=faculty.id,
+        faculty_without_role_id=faculty_without_role.id,
+        faculty_without_department_id=faculty_without_department.id,
+        matched_student_id=matched_student.id,
+        matched_subject_ids=(first_subject.id, second_subject.id),
+    )
 
 
 @pytest.fixture
@@ -1001,3 +1209,418 @@ async def test_active_and_ended_assignments_stay_viewable_but_read_only(
     assert ended_detail['can_edit'] is False
     assert ended_detail['can_archive'] is False
     assert ended_detail['can_restore'] is False
+
+
+@pytest.mark.asyncio
+async def test_assignment_write_flows_reconcile_lifecycle_jobs(
+    api_client: AsyncClient,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    scheduled_calls: list[tuple[int, str]] = []
+    canceled_calls: list[int] = []
+
+    def _fake_schedule(*, period: EvaluationPeriod, request_id: str | None = None):
+        scheduled_calls.append((period.id, period.state.value))
+        return None
+
+    def _fake_cancel(*, period_id: int):
+        canceled_calls.append(period_id)
+        return None
+
+    monkeypatch.setattr(
+        evaluation_periods_endpoint,
+        'ensure_period_lifecycle_jobs',
+        _fake_schedule,
+    )
+    monkeypatch.setattr(
+        evaluation_periods_endpoint,
+        'cancel_period_lifecycle_jobs',
+        _fake_cancel,
+    )
+
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(
+            evaluation_assignment_workflow,
+            assessment_period='final',
+        ),
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+    created = create_response.json()
+    assignment_id = created['id']
+    assert scheduled_calls == [(assignment_id, 'scheduled')]
+
+    update_response = await api_client.put(
+        f'/api/v1/evaluations/periods/{assignment_id}',
+        json={
+            'version': created['version'],
+            'school_year_id': evaluation_assignment_workflow.default_school_year_id,
+            'term_id': evaluation_assignment_workflow.default_term_id,
+            'modality_id': evaluation_assignment_workflow.default_modality_id,
+            'assessment_period': created['assessment_period'],
+            'start_at': created['start_at'],
+            'end_at': created['end_at'],
+            'template_setup': {
+                'mode': 'shared',
+                'shared_template_id': evaluation_assignment_workflow.template_ids.shared,
+            },
+            'notification_enabled': False,
+        },
+    )
+    assert update_response.status_code == status.HTTP_200_OK
+    updated = update_response.json()
+    assert scheduled_calls[-1] == (assignment_id, 'scheduled')
+    assert len(scheduled_calls) == 2
+
+    archive_response = await api_client.post(
+        f'/api/v1/evaluations/periods/{assignment_id}/archive',
+        json={
+            'version': updated['version'],
+            'confirmation_phrase': ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE,
+        },
+    )
+    assert archive_response.status_code == status.HTTP_200_OK
+    assert canceled_calls == [assignment_id]
+
+    archived = archive_response.json()
+    restore_response = await api_client.post(
+        f'/api/v1/evaluations/periods/{assignment_id}/restore',
+        json={'version': archived['version']},
+    )
+    assert restore_response.status_code == status.HTTP_200_OK
+    assert scheduled_calls[-1] == (assignment_id, 'scheduled')
+    assert len(scheduled_calls) == 3
+
+    batch_response = await api_client.post(
+        '/api/v1/evaluations/periods/batch',
+        json=build_assignment_batch_payload(
+            evaluation_assignment_workflow,
+            start_school_year_id=evaluation_assignment_workflow.default_school_year_id,
+        ),
+    )
+    assert batch_response.status_code == status.HTTP_201_CREATED
+    batch_body = batch_response.json()
+    assert len(batch_body['data']) == 8
+    assert len(scheduled_calls) == 11
+    assert all(state == 'scheduled' for _, state in scheduled_calls)
+
+
+@pytest.mark.asyncio
+async def test_assignment_activation_materializes_tasks_and_end_job_is_replay_safe(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+    roles: dict[RoleName, object],
+    user_factory,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    roster = await seed_assignment_lifecycle_roster(
+        db_session,
+        workflow=evaluation_assignment_workflow,
+        roles=roles,
+        user_factory=user_factory,
+    )
+    start_at = now() + timedelta(days=2)
+    end_at = start_at + timedelta(days=6)
+
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(
+            evaluation_assignment_workflow,
+            start_at=start_at,
+            end_at=end_at,
+        ),
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+    created = create_response.json()
+    assignment_id = created['id']
+
+    pre_activation_task_count = await db_session.scalar(
+        select(func.count(EvaluationTask.id)).where(EvaluationTask.period_id == assignment_id)
+    )
+    assert pre_activation_task_count == 0
+
+    student_template = await db_session.get(
+        EvaluationTemplate,
+        evaluation_assignment_workflow.template_ids.student,
+    )
+    department_head_template = await db_session.get(
+        EvaluationTemplate,
+        evaluation_assignment_workflow.template_ids.department_head,
+    )
+    assert student_template is not None
+    assert department_head_template is not None
+    assert student_template.status is TemplateStatus.ASSIGNED
+    assert department_head_template.status is TemplateStatus.ASSIGNED
+
+    activation_result = await run_activation_job(
+        session=db_session,
+        period_id=assignment_id,
+        reference_time=start_at + timedelta(minutes=5),
+    )
+    assert activation_result.action == 'activated'
+    assert activation_result.created_student_task_count == 2
+    assert activation_result.created_department_head_task_count == 1
+
+    activated_period = await db_session.get(EvaluationPeriod, assignment_id)
+    assert activated_period is not None
+    assert activated_period.state is PeriodState.ACTIVE
+
+    tasks = (
+        (
+            await db_session.execute(
+                select(EvaluationTask)
+                .where(EvaluationTask.period_id == assignment_id)
+                .order_by(
+                    EvaluationTask.evaluator_role,
+                    EvaluationTask.evaluator_id,
+                    EvaluationTask.faculty_id,
+                    EvaluationTask.subject_id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(tasks) == 3
+
+    student_tasks = [task for task in tasks if task.evaluator_role is IntendedEvaluator.STUDENT]
+    department_head_tasks = [
+        task for task in tasks if task.evaluator_role is IntendedEvaluator.DEPARTMENT_HEAD
+    ]
+    assert {task.evaluator_id for task in student_tasks} == {roster.matched_student_id}
+    assert {task.faculty_id for task in student_tasks} == {roster.faculty_id}
+    assert {task.subject_id for task in student_tasks} == set(roster.matched_subject_ids)
+    assert all(task.subject_id is not None for task in student_tasks)
+    assert {task.evaluator_id for task in department_head_tasks} == {roster.department_head_id}
+    assert {task.faculty_id for task in department_head_tasks} == {roster.faculty_id}
+    assert all(task.subject_id is None for task in department_head_tasks)
+    assert all(task.faculty_id != roster.faculty_without_role_id for task in tasks)
+    assert all(task.faculty_id != roster.faculty_without_department_id for task in tasks)
+    assert all(task.evaluator_id != task.faculty_id for task in department_head_tasks)
+
+    replay_activation_result = await run_activation_job(
+        session=db_session,
+        period_id=assignment_id,
+        reference_time=start_at + timedelta(minutes=10),
+    )
+    assert replay_activation_result.action == 'noop'
+    replay_task_count = await db_session.scalar(
+        select(func.count(EvaluationTask.id)).where(EvaluationTask.period_id == assignment_id)
+    )
+    assert replay_task_count == 3
+
+    end_result = await run_end_job(
+        session=db_session,
+        period_id=assignment_id,
+        reference_time=end_at + timedelta(minutes=10),
+    )
+    assert end_result.action == 'ended'
+
+    ended_period = await db_session.get(EvaluationPeriod, assignment_id)
+    assert ended_period is not None
+    assert ended_period.state is PeriodState.ENDED
+
+    await db_session.refresh(student_template)
+    await db_session.refresh(department_head_template)
+    assert student_template.status is TemplateStatus.ACTIVE
+    assert department_head_template.status is TemplateStatus.ACTIVE
+
+    replay_end_result = await run_end_job(
+        session=db_session,
+        period_id=assignment_id,
+        reference_time=end_at + timedelta(minutes=20),
+    )
+    assert replay_end_result.action == 'noop'
+
+
+@pytest.mark.asyncio
+async def test_assignment_restore_stays_blocked_after_activation_created_tasks_exist(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+    roles: dict[RoleName, object],
+    user_factory,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    await seed_assignment_lifecycle_roster(
+        db_session,
+        workflow=evaluation_assignment_workflow,
+        roles=roles,
+        user_factory=user_factory,
+    )
+    start_at = now() + timedelta(days=2)
+    end_at = start_at + timedelta(days=6)
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(
+            evaluation_assignment_workflow,
+            start_at=start_at,
+            end_at=end_at,
+        ),
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+    created = create_response.json()
+    assignment_id = created['id']
+
+    activation_result = await run_activation_job(
+        session=db_session,
+        period_id=assignment_id,
+        reference_time=start_at + timedelta(minutes=5),
+    )
+    assert activation_result.total_created_task_count == 3
+
+    archived_period = await db_session.get(EvaluationPeriod, assignment_id)
+    assert archived_period is not None
+    archived_period.state = PeriodState.ARCHIVED
+    archived_period.version += 1
+    await db_session.commit()
+
+    restore_response = await api_client.post(
+        f'/api/v1/evaluations/periods/{assignment_id}/restore',
+        json={'version': archived_period.version},
+    )
+    assert restore_response.status_code == status.HTTP_409_CONFLICT
+    restore_body = restore_response.json()
+    assert restore_body['error']['code'] == 'ASSIGNMENT_RESTORE_BLOCKED'
+    assert restore_body['error']['meta'] == {'has_tasks': True, 'has_submissions': False}
+
+
+@pytest.mark.asyncio
+async def test_assignment_end_and_template_swap_release_locks_only_after_final_reference_is_gone(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+    evaluation_template_factory,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    first_start = now() + timedelta(days=2)
+    first_end = first_start + timedelta(days=6)
+    first_create = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(
+            evaluation_assignment_workflow,
+            assessment_period='midterm',
+            start_at=first_start,
+            end_at=first_end,
+        ),
+    )
+    assert first_create.status_code == status.HTTP_201_CREATED
+    first_assignment = first_create.json()
+
+    second_start = first_end + timedelta(hours=1)
+    second_end = second_start + timedelta(days=6)
+    second_create = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(
+            evaluation_assignment_workflow,
+            assessment_period='final',
+            start_at=second_start,
+            end_at=second_end,
+        ),
+    )
+    assert second_create.status_code == status.HTTP_201_CREATED
+    second_assignment = second_create.json()
+
+    original_student_template = await db_session.get(
+        EvaluationTemplate,
+        evaluation_assignment_workflow.template_ids.student,
+    )
+    original_department_head_template = await db_session.get(
+        EvaluationTemplate,
+        evaluation_assignment_workflow.template_ids.department_head,
+    )
+    assert original_student_template is not None
+    assert original_department_head_template is not None
+    assert original_student_template.status is TemplateStatus.ASSIGNED
+    assert original_department_head_template.status is TemplateStatus.ASSIGNED
+
+    first_end_result = await run_end_job(
+        session=db_session,
+        period_id=first_assignment['id'],
+        reference_time=first_end + timedelta(minutes=5),
+    )
+    assert first_end_result.action == 'activated_and_ended'
+
+    await db_session.refresh(original_student_template)
+    await db_session.refresh(original_department_head_template)
+    assert original_student_template.status is TemplateStatus.ASSIGNED
+    assert original_department_head_template.status is TemplateStatus.ASSIGNED
+
+    alternate_student_template = await evaluation_template_factory(
+        university=evaluation_assignment_workflow.university,
+        created_by=evaluation_assignment_workflow.admin_user,
+        intended=IntendedEvaluator.STUDENT,
+    )
+    alternate_department_head_template = await evaluation_template_factory(
+        university=evaluation_assignment_workflow.university,
+        created_by=evaluation_assignment_workflow.admin_user,
+        intended=IntendedEvaluator.DEPARTMENT_HEAD,
+    )
+
+    replace_response = await api_client.put(
+        f'/api/v1/evaluations/periods/{second_assignment["id"]}',
+        json={
+            'version': second_assignment['version'],
+            'school_year_id': evaluation_assignment_workflow.default_school_year_id,
+            'term_id': evaluation_assignment_workflow.default_term_id,
+            'modality_id': evaluation_assignment_workflow.default_modality_id,
+            'assessment_period': second_assignment['assessment_period'],
+            'start_at': second_assignment['start_at'],
+            'end_at': second_assignment['end_at'],
+            'template_setup': {
+                'mode': 'separate',
+                'student_template_id': alternate_student_template.id,
+                'department_head_template_id': alternate_department_head_template.id,
+            },
+            'notification_enabled': second_assignment['notification_enabled'],
+        },
+    )
+    assert replace_response.status_code == status.HTTP_200_OK
+
+    await db_session.refresh(original_student_template)
+    await db_session.refresh(original_department_head_template)
+    await db_session.refresh(alternate_student_template)
+    await db_session.refresh(alternate_department_head_template)
+    assert original_student_template.status is TemplateStatus.ACTIVE
+    assert original_department_head_template.status is TemplateStatus.ACTIVE
+    assert alternate_student_template.status is TemplateStatus.ASSIGNED
+    assert alternate_department_head_template.status is TemplateStatus.ASSIGNED
