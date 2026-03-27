@@ -22,6 +22,11 @@ import { clearAuthSessionCache, markLogoutPending, resetAuthEnvironment } from '
 import { Button } from '@/components/ui/button'
 import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
 import SuperAdminNotificationsPanel from '@/features/super-admin/notifications/SuperAdminNotificationsPanel'
+import UserNotificationsPanel from '@/features/shell/UserNotificationsPanel'
+import {
+  useAcknowledgeNotification as useAcknowledgeUserNotification,
+  useNotifications,
+} from '@/features/shell/use-notifications'
 import {
   useAcknowledgeNotification,
   useSuperAdminNotificationToasts,
@@ -92,8 +97,20 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
     useSuperAdminNotifications(20, { enabled: isSuperAdmin })
   const { mutate: acknowledgeNotification, isPending: acknowledgingNotification } =
     useAcknowledgeNotification()
+  const {
+    data: userNotificationsResponse,
+    isLoading: userNotificationsLoading,
+    isError: userNotificationsError,
+  } = useNotifications(20, { enabled: !isSuperAdmin })
+  const {
+    mutate: acknowledgeUserNotification,
+    isPending: acknowledgingUserNotification,
+    isError: acknowledgeUserNotificationFailed,
+  } = useAcknowledgeUserNotification()
   useSuperAdminNotificationToasts(isSuperAdmin ? notificationsResponse : undefined)
-  const unreadCount = isSuperAdmin ? (notificationsResponse?.unreadCount ?? 0) : 0
+  const unreadCount = isSuperAdmin
+    ? (notificationsResponse?.unreadCount ?? 0)
+    : (userNotificationsResponse?.unreadCount ?? 0)
 
   const notificationsContent = isSuperAdmin ? (
     <SuperAdminNotificationsPanel
@@ -103,14 +120,20 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
       acknowledge={(id) => acknowledgeNotification(id)}
     />
   ) : (
-    <div className="text-sm text-muted-foreground">Notifications will appear here soon.</div>
+    <UserNotificationsPanel
+      response={userNotificationsResponse}
+      isLoading={userNotificationsLoading}
+      isError={userNotificationsError}
+      acknowledging={acknowledgingUserNotification}
+      acknowledgeFailed={acknowledgeUserNotificationFailed}
+      acknowledge={(id) => acknowledgeUserNotification(id)}
+    />
   )
 
   const bellHasUnread = unreadCount > 0
-  const notificationsLabel =
-    isSuperAdmin && bellHasUnread
-      ? `Open notifications (${unreadCount} unread)`
-      : 'Open notifications'
+  const notificationsLabel = bellHasUnread
+    ? `Open notifications (${unreadCount} unread)`
+    : 'Open notifications'
 
   return (
     <NotificationsOverlayProvider>

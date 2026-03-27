@@ -28,11 +28,13 @@ export default function NotificationsOverlay({
     return (
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>{children}</SheetTrigger>
-        <SheetContent side="right" aria-label="Notifications">
-          <SheetHeader>
+        <SheetContent side="right" aria-label="Notifications" className="w-full sm:max-w-md">
+          <SheetHeader className="border-b border-border px-1 pb-3">
             <SheetTitle>{title}</SheetTitle>
           </SheetHeader>
-          <div className="mt-4 space-y-3 text-sm text-foreground">{body}</div>
+          <div className="mt-4 max-h-[calc(100vh-8rem)] overflow-y-auto pr-1 text-sm text-foreground">
+            {body}
+          </div>
         </SheetContent>
       </Sheet>
     )
@@ -45,12 +47,17 @@ export default function NotificationsOverlay({
         align="end"
         sideOffset={8}
         aria-label="Notifications"
+        className="w-[24rem] p-0"
         onInteractOutside={(e: Event) => {
           if (Date.now() < suppressOutsideUntil) e.preventDefault()
         }}
       >
-        <h3 className="text-sm font-medium text-foreground">{title}</h3>
-        <div className="mt-2 space-y-3 text-sm text-foreground">{body}</div>
+        <div className="border-b border-border px-4 py-3">
+          <h3 className="text-sm font-medium text-foreground">{title}</h3>
+        </div>
+        <div className="max-h-[28rem] overflow-y-auto px-4 py-3 text-sm text-foreground">
+          {body}
+        </div>
       </PopoverContent>
     </Popover>
   )
