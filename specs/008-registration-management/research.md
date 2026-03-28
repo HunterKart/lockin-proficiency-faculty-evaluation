@@ -14,11 +14,11 @@ This document captures the technical design decisions needed before implementati
   - `.specify/memory/constitution.md`
   - `helpful-standards/*` (general rules, dev guidelines, testing, error handling, UI/UX)
 - Dependencies / stack:
-  - `frontend/package.json`
-  - `backend/requirements-dev.txt`
+  - `apps/frontend/package.json`
+  - `apps/backend/requirements-dev.txt`
 - Feature context + current state:
-  - `docs/feature-specs-temp/plans/registration-management-module-feature-brief.md` (accepted functional brief)
-  - `docs/feature-specs-temp/plans/registration-management-module-analysis.md` (codebase inspection and gap list)
+  - `docs/planning/plans/registration-management-module-feature-brief.md` (accepted functional brief)
+  - `docs/planning/plans/registration-management-module-analysis.md` (codebase inspection and gap list)
   - `specs/007-manual-university-signup/reg-management-admin.md` (historical mocked UI sync reference; may be outdated for feature 008)
   - `specs/007-manual-university-signup/access-code-seeding.md` (existing access code mechanics)
 - Schema reference (non-locking, update if needed):
@@ -182,7 +182,7 @@ Update semantics:
 
 **Decision**: Add both backend integration tests and frontend MSW tests.
 
-- Backend: `backend/tests/integration/test_university_admin_access_codes.py`
+- Backend: `apps/backend/tests/integration/test_university_admin_access_codes.py`
   - tenant scoping, list filters, derived status correctness, edit/revoke guards, archive/restore rules, and version conflicts
   - concurrency cases: two admin updates (version conflict) and “last remaining use” activation behavior (no overflow)
 - Frontend: Vitest + Testing Library + MSW

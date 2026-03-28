@@ -12,16 +12,66 @@
 - `docs/README.md` — documentation index + which doc wins if they conflict.
 - `DEVELOPER-SETUP.md` — step-by-step setup (Windows/WSL2, macOS).
 - `.specify/memory/constitution.md` — non-negotiable principles and stack rules.
-- `AGENTS.md` — repo workflow and guardrails (AI agents + developers).
-- `helpful-standards/` — coding/testing/UX/error-handling standards.
-- `infra/README.md` — deployment and VPS hardening notes.
+- `AGENTS.md` — repo workflow and guardrails (AI agents + developers, including Codex skill usage rules).
+- `helpful-standards/` — coding/testing/UX/error-handling standards, including the written fallback UI/UX constraints used when a Codex-only skill is unavailable.
+- `infra/README.md` — current infra guide for Docker dev and Dokploy deployment.
+- `docs/runbooks/hostinger-vps-baseline.md` — VPS hardening and maintenance runbook.
 - `specs/` — feature specs/design notes (may include planned work; confirm against code).
+
+## Tech Stack and Tooling
+
+This section provides a concise overview of the repository's stack and tooling. Exact dependency versions and exhaustive package lists still live in the manifests and CI/tooling files linked at the end of this section.
+
+### Backend
+
+- FastAPI (async) application server
+- SQLAlchemy asyncio with MySQL 8 and Alembic migrations
+- Redis and RQ for queue-backed background work
+- Pydantic v2 and `pydantic-settings` for validation and configuration
+- `slowapi`, `fastapi-users`, and `fastapi-mail` for public API protections, auth, and email workflows
+
+### Frontend
+
+- React 19 with Vite and TypeScript
+- Tailwind CSS v4 and shadcn/ui
+- TanStack Router and TanStack Query
+- Axios and Zod for API access and schema validation
+- ECharts for charting and data visualization
+
+### Infrastructure
+
+- Docker Compose for local orchestration
+- Nginx and Caddy for deployment/runtime infrastructure
+- Custom MySQL image with timezone tables loaded
+
+### Tooling, Quality, and CI
+
+- `make` for common repo workflows and developer commands
+- Ruff, pytest, and related backend tooling
+- ESLint, Prettier, Vitest, Testing Library, and MSW for frontend quality and tests
+- GitHub Actions for CI
+
+### Version Truth
+
+Exact versions and dependency inventories live in:
+
+- `apps/backend/requirements-prod.in`
+- `apps/backend/requirements.txt`
+- `apps/backend/requirements-dev.txt`
+- `apps/frontend/package.json`
+- `apps/frontend/package-lock.json`
+- `pyproject.toml`
+- `.github/workflows/ci.yml`
 
 ## Quickstart (local dev)
 
 1. First-time clone setup (env files + dependencies): `make bootstrap`
 2. Run backend: `make dev-backend` (default: http://localhost:8000)
 3. Run frontend: `make dev-frontend` (default: http://localhost:5173)
+
+For VS Code-family editors on Linux/WSL, `make bootstrap` creates `apps/backend/.venv`, and the tracked workspace settings now open new integrated terminals through a backend-activated bash profile. Existing local workspaces that previously cached a different interpreter may still need one recovery pass for Python editor features: run `Python: Clear Workspace Interpreter Setting`, then `Python: Select Interpreter`, and choose `apps/backend/.venv`.
+
+For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Speckit users should follow the `.specify` scripts and templates for `/speckit.*` artifact generation.
 
 ## Quickstart (Docker dev stack)
 
@@ -31,6 +81,8 @@
 4. Apply migrations inside Docker: `make migrate-dc`
 
 One-liner alternative (build + up + migrate): `make dc-start`
+
+The supported worker topology now includes RQ scheduler support. The checked-in Docker worker runs `rq worker --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation (`scheduled -> active -> ended`) to execute on time.
 
 Default ports (Docker dev stack):
 
@@ -43,37 +95,59 @@ Default ports (Docker dev stack):
 
 Run `make help` for the full list.
 
-| Command | Purpose |
-| --- | --- |
-| `make bootstrap` | First-time clone setup: create/sync env files (including missing-key backfill), create backend virtualenv, install backend/frontend dependencies. |
-| `make env-bootstrap` | Create or sync `backend/.env`, `backend/.env.docker`, `frontend/.env`, `frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
-| `make setup` | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend. |
-| `make dev-backend` / `make dev-frontend` | Start FastAPI and Vite dev servers for local development. |
-| `make dc-start` | Run `make build`, `make up`, and `make migrate-dc` in sequence (after ensuring env files exist). |
-| `make build` | Build/update Docker dev images (run after Dockerfile/requirements changes). |
-| `make up` / `make down` / `make clean` | Start/stop the Docker dev stack (clean also drops volumes). |
-| `make migrate` / `make migrate-dc` | Apply Alembic migrations locally or inside the Docker backend. |
-| `make fmt` / `make fmt-check` | Apply or check formatting (Ruff + Prettier). |
-| `make lint`, `make typecheck`, `make test`, `make ci` | Run quality gates individually or together (`make test` runs backend pytest + frontend unit/integration Vitest suites). |
-| `npm --prefix frontend run test:unit` / `npm --prefix frontend run test:integration` | Run the frontend unit tier or frontend integration tier directly. |
-| `make alembic-check` | Ensure the Alembic graph has a single head revision. |
-| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` | Tail logs from Docker services. |
-| `make db-tz-load` / `make db-tz-check` | Load/verify MySQL timezone tables in Docker. |
-| `make geo-import` / `make geo-verify` | Geo reference helpers (SQL import hints + sanity checks). |
+| Command                                                                                        | Purpose                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make bootstrap`                                                                               | First-time clone setup: create/sync env files (including missing-key backfill), create backend virtualenv, install apps/backend/frontend dependencies.                                                                  |
+| `make env-bootstrap`                                                                           | Create or sync `apps/backend/.env`, `apps/backend/.env.docker`, `apps/frontend/.env`, `apps/frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
+| `make setup`                                                                                   | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend.                                                                                                                                      |
+| `make repo-sanity`                                                                             | Check tracked layout rules, validate the repo-owned VS Code backend terminal profile, and reject misplaced repo-local `.venv` paths; the only supported repo-local backend virtualenv is `apps/backend/.venv`.          |
+| `make workspace-doctor` / `make workspace-doctor-clean`                                        | Detect or remove stale ignored files left behind when switching between legacy `backend/frontend` branches and the `apps/` layout.                                                                                      |
+| `make secret-scan`                                                                             | Scan tracked files for likely real secrets before pushing env or config changes.                                                                                                                                        |
+| `make dev-backend` / `make dev-frontend`                                                       | Start FastAPI and Vite dev servers for local development.                                                                                                                                                               |
+| `make dc-start`                                                                                | Run `make build`, `make up`, and `make migrate-dc` in sequence (after ensuring env files exist).                                                                                                                        |
+| `make build`                                                                                   | Build/update Docker dev images (run after Dockerfile/requirements changes).                                                                                                                                             |
+| `make up` / `make down` / `make clean`                                                         | Start/stop the Docker dev stack (clean also drops volumes).                                                                                                                                                             |
+| `make migrate` / `make migrate-dc`                                                             | Apply Alembic migrations locally or inside the Docker backend.                                                                                                                                                          |
+| `make fmt` / `make fmt-check`                                                                  | Apply or check formatting (Ruff + Prettier).                                                                                                                                                                            |
+| `make lint`, `make typecheck`, `make test`, `make ci`                                          | Run quality gates individually or together (`make test` runs backend pytest + frontend unit/integration Vitest suites).                                                                                                 |
+| `make test-backend` / `make test-frontend-unit` / `make test-frontend-integration`             | Run the long test checkpoints individually from the repo root so interrupted runs can resume from the smallest unfinished stage.                                                                                        |
+| `npm --prefix apps/frontend run test:unit` / `npm --prefix apps/frontend run test:integration` | Run the frontend unit tier or frontend integration tier directly.                                                                                                                                                       |
+| `make build-frontend`                                                                          | Build the frontend from the repo root (equivalent to `npm --prefix apps/frontend run build`).                                                                                                                           |
+| `make alembic-check`                                                                           | Ensure the Alembic graph has a single head revision.                                                                                                                                                                    |
+| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker`                        | Tail logs from Docker services.                                                                                                                                                                                         |
+| `make infra-check`                                                                             | Validate the supported infra env examples, Dokploy service mappings, and compose files.                                                                                                                                 |
+| `make db-tz-load` / `make db-tz-check`                                                         | Load/verify MySQL timezone tables in Docker.                                                                                                                                                                            |
+| `make geo-import` / `make geo-verify`                                                          | Geo reference helpers (SQL import hints + sanity checks).                                                                                                                                                               |
 
 ## Configuration (minimal)
 
 - Source of truth for supported keys:
-  - Backend: `backend/.env.example` and `backend/app/core/config.py`
-  - Frontend: `frontend/.env.example`
+  - Backend: `apps/backend/.env.example` and `apps/backend/app/core/config.py`
+  - Frontend: `apps/frontend/.env.example`
   - Infra: `infra/.env.example`
+  - Dokploy deployment: `infra/dokploy-env-strat/project.env.example`, `infra/dokploy-env-strat/environment.production.env.example`, `infra/dokploy-env-strat/environment.staging.env.example`, and `infra/dokploy-env-strat/service-vars.env.example`
 - `VITE_API_BASE_URL` should be the backend origin (example: `http://localhost:8000`). The frontend calls routes like `/api/v1/...` on that origin.
 
 ## Quality gate (what “ready” means)
 
 - Run formatting + checks: `make fmt` then `make ci`
+- `make ci` now includes `make repo-sanity` and `make secret-scan` before lint, typecheck, and test work.
+- If a long local run is interrupted by the shell, terminal, or agent session, that is not itself a test timeout. Resume from the smallest unfinished checkpoint such as `make test-backend`, `make test-frontend-unit`, `make test-frontend-integration`, or `make build-frontend` instead of restarting `make ci` from zero.
 - If a frontend test fails on timeout, identify the timeout source first (Vitest test timeout vs Testing Library async wait) and fix synchronization/races before widening timeouts.
-- If you need an extra confidence pass: `cd frontend && npm run build`
+- If you need an extra confidence pass: `cd apps/frontend && npm run build`
+
+## Branch Layout Transitions
+
+- `eval-assignment-ui-cleanup` and its descendants use `apps/backend` + `apps/frontend`.
+- Older branches that still use `backend` + `frontend` are legacy. Rebase them onto the updated `develop` before opening a PR when possible.
+- If you must keep working on an old-layout branch, prefer a separate `git worktree` instead of switching one working tree back and forth.
+- If you do switch a single working tree between layout families, run `make workspace-doctor` first. Use `make workspace-doctor-clean` only to remove stale ignored files from the opposite layout.
+
+## Secret Hygiene
+
+- Keep only `.env.example` and `.template` files in Git. Real `.env`, `.env.docker`, and deployment secrets must stay ignored or live in a private secret store.
+- `make secret-scan` checks tracked files for likely real secrets. Run it before pushing any env, config, or security-related changes.
+- Enable GitHub secret scanning and push protection for this repository when your plan supports it, but do not rely on that as the only safeguard.
 
 ## Where to find feature details
 
@@ -85,4 +159,4 @@ Run `make help` for the full list.
 
 ## CI
 
-- CI is defined in `.github/workflows/ci.yml` and is intended to mirror `make ci`.
+- CI is defined in `.github/workflows/ci.yml` and runs the same lint, typecheck, and test surface as `make ci`, with frontend unit and integration tiers executed separately plus extra CI-only build and migration checks.

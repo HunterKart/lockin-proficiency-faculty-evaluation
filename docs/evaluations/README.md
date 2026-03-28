@@ -1,34 +1,104 @@
-# Evaluations — Period Metadata Cheatsheet
+# Evaluations — Assignment Scheduling Cheatsheet
 
-This note summarizes how evaluation periods are keyed and validated after the 006 faculty-evaluation updates.
+This note summarizes the current shipped behavior of the Evaluation Assignment module after the school-year scheduling validation fix completed on 2026-03-28.
 
-## Template Import / Export
+## Current Status
 
-- Supported formats: `.xlsx`, `.csv`, `.docx`, `.pdf`. XLSX/CSV follow the canonical column schema (`criterion_code`, `criterion_label`, `weight_pct`, `question_text`, `type`, `is_required`, `placeholder`, `order_index`). DOCX/PDF rely on heading/bullet heuristics and will emit warnings when parsing is ambiguous.
-- Preview endpoint: `POST /api/v1/evaluations/templates/import/preview` (multipart) accepts a single file plus optional `column_mapping`, `intended_evaluator`, and `likert_scale`. Payload size is capped by `template_import_max_file_mb` (default 5 MB) and row count by `template_import_max_rows` (default 1000). Preview normalizes data to the template-create shape and returns `warnings: []` that the wizard now surfaces in Step 3.
-- Confirmation endpoint: `POST /api/v1/evaluations/templates/import/confirm` takes the edited preview payload plus `intent` (`activate` or `save_draft`) and persists via the normal templates service. Critical warnings must be acknowledged before activation in the UI.
-- Export endpoint: `GET /api/v1/evaluations/templates/{templateId}/export?fmt=xlsx|csv|docx|pdf` streams the requested format. XLSX/CSV/DOCX round-trip back into the importer; PDF mirrors the evaluator preview for sharing. DOCX/PDF rely on lazy deps (`python-docx`, `weasyprint`) and may return `TEMPLATE_EXPORT_FORMAT_UNAVAILABLE` if those packages are missing.
+- Evaluation Assignment is live for one-off scheduling only.
+- The multi-year batch-planning flow has been removed from both backend and frontend.
+- Assignment detail, pre-start edit, archive, restore, audit history, scheduler-backed lifecycle automation, and recipient notifications remain live.
+- School-year management remains in-module and now blocks manual retirement once linked evaluation data exists.
+- Assigned Evaluation Form templates remain editable for future use, but edits no longer cascade into existing assignments.
 
-## Academic Terms
+## Active Assignment Endpoints
 
-- School years and semesters live in `school_years` / `school_terms`. Every period references a concrete `school_terms.id`.
-- Global/system years (seeded AY 2024–2025 and AY 2025–2026) remain read-only. Tenant-owned years carry `university_id` and `is_active`.
-- Historical tenant years (`year_start <= current_year - 2`) are always inactive and cannot be reactivated. Present/future years (`year_start >= current_year - 1`) can be toggled via the School Year Manager.
+- `GET /api/v1/evaluations/periods`
+- `GET /api/v1/evaluations/periods/meta`
+- `POST /api/v1/evaluations/periods/validate`
+- `POST /api/v1/evaluations/periods`
+- `GET /api/v1/evaluations/periods/{periodId}`
+- `PUT /api/v1/evaluations/periods/{periodId}`
+- `POST /api/v1/evaluations/periods/{periodId}/archive`
+- `POST /api/v1/evaluations/periods/{periodId}/restore`
+- `GET /api/v1/evaluations/templates/{templateId}/usage`
+- `GET /api/v1/notifications`
+- `POST /api/v1/notifications/{notificationId}/acknowledge`
 
-## Modalities
+Removed endpoints:
 
-- The `modalities` table stores canonical modality names (`Online`, `Face-to-Face`, `Hybrid`). Periods carry a required `modality_id`.
-- Frontend selectors read from `/api/v1/academic/modalities` and surface the seeded labels.
+- `POST /api/v1/evaluations/periods/batch/validate`
+- `POST /api/v1/evaluations/periods/batch`
 
-## Period Windows and Confirmation
+## One-Off Scheduling Rules
 
-- Window limits are configurable in `app.core.config` (defaults: min 3 days, max 45 days, max lead 365 days). Backend `_validate_window` and frontend `validateForm()` enforce the same rules.
-- Admins select an active school year, semester, and modality before scheduling; inactive years are hidden unless the manager filter switches to `Inactive` or `All`.
-- The summary dialog shows the derived label (`AY YYYY - YYYY · Semester · Modality`) and requires typing `SCHEDULE` before locking templates.
-- `GET /api/v1/evaluations/periods/meta` exposes the above limits so the frontend stays in sync even when ops changes env vars. Tests cover non-default configs.
-- Date/time pickers always interpret entries as Philippine Standard Time (UTC+08:00). Helper copy beside the inputs and summary dialog reinforce this, and serialization converts the pseudo-local values to ISO UTC using a fixed +08 offset.
-- Assessment-period selections are restricted to the configured allow-list (currently Midterms and Finals) at both schema and service layers. Attempts to submit `prelim`/`custom` payloads return `PERIOD_CONFIGURATION_INVALID`.
-- `evaluation_periods.modality_id` no longer carries a server default; missing modality IDs fail validation rather than silently defaulting to Face-to-Face.
-- `_ensure_no_overlaps` now selects conflicting slices with `FOR UPDATE` to avoid race conditions when two admins try to schedule identical term/modality/assessment windows concurrently.
+- Scheduling supports only `midterm` and `final`.
+- The composer is one-off only. There is no planner-mode toggle or recurring workspace.
+- The backend remains the business-rule authority. Frontend validation proactively blocks known slot reuse and occupied-calendar overlap conflicts, but final enforcement stays on the backend.
+- Requests must provide both `school_year_id` and `term_id`, and the term must belong to the selected school year.
+- New assignments must:
+  - start at least 2 hours after current Philippine Standard Time
+  - end after start
+  - end no earlier than the start date plus 3 calendar days at `23:59` PST
+  - last no more than 365 days
+- No two non-archived assignments in the same university may have overlapping schedule windows anywhere, even across different school years.
+- Within one school year, each semester + assessment-period slot may be used by only one non-archived assignment.
+- `scheduled`, `active`, and `ended` assignments keep reserving dates and slots; `archived` releases them.
+- Boundary-touching windows remain valid.
+- When a new start date lands on the same day another assignment ends, the composer keeps that date selectable, defaults the start time to the earliest valid boundary time for that day, and explains earlier manual times inline in plain language.
+- When earlier in-range months are fully blocked by existing assignment windows, the start-date picker opens on the first later month that still contains a selectable day.
+- The review step still requires typing `SCHEDULE` before a new assignment is created.
 
-Use this file as a quick reference when wiring future evaluator flows or documentation. For full requirements, see `specs/006-faculty-evaluation-flow/spec.md` and `contracts/assignments.yaml`.
+## Assignment Lifecycle
+
+- Lifecycle states remain `scheduled`, `active`, `ended`, and `archived`.
+- Backend and API contracts still use `ended`, while the admin Assignment UI labels that state as `Closed`.
+- Ordinary edit is allowed only while the assignment is `scheduled` and still more than 30 minutes away from `start_at`.
+- Archive is allowed only while the assignment is `scheduled`, still pre-lock, and confirmed with `Archive Assignment`.
+- Restore is allowed only for pre-start archived assignments with no downstream evaluation activity.
+- Scheduler-backed jobs still advance assignments from `scheduled -> active -> ended`.
+- While the Assignment workspace is open, the list, KPI summary, and open detail view auto-refresh on a short polling interval so worker-driven lifecycle changes appear without a manual browser refresh.
+- Activation still materializes evaluator tasks using the same backend-owned eligibility rules used for notifications.
+
+## Template Rules
+
+- New assignments may still use eligible `active` or `assigned` templates.
+- Archived templates are not assignment-eligible.
+- Assignment bindings stay pinned to immutable template versions.
+- Editing an assigned template creates a newer version for future use only.
+- Existing assignments do not repoint automatically.
+- To move a scheduled assignment onto a newer template version, the admin edits that assignment directly and saves it again.
+- While assigned:
+  - template edit is blocked while any linked assignment is `active`
+  - `intended_evaluator` stays locked
+  - `likert_scale` stays locked while any linked assignment is `scheduled` or `active`
+  - `Save as draft` remains unavailable
+  - archive remains blocked while any `scheduled` or `active` assignment still references the template
+- The old selective-cascade flow has been removed.
+
+## School-Year Rules
+
+- School years remain tenant-scoped operational records used inside Assignment.
+- Lifecycle states are `active` and `inactive` only.
+- Past school years remain inactive and cannot be reactivated.
+- Newly created present or future school years are active by default.
+- Manual inactivation is blocked once the school year has linked core evaluation data.
+- In the current implementation pass, linked core evaluation data means any persisted assignment tied to any term in that school year.
+- School-year term editing remains intentionally narrow:
+  - admins may add missing canonical terms
+  - admins may remove only terms with no linked assignments or subject offerings
+
+## Notifications And Inbox
+
+- One-off create queues `scheduled` recipient notifications when notifications are enabled.
+- Pre-start replace queues `updated` recipient notifications when notifications are enabled.
+- Reminder delivery remains per assignment period.
+- Activation emits the `started` recipient notification from the lifecycle job.
+- Recipients with `email: null` still receive in-app notifications even when email delivery is skipped.
+
+## Current Source Of Truth
+
+- Spec: `specs/009-evaluation-assignment/spec.md`
+- Quickstart: `specs/009-evaluation-assignment/quickstart.md`
+- Data model: `specs/009-evaluation-assignment/data-model.md`
+- API contract: `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`
+- Assigned-template note: `docs/planning/plans/plan-evaluation-template-assigned-edit-and-selective-cascade.md`

@@ -4,7 +4,7 @@
 
 ### 1) Route Structure
 - Decision: Use root-level public routes: `/login`, `/signup`, `/signup/register-university`, `/signup/university`, `/signup/university/missing`, `/signup/university/register`, `/forgot-password`.
-- Rationale: Matches existing pattern of root-level public routes (see `frontend/src/routes/router.tsx` which registers `/`, `/about`, `/contact`). Keeps paths clear and memorable.
+- Rationale: Matches existing pattern of root-level public routes (see `apps/frontend/src/routes/router.tsx` which registers `/`, `/about`, `/contact`). Keeps paths clear and memorable.
 - Alternatives considered:
   - Nested under `/auth/*`: Clear grouping but diverges from current public route conventions.
   - Single `/signup` with internal steps only: Harder to deep-link to Step 1/2 or the explanation page.
@@ -15,7 +15,7 @@
 - Alternatives: Custom components — rejected due to consistency/maintenance costs.
 
 ### 3) Logo Usage on Sign‑Up
-- Decision: Use `/proficiency-logo.svg` (present in `frontend/public`) with descriptive alt text; recommended width 120–160px; positioned to the right inside the card container for large screens; stack below content on small screens.
+- Decision: Use `/proficiency-logo.svg` (present in `apps/frontend/public`) with descriptive alt text; recommended width 120–160px; positioned to the right inside the card container for large screens; stack below content on small screens.
 - Rationale: Asset exists; right-of-content aligns with spec; responsive fallback maintains readability.
 - Alternatives: Header-only logo — rejected; spec explicitly requests logo near the card.
 

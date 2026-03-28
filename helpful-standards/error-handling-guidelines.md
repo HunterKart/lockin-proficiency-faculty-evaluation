@@ -28,7 +28,7 @@ description: Project-specific error handling guidelines for Proficiency (backend
 
 ## Frontend conventions (React + Axios)
 
--   Use `frontend/src/api/client.ts` interceptors to capture `requestId` (from the JSON body or `x-request-id`) and normalize error handling.
+-   Use `apps/frontend/src/api/client.ts` interceptors to capture `requestId` (from the JSON body or `x-request-id`) and normalize error handling.
 -   Surface concise, role-appropriate error messages (toasts or inline form messages) without exposing internals.
 -   Prefer retry with backoff only for idempotent operations and network timeouts; never auto-retry non-idempotent actions without confirmation.
 -   Display error states in components (empty, error, loading) with clear recovery actions where applicable.

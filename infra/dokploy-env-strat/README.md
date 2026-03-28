@@ -1,19 +1,42 @@
 # Dokploy Environment Strategy
 
-This directory captures how we split configuration between Dokploy **Project** variables (shared defaults) and per-environment secrets for **Production** and **Staging**. Use it alongside `infra/docker-compose.dokploy.yml`, which already references these scopes via `${{project.*}}` and `${{environment.*}}`.
+This directory is the tracked source of truth for Dokploy variables. It mirrors the
+currently supported deployment stack at `infra/docker-compose.dokploy.yml`.
 
 ## Files
 
-| File | Purpose |
+| File | Scope |
 | --- | --- |
-| `project.env.example` | Baseline values to place under Dokploy ➜ Project ➜ Variables (rate limits, throttling knobs, shared model paths, frontend devtool flags, etc.). You can override any of these per environment directly in Dokploy if needed. |
-| `environment.production.env.example` | Secrets and URLs specific to the production environment (database credentials, SMTP info, Turnstile keys, registration URLs, frontend API base URL). Copy these into the Production Environment ➜ Variables page. |
-| `environment.staging.env.example` | Same as above but tuned for staging domains/credentials. |
+| `project.env.example` | Shared defaults for Dokploy Project variables. |
+| `environment.production.env.example` | Production-only variables and secrets placeholders. |
+| `environment.staging.env.example` | Staging-only variables and secrets placeholders. |
+| `service-vars.env.example` | Dokploy service-variable worksheet that maps each runtime key to `${{project.KEY}}` or `${{environment.KEY}}`. |
 
-## Usage Tips
+## How It Maps
 
-1. **Create project-level vars first**, using `project.env.example` as the source of truth. Dokploy will inject them into every Compose deployment unless an environment overrides a key.
-2. **Populate each environment** (Production, Staging, …) with the matching example file, customizing secrets per environment.
-3. When you add new backend `.env` keys, decide whether the value should be universal (project scope) or per environment, then update this directory so Dokploy config stays discoverable.
+- `infra/.env.example` documents local Docker-only infra values.
+- `apps/backend/.env.example` documents backend runtime keys.
+- `apps/frontend/.env.example` documents frontend build-time keys.
+- This directory maps the deployment subset of those keys into Dokploy project and environment scopes.
 
-> **Compose interpolation note:** `infra/docker-compose.dokploy.yml` now sticks to vanilla Docker Compose placeholders (`${DATABASE_URL}`, `${SECRET_KEY}`, etc.). In Dokploy, define those keys under Project/Environment variables (using `project.` or `environment.` scopes in the UI). Dokploy renders them into a `.env` before running `docker compose`, so avoid adding extra `$` or `{project.*}` syntax inside the compose file itself.
+## Usage Rules
+
+1. Add project-level defaults first from `project.env.example`.
+2. Add environment-specific values from the matching production or staging example.
+3. Paste `service-vars.env.example` into the Dokploy service/app variables editor so each runtime key points at the right `project` or `environment` source.
+4. Keep list-style values as valid JSON.
+   Use `[]` for empty lists.
+   Do not use empty strings for list fields like `CORS_ORIGINS` or `AUTH_*_ALLOWLIST`.
+5. Keep live Dokploy exports untracked.
+   If you export Project or Environment values for comparison, do not commit those files.
+
+## Compose Note
+
+`infra/docker-compose.dokploy.yml` uses standard Docker Compose interpolation such as
+`${DATABASE_URL}` and `${SECRET_KEY}`. Dokploy renders its variables into a `.env`
+file before invoking Compose, so the compose file should not use Dokploy-specific
+placeholder syntax.
+
+`service-vars.env.example` is where Dokploy-specific references belong. It is the
+tracked worksheet for `${{project.KEY}}` and `${{environment.KEY}}` mappings, while
+the compose file stays portable and Compose-compatible.

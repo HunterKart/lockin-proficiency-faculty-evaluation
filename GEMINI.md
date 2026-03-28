@@ -1,57 +1,41 @@
 # Gemini Workspace Context: Proficiency
 
-This file is a quick “index + rules snapshot” for Gemini. It stays short on purpose to reduce drift; use the linked docs as the source of truth.
+Use this file as a short index only. Use `docs/README.md` as the map for supporting docs. Source-of-truth documents, in order:
 
-## Start here (most important links)
+1. `.specify/memory/constitution.md`
+2. `AGENTS.md`
+3. The nearest scoped `AGENTS.md` under `apps/backend` or `apps/frontend`
+4. `helpful-standards/`
+5. `README.md`, `DEVELOPER-SETUP.md`, and `infra/README.md`
+6. `docs/README.md` and the rest of `docs/`
 
-- `docs/README.md` — where to find docs + which doc wins if they conflict.
-- `.specify/memory/constitution.md` — non-negotiable project principles and stack rules.
-- `AGENTS.md` — practical repo workflow (commands, guardrails, testing, patterns).
-- `helpful-standards/` — coding/testing/UX/error-handling standards.
-- `DEVELOPER-SETUP.md` — step-by-step environment setup.
-- `infra/README.md` — deployment and VPS hardening notes.
+Scoped AGENTS policy:
+- For backend work, load `apps/backend/AGENTS.md` after the root `AGENTS.md`.
+- For frontend work, load `apps/frontend/AGENTS.md` after the root `AGENTS.md`.
+- For cross-app work, use the root file plus both scoped files.
+- Root `AGENTS.md` owns repo-wide rules and cross-app sharp edges. Scoped guides own app-local APIs, tests, tooling quirks, and file maps.
+- No rule required for repo-root or cross-app work should live only in a scoped guide.
+- Current Gemini CLI memory checks surface this root file from each app directory, so load the scoped app guide manually when you need backend- or frontend-specific rules.
 
-## Project snapshot
+Codex skill note:
+- `AGENTS.md` may require Codex-only skills such as `uncodixfy` for UI/UX work when those skills are available in the active Codex environment.
+- Gemini should use the same written workflow and UI/UX rules from `AGENTS.md`, `apps/frontend/AGENTS.md`, and `helpful-standards/ui-ux-principles.md`, but should not assume Codex skill availability.
+- For `intent-guard`, follow the routing rules from `AGENTS.md`: use it only for bounded evaluative review of a concrete artifact or implementation surface, not for vague criticism, brainstorming, forced issue-finding, or redesign-first work. If there is no clear target artifact or inspectable evidence yet, narrow the scope first and avoid invoking `intent-guard` until the review can be grounded.
 
-- **What it is:** a web-based faculty evaluation system (not an LMS) with roles for Students, Faculty, Department Heads, Admins, and Super Admins.
-- **Backend:** FastAPI (async) + SQLAlchemy (async) + MySQL + Alembic; Redis + RQ for rate limits and background jobs.
-- **Frontend:** React (Vite) + TypeScript + Tailwind CSS + shadcn/ui; TanStack Router/Query; ECharts for charts.
+Project snapshot:
+- Backend: FastAPI + SQLAlchemy asyncio + MySQL + Alembic + Redis/RQ
+- Frontend: React + Vite + TypeScript + Tailwind + shadcn/ui + TanStack Router/Query
+- Repo layout: `apps/backend`, `apps/frontend`, `infra`, `docs`, `specs`
 
-## Golden commands (common workflows)
+Common commands:
+- `make setup`
+- `make dev-backend`
+- `make dev-frontend`
+- `make ci`
+- `npm --prefix apps/frontend run build`
 
-- Install deps: `make setup`
-- Run dev servers: `make dev-backend`, `make dev-frontend`
-- Docker dev stack:
-  - Build images (when Dockerfile/requirements change): `make build`
-  - Start/stop: `make up` / `make down` / `make clean`
-  - Apply migrations (in Docker): `make migrate-dc`
-- Run the quality gate locally: `make ci`
-
-## “Must follow” rules (high signal)
-
-- Follow `.specify/memory/constitution.md`, then `AGENTS.md`, then `helpful-standards/*` (see `docs/README.md` for the full order).
-- Keep “how to run it” docs describing current behavior. Put future ideas in `specs/` or `docs/` and label them clearly as **Planned** or **Direction**.
-- Don’t commit secrets or real `.env` files. Update `.env.example` files when settings change.
-- Keep backend handlers async; offload long work to RQ (worker) rather than blocking requests.
-- Use `frontend/src/api/client.ts` for HTTP; set `VITE_API_BASE_URL` to the backend origin (example: `http://localhost:8000`).
-- UI: use shadcn/ui + Tailwind tokens; charts must use ECharts; follow `helpful-standards/ui-ux-principles.md`.
-- Errors must be user-safe and traceable (include/log a `requestId`); see `helpful-standards/error-handling-guidelines.md`.
-- Tests are required for new code and fixes; follow the repo patterns (pytest + httpx/respx; Vitest + Testing Library + MSW).
-
-## Where to edit things (quick pointers)
-
-- Backend entrypoint: `backend/app/main.py`
-- Backend settings: `backend/app/core/config.py`
-- API routers/endpoints: `backend/app/api/v1/router.py`, `backend/app/api/v1/endpoints/`
-- DB session/base: `backend/app/db/session.py`, `backend/app/db/base.py`
-- Frontend API client: `frontend/src/api/client.ts`
-- Frontend global styles/tokens: `frontend/src/styles/globals.css`
-
-## Context7 (library docs)
-
-When you need up-to-date library docs:
-
-1. Resolve the library ID (tool name often “resolve-library-id”).
-2. Query the docs with that ID (tool names vary by environment, e.g., “query-docs” / “get-library-docs”).
-3. Apply guidance that fits this repo’s pinned versions and existing patterns.
-
+Quick pointers:
+- Backend entrypoint: `apps/backend/app/main.py`
+- Backend settings: `apps/backend/app/core/config.py`
+- Frontend API client: `apps/frontend/src/api/client.ts`
+- Frontend tokens: `apps/frontend/src/styles/globals.css`

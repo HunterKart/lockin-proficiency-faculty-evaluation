@@ -1,18 +1,18 @@
 # AI / ML Notes (Optional)
 
-Most day-to-day development does **not** require the ML toolchain. The Docker dev stack uses `backend/requirements-docker-dev.txt` (CPU-only) so it runs on typical machines and matches CI.
+Most day-to-day development does **not** require the ML toolchain. The Docker dev stack uses `apps/backend/requirements-docker-dev.txt` (CPU-only) so it runs on typical machines and matches CI.
 
 Use this note only if you are working on local ML experiments, fine-tuning, or model export.
 
 ## Fine-tuning workflow (directional)
 
 1. Prepare an environment
-    - Local virtualenv: `make setup` installs `backend/requirements-dev.txt` (larger; includes training deps).
-    - Docker option (GPU-capable hosts only): rebuild backend/worker with the dev requirements file:
+    - Local virtualenv: `make setup` installs `apps/backend/requirements-dev.txt` (larger; includes training deps).
+    - Docker option (GPU-capable hosts only): rebuild apps/backend/worker with the dev requirements file:
       - `docker compose -f infra/docker-compose.dev.yml build backend worker --build-arg REQUIREMENTS_FILE=requirements-dev.txt`
 
 2. Fine-tune
-    - Keep training scripts under `backend/app/` so they can reuse config and utilities.
+    - Keep training scripts under `apps/backend/app/` so they can reuse config and utilities.
     - Record base checkpoint, dataset version, hyperparameters, and seeds for reproducibility.
 
 3. Export CPU-friendly artifacts
@@ -25,5 +25,5 @@ Use this note only if you are working on local ML experiments, fine-tuning, or m
 
 5. Keep dependency locks aligned
     - Regenerate locks with `make compile-reqs` when dependencies change.
-    - CI and Docker dev use `backend/requirements-docker-dev.txt`; keep it in sync with `backend/requirements-dev.txt` aside from CPU/GPU wheel differences.
+    - CI and Docker dev use `apps/backend/requirements-docker-dev.txt`; keep it in sync with `apps/backend/requirements-dev.txt` aside from CPU/GPU wheel differences.
 

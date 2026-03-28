@@ -64,7 +64,7 @@ Visitors arriving at Sign‑Up see a centered card with copy explaining institut
 1. Given the Sign‑Up page, When viewing the main card, Then “Register a University” appears first with helper “Bring Proficiency to your institution.”
 2. Given the Sign‑Up page, When viewing the actions, Then “Sign up with Your University” appears second with helper “Your university already uses Proficiency? Create your account here.”
 3. Given the Sign‑Up page, When clicking “Already have an account?”, Then the Login page loads.
-4. Given a desktop viewport (≥1024px), When loading Sign‑Up, Then the layout approximates temp/sign-up-page-mockup-1.PNG: primary content column on the left (heading, copy, two actions, helper text) and a visual/logo area on the right; on small screens, these stack with the content first.
+4. Given a desktop viewport (≥1024px), When loading Sign‑Up, Then the layout approximates the approved sign-up mockup used during planning: primary content column on the left (heading, copy, two actions, helper text) and a visual/logo area on the right; on small screens, these stack with the content first.
 5. Given the Sign‑Up page, When inspecting visual emphasis, Then the first action is styled as the primary call to action and the second as a secondary action, with clear focus states; helper text appears under actions consistent with the mockup.
 
 ---
@@ -114,7 +114,7 @@ Visitors reach the Login page with non‑functional fields: “Email or Username
 1. Given Login, When viewing the form, Then inputs for “Email or Username” and “Password” and a “Remember me” checkbox are present and non‑functional.
 2. Given Login, When clicking “Forgot Password?”, Then a recovery placeholder page loads with “Email or Username”, and on submit shows “Check your inbox soon” while staying on the page.
 3. Given the recovery page, When clicking “Back to Log in”, Then the Login page loads.
-4. Given a desktop viewport (≥1024px), When loading Login, Then the layout approximates temp/login-page-mockup-1.PNG (using temp/login2.tsx as a structural reference): brand mark above a centered small card with heading “Login”, labeled fields, a full‑width primary login button, and below the card the “Need an account? Sign up” link outside the form; on small screens, spacing adjusts but structure remains.
+4. Given a desktop viewport (≥1024px), When loading Login, Then the layout approximates the approved login mockup used during planning (using the paired login reference component from that design pass as structural guidance): brand mark above a centered small card with heading “Login”, labeled fields, a full‑width primary login button, and below the card the “Need an account? Sign up” link outside the form; on small screens, spacing adjusts but structure remains.
 
 ---
 
@@ -169,9 +169,9 @@ From Login, clicking “Need an account? Sign up” first shows a non‑blocking
 -   **FR-022**: All pages MUST be responsive and usable across common viewport widths from small mobile to desktop, avoiding horizontal overflow.
 -   **FR-023**: The “Your university isn’t here?” explanation page’s copy MUST include these points: (a) the university may not be registered yet, (b) it may still be under setup or review, and (c) if the university should appear but doesn’t, the system may be experiencing an issue.
 
--   **FR-024**: Sign‑Up page layout MUST approximate temp/sign-up-page-mockup-1.PNG: on large screens, two‑column composition with content left and logo/visual right; on small screens, stacked; primary vs. secondary action styling must be clearly distinguished with accessible focus states.
+-   **FR-024**: Sign‑Up page layout MUST approximate the approved sign-up mockup used during planning: on large screens, two‑column composition with content left and logo/visual right; on small screens, stacked; primary vs. secondary action styling must be clearly distinguished with accessible focus states.
 
--   **FR-025**: Login page layout MUST approximate temp/login-page-mockup-1.PNG; temp/login2.tsx may serve as a reference for structure using shadcn/ui primitives; include brand above the card, heading, labeled inputs, full‑width primary button, and the “Need an account? Sign up” link outside the form.
+-   **FR-025**: Login page layout MUST approximate the approved login mockup used during planning; the paired login reference component from that design pass may serve as structural guidance when using shadcn/ui primitives; include brand above the card, heading, labeled inputs, full‑width primary button, and the “Need an account? Sign up” link outside the form.
 
 ### Key Entities _(include if feature involves data)_
 

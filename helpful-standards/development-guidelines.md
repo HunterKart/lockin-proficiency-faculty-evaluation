@@ -9,28 +9,38 @@ description: Project-specific development guidelines for Proficiency covering ba
 
 ## Toolchain & Commands
 
-- Python: 3.12.x (image `python:3.12.10-slim`, see `backend/Dockerfile`).
-- Node: `>=24.12.0` (see `frontend/package.json` engines).
+- Python: 3.12.x (image `python:3.12.10-slim`, see `apps/backend/Dockerfile`).
+- Node: `>=24.12.0` (see `apps/frontend/package.json` engines).
 - Prefer `Makefile` tasks:
-  - Format/lint/test/typecheck: `make fmt-check`, `make lint`, `make test`, `make typecheck`, or `make ci`.
+  - Repo guards + quality gate: `make repo-sanity`, `make workspace-doctor`, `make secret-scan`, `make fmt-check`, `make lint`, `make test`, `make typecheck`, or `make ci`.
   - Dev servers: `make dev-backend`, `make dev-frontend`.
   - Docker dev stack: `make build` (after Dockerfile/requirements changes), then `make up` / `make down` / `make clean`; then `make migrate-dc`.
+
+## Planning and Investigation
+
+- Treat the user's prompt, constraints, referenced files, and supplied artifacts as first-class inputs, then verify them against the committed repository state.
+- Before planning or implementing, inspect the relevant code, config, interfaces, and docs to build a factual baseline.
+- Research external libraries, framework behavior, or platform details with Context7 or primary docs when repo evidence alone is not enough.
+- Analyze likely causes, solution paths, and tradeoffs, then cross-verify the result before committing to implementation.
+- Use the planning workflow required by the active environment and higher-priority contributor guide. Treat legacy helpers such as `create-plan` as optional rather than required workflow dependencies.
 
 ## Configuration & Environments
 
 - .env files are mandatory; never commit secrets.
+- Keep only `.env.example` and `.template` env files tracked. Real `.env` / `.env.docker` files stay local and ignored.
 - Backend env keys align with `app/core/config.py` (e.g., `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `REDIS_*`, `CORS_ORIGINS`, `FRONTEND_BASE_URL`).
 - Frontend reads `VITE_API_BASE_URL` (defaults to `http://localhost:8000`).
-- Keep `REDIS_PASSWORD` consistent across `infra/.env`, `backend/.env(.docker)`, and Compose files; Compose derives `REDIS_URL`.
+- Keep `REDIS_PASSWORD` consistent across `infra/.env`, `apps/backend/.env(.docker)`, and Compose files; Compose derives `REDIS_URL`.
 - CORS: define explicit origins in `CORS_ORIGINS` (JSON list or comma-separated) for non-local hosts.
+- Prefer `git worktree` over repeated branch switching when you need both legacy `backend/frontend` branches and the `apps/` layout checked out locally.
 
 ## Backend (FastAPI, SQLAlchemy, Redis/RQ)
 
 - API structure
-  - Entrypoint: `backend/app/main.py`; versioned router prefix from `settings.api_v1_prefix` (default `/api/v1`).
-  - Add routes under `backend/app/api/v1/endpoints/` and mount in `backend/app/api/v1/router.py`.
+  - Entrypoint: `apps/backend/app/main.py`; versioned router prefix from `settings.api_v1_prefix` (default `/api/v1`).
+  - Add routes under `apps/backend/app/api/v1/endpoints/` and mount in `apps/backend/app/api/v1/router.py`.
 - Database & Migrations
-  - Async SQLAlchemy engine/session in `backend/app/db/session.py`. Inject sessions via dependency (`get_session`).
+  - Async SQLAlchemy engine/session in `apps/backend/app/db/session.py`. Inject sessions via dependency (`get_session`).
   - Use Alembic with `settings.alembic_database_url`. Generate revisions with descriptive names; run `make migrate` locally or `make migrate-dc` in Docker.
   - Prefer migrations over ad-hoc DDL; never modify live schemas without Alembic.
 - Timezone & DateTime handling
@@ -46,7 +56,7 @@ description: Project-specific development guidelines for Proficiency covering ba
   - Map common errors to consistent HTTP codes (validation 422, auth 401/403, not found 404, server 500).
 - Performance & Limits
   - Apply `slowapi` rate limits to public endpoints.
-  - For AI/ML (`transformers`, `sentence-transformers`, `onnxruntime`, etc. present in `backend/requirements-dev.txt`), default to CPU-friendly models; lazy-load and cache.
+  - For AI/ML (`transformers`, `sentence-transformers`, `onnxruntime`, etc. present in `apps/backend/requirements-dev.txt`), default to CPU-friendly models; lazy-load and cache.
   - Use pagination and selective fields for list endpoints.
 
 ## Modularity & Reuse
@@ -72,9 +82,10 @@ description: Project-specific development guidelines for Proficiency covering ba
     - Initialize if needed: `npx shadcn@latest init`
     - Add components: `npx shadcn@latest add button input dialog ...`
     - Docs: https://ui.shadcn.com/docs/cli
-    - The CLI reads `frontend/components.json`; keep aliases/paths accurate.
-  - Reuse tokens and variables defined in `frontend/src/styles/globals.css`.
-  - Imports: use the `@` path alias configured in `frontend/vite.config.ts`.
+    - The CLI reads `apps/frontend/components.json`; keep aliases/paths accurate.
+  - Reuse tokens and variables defined in `apps/frontend/src/styles/globals.css`.
+  - For Codex sessions, treat user instructions, supplied mockups/reference screens, committed repo patterns, and shared tokens as the primary design authority. Use `uncodixfy` for UI/UX-facing work when it is available, pair it with `frontend-design` when the task genuinely needs UI build/design support, and if `uncodixfy` is unavailable follow `helpful-standards/ui-ux-principles.md` as the required fallback instead of inventing a new visual style.
+  - Imports: use the `@` path alias configured in `apps/frontend/vite.config.ts`.
 - Data & Routing
   - Use `src/api/client.ts` (Axios) for requests; avoid direct `fetch`.
   - Centralize base URL via `VITE_API_BASE_URL`; do not hardcode hostnames.
@@ -88,18 +99,19 @@ description: Project-specific development guidelines for Proficiency covering ba
 
 - Start dev stack with `make up` (run `make build` first when Dockerfiles/requirements change); run `make migrate-dc` after backend reports ready.
 - Tail logs with `make logs-*` targets. Scale workers via Compose when needed.
-- Use `infra/docker-compose.yml` for production-like composition; configure Caddy and Nginx appropriately.
+- Use `infra/docker-compose.dev.yml` for local Docker development and `infra/docker-compose.dokploy.yml` for Dokploy deployment; treat `infra/README.md` as the supported infra map.
 - MySQL timezone tables: populate once with `make db-tz-load` and verify with `make db-tz-check`.
 
 ## Contribution Workflow
 
 - Keep PRs focused and small. Include tests and docs updates when adding features.
 - Run `make ci` before pushing. Fix formatting with `make fmt` where needed.
-- Prefer clear names, explicit types, and async correctness. Follow Ruff and ESLint rules (configs in `pyproject.toml` and `frontend/eslint.config.js`).
+- Prefer clear names, explicit types, and async correctness. Follow Ruff and ESLint rules (configs in `pyproject.toml` and `apps/frontend/eslint.config.js`).
 
 ## References
 
-- Backend deps (dev): `backend/requirements-dev.txt`
-- Frontend scripts & engines: `frontend/package.json`
+- Backend deps (dev): `apps/backend/requirements-dev.txt`
+- Frontend scripts & engines: `apps/frontend/package.json`
 - Make targets: `Makefile`
+
 ---

@@ -9,7 +9,7 @@ For feature 008, the source of truth is:
 - `specs/008-registration-management/spec.md`
 - `specs/008-registration-management/contracts/access-codes.openapi.yaml`
 
-Other documents (including `docs/feature-specs-temp/plans/*` and `specs/007-manual-university-signup/*`) are contextual references only and must not override 008 requirements/terminology when conflicts exist.
+Other documents (including `docs/planning/plans/*` and `specs/007-manual-university-signup/*`) are contextual references only and must not override 008 requirements/terminology when conflicts exist.
 
 Key decisions locked in the 008 artifacts:
 
@@ -27,7 +27,7 @@ Implementation must be in-place wiring to APIs and requirement-driven UI edits o
 
 Design baseline:
 
-- `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
+- `apps/frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 
 FR-030 edit UX alignment:
 
@@ -40,15 +40,15 @@ Baseline reference:
 
 Frontend file allowlist (hard):
 
-- `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
-- `frontend/src/api/university-admin/access-codes.ts`
-- `frontend/src/test/api/university-admin-access-codes.ts`
-- `frontend/src/test/msw/server.ts`
-- `frontend/src/test/access-codes-management.test.tsx`
+- `apps/frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
+- `apps/frontend/src/api/university-admin/access-codes.ts`
+- `apps/frontend/src/test/api/university-admin-access-codes.ts`
+- `apps/frontend/src/test/msw/server.ts`
+- `apps/frontend/src/test/access-codes-management.test.tsx`
 
 Disallowed:
 
-- Any other file under `frontend/`, especially `frontend/src/styles/globals.css`, `frontend/src/components/ui/*`, and `frontend/src/routes/*`.
+- Any other file under `apps/frontend/`, especially `apps/frontend/src/styles/globals.css`, `apps/frontend/src/components/ui/*`, and `apps/frontend/src/routes/*`.
 
 Execution protocol (including `speckit.implement` runs):
 
