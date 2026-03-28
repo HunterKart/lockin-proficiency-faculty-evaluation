@@ -18,6 +18,51 @@
 - `docs/runbooks/hostinger-vps-baseline.md` — VPS hardening and maintenance runbook.
 - `specs/` — feature specs/design notes (may include planned work; confirm against code).
 
+## Tech Stack and Tooling
+
+This section provides a concise overview of the repository's stack and tooling. Exact dependency versions and exhaustive package lists still live in the manifests and CI/tooling files linked at the end of this section.
+
+### Backend
+
+- FastAPI (async) application server
+- SQLAlchemy asyncio with MySQL 8 and Alembic migrations
+- Redis and RQ for queue-backed background work
+- Pydantic v2 and `pydantic-settings` for validation and configuration
+- `slowapi`, `fastapi-users`, and `fastapi-mail` for public API protections, auth, and email workflows
+
+### Frontend
+
+- React 19 with Vite and TypeScript
+- Tailwind CSS v4 and shadcn/ui
+- TanStack Router and TanStack Query
+- Axios and Zod for API access and schema validation
+- ECharts for charting and data visualization
+
+### Infrastructure
+
+- Docker Compose for local orchestration
+- Nginx and Caddy for deployment/runtime infrastructure
+- Custom MySQL image with timezone tables loaded
+
+### Tooling, Quality, and CI
+
+- `make` for common repo workflows and developer commands
+- Ruff, pytest, and related backend tooling
+- ESLint, Prettier, Vitest, Testing Library, and MSW for frontend quality and tests
+- GitHub Actions for CI
+
+### Version Truth
+
+Exact versions and dependency inventories live in:
+
+- `apps/backend/requirements-prod.in`
+- `apps/backend/requirements.txt`
+- `apps/backend/requirements-dev.txt`
+- `apps/frontend/package.json`
+- `apps/frontend/package-lock.json`
+- `pyproject.toml`
+- `.github/workflows/ci.yml`
+
 ## Quickstart (local dev)
 
 1. First-time clone setup (env files + dependencies): `make bootstrap`
