@@ -1,5 +1,7 @@
 # Evaluation Assignment Module Feature Brief
 
+> Superseded note: this feature brief predates the 2026-03-27 simplification pass and still describes planning direction that included removed recurring and multi-window behavior. Preserve it as historical planning context only. Use `specs/009-evaluation-assignment/spec.md`, `specs/009-evaluation-assignment/quickstart.md`, `specs/009-evaluation-assignment/data-model.md`, `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md` for current shipped behavior.
+
 ## 0. Current State
 
 The Evaluation Assignment module already exists as a partially integrated University Admin flow on the `eval-assignment-ui-cleanup` branch. The current frontend preview is the approved interaction baseline where it is already coherent: admins can reach the page, review backend-driven lists and metadata, use live academic-reference data, and move through placeholder create, detail, edit, archive, and school-year-management flows. However, the core write paths, persisted audit behavior, assignment-specific notifications, and full template-linked lifecycle handling are still incomplete or intentionally disabled.

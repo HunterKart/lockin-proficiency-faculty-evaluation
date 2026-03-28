@@ -19,8 +19,6 @@ from app.models.evaluations import (
     TemplateStatus,
 )
 from app.schemas.evaluations.assignments import (
-    AssignmentBatchCreateRequest,
-    AssignmentBatchWindow,
     AssignmentPlannerOccupiedSlot,
     AssignmentPlannerOccupiedWindow,
     AssignmentSeparateTemplateSetupRead,
@@ -34,10 +32,6 @@ from app.services.evaluations.base import BaseEvaluationService
 ALLOWED_TEMPLATE_STATUSES = {
     TemplateStatus.ACTIVE,
     TemplateStatus.ASSIGNED,
-}
-OVERLAP_STATES = {
-    PeriodState.SCHEDULED,
-    PeriodState.ACTIVE,
 }
 ASSESSMENT_LABELS = {
     'midterm': 'Midterm',
@@ -75,23 +69,6 @@ class AssignmentConflictError(AssignmentError):
 
 class AssignmentTemplateEligibilityError(AssignmentValidationError):
     """Raised when the selected template specification is not eligible."""
-
-
-class AssignmentBatchValidationFailure(AssignmentError):
-    """Raised when one or more batch windows fail row-scoped validation."""
-
-    def __init__(
-        self,
-        *,
-        window_errors: list[dict[str, Any]],
-        message: str = 'One or more assignment windows failed validation.',
-    ) -> None:
-        super().__init__(
-            message,
-            code='ASSIGNMENT_BATCH_VALIDATION_FAILED',
-            meta={'window_errors': window_errors},
-        )
-        self.window_errors = window_errors
 
 
 @dataclass(slots=True, frozen=True)
@@ -199,22 +176,6 @@ class AssignmentSchedulingTemplateAvailability:
             'student_count': self.student_count,
             'department_head_count': self.department_head_count,
         }
-
-
-@dataclass(slots=True, frozen=True)
-class ValidatedAssignmentBatchWindow:
-    window_index: int
-    assessment_period: str
-    window: NormalizedAssignmentWindow
-    summary_snapshot: dict[str, Any]
-
-
-@dataclass(slots=True, frozen=True)
-class AssignmentBatchCreatePlan:
-    term: SchoolTerm
-    modality: Modality
-    template_setup: PinnedTemplateSetup
-    validated_windows: tuple[ValidatedAssignmentBatchWindow, ...]
 
 
 @dataclass(slots=True, frozen=True)
@@ -360,22 +321,6 @@ def _anchor_year_message(
     expected_year: int,
 ) -> str:
     return f'{semester_label} dates for {school_year_label} must use calendar year {expected_year}.'
-
-
-def _batch_window_error_field(code: str) -> str | None:
-    if code in {'ASSIGNMENT_ASSESSMENT_PERIOD_INVALID'}:
-        return 'assessment_period'
-    if code in {'ASSIGNMENT_START_IN_PAST', 'ASSIGNMENT_START_TOO_SOON'}:
-        return 'start_at'
-    if code in {
-        'ASSIGNMENT_END_TOO_SOON',
-        'ASSIGNMENT_WINDOW_INVALID',
-        'ASSIGNMENT_WINDOW_TOO_LONG',
-    }:
-        return 'end_at'
-    if code in {'ASSIGNMENT_WINDOW_OVERLAP', 'ASSIGNMENT_BATCH_WINDOW_DUPLICATE'}:
-        return 'start_at'
-    return None
 
 
 def _build_template_version_payload(template: EvaluationTemplate) -> dict[str, Any]:
@@ -641,49 +586,12 @@ class AssignmentsService(BaseEvaluationService):
 
         return window
 
-    async def find_overlapping_period(
+    async def find_school_year_slot_occupied_period(
         self,
         *,
         university_id: int,
-        term_id: int,
-        modality_id: int,
-        assessment_period: str,
-        start_at: datetime,
-        end_at: datetime,
-        exclude_period_id: int | None = None,
-        lock: bool = False,
-    ) -> EvaluationPeriod | None:
-        normalized_assessment_period = normalize_assessment_period(
-            assessment_period,
-            allowed_values=self.settings.evaluation_allowed_assessment_periods,
-        )
-        stmt: Select[tuple[EvaluationPeriod]] = (
-            select(EvaluationPeriod)
-            .where(
-                EvaluationPeriod.university_id == university_id,
-                EvaluationPeriod.term_id == term_id,
-                EvaluationPeriod.modality_id == modality_id,
-                EvaluationPeriod.assessment_period == normalized_assessment_period,
-                EvaluationPeriod.state.in_(OVERLAP_STATES),
-                build_overlap_predicate(
-                    model=EvaluationPeriod,
-                    start_at=start_at,
-                    end_at=end_at,
-                ),
-            )
-            .order_by(EvaluationPeriod.start_at.asc(), EvaluationPeriod.id.asc())
-        )
-        if exclude_period_id is not None:
-            stmt = stmt.where(EvaluationPeriod.id != exclude_period_id)
-        if lock:
-            stmt = stmt.with_for_update()
-        return await self.session.scalar(stmt.limit(1))
-
-    async def find_slot_occupied_period(
-        self,
-        *,
-        university_id: int,
-        term_id: int,
+        school_year_id: int,
+        semester: TermSemester,
         assessment_period: str,
         exclude_period_id: int | None = None,
         lock: bool = False,
@@ -694,9 +602,11 @@ class AssignmentsService(BaseEvaluationService):
         )
         stmt: Select[tuple[EvaluationPeriod]] = (
             select(EvaluationPeriod)
+            .join(EvaluationPeriod.term)
             .where(
                 EvaluationPeriod.university_id == university_id,
-                EvaluationPeriod.term_id == term_id,
+                SchoolTerm.school_year_id == school_year_id,
+                SchoolTerm.semester == semester,
                 EvaluationPeriod.assessment_period == normalized_assessment_period,
                 EvaluationPeriod.state != PeriodState.ARCHIVED,
             )
@@ -708,11 +618,10 @@ class AssignmentsService(BaseEvaluationService):
             stmt = stmt.with_for_update()
         return await self.session.scalar(stmt.limit(1))
 
-    async def find_same_term_window_conflict(
+    async def find_window_conflict(
         self,
         *,
         university_id: int,
-        term_id: int,
         start_at: datetime,
         end_at: datetime,
         exclude_period_id: int | None = None,
@@ -722,7 +631,6 @@ class AssignmentsService(BaseEvaluationService):
             select(EvaluationPeriod)
             .where(
                 EvaluationPeriod.university_id == university_id,
-                EvaluationPeriod.term_id == term_id,
                 EvaluationPeriod.state != PeriodState.ARCHIVED,
                 build_overlap_predicate(
                     model=EvaluationPeriod,
@@ -884,62 +792,6 @@ class AssignmentsService(BaseEvaluationService):
             bindings=(student_template, department_head_template),
         )
 
-    async def build_batch_create_plan(
-        self,
-        *,
-        university_id: int,
-        payload: AssignmentBatchCreateRequest,
-    ) -> AssignmentBatchCreatePlan:
-        term = await self.validate_school_year_term(
-            university_id=university_id,
-            school_year_id=payload.school_year_id,
-            term_id=payload.term_id,
-        )
-        modality = await self.validate_modality(modality_id=payload.modality_id)
-        pinned_template_setup = await self.pin_template_setup(
-            university_id=university_id,
-            template_setup=payload.template_setup,
-        )
-
-        window_errors: list[dict[str, Any]] = []
-        validated_windows: list[ValidatedAssignmentBatchWindow] = []
-        accepted_windows_by_period: dict[str, list[ValidatedAssignmentBatchWindow]] = {}
-
-        for window_index, window_payload in enumerate(payload.windows):
-            row_error = await self._validate_batch_window(
-                university_id=university_id,
-                term=term,
-                modality=modality,
-                window_payload=window_payload,
-                window_index=window_index,
-                accepted_windows_by_period=accepted_windows_by_period,
-                template_setup=pinned_template_setup,
-                notification_enabled=payload.notification_enabled,
-                term_id=payload.term_id,
-                modality_id=payload.modality_id,
-            )
-            if row_error is not None:
-                window_errors.append(row_error)
-                continue
-
-            validated_window = accepted_windows_by_period[
-                normalize_assessment_period(
-                    window_payload.assessment_period,
-                    allowed_values=self.settings.evaluation_allowed_assessment_periods,
-                )
-            ][-1]
-            validated_windows.append(validated_window)
-
-        if window_errors:
-            raise AssignmentBatchValidationFailure(window_errors=window_errors)
-
-        return AssignmentBatchCreatePlan(
-            term=term,
-            modality=modality,
-            template_setup=pinned_template_setup,
-            validated_windows=tuple(validated_windows),
-        )
-
     def build_summary_snapshot(
         self,
         *,
@@ -1031,104 +883,8 @@ class AssignmentsService(BaseEvaluationService):
         template.versions.append(snapshot)
         return snapshot
 
-    async def _validate_batch_window(
-        self,
-        *,
-        university_id: int,
-        term: SchoolTerm,
-        modality: Modality,
-        window_payload: AssignmentBatchWindow,
-        window_index: int,
-        accepted_windows_by_period: dict[str, list[ValidatedAssignmentBatchWindow]],
-        template_setup: PinnedTemplateSetup,
-        notification_enabled: bool,
-        term_id: int,
-        modality_id: int,
-    ) -> dict[str, Any] | None:
-        try:
-            assessment_period = normalize_assessment_period(
-                window_payload.assessment_period,
-                allowed_values=self.settings.evaluation_allowed_assessment_periods,
-            )
-            normalized_window = self.normalize_window(
-                start_at=window_payload.start_at,
-                end_at=window_payload.end_at,
-                enforce_live_start_rules=True,
-            )
-        except AssignmentValidationError as exc:
-            return {
-                'window_index': window_index,
-                'field': _batch_window_error_field(exc.code),
-                'code': exc.code,
-                'message': str(exc),
-            }
-
-        prior_windows = accepted_windows_by_period.setdefault(assessment_period, [])
-        if any(
-            prior.window.start_at == normalized_window.start_at
-            and prior.window.end_at == normalized_window.end_at
-            for prior in prior_windows
-        ):
-            return {
-                'window_index': window_index,
-                'field': 'start_at',
-                'code': 'ASSIGNMENT_BATCH_WINDOW_DUPLICATE',
-                'message': 'This window duplicates an earlier row in the batch.',
-            }
-
-        if any(
-            half_open_intervals_overlap(
-                prior.window.start_at,
-                prior.window.end_at,
-                normalized_window.start_at,
-                normalized_window.end_at,
-            )
-            for prior in prior_windows
-        ):
-            return {
-                'window_index': window_index,
-                'field': 'start_at',
-                'code': 'ASSIGNMENT_WINDOW_OVERLAP',
-                'message': 'This window overlaps another row in the batch.',
-            }
-
-        overlapping_period = await self.find_overlapping_period(
-            university_id=university_id,
-            term_id=term_id,
-            modality_id=modality_id,
-            assessment_period=assessment_period,
-            start_at=normalized_window.start_at,
-            end_at=normalized_window.end_at,
-            lock=True,
-        )
-        if overlapping_period is not None:
-            return {
-                'window_index': window_index,
-                'field': 'start_at',
-                'code': 'ASSIGNMENT_WINDOW_OVERLAP',
-                'message': 'This window overlaps an existing scheduled assignment.',
-            }
-
-        validated_window = ValidatedAssignmentBatchWindow(
-            window_index=window_index,
-            assessment_period=assessment_period,
-            window=normalized_window,
-            summary_snapshot=self.build_summary_snapshot(
-                term=term,
-                modality=modality,
-                assessment_period=assessment_period,
-                window=normalized_window,
-                notification_enabled=notification_enabled,
-                template_setup=template_setup,
-            ),
-        )
-        prior_windows.append(validated_window)
-        return None
-
 
 __all__ = [
-    'AssignmentBatchCreatePlan',
-    'AssignmentBatchValidationFailure',
     'AssignmentConflictError',
     'AssignmentError',
     'AssignmentsService',
@@ -1138,7 +894,6 @@ __all__ = [
     'NormalizedAssignmentWindow',
     'PinnedAssignmentTemplate',
     'PinnedTemplateSetup',
-    'ValidatedAssignmentBatchWindow',
     'build_minimum_end_time',
     'build_minimum_start_time',
     'build_overlap_predicate',

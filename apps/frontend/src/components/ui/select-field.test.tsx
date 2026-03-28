@@ -1,4 +1,5 @@
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { SelectField } from '@/components/ui/select-field'
@@ -61,5 +62,77 @@ describe('SelectField', () => {
       'w-auto',
     )
     expect(trigger).toHaveAttribute('data-size', 'sm')
+  })
+
+  it('shows a tooltip for disabled options with a disabled reason', async () => {
+    const user = userEvent.setup()
+    const handleValueChange = vi.fn()
+
+    render(
+      <SelectField
+        id="semester"
+        label="Semester"
+        value=""
+        onValueChange={handleValueChange}
+        placeholder="Select semester"
+        options={[
+          {
+            value: 'first',
+            label: '1st Semester · Unavailable',
+            disabled: true,
+            disabledReason: '1st Semester can no longer be scheduled for this school year.',
+          },
+          { value: 'second', label: '2nd Semester' },
+        ]}
+      />,
+    )
+
+    await user.click(screen.getByRole('combobox', { name: /^Semester$/i }))
+    const unavailableOption = await screen.findByRole('option', {
+      name: /1st Semester · Unavailable/i,
+    })
+
+    await user.hover(unavailableOption)
+
+    expect(
+      await screen.findByRole('tooltip', {
+        name: /1st Semester can no longer be scheduled for this school year\./i,
+      }),
+    ).toBeVisible()
+
+    await user.click(unavailableOption)
+
+    expect(handleValueChange).not.toHaveBeenCalled()
+  })
+
+  it('does not show a tooltip for disabled options without a disabled reason', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <SelectField
+        id="assessment-period"
+        label="Assessment period"
+        value=""
+        onValueChange={vi.fn()}
+        placeholder="Select assessment period"
+        options={[
+          {
+            value: 'midterm',
+            label: 'Midterm · Unavailable',
+            disabled: true,
+          },
+          { value: 'final', label: 'Finals' },
+        ]}
+      />,
+    )
+
+    await user.click(screen.getByRole('combobox', { name: /^Assessment period$/i }))
+    const unavailableOption = await screen.findByRole('option', {
+      name: /Midterm · Unavailable/i,
+    })
+
+    await user.hover(unavailableOption)
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 })

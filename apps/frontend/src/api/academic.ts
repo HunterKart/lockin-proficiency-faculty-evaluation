@@ -14,6 +14,8 @@ export type SchoolYearOption = {
   year_end: number
   label: string
   is_active: boolean
+  can_retire: boolean
+  retire_lock_message: string | null
   version: number
   owned_by_tenant: boolean | null
   source: 'system' | 'tenant' | null

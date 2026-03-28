@@ -30,7 +30,6 @@ from app.models.evaluations import (
 )
 from app.schemas.evaluations.templates import (
     TemplateArchiveRequest,
-    TemplateAssignmentCascadeRequest,
     TemplateCreateRequest,
     TemplatesBatchActionFailure,
     TemplatesBatchArchiveRequest,
@@ -41,11 +40,8 @@ from app.schemas.evaluations.templates import (
     TemplateUpdateRequest,
 )
 from app.services.evaluations.assignment_lifecycle import (
-    AssignmentAuditAction,
     TemplateActionState,
-    build_assignment_audit_log,
     derive_template_action_state,
-    derive_template_cascade_eligibility,
 )
 from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from app.services.evaluations.base import BaseEvaluationService
@@ -85,21 +81,6 @@ class TemplateVersionConflict(TemplateError):
 
 class TemplateLockedError(TemplateError):
     """Raised when lifecycle status prevents modifications."""
-
-
-class TemplateCascadeConflictError(TemplateError):
-    """Raised when cascade target validation fails at save time."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        code: str = 'TEMPLATE_CASCADE_CONFLICT',
-        meta: dict[str, object] | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.code = code
-        self.meta = meta
 
 
 class TemplateArchiveConfirmationError(TemplateError):
@@ -411,7 +392,6 @@ class TemplatesService(BaseEvaluationService):
             template.id: derive_template_action_state(
                 template_status=template.status,
                 live_periods=live_periods_by_template_id.get(template.id, []),
-                action_lock_minutes=self.settings.evaluation_assignment_action_lock_minutes,
             )
             for template in templates
         }
@@ -546,150 +526,6 @@ class TemplatesService(BaseEvaluationService):
             }
         )
         return existing_snapshot
-
-    def _normalize_assignment_cascade(
-        self,
-        assignment_cascade: TemplateAssignmentCascadeRequest | None,
-    ) -> tuple[str, dict[int, int]]:
-        if assignment_cascade is None or assignment_cascade.mode == 'keep_existing':
-            return ('keep_existing', {})
-
-        targets = assignment_cascade.period_targets or []
-        if not targets:
-            return ('keep_existing', {})
-
-        normalized_targets: dict[int, int] = {}
-        for target in targets:
-            if target.period_id in normalized_targets:
-                raise TemplateValidationError(
-                    'Assignment cascade targets must be unique per linked assignment.'
-                )
-            normalized_targets[target.period_id] = target.version
-        return ('cascade_selected', normalized_targets)
-
-    async def _apply_assignment_cascade(
-        self,
-        *,
-        university_id: int,
-        template: EvaluationTemplate,
-        new_version: EvaluationTemplateVersion,
-        assignment_cascade: TemplateAssignmentCascadeRequest | None,
-        user_id: int,
-    ) -> tuple[int, ...]:
-        cascade_mode, cascade_targets = self._normalize_assignment_cascade(assignment_cascade)
-        if cascade_mode == 'keep_existing' or not cascade_targets:
-            return ()
-
-        target_period_ids = list(cascade_targets)
-        stmt = (
-            select(EvaluationPeriod)
-            .options(
-                selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
-                selectinload(EvaluationPeriod.modality),
-                selectinload(EvaluationPeriod.assignments).selectinload(
-                    EvaluationPeriodTemplate.template
-                ),
-                selectinload(EvaluationPeriod.assignments).selectinload(
-                    EvaluationPeriodTemplate.template_version
-                ),
-            )
-            .where(
-                EvaluationPeriod.university_id == university_id,
-                EvaluationPeriod.id.in_(target_period_ids),
-                EvaluationPeriod.assignments.any(
-                    EvaluationPeriodTemplate.template_id == template.id
-                ),
-            )
-            .with_for_update()
-        )
-        periods = (await self.session.execute(stmt)).scalars().unique().all()
-        found_period_ids = {period.id for period in periods}
-        missing_period_ids = sorted(set(target_period_ids) - found_period_ids)
-        if missing_period_ids:
-            raise TemplateCascadeConflictError(
-                'One or more linked assignments changed. Refresh and try again.',
-                code='TEMPLATE_CASCADE_STALE_SELECTION',
-                meta={'period_ids': missing_period_ids},
-            )
-
-        updated_period_ids: list[int] = []
-        for period in periods:
-            expected_version = cascade_targets[period.id]
-            if period.version != expected_version:
-                raise TemplateCascadeConflictError(
-                    'One or more linked assignments changed. Refresh and try again.',
-                    code='TEMPLATE_CASCADE_STALE_SELECTION',
-                    meta={
-                        'period_id': period.id,
-                        'expected_version': expected_version,
-                        'current_version': period.version,
-                    },
-                )
-
-            cascade_eligibility = derive_template_cascade_eligibility(
-                period,
-                action_lock_minutes=self.settings.evaluation_assignment_action_lock_minutes,
-            )
-            if not cascade_eligibility.eligible:
-                raise TemplateCascadeConflictError(
-                    cascade_eligibility.lock_message
-                    or 'This linked assignment can no longer adopt the new version.',
-                    code='TEMPLATE_CASCADE_TARGET_LOCKED',
-                    meta={'period_id': period.id},
-                )
-
-            affected_bindings = [
-                binding for binding in period.assignments if binding.template_id == template.id
-            ]
-            if not affected_bindings:
-                raise TemplateCascadeConflictError(
-                    'One or more linked assignments changed. Refresh and try again.',
-                    code='TEMPLATE_CASCADE_STALE_SELECTION',
-                    meta={'period_id': period.id},
-                )
-
-            before_summary = (
-                dict(period.summary_snapshot) if isinstance(period.summary_snapshot, dict) else None
-            )
-            for binding in affected_bindings:
-                binding.template = template
-                binding.template_version = new_version
-                binding.template_version_id = new_version.id
-
-            period.version += 1
-            period.updated_by = user_id
-            after_summary = self._build_period_summary_snapshot(period=period)
-            period.summary_snapshot = after_summary
-
-            affected_roles = sorted(
-                {
-                    binding.evaluator_role.value
-                    if hasattr(binding.evaluator_role, 'value')
-                    else str(binding.evaluator_role)
-                    for binding in affected_bindings
-                },
-                key=_role_order,
-            )
-            audit_log = build_assignment_audit_log(
-                action=AssignmentAuditAction.UPDATED,
-                period=period,
-                actor_user_id=user_id,
-                ip_address=None,
-                before_summary=before_summary,
-                after_summary=after_summary,
-                changed_fields=['template_setup'],
-                extra_details={
-                    'update_source': 'template_cascade',
-                    'template_id': template.id,
-                    'template_version_id': new_version.id,
-                    'template_version_number': int(new_version.version_number),
-                    'affected_roles': affected_roles,
-                },
-            )
-            self.session.add(audit_log)
-            updated_period_ids.append(period.id)
-
-        return tuple(sorted(updated_period_ids))
 
     async def _ensure_unique_name(
         self,
@@ -838,15 +674,7 @@ class TemplatesService(BaseEvaluationService):
             self.session.add(question)
         await self.session.flush()
         await self.session.refresh(template, attribute_names=['criteria', 'questions'])
-        version_snapshot = await self._create_version_snapshot(template)
-        if has_live_assignments:
-            await self._apply_assignment_cascade(
-                university_id=university_id,
-                template=template,
-                new_version=version_snapshot,
-                assignment_cascade=payload.assignment_cascade,
-                user_id=user_id,
-            )
+        await self._create_version_snapshot(template)
         await self.session.commit()
         return await self.get_template(university_id=university_id, template_id=template.id)
 

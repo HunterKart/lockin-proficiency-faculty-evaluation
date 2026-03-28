@@ -106,6 +106,26 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     const todayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
     expect(todayOption).toBeDisabled()
+    expect(todayOption).not.toHaveAttribute('data-selected-single', 'true')
+
+    const futureDate = new Date()
+    futureDate.setDate(futureDate.getDate() + 2)
+
+    const futureOption = await screen.findByRole('button', { name: dateMatcher(futureDate) })
+    await user.click(futureOption)
+    expect(expiryTrigger).toHaveTextContent(
+      futureDate.toLocaleDateString('en-US', {
+        month: 'numeric',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+    )
+
+    await user.click(expiryTrigger)
+    const reopenedTodayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
+    const reopenedFutureOption = await screen.findByRole('button', { name: dateMatcher(futureDate) })
+    expect(reopenedTodayOption).not.toHaveAttribute('data-selected-single', 'true')
+    expect(reopenedFutureOption).toHaveAttribute('data-selected-single', 'true')
   })
 
   it('uses clickable step navigation without allowing invalid skip-ahead', async () => {
@@ -685,6 +705,26 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     const todayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
     expect(todayOption).toBeDisabled()
+    expect(todayOption).not.toHaveAttribute('data-selected-single', 'true')
+
+    const futureDate = new Date()
+    futureDate.setDate(futureDate.getDate() + 2)
+
+    const futureOption = await screen.findByRole('button', { name: dateMatcher(futureDate) })
+    await user.click(futureOption)
+    expect(editExpiryTrigger).toHaveTextContent(
+      futureDate.toLocaleDateString('en-US', {
+        month: 'numeric',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+    )
+
+    await user.click(editExpiryTrigger)
+    const reopenedTodayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
+    const reopenedFutureOption = await screen.findByRole('button', { name: dateMatcher(futureDate) })
+    expect(reopenedTodayOption).not.toHaveAttribute('data-selected-single', 'true')
+    expect(reopenedFutureOption).toHaveAttribute('data-selected-single', 'true')
   })
 
   it('uses month and year dropdowns in both generate and edit expiry pickers', async () => {

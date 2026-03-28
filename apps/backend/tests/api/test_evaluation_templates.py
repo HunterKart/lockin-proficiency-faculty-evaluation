@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 from app.models.academic import Modality, ModalityName, SchoolTerm, SchoolYear, TermSemester
-from app.models.audit_log import AuditLog
 from app.models.evaluations import (
     AssignmentState,
     EvaluationPeriod,
@@ -779,6 +778,41 @@ async def test_assigned_template_list_and_detail_expose_action_state(
 
 
 @pytest.mark.asyncio
+async def test_assigned_template_stays_editable_while_active_assignments_exist(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    created = await api_client.post(
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(
+            name='Shared Active Editability',
+            intended_evaluator='shared',
+        ),
+    )
+    assert created.status_code == status.HTTP_201_CREATED
+    created_body = created.json()
+
+    await _seed_shared_template_assignment(
+        db_session=db_session,
+        admin_context=admin_context,
+        template_id=created_body['id'],
+        state=PeriodState.ACTIVE,
+    )
+
+    detail = await api_client.get(f'/api/v1/evaluations/templates/{created_body["id"]}')
+    assert detail.status_code == status.HTTP_200_OK
+    detail_body = detail.json()
+    assert detail_body['can_edit'] is True
+    assert detail_body['edit_lock_message'] is None
+    assert detail_body['can_archive'] is False
+    assert (
+        detail_body['archive_lock_message'] == 'Archive unavailable while this template is in use.'
+    )
+
+
+@pytest.mark.asyncio
 async def test_update_assigned_template_rejects_draft_save_and_audience_change(
     api_client: AsyncClient,
     admin_context: AdminContext,
@@ -864,7 +898,6 @@ async def test_update_assigned_template_keep_existing_leaves_assignments_pinned(
         intended_evaluator='shared',
     )
     update_payload['version'] = created_body['version']
-    update_payload['assignment_cascade'] = {'mode': 'keep_existing'}
 
     response = await api_client.put(
         f'/api/v1/evaluations/templates/{created_body["id"]}',
@@ -895,186 +928,6 @@ async def test_update_assigned_template_keep_existing_leaves_assignments_pinned(
     )
     assert latest_version is not None
     assert latest_version.id != original_version.id
-
-
-@pytest.mark.asyncio
-async def test_update_assigned_template_cascades_selected_period_and_writes_audit(
-    api_client: AsyncClient,
-    admin_context: AdminContext,
-    db_session: AsyncSession,
-) -> None:
-    await login_admin(api_client, admin_context)
-    created = await api_client.post(
-        '/api/v1/evaluations/templates',
-        json=build_template_payload(
-            name='Shared Selective Cascade',
-            intended_evaluator='shared',
-        ),
-    )
-    assert created.status_code == status.HTTP_201_CREATED
-    created_body = created.json()
-
-    _, selected_period, original_version = await _seed_shared_template_assignment(
-        db_session=db_session,
-        admin_context=admin_context,
-        template_id=created_body['id'],
-        start_offset=timedelta(days=14),
-        period_version=4,
-    )
-    _, untouched_period, _ = await _seed_shared_template_assignment(
-        db_session=db_session,
-        admin_context=admin_context,
-        template_id=created_body['id'],
-        start_offset=timedelta(days=21),
-        period_version=7,
-    )
-    selected_period_id = selected_period.id
-    untouched_period_id = untouched_period.id
-    original_version_id = original_version.id
-
-    update_payload = build_template_payload(
-        name='Shared Selective Cascade v2',
-        intended_evaluator='shared',
-    )
-    update_payload['version'] = created_body['version']
-    update_payload['assignment_cascade'] = {
-        'mode': 'cascade_selected',
-        'period_targets': [
-            {'period_id': selected_period.id, 'version': selected_period.version},
-        ],
-    }
-
-    response = await api_client.put(
-        f'/api/v1/evaluations/templates/{created_body["id"]}',
-        json=update_payload,
-    )
-    assert response.status_code == status.HTTP_200_OK
-    db_session.expire_all()
-
-    latest_version = await db_session.scalar(
-        select(EvaluationTemplateVersion).where(
-            EvaluationTemplateVersion.template_id == created_body['id'],
-            EvaluationTemplateVersion.version_number == 2,
-        )
-    )
-    assert latest_version is not None
-
-    refreshed_selected_period = await db_session.scalar(
-        select(EvaluationPeriod)
-        .options(selectinload(EvaluationPeriod.assignments))
-        .where(EvaluationPeriod.id == selected_period_id)
-    )
-    refreshed_untouched_period = await db_session.scalar(
-        select(EvaluationPeriod)
-        .options(selectinload(EvaluationPeriod.assignments))
-        .where(EvaluationPeriod.id == untouched_period_id)
-    )
-    assert refreshed_selected_period is not None
-    assert refreshed_untouched_period is not None
-
-    assert refreshed_selected_period.version == 5
-    assert all(
-        binding.template_version_id == latest_version.id
-        for binding in refreshed_selected_period.assignments
-    )
-    assert (
-        refreshed_selected_period.summary_snapshot['template_setup']['shared_template'][
-            'template_version_number'
-        ]
-        == 2
-    )
-
-    assert refreshed_untouched_period.version == 7
-    assert all(
-        binding.template_version_id == original_version_id
-        for binding in refreshed_untouched_period.assignments
-    )
-
-    audit_log = await db_session.scalar(
-        select(AuditLog)
-        .where(
-            AuditLog.action == 'EVALUATION_ASSIGNMENT_UPDATED',
-            AuditLog.target_id == selected_period_id,
-        )
-        .order_by(AuditLog.id.desc())
-    )
-    assert audit_log is not None
-    assert audit_log.details['update_source'] == 'template_cascade'
-    assert audit_log.details['template_version_id'] == latest_version.id
-    assert audit_log.details['affected_roles'] == ['student', 'department_head']
-
-
-@pytest.mark.asyncio
-async def test_update_assigned_template_rejects_stale_cascade_selection_atomically(
-    api_client: AsyncClient,
-    admin_context: AdminContext,
-    db_session: AsyncSession,
-) -> None:
-    await login_admin(api_client, admin_context)
-    created = await api_client.post(
-        '/api/v1/evaluations/templates',
-        json=build_template_payload(
-            name='Shared Stale Cascade',
-            intended_evaluator='shared',
-        ),
-    )
-    assert created.status_code == status.HTTP_201_CREATED
-    created_body = created.json()
-
-    _, selected_period, original_version = await _seed_shared_template_assignment(
-        db_session=db_session,
-        admin_context=admin_context,
-        template_id=created_body['id'],
-        period_version=2,
-    )
-
-    update_payload = build_template_payload(
-        name='Shared Stale Cascade v2',
-        intended_evaluator='shared',
-    )
-    update_payload['version'] = created_body['version']
-    update_payload['assignment_cascade'] = {
-        'mode': 'cascade_selected',
-        'period_targets': [
-            {'period_id': selected_period.id, 'version': selected_period.version + 1},
-        ],
-    }
-
-    response = await api_client.put(
-        f'/api/v1/evaluations/templates/{created_body["id"]}',
-        json=update_payload,
-    )
-    assert response.status_code == status.HTTP_409_CONFLICT
-    assert response.json()['error']['code'] == 'TEMPLATE_CASCADE_STALE_SELECTION'
-
-    refreshed_template = await db_session.get(EvaluationTemplate, created_body['id'])
-    assert refreshed_template is not None
-    assert refreshed_template.version == 1
-
-    versions = (
-        (
-            await db_session.execute(
-                select(EvaluationTemplateVersion).where(
-                    EvaluationTemplateVersion.template_id == created_body['id']
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert len(versions) == 1
-
-    refreshed_period = await db_session.scalar(
-        select(EvaluationPeriod)
-        .options(selectinload(EvaluationPeriod.assignments))
-        .where(EvaluationPeriod.id == selected_period.id)
-    )
-    assert refreshed_period is not None
-    assert refreshed_period.version == 2
-    assert all(
-        binding.template_version_id == original_version.id
-        for binding in refreshed_period.assignments
-    )
 
 
 @pytest.mark.asyncio

@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.evaluations import IntendedEvaluator, PeriodState
 
-AssignmentBatchSemester = Literal['1st Semester', '2nd Semester', 'Summer']
+AssignmentPlannerSemester = Literal['1st Semester', '2nd Semester', 'Summer']
 
 
 class AssignmentPlannerOccupiedSlot(BaseModel):
@@ -16,7 +16,7 @@ class AssignmentPlannerOccupiedSlot(BaseModel):
     year_start: int
     year_end: int
     term_id: int
-    semester: AssignmentBatchSemester
+    semester: AssignmentPlannerSemester
     assessment_period: Literal['midterm', 'final']
     period_id: int
 
@@ -27,7 +27,7 @@ class AssignmentPlannerOccupiedWindow(BaseModel):
     year_start: int
     year_end: int
     term_id: int
-    semester: AssignmentBatchSemester
+    semester: AssignmentPlannerSemester
     assessment_period: Literal['midterm', 'final']
     period_id: int
     start_at: datetime
@@ -193,66 +193,6 @@ class AssignmentPage(BaseModel):
     summary: AssignmentListSummary
 
 
-class AssignmentBatchSchoolYearSnapshot(BaseModel):
-    school_year_id: int | None = None
-    year_start: int
-    year_end: int
-    label: str
-    auto_created: bool
-
-
-class AssignmentBatchSlotWrite(BaseModel):
-    semester: AssignmentBatchSemester
-    assessment_period: Literal['midterm', 'final']
-    start_at: datetime
-    end_at: datetime
-
-
-# Legacy internal alias retained so older batch helpers can still import during app startup.
-AssignmentBatchWindow = AssignmentBatchSlotWrite
-
-
-class AssignmentBatchValidateRequest(BaseModel):
-    start_school_year_id: int = Field(..., ge=1)
-    academic_year_count: int = Field(..., ge=0)
-    modality_id: int = Field(..., ge=1)
-    shared_template_id: int = Field(..., ge=1)
-    notification_enabled: bool
-    slots: list[AssignmentBatchSlotWrite] = Field(min_length=1, max_length=6)
-
-
-class AssignmentBatchCreateRequest(AssignmentBatchValidateRequest):
-    confirmation_phrase: Literal['SCHEDULE MULTIPLE']
-
-
-class AssignmentBatchSlotRead(BaseModel):
-    semester: AssignmentBatchSemester
-    assessment_period: Literal['midterm', 'final']
-    assessment_label: str
-    first_start_at: datetime
-    first_end_at: datetime
-
-
-class AssignmentBatchPreview(BaseModel):
-    start_school_year_id: int
-    start_school_year_label: str
-    academic_year_count: int
-    covered_span_label: str
-    modality_id: int
-    modality_label: str
-    notification_enabled: bool
-    template: AssignmentTemplateRead
-    covered_school_years: list[AssignmentBatchSchoolYearSnapshot]
-    auto_created_school_years: list[AssignmentBatchSchoolYearSnapshot]
-    slots: list[AssignmentBatchSlotRead]
-    enabled_slot_count: int
-    generated_assignment_count: int
-
-
-class AssignmentBatchCreateResponse(BaseModel):
-    data: list[AssignmentSummary]
-
-
 class VersionedActionRequest(BaseModel):
     version: int
 
@@ -267,7 +207,6 @@ class TemplateUsageFilterContext(BaseModel):
 
 class TemplateUsagePeriod(BaseModel):
     period_id: int
-    period_version: int
     school_year_label: str
     semester: str
     modality_label: str
@@ -279,8 +218,6 @@ class TemplateUsagePeriod(BaseModel):
     affected_roles: list[Literal['student', 'department_head']]
     pinned_template_version_id: int
     pinned_template_version_number: int
-    cascade_eligible: bool
-    cascade_lock_message: str | None = None
 
     model_config = ConfigDict(use_enum_values=True, from_attributes=True)
 
@@ -351,20 +288,12 @@ PeriodMetaResponse = AssignmentMetaResponse
 __all__ = [
     'AssignmentArchiveRequest',
     'AssignmentAuditEvent',
-    'AssignmentBatchCreateRequest',
-    'AssignmentBatchCreateResponse',
-    'AssignmentBatchPreview',
-    'AssignmentBatchSchoolYearSnapshot',
-    'AssignmentBatchSemester',
-    'AssignmentBatchSlotRead',
-    'AssignmentBatchSlotWrite',
-    'AssignmentBatchWindow',
-    'AssignmentBatchValidateRequest',
     'AssignmentCreateRequest',
     'AssignmentDetail',
     'AssignmentMetaResponse',
     'AssignmentPage',
     'AssignmentPagination',
+    'AssignmentPlannerSemester',
     'AssignmentPlannerOccupiedSlot',
     'AssignmentPlannerOccupiedWindow',
     'AssignmentPlannerOccupancySummary',

@@ -1,5 +1,7 @@
 # Tasks: Evaluation Assignment Module
 
+> Historical note: this task file still records the original implementation plan, including the now-removed recurring multi-year planning scope. Preserve it for implementation history only. Use `spec.md`, `quickstart.md`, `data-model.md`, `contracts/evaluation-assignment.openapi.yaml`, `docs/evaluations/README.md`, and the current code as the source of truth for shipped behavior.
+
 **Input**: Design documents from `/specs/009-evaluation-assignment/`
 **Prerequisites**: `plan.md`, `spec.md`, `research.md`, `data-model.md`, `contracts/evaluation-assignment.openapi.yaml`, `quickstart.md`
 **Supporting Context**: `docs/planning/plans/evaluation-assignment-module-analysis.md`, `docs/planning/plans/evaluation-assignment-module-feature-brief.md` (supporting only; the feature artifacts above remain authoritative)

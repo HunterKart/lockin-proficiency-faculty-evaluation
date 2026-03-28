@@ -4,7 +4,7 @@ export type EvaluationPeriodState = 'scheduled' | 'active' | 'ended' | 'archived
 export type AssignmentRole = 'student' | 'department_head'
 export type AssessmentPeriod = 'midterm' | 'final'
 export type IntendedEvaluator = AssignmentRole | 'shared'
-export type AssignmentBatchSemester = '1st Semester' | '2nd Semester' | 'Summer'
+export type AssignmentPlannerSemester = '1st Semester' | '2nd Semester' | 'Summer'
 
 export type EvaluationPeriodTemplateSummary = {
   template_id: number
@@ -113,7 +113,7 @@ export type AssignmentPlannerOccupiedSlot = {
   year_start: number
   year_end: number
   term_id: number
-  semester: AssignmentBatchSemester
+  semester: AssignmentPlannerSemester
   assessment_period: AssessmentPeriod
   period_id: number
 }
@@ -124,7 +124,7 @@ export type AssignmentPlannerOccupiedWindow = {
   year_start: number
   year_end: number
   term_id: number
-  semester: AssignmentBatchSemester
+  semester: AssignmentPlannerSemester
   assessment_period: AssessmentPeriod
   period_id: number
   start_at: string
@@ -138,7 +138,6 @@ export type AssignmentPlannerOccupancy = {
 
 export type EvaluationTemplateUsagePeriod = {
   period_id: number
-  period_version: number
   school_year_label: string
   semester: string
   modality_label: string
@@ -150,8 +149,6 @@ export type EvaluationTemplateUsagePeriod = {
   affected_roles: AssignmentRole[]
   pinned_template_version_id: number
   pinned_template_version_number: number
-  cascade_eligible: boolean
-  cascade_lock_message?: string | null
 }
 
 export type EvaluationTemplateUsage = {
@@ -202,65 +199,6 @@ export type ValidateEvaluationPeriodPayload = Omit<
   CreateEvaluationPeriodPayload,
   'confirmation_phrase'
 >
-
-export type AssignmentBatchSchoolYearSnapshot = {
-  school_year_id: number | null
-  year_start: number
-  year_end: number
-  label: string
-  auto_created: boolean
-}
-
-export type AssignmentBatchSlotPayload = {
-  semester: AssignmentBatchSemester
-  assessment_period: AssessmentPeriod
-  start_at: string
-  end_at: string
-}
-
-export type ValidateAssignmentBatchPayload = {
-  start_school_year_id: number
-  academic_year_count: number
-  modality_id: number
-  shared_template_id: number
-  notification_enabled: boolean
-  slots: AssignmentBatchSlotPayload[]
-}
-
-export type CreateAssignmentBatchPayload = ValidateAssignmentBatchPayload & {
-  confirmation_phrase: 'SCHEDULE MULTIPLE'
-}
-
-export type AssignmentBatchSlot = {
-  semester: AssignmentBatchSemester
-  assessment_period: AssessmentPeriod
-  assessment_label: string
-  first_start_at: string
-  first_end_at: string
-}
-
-export type AssignmentBatchPreview = {
-  start_school_year_id: number
-  start_school_year_label: string
-  academic_year_count: number
-  covered_span_label: string
-  modality_id: number
-  modality_label: string
-  notification_enabled: boolean
-  template: EvaluationPeriodTemplateSummary
-  covered_school_years: AssignmentBatchSchoolYearSnapshot[]
-  auto_created_school_years: AssignmentBatchSchoolYearSnapshot[]
-  slots: AssignmentBatchSlot[]
-  enabled_slot_count: number
-  generated_assignment_count: number
-}
-
-export type EvaluationPeriodBatchWindowError = {
-  window_index: number
-  field?: string | null
-  code: string
-  message: string
-}
 
 export type ReplaceEvaluationPeriodPayload = Omit<
   CreateEvaluationPeriodPayload,
@@ -340,26 +278,6 @@ export async function validateEvaluationPeriod(
   payload: ValidateEvaluationPeriodPayload,
 ): Promise<void> {
   await apiClient.post('/api/v1/evaluations/periods/validate', payload)
-}
-
-export async function validateAssignmentBatch(
-  payload: ValidateAssignmentBatchPayload,
-): Promise<AssignmentBatchPreview> {
-  const response = await apiClient.post<AssignmentBatchPreview>(
-    '/api/v1/evaluations/periods/batch/validate',
-    payload,
-  )
-  return response.data
-}
-
-export async function createAssignmentBatch(
-  payload: CreateAssignmentBatchPayload,
-): Promise<{ data: EvaluationPeriodSummary[] }> {
-  const response = await apiClient.post<{ data: EvaluationPeriodSummary[] }>(
-    '/api/v1/evaluations/periods/batch',
-    payload,
-  )
-  return response.data
 }
 
 export async function getEvaluationPeriodDetail(periodId: number): Promise<EvaluationPeriodDetail> {

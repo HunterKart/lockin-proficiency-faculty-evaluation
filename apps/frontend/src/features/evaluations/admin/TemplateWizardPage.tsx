@@ -1,7 +1,6 @@
 import { useRef } from 'react'
 
 import type { TemplateDetail, TemplateUpsertPayload } from '@/api/evaluations/templates'
-import { getTemplateUsage } from '@/api/evaluations/periods'
 import {
   TemplateWizard,
   type TemplateWizardHandle,
@@ -130,7 +129,6 @@ function TemplateWizardPage({
           onImportPreview={onImportPreview}
           onImportAnalyze={onImportAnalyze}
           onImportMetadata={onImportMetadata}
-          onLoadAssignmentUsage={mode === 'edit' ? getTemplateUsage : undefined}
           onDownloadExample={onDownloadExample}
           isDownloadingExample={isDownloadingExample}
           onCancel={onCancel}

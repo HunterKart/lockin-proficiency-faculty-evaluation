@@ -12,7 +12,6 @@ from app.models.evaluations import (
     EvaluationTemplate,
     IntendedEvaluator,
 )
-from app.services.evaluations.assignment_lifecycle import derive_template_cascade_eligibility
 from app.services.evaluations.base import BaseEvaluationService
 
 
@@ -26,8 +25,6 @@ class TemplateUsagePeriodRow:
     affected_roles: tuple[str, ...]
     pinned_template_version_id: int
     pinned_template_version_number: int
-    cascade_eligible: bool
-    cascade_lock_message: str | None
 
 
 @dataclass(slots=True, frozen=True)
@@ -89,10 +86,6 @@ class AssignmentUsageService(BaseEvaluationService):
             if not relevant_bindings:
                 continue
 
-            cascade_eligibility = derive_template_cascade_eligibility(
-                period,
-                action_lock_minutes=self.settings.evaluation_assignment_action_lock_minutes,
-            )
             representative_binding = relevant_bindings[0]
             version_number = (
                 int(representative_binding.template_version.version_number)
@@ -120,8 +113,6 @@ class AssignmentUsageService(BaseEvaluationService):
                     affected_roles=tuple(affected_roles),
                     pinned_template_version_id=representative_binding.template_version_id,
                     pinned_template_version_number=version_number,
-                    cascade_eligible=cascade_eligibility.eligible,
-                    cascade_lock_message=cascade_eligibility.lock_message,
                 )
             )
 

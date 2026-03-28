@@ -1,5 +1,7 @@
 # Phase 0 Research: Evaluation Assignment Module
 
+> Historical note: this research log captures the pre-simplification design investigation for feature 009 and still discusses removed multi-window and batch-planning behavior. Preserve it for historical context only. Use `spec.md`, `quickstart.md`, `data-model.md`, `contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md` as the current source of truth for shipped behavior.
+
 **Feature**: `specs/009-evaluation-assignment/spec.md`
 **Plan**: `specs/009-evaluation-assignment/plan.md`
 **Date**: 2026-03-20

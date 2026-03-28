@@ -62,7 +62,6 @@ from app.services.evaluations.template_importer import (
 )
 from app.services.evaluations.templates import (
     TemplateArchiveConfirmationError,
-    TemplateCascadeConflictError,
     TemplateListResult,
     TemplateLockedError,
     TemplateNameConflict,
@@ -699,14 +698,6 @@ async def update_template(
             code='TEMPLATE_LOCKED',
             message=str(exc),
             request_id=request_id,
-        )
-    except TemplateCascadeConflictError as exc:
-        return error_response(
-            status_code=status.HTTP_409_CONFLICT,
-            code=exc.code,
-            message=str(exc),
-            request_id=request_id,
-            meta=exc.meta,
         )
     except TemplateNameConflict as exc:
         return error_response(

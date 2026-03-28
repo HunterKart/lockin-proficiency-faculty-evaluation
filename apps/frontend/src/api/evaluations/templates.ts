@@ -94,13 +94,6 @@ export type TemplateUpsertPayload = {
   questions: TemplateQuestionInput[]
   version?: number
   intent?: 'activate' | 'save_draft'
-  assignment_cascade?: {
-    mode: 'keep_existing' | 'cascade_selected'
-    period_targets?: Array<{
-      period_id: number
-      version: number
-    }> | null
-  } | null
 }
 
 export type TemplateImportPreview = {

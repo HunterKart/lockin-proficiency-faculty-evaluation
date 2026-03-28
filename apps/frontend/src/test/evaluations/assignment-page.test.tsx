@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { apiClient } from '@/api/client'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
 import { createTestQueryClient, selectOptionByLabel } from '@/test/utils'
@@ -166,41 +167,6 @@ async function fillScheduleWindow(
     target: { value: values.endTime },
   })
   fireEvent.blur(within(dialog).getByRole('textbox', { name: /^End time$/i }))
-}
-
-async function fillRecurringSlot(
-  dialog: HTMLElement,
-  user: ReturnType<typeof userEvent.setup>,
-  slotLabel: RegExp,
-  values: {
-    startDate: string
-    startTime: string
-    endDate: string
-    endTime: string
-  },
-) {
-  const surface = getRecurringSlotRow(dialog, slotLabel)
-
-  await user.click(within(surface).getByLabelText(/^Enable/i))
-  if (!within(surface).queryByLabelText(/^Start date$/i)) {
-    await user.click(within(surface).getByRole('button', { name: /show details/i }))
-  }
-  await pickComposerDate(surface, user, /^Start date$/i, values.startDate)
-  fireEvent.change(within(surface).getByRole('textbox', { name: /^Start time$/i }), {
-    target: { value: values.startTime },
-  })
-  fireEvent.blur(within(surface).getByRole('textbox', { name: /^Start time$/i }))
-  await pickComposerDate(surface, user, /^End date$/i, values.endDate)
-  fireEvent.change(within(surface).getByRole('textbox', { name: /^End time$/i }), {
-    target: { value: values.endTime },
-  })
-  fireEvent.blur(within(surface).getByRole('textbox', { name: /^End time$/i }))
-}
-
-function getRecurringSlotRow(dialog: HTMLElement, slotLabel: RegExp): HTMLElement {
-  const row = within(dialog).getByText(slotLabel).closest('div.rounded-xl')
-  expect(row).not.toBeNull()
-  return row as HTMLElement
 }
 
 async function openSelectOptions(
@@ -503,6 +469,34 @@ describe('AssignmentPage US1', () => {
             default_end_time: '23:59',
             min_end_offset_days: 3,
             default_notification_enabled: true,
+            planner_occupancy: {
+              occupied_slots: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 4,
+                  semester: '1st Semester',
+                  assessment_period: 'midterm',
+                  period_id: 11,
+                },
+              ],
+              occupied_windows: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 4,
+                  semester: '1st Semester',
+                  assessment_period: 'midterm',
+                  period_id: 11,
+                  start_at: '2025-10-01T01:00:00.000Z',
+                  end_at: '2025-10-05T09:00:00.000Z',
+                },
+              ],
+            },
             template_availability: {
               has_any_eligible_templates: true,
               has_shared_templates: true,
@@ -590,6 +584,34 @@ describe('AssignmentPage US1', () => {
             default_end_time: '23:59',
             min_end_offset_days: 3,
             default_notification_enabled: true,
+            planner_occupancy: {
+              occupied_slots: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 4,
+                  semester: '1st Semester',
+                  assessment_period: 'midterm',
+                  period_id: 11,
+                },
+              ],
+              occupied_windows: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 4,
+                  semester: '1st Semester',
+                  assessment_period: 'midterm',
+                  period_id: 11,
+                  start_at: '2025-10-01T01:00:00.000Z',
+                  end_at: '2025-10-05T09:00:00.000Z',
+                },
+              ],
+            },
             template_availability: {
               has_any_eligible_templates: true,
               has_shared_templates: true,
@@ -1655,7 +1677,7 @@ describe('AssignmentPage US1', () => {
           {
             error: {
               code: 'ASSIGNMENT_WINDOW_OVERLAP',
-              message: 'This schedule overlaps an existing scheduled or active assignment.',
+              message: 'This schedule overlaps another assignment.',
               details: null,
             },
             requestId: 'req-overlap',
@@ -1703,9 +1725,7 @@ describe('AssignmentPage US1', () => {
     await user.click(within(composerDialog).getByRole('button', { name: /review schedule/i }))
 
     expect(
-      await within(composerDialog).findByText(
-        /this schedule overlaps an existing scheduled or active assignment/i,
-      ),
+      await within(composerDialog).findByText(/this schedule overlaps another assignment\./i),
     ).toBeVisible()
     expect(
       screen.queryByRole('dialog', { name: /review assignment schedule/i }),
@@ -1722,7 +1742,7 @@ describe('AssignmentPage US1', () => {
           {
             error: {
               code: 'ASSIGNMENT_WINDOW_OVERLAP',
-              message: 'This schedule overlaps an existing scheduled or active assignment.',
+              message: 'This schedule overlaps another assignment.',
               details: null,
             },
             requestId: 'req-create-overlap',
@@ -1748,9 +1768,7 @@ describe('AssignmentPage US1', () => {
       expect((confirmationField as HTMLInputElement).value).toBe('')
     })
     expect(
-      within(summaryDialog).getByText(
-        /this schedule overlaps an existing scheduled or active assignment/i,
-      ),
+      within(summaryDialog).getByText(/this schedule overlaps another assignment\./i),
     ).toBeVisible()
   })
 
@@ -2320,6 +2338,59 @@ describe('AssignmentPage US2', () => {
     expect(within(schoolYearManager).getByText('AY 2024 - 2025')).toBeVisible()
     expect(within(schoolYearManagerDialog).getByText(/Page 1 of 1 \(3 total\)/i)).toBeVisible()
   })
+
+  it('blocks retiring a school year once linked assignments already exist', async () => {
+    mockUniversityAdminSession()
+    const patchSpy = vi.spyOn(apiClient, 'patch')
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /manage school years/i }))
+
+    const schoolYearManagerDialog = await screen.findByRole('dialog', {
+      name: /manage school years/i,
+    })
+    const schoolYearManager = within(schoolYearManagerDialog).getByRole('table', {
+      name: /school year manager/i,
+    })
+    const year2025Row = within(schoolYearManager).getByText('AY 2025 - 2026').closest('tr')
+    expect(year2025Row).not.toBeNull()
+    const retireButton = within(year2025Row as HTMLElement).getByRole('button', {
+      name: /retire ay 2025 - 2026/i,
+    })
+
+    expect(retireButton).toHaveAttribute('aria-disabled', 'true')
+
+    await user.hover(retireButton)
+    expect(
+      await screen.findByRole('tooltip', {
+        name: /this school year already has linked evaluation data and cannot be retired\./i,
+      }),
+    ).toBeVisible()
+
+    await user.click(retireButton)
+
+    await waitFor(() => {
+      expect(patchSpy).not.toHaveBeenCalled()
+    })
+    expect(
+      within(year2025Row as HTMLElement).getByRole('button', {
+        name: /retire ay 2025 - 2026/i,
+      }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    expect(
+      within(year2025Row as HTMLElement).queryByRole('button', {
+        name: /activate ay 2025 - 2026/i,
+      }),
+    ).toBeNull()
+  })
 })
 
 describe('AssignmentPage US3', () => {
@@ -2439,14 +2510,14 @@ describe('AssignmentPage US3', () => {
     })
 
     expect(within(composerDialog).getByText(/schedule window/i)).toBeVisible()
-    expect(within(composerDialog).getByText(/^Range:/i)).toBeVisible()
+    expect(within(composerDialog).queryByText(/^Range:/i)).not.toBeInTheDocument()
     expect(studentTemplate).toHaveTextContent(/student faculty evaluation/i)
     expect(departmentTemplate).toHaveTextContent(/department head evaluation/i)
 
     await selectOptionByLabel(user, /^Assessment period$/i, /^Final$/i, composerDialog)
 
     expect(within(composerDialog).getByText(/schedule window/i)).toBeVisible()
-    expect(within(composerDialog).getByText(/^Range:/i)).toBeVisible()
+    expect(within(composerDialog).queryByText(/^Range:/i)).not.toBeInTheDocument()
     expect(studentTemplate).toHaveTextContent(/student faculty evaluation/i)
     expect(departmentTemplate).toHaveTextContent(/department head evaluation/i)
     expect(within(composerDialog).getByRole('button', { name: /review changes/i })).toBeEnabled()
@@ -3031,242 +3102,8 @@ describe('AssignmentPage US3', () => {
     expect(within(summaryDialog).getByRole('button', { name: /save changes/i })).toBeVisible()
   })
 
-  it('plans a recurring multi-year evaluation schedule and shows the recurring review summary', async () => {
+  it('does not render recurring scheduling controls or saved-plan actions', async () => {
     mockUniversityAdminSession()
-
-    const periods: Array<Record<string, unknown>> = []
-    const validateRequests: Array<Record<string, unknown>> = []
-    const createRequests: Array<Record<string, unknown>> = []
-
-    server.use(
-      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
-        HttpResponse.json(
-          {
-            server_now: '2025-06-01T10:00:00+08:00',
-            min_window_days: 3,
-            max_window_days: 365,
-            allowed_assessment_periods: ['midterm', 'final'],
-            min_start_lead_hours: 2,
-            default_start_time: '06:00',
-            default_end_time: '23:59',
-            min_end_offset_days: 3,
-            default_notification_enabled: true,
-            template_availability: {
-              has_any_eligible_templates: true,
-              has_shared_templates: true,
-              has_separate_templates: false,
-              shared_count: 1,
-              student_count: 0,
-              department_head_count: 0,
-            },
-          },
-          { status: 200 },
-        ),
-      ),
-      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, ({ request }) => {
-        const url = new URL(request.url)
-        const page = Number(url.searchParams.get('page') ?? '1')
-
-        return HttpResponse.json(
-          {
-            data:
-              page === 1
-                ? [
-                    {
-                      id: 30,
-                      code: 'TMP-030',
-                      name: 'Shared Faculty Evaluation',
-                      intended_evaluator: 'shared',
-                      status: 'active',
-                      likert_scale: '5_point',
-                      version: 2,
-                      created_at: new Date().toISOString(),
-                      updated_at: new Date().toISOString(),
-                      assigned_counts: { active: 0, scheduled: 0 },
-                    },
-                  ]
-                : [],
-            pagination: { page, page_size: 100, total_items: 1, total_pages: 1 },
-            summary: { total: 1, draft: 0, active: 1, assigned: 0, archived: 0 },
-          },
-          { status: 200 },
-        )
-      }),
-      http.get(`${API_BASE_URL}/api/v1/evaluations/periods`, ({ request }) => {
-        const url = new URL(request.url)
-        const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
-        const pageSize = Math.max(1, Number(url.searchParams.get('page_size') ?? '5') || 5)
-        const start = (page - 1) * pageSize
-        const pageData = periods.slice(start, start + pageSize)
-        return HttpResponse.json({
-          data: pageData,
-          pagination: {
-            page,
-            page_size: pageSize,
-            total_items: periods.length,
-            total_pages: periods.length === 0 ? 0 : Math.ceil(periods.length / pageSize),
-          },
-          summary: buildAssignmentSummary(
-            periods as Array<{ state: 'scheduled' | 'active' | 'ended' | 'archived' }>,
-          ),
-        })
-      }),
-      http.post(
-        `${API_BASE_URL}/api/v1/evaluations/periods/batch/validate`,
-        async ({ request }) => {
-          const payload = (await request.json()) as Record<string, unknown>
-          validateRequests.push(payload)
-          return HttpResponse.json(
-            {
-              start_school_year_id: 2,
-              start_school_year_label: 'AY 2025 - 2026',
-              academic_year_count: 3,
-              covered_span_label: 'AY 2025 - 2026 to AY 2028 - 2029',
-              modality_id: 2,
-              modality_label: 'Face-to-Face',
-              notification_enabled: true,
-              template: {
-                template_id: 30,
-                template_name: 'Shared Faculty Evaluation',
-                intended_evaluator: 'shared',
-                template_version_id: 1003,
-                template_version_number: 2,
-              },
-              covered_school_years: [
-                {
-                  school_year_id: 2,
-                  year_start: 2025,
-                  year_end: 2026,
-                  label: 'AY 2025 - 2026',
-                  auto_created: false,
-                },
-                {
-                  school_year_id: null,
-                  year_start: 2026,
-                  year_end: 2027,
-                  label: 'AY 2026 - 2027',
-                  auto_created: true,
-                },
-                {
-                  school_year_id: null,
-                  year_start: 2027,
-                  year_end: 2028,
-                  label: 'AY 2027 - 2028',
-                  auto_created: true,
-                },
-                {
-                  school_year_id: null,
-                  year_start: 2028,
-                  year_end: 2029,
-                  label: 'AY 2028 - 2029',
-                  auto_created: true,
-                },
-              ],
-              auto_created_school_years: [
-                {
-                  school_year_id: null,
-                  year_start: 2026,
-                  year_end: 2027,
-                  label: 'AY 2026 - 2027',
-                  auto_created: true,
-                },
-                {
-                  school_year_id: null,
-                  year_start: 2027,
-                  year_end: 2028,
-                  label: 'AY 2027 - 2028',
-                  auto_created: true,
-                },
-                {
-                  school_year_id: null,
-                  year_start: 2028,
-                  year_end: 2029,
-                  label: 'AY 2028 - 2029',
-                  auto_created: true,
-                },
-              ],
-              slots: [
-                {
-                  semester: '1st Semester',
-                  assessment_period: 'midterm',
-                  assessment_label: 'Midterm',
-                  first_start_at: '2025-08-18T01:15:00.000Z',
-                  first_end_at: '2025-08-22T10:45:00.000Z',
-                },
-                {
-                  semester: '2nd Semester',
-                  assessment_period: 'final',
-                  assessment_label: 'Final',
-                  first_start_at: '2026-03-12T00:00:00.000Z',
-                  first_end_at: '2026-03-17T09:30:00.000Z',
-                },
-              ],
-              enabled_slot_count: 2,
-              generated_assignment_count: 8,
-            },
-            { status: 200 },
-          )
-        },
-      ),
-      http.post(`${API_BASE_URL}/api/v1/evaluations/periods/batch`, async ({ request }) => {
-        const payload = (await request.json()) as Record<string, unknown>
-        createRequests.push(payload)
-        const created = [
-          {
-            id: 202,
-            school_year_id: 5,
-            school_year_label: 'AY 2028 - 2029',
-            term_id: 11,
-            semester: '2nd Semester',
-            modality_id: 2,
-            modality_label: 'Face-to-Face',
-            assessment_period: 'final' as const,
-            state: 'scheduled' as const,
-            notification_enabled: true,
-            version: 1,
-            start_at: '2026-03-12T00:00:00.000Z',
-            end_at: '2026-03-17T09:30:00.000Z',
-            template_setup: {
-              mode: 'shared' as const,
-              shared_template: {
-                template_id: 30,
-                template_name: 'Shared Faculty Evaluation',
-                intended_evaluator: 'shared' as const,
-                template_version_id: 1003,
-                template_version_number: 2,
-              },
-            },
-          },
-          {
-            id: 201,
-            school_year_id: 2,
-            school_year_label: 'AY 2025 - 2026',
-            term_id: 4,
-            semester: '1st Semester',
-            modality_id: 2,
-            modality_label: 'Face-to-Face',
-            assessment_period: 'midterm' as const,
-            state: 'scheduled' as const,
-            notification_enabled: true,
-            version: 1,
-            start_at: '2025-08-18T01:15:00.000Z',
-            end_at: '2025-08-22T10:45:00.000Z',
-            template_setup: {
-              mode: 'shared' as const,
-              shared_template: {
-                template_id: 30,
-                template_name: 'Shared Faculty Evaluation',
-                intended_evaluator: 'shared' as const,
-                template_version_id: 1003,
-                template_version_number: 2,
-              },
-            },
-          },
-        ]
-        periods.splice(0, periods.length, ...created)
-        return HttpResponse.json({ data: created }, { status: 201 })
-      }),
-    )
 
     renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
 
@@ -3276,203 +3113,23 @@ describe('AssignmentPage US3', () => {
       { timeout: ROUTING_STARTUP_TIMEOUT_MS },
     )
 
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /new assignment/i }))
-    const composerDialog = await screen.findByRole('dialog', {
-      name: /schedule one-off assignment/i,
-    })
-
-    await user.click(within(composerDialog).getByLabelText(/multi-year schedule/i))
-    const recurringComposer = await screen.findByRole('dialog', {
-      name: /schedule multi-year evaluation assignments/i,
-    })
-    await selectOptionByLabel(
-      user,
-      /^Starting academic year$/i,
-      /AY 2025 - 2026/i,
-      recurringComposer,
-    )
-    await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, recurringComposer)
-    await user.clear(within(recurringComposer).getByLabelText(/^Additional academic years$/i))
-    await user.type(within(recurringComposer).getByLabelText(/^Additional academic years$/i), '3')
-    await fillRecurringSlot(recurringComposer, user, /1st Semester - Midterm/i, {
-      startDate: '2025-08-18',
-      startTime: '09:15',
-      endDate: '2025-08-22',
-      endTime: '18:45',
-    })
-    await fillRecurringSlot(recurringComposer, user, /2nd Semester - Final/i, {
-      startDate: '2026-03-12',
-      startTime: '08:00',
-      endDate: '2026-03-17',
-      endTime: '17:30',
-    })
-    await user.click(within(recurringComposer).getByRole('radio', { name: /^Shared template$/i }))
-    await selectOptionByLabel(
-      user,
-      /^Shared template$/i,
-      /shared faculty evaluation/i,
-      recurringComposer,
-    )
-    await user.click(within(recurringComposer).getByRole('button', { name: /review schedule/i }))
-
-    const summaryDialog = await screen.findByRole('dialog', {
-      name: /review multi-year schedule/i,
-    })
-    expect(within(summaryDialog).getByText(/AY 2025 - 2026 to AY 2028 - 2029/i)).toBeVisible()
-    expect(
-      within(summaryDialog).getByText(/AY 2026 - 2027, AY 2027 - 2028, AY 2028 - 2029/i),
-    ).toBeVisible()
-    expect(within(summaryDialog).getByText(/Aug 18, 2025, 9:15 AM PST/i)).toBeVisible()
-    expect(within(summaryDialog).getByText(/Mar 12, 2026, 8:00 AM PST/i)).toBeVisible()
-    expect(within(summaryDialog).getByRole('button', { name: /confirm schedule/i })).toBeVisible()
-
-    const recurringConfirmationInput = within(summaryDialog).getByLabelText(
-      /type SCHEDULE MULTIPLE to confirm/i,
-    )
-    await user.type(recurringConfirmationInput, 'SCHEDULE MULTIPLE')
-    await user.keyboard('{Enter}')
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('dialog', { name: /schedule multi-year evaluation assignments/i }),
-      ).toBeNull()
-    })
-    expect(validateRequests).toHaveLength(1)
-    expect(createRequests).toHaveLength(1)
-    expect(createRequests[0].confirmation_phrase).toBe('SCHEDULE MULTIPLE')
-    expect(validateRequests[0].slots).toEqual([
-      {
-        semester: '1st Semester',
-        assessment_period: 'midterm',
-        start_at: '2025-08-18T01:15:00.000Z',
-        end_at: '2025-08-22T10:45:00.000Z',
-      },
-      {
-        semester: '2nd Semester',
-        assessment_period: 'final',
-        start_at: '2026-03-12T00:00:00.000Z',
-        end_at: '2026-03-17T09:30:00.000Z',
-      },
-    ])
-    await waitFor(() => {
-      expect(screen.getByText(/2nd Semester/i)).toBeVisible()
-    })
     expect(screen.queryByRole('tab', { name: /recurring plans/i })).toBeNull()
-    const assignmentsTable = await screen.findByRole('table', { name: /evaluation assignments/i })
-    const assignmentRows = within(assignmentsTable).getAllByRole('row')
-    expect(assignmentRows[1]).toHaveTextContent(/AY 2028 - 2029/i)
-    expect(assignmentRows[1]).toHaveTextContent(/2nd Semester/i)
-    expect(assignmentRows[1]).toHaveTextContent(/Final/i)
-    expect(assignmentRows[2]).toHaveTextContent(/AY 2025 - 2026/i)
-    expect(assignmentRows[2]).toHaveTextContent(/1st Semester/i)
-    expect(assignmentRows[2]).toHaveTextContent(/Midterm/i)
-  })
-
-  it('renders recurring slots as compact disclosures and only reveals inputs after expansion and enablement', async () => {
-    mockUniversityAdminSession()
-
-    server.use(
-      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
-        HttpResponse.json(
-          {
-            server_now: '2025-06-01T10:00:00+08:00',
-            min_window_days: 3,
-            max_window_days: 365,
-            allowed_assessment_periods: ['midterm', 'final'],
-            min_start_lead_hours: 2,
-            default_start_time: '06:00',
-            default_end_time: '23:59',
-            min_end_offset_days: 3,
-            default_notification_enabled: true,
-            template_availability: {
-              has_any_eligible_templates: true,
-              has_shared_templates: true,
-              has_separate_templates: false,
-              shared_count: 1,
-              student_count: 0,
-              department_head_count: 0,
-            },
-          },
-          { status: 200 },
-        ),
-      ),
-    )
-
-    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
-    )
-
+    expect(screen.queryByRole('button', { name: /^Clone$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Renew$/i })).toBeNull()
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /new assignment/i }))
     const composerDialog = await screen.findByRole('dialog', {
       name: /schedule one-off assignment/i,
     })
 
-    await user.click(within(composerDialog).getByLabelText(/multi-year schedule/i))
-    const recurringComposer = await screen.findByRole('dialog', {
-      name: /schedule multi-year evaluation assignments/i,
-    })
-
-    await selectOptionByLabel(
-      user,
-      /^Starting academic year$/i,
-      /AY 2025 - 2026/i,
-      recurringComposer,
-    )
-    await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, recurringComposer)
-    await user.clear(within(recurringComposer).getByLabelText(/^Additional academic years$/i))
-    await user.type(within(recurringComposer).getByLabelText(/^Additional academic years$/i), '3')
-
-    expect(within(recurringComposer).getByText(/Enabled slots: 0 of 6/i)).toBeVisible()
+    expect(within(composerDialog).queryByText(/planning mode/i)).toBeNull()
+    expect(within(composerDialog).queryByLabelText(/multi-year schedule/i)).not.toBeInTheDocument()
     expect(
-      within(recurringComposer).getByText(/2 slots minimum unless filling a gap\./i),
-    ).toBeVisible()
-    expect(within(recurringComposer).getByText(/1st Semester - Midterm/i)).toBeVisible()
-    expect(within(recurringComposer).getByText(/Summer - Final/i)).toBeVisible()
-
-    const firstMidtermRow = getRecurringSlotRow(recurringComposer, /1st Semester - Midterm/i)
-
-    expect(within(firstMidtermRow).queryByLabelText(/^Start date$/i)).toBeNull()
-    expect(within(firstMidtermRow).queryByRole('textbox', { name: /^Start time$/i })).toBeNull()
-    expect(
-      within(firstMidtermRow).queryByText(
-        /1st Semester dates for AY 2025 - 2026 must use calendar year 2025\./i,
-      ),
-    ).toBeNull()
-    expect(within(firstMidtermRow).queryByText(/Enable to set dates\./i)).toBeNull()
-    expect(
-      within(firstMidtermRow).getByRole('button', {
-        name: /show details for 1st Semester - Midterm/i,
-      }),
-    ).toBeVisible()
-
-    await user.click(
-      within(firstMidtermRow).getByRole('button', {
-        name: /show details for 1st Semester - Midterm/i,
-      }),
-    )
-
-    expect(
-      within(firstMidtermRow).getByText(
-        /1st Semester dates for AY 2025 - 2026 must use calendar year 2025\./i,
-      ),
-    ).toBeVisible()
-    expect(within(firstMidtermRow).getByText(/Enable to set dates\./i)).toBeVisible()
-    expect(within(firstMidtermRow).queryByLabelText(/^Start date$/i)).toBeNull()
-
-    await user.click(within(firstMidtermRow).getByLabelText(/Enable 1st Semester - Midterm/i))
-
-    expect(within(recurringComposer).getByText(/Enabled slots: 1 of 6/i)).toBeVisible()
-    expect(within(firstMidtermRow).getByLabelText(/^Start date$/i)).toBeVisible()
-    expect(within(firstMidtermRow).getByRole('textbox', { name: /^Start time$/i })).toBeVisible()
+      within(composerDialog).queryByLabelText(/additional academic years/i),
+    ).not.toBeInTheDocument()
   })
 
-  it('blocks fully occupied multi-year start years before slot entry and guides the next step', async () => {
+  it('proactively disables one-off semesters that can no longer produce a valid schedule', async () => {
     mockUniversityAdminSession()
 
     server.use(
@@ -3498,8 +3155,10 @@ describe('AssignmentPage US3', () => {
                   term_id: 4,
                   semester: '1st Semester',
                   assessment_period: 'midterm',
-                  period_id: 101,
+                  period_id: 11,
                 },
+              ],
+              occupied_windows: [
                 {
                   school_year_id: 2,
                   school_year_label: 'AY 2025 - 2026',
@@ -3507,139 +3166,13 @@ describe('AssignmentPage US3', () => {
                   year_end: 2026,
                   term_id: 4,
                   semester: '1st Semester',
-                  assessment_period: 'final',
-                  period_id: 102,
-                },
-                {
-                  school_year_id: 2,
-                  school_year_label: 'AY 2025 - 2026',
-                  year_start: 2025,
-                  year_end: 2026,
-                  term_id: 5,
-                  semester: '2nd Semester',
                   assessment_period: 'midterm',
-                  period_id: 103,
-                },
-                {
-                  school_year_id: 2,
-                  school_year_label: 'AY 2025 - 2026',
-                  year_start: 2025,
-                  year_end: 2026,
-                  term_id: 5,
-                  semester: '2nd Semester',
-                  assessment_period: 'final',
-                  period_id: 104,
-                },
-                {
-                  school_year_id: 2,
-                  school_year_label: 'AY 2025 - 2026',
-                  year_start: 2025,
-                  year_end: 2026,
-                  term_id: 6,
-                  semester: 'Summer',
-                  assessment_period: 'midterm',
-                  period_id: 105,
-                },
-                {
-                  school_year_id: 2,
-                  school_year_label: 'AY 2025 - 2026',
-                  year_start: 2025,
-                  year_end: 2026,
-                  term_id: 6,
-                  semester: 'Summer',
-                  assessment_period: 'final',
-                  period_id: 106,
+                  period_id: 11,
+                  start_at: '2025-10-01T01:00:00.000Z',
+                  end_at: '2025-10-05T09:00:00.000Z',
                 },
               ],
-              occupied_windows: [],
             },
-            template_availability: {
-              has_any_eligible_templates: true,
-              has_shared_templates: true,
-              has_separate_templates: false,
-              shared_count: 1,
-              student_count: 0,
-              department_head_count: 0,
-            },
-          },
-          { status: 200 },
-        ),
-      ),
-    )
-
-    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
-    )
-
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /new assignment/i }))
-    const composerDialog = await screen.findByRole('dialog', {
-      name: /schedule one-off assignment/i,
-    })
-
-    await user.click(within(composerDialog).getByLabelText(/multi-year schedule/i))
-    const recurringComposer = await screen.findByRole('dialog', {
-      name: /schedule multi-year evaluation assignments/i,
-    })
-
-    expect(
-      within(recurringComposer).getByText(
-        /Choose AY 2027 - 2028 for multi-year scheduling, or use one-off mode for the current year\./i,
-      ),
-    ).toBeVisible()
-
-    const yearOptions = await openSelectOptions(
-      user,
-      /^Starting academic year$/i,
-      recurringComposer,
-    )
-    const unavailableYearOption = within(yearOptions).getByRole('option', {
-      name: /AY 2025 - 2026 · Unavailable for multi-year scheduling/i,
-    })
-    const eligibleYearOption = within(yearOptions).getByRole('option', {
-      name: /AY 2027 - 2028/i,
-    })
-
-    expect(unavailableYearOption).toHaveAttribute('aria-disabled', 'true')
-    expect(eligibleYearOption).not.toHaveAttribute('aria-disabled', 'true')
-  })
-
-  it('does not render a recurring-plans workspace or saved-plan actions', async () => {
-    mockUniversityAdminSession()
-
-    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
-    )
-
-    expect(screen.queryByRole('tab', { name: /recurring plans/i })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Clone$/i })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Renew$/i })).toBeNull()
-  })
-
-  it('proactively disables one-off semesters that can no longer produce a valid schedule', async () => {
-    mockUniversityAdminSession()
-
-    server.use(
-      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
-        HttpResponse.json(
-          {
-            server_now: '2025-12-30T10:00:00+08:00',
-            min_window_days: 3,
-            max_window_days: 365,
-            allowed_assessment_periods: ['midterm', 'final'],
-            min_start_lead_hours: 2,
-            default_start_time: '06:00',
-            default_end_time: '23:59',
-            min_end_offset_days: 3,
-            default_notification_enabled: true,
             template_availability: {
               has_any_eligible_templates: true,
               has_shared_templates: true,
@@ -3685,9 +3218,745 @@ describe('AssignmentPage US3', () => {
     expect(secondSemesterOption).not.toHaveAttribute('aria-disabled', 'true')
     expect(summerOption).not.toHaveAttribute('aria-disabled', 'true')
 
-    await user.click(secondSemesterOption)
+    await user.hover(firstSemesterOption)
 
-    expect(within(composerDialog).getByText(/1st Semester: Year 2025 has passed\./i)).toBeVisible()
+    expect(
+      await screen.findByRole('tooltip', {
+        name: /1st Semester can no longer be scheduled for this school year\./i,
+      }),
+    ).toBeVisible()
+    expect(
+      within(composerDialog).queryByText(
+        /1st Semester can no longer be scheduled for this school year\./i,
+      ),
+    ).not.toBeInTheDocument()
+
+    await user.click(secondSemesterOption)
+  })
+
+  it('shows hover-only reasons for unavailable assessment periods in the one-off composer', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2025-06-01T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            planner_occupancy: {
+              occupied_slots: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 4,
+                  semester: '1st Semester',
+                  assessment_period: 'midterm',
+                  period_id: 11,
+                },
+              ],
+              occupied_windows: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 4,
+                  semester: '1st Semester',
+                  assessment_period: 'midterm',
+                  period_id: 11,
+                  start_at: '2025-10-01T01:00:00.000Z',
+                  end_at: '2025-10-05T09:00:00.000Z',
+                },
+              ],
+            },
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: true,
+              has_separate_templates: true,
+              shared_count: 1,
+              student_count: 1,
+              department_head_count: 1,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, composerDialog)
+    await selectOptionByLabel(user, /^Semester$/i, /^1st Semester$/i, composerDialog)
+
+    expect(
+      within(composerDialog).getByRole('combobox', { name: /^Assessment period$/i }),
+    ).toHaveTextContent(/^Final$/i)
+
+    const assessmentPeriodOptions = await openSelectOptions(
+      user,
+      /^Assessment period$/i,
+      composerDialog,
+    )
+    const midtermOption = within(assessmentPeriodOptions).getByRole('option', {
+      name: /Midterm · Unavailable/i,
+    })
+    const finalOption = within(assessmentPeriodOptions).getByRole('option', {
+      name: /^Final$/i,
+    })
+
+    expect(midtermOption).toHaveAttribute('aria-disabled', 'true')
+    expect(finalOption).not.toHaveAttribute('aria-disabled', 'true')
+
+    await user.hover(midtermOption)
+
+    expect(
+      await screen.findByRole('tooltip', {
+        name: /Midterm is already scheduled for this semester\./i,
+      }),
+    ).toBeVisible()
+  })
+
+  it('reconciles a stale midterm selection when switching to a semester where only final remains', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2025-06-01T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            planner_occupancy: {
+              occupied_slots: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 4,
+                  semester: '1st Semester',
+                  assessment_period: 'midterm',
+                  period_id: 11,
+                },
+              ],
+              occupied_windows: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 4,
+                  semester: '1st Semester',
+                  assessment_period: 'midterm',
+                  period_id: 11,
+                  start_at: '2025-10-01T01:00:00.000Z',
+                  end_at: '2025-10-05T09:00:00.000Z',
+                },
+              ],
+            },
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: true,
+              has_separate_templates: true,
+              shared_count: 1,
+              student_count: 1,
+              department_head_count: 1,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, composerDialog)
+    await selectOptionByLabel(user, /^Semester$/i, /^2nd Semester$/i, composerDialog)
+    await selectOptionByLabel(user, /^Assessment period$/i, /^Midterm$/i, composerDialog)
+
+    expect(
+      within(composerDialog).getByRole('combobox', { name: /^Assessment period$/i }),
+    ).toHaveTextContent(/^Midterm$/i)
+
+    await selectOptionByLabel(user, /^Semester$/i, /^1st Semester$/i, composerDialog)
+
+    expect(
+      within(composerDialog).getByRole('combobox', { name: /^Assessment period$/i }),
+    ).toHaveTextContent(/^Final$/i)
+  })
+
+  it('blocks Summer dates already reserved by another semester in the same school year', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2025-06-01T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            action_lock_minutes: 30,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            planner_occupancy: {
+              occupied_slots: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 5,
+                  semester: '2nd Semester',
+                  assessment_period: 'midterm',
+                  period_id: 51,
+                },
+              ],
+              occupied_windows: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 5,
+                  semester: '2nd Semester',
+                  assessment_period: 'midterm',
+                  period_id: 51,
+                  start_at: '2026-03-28T08:00:00+08:00',
+                  end_at: '2026-03-31T08:00:00+08:00',
+                },
+              ],
+            },
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: true,
+              has_separate_templates: true,
+              shared_count: 1,
+              student_count: 1,
+              department_head_count: 1,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, composerDialog)
+    await selectOptionByLabel(user, /^Semester$/i, /^Summer$/i, composerDialog)
+    await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, composerDialog)
+    await selectOptionByLabel(user, /^Assessment period$/i, /^Midterm$/i, composerDialog)
+
+    const { calendar, calendarSurface } = await openComposerCalendar(
+      composerDialog,
+      user,
+      /^Start date$/i,
+    )
+    await user.click(within(calendarSurface).getByLabelText('Choose the Year'))
+    let listbox = await screen.findByRole('listbox')
+    await user.click(within(listbox).getByRole('option', { name: /^2026$/i }))
+
+    await user.click(within(calendarSurface).getByLabelText('Choose the Month'))
+    listbox = await screen.findByRole('listbox')
+    await user.click(within(listbox).getByRole('option', { name: /^Mar$/i }))
+
+    const blockedDay = calendar.querySelector('button[data-day="3/29/2026"]')
+    expect(blockedDay).not.toBeNull()
+    expect(blockedDay as HTMLButtonElement).toBeDisabled()
+
+    const boundaryDay = calendar.querySelector('button[data-day="3/31/2026"]')
+    expect(boundaryDay).not.toBeNull()
+    expect(boundaryDay as HTMLButtonElement).not.toBeDisabled()
+  })
+
+  it('keeps today visually secondary when a later start date is selected', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2026-03-28T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            action_lock_minutes: 30,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            planner_occupancy: {
+              occupied_slots: [],
+              occupied_windows: [],
+            },
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: true,
+              has_separate_templates: true,
+              shared_count: 1,
+              student_count: 1,
+              department_head_count: 1,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, composerDialog)
+    await selectOptionByLabel(user, /^Semester$/i, /^2nd Semester$/i, composerDialog)
+    await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, composerDialog)
+    await selectOptionByLabel(user, /^Assessment period$/i, /^Midterm$/i, composerDialog)
+
+    const { calendar } = await openComposerCalendar(composerDialog, user, /^Start date$/i)
+
+    const selectedDay = calendar.querySelector('button[data-day="3/30/2026"]')
+    expect(selectedDay).not.toBeNull()
+    await user.click(selectedDay as HTMLButtonElement)
+
+    expect(within(composerDialog).getByLabelText(/^Start date$/i)).toHaveTextContent(
+      /Mar 30, 2026/i,
+    )
+
+    const todayDay = calendar.querySelector('button[data-day="3/28/2026"]')
+    expect(todayDay).not.toBeNull()
+    expect(todayDay as HTMLButtonElement).not.toHaveAttribute('data-selected-single', 'true')
+    expect((todayDay as HTMLButtonElement).closest('td')).not.toHaveAttribute('data-selected', 'true')
+
+    expect(todayDay as HTMLButtonElement).toHaveAttribute('data-slot', 'tooltip-trigger')
+  })
+
+  it('blocks dates already reserved by another school year when the calendar year still overlaps', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2025-06-01T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            action_lock_minutes: 30,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            planner_occupancy: {
+              occupied_slots: [
+                {
+                  school_year_id: 3,
+                  school_year_label: 'AY 2026 - 2027',
+                  year_start: 2026,
+                  year_end: 2027,
+                  term_id: 7,
+                  semester: '2nd Semester',
+                  assessment_period: 'midterm',
+                  period_id: 51,
+                },
+              ],
+              occupied_windows: [
+                {
+                  school_year_id: 3,
+                  school_year_label: 'AY 2026 - 2027',
+                  year_start: 2026,
+                  year_end: 2027,
+                  term_id: 7,
+                  semester: '2nd Semester',
+                  assessment_period: 'midterm',
+                  period_id: 51,
+                  start_at: '2027-03-28T08:00:00+08:00',
+                  end_at: '2027-04-30T08:00:00+08:00',
+                },
+              ],
+            },
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: true,
+              has_separate_templates: true,
+              shared_count: 1,
+              student_count: 1,
+              department_head_count: 1,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await selectOptionByLabel(user, /^School year$/i, /AY 2027 - 2028/i, composerDialog)
+    await selectOptionByLabel(user, /^Semester$/i, /^1st Semester$/i, composerDialog)
+    await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, composerDialog)
+    await selectOptionByLabel(user, /^Assessment period$/i, /^Midterm$/i, composerDialog)
+
+    const { calendar, calendarSurface } = await openComposerCalendar(
+      composerDialog,
+      user,
+      /^Start date$/i,
+    )
+    await user.click(within(calendarSurface).getByLabelText('Choose the Year'))
+    let listbox = await screen.findByRole('listbox')
+    await user.click(within(listbox).getByRole('option', { name: /^2027$/i }))
+
+    await user.click(within(calendarSurface).getByLabelText('Choose the Month'))
+    listbox = await screen.findByRole('listbox')
+    await user.click(within(listbox).getByRole('option', { name: /^Apr$/i }))
+
+    const blockedDay = calendar.querySelector('button[data-day="4/15/2027"]')
+    expect(blockedDay).not.toBeNull()
+    expect(blockedDay as HTMLButtonElement).toBeDisabled()
+
+    const boundaryDay = calendar.querySelector('button[data-day="4/30/2027"]')
+    expect(boundaryDay).not.toBeNull()
+    expect(boundaryDay as HTMLButtonElement).not.toBeDisabled()
+  })
+
+  it('opens the start-date picker on the first month with selectable days when earlier months are fully blocked', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2026-03-31T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            action_lock_minutes: 30,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            planner_occupancy: {
+              occupied_slots: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 5,
+                  semester: '2nd Semester',
+                  assessment_period: 'midterm',
+                  period_id: 51,
+                },
+              ],
+              occupied_windows: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 5,
+                  semester: '2nd Semester',
+                  assessment_period: 'midterm',
+                  period_id: 51,
+                  start_at: '2026-03-28T08:00:00+08:00',
+                  end_at: '2026-03-31T08:00:00+08:00',
+                },
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 6,
+                  semester: 'Summer',
+                  assessment_period: 'final',
+                  period_id: 52,
+                  start_at: '2026-03-31T08:00:00+08:00',
+                  end_at: '2026-05-31T08:00:00+08:00',
+                },
+              ],
+            },
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: true,
+              has_separate_templates: true,
+              shared_count: 1,
+              student_count: 1,
+              department_head_count: 1,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, composerDialog)
+    await selectOptionByLabel(user, /^Semester$/i, /^Summer$/i, composerDialog)
+    await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, composerDialog)
+    await selectOptionByLabel(user, /^Assessment period$/i, /^Midterm$/i, composerDialog)
+
+    const { calendar } = await openComposerCalendar(composerDialog, user, /^Start date$/i)
+
+    expect(screen.getByRole('grid', { name: /may 2026/i })).toBeInTheDocument()
+    const boundaryDay = calendar.querySelector('button[data-day="5/31/2026"]')
+    expect(boundaryDay).not.toBeNull()
+    expect(boundaryDay as HTMLButtonElement).not.toBeDisabled()
+  })
+
+  it('defaults boundary-day starts to the latest allowed end time and explains earlier manual times plainly', async () => {
+    mockUniversityAdminSession()
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
+        HttpResponse.json(
+          {
+            server_now: '2026-03-31T10:00:00+08:00',
+            min_window_days: 3,
+            max_window_days: 365,
+            allowed_assessment_periods: ['midterm', 'final'],
+            min_start_lead_hours: 2,
+            action_lock_minutes: 30,
+            default_start_time: '06:00',
+            default_end_time: '23:59',
+            min_end_offset_days: 3,
+            default_notification_enabled: true,
+            planner_occupancy: {
+              occupied_slots: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 5,
+                  semester: '2nd Semester',
+                  assessment_period: 'midterm',
+                  period_id: 51,
+                },
+              ],
+              occupied_windows: [
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 5,
+                  semester: '2nd Semester',
+                  assessment_period: 'midterm',
+                  period_id: 51,
+                  start_at: '2026-03-28T12:50:00+08:00',
+                  end_at: '2026-03-31T20:00:00+08:00',
+                },
+                {
+                  school_year_id: 2,
+                  school_year_label: 'AY 2025 - 2026',
+                  year_start: 2025,
+                  year_end: 2026,
+                  term_id: 6,
+                  semester: 'Summer',
+                  assessment_period: 'final',
+                  period_id: 52,
+                  start_at: '2026-03-29T08:00:00+08:00',
+                  end_at: '2026-03-31T23:59:00+08:00',
+                },
+              ],
+            },
+            template_availability: {
+              has_any_eligible_templates: true,
+              has_shared_templates: true,
+              has_separate_templates: true,
+              shared_count: 1,
+              student_count: 1,
+              department_head_count: 1,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
+
+    await screen.findByRole(
+      'heading',
+      { name: /evaluation assignment/i },
+      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
+    const composerDialog = await screen.findByRole('dialog', {
+      name: /schedule one-off assignment/i,
+    })
+
+    await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, composerDialog)
+    await selectOptionByLabel(user, /^Semester$/i, /^2nd Semester$/i, composerDialog)
+    await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, composerDialog)
+    await selectOptionByLabel(user, /^Assessment period$/i, /^Final$/i, composerDialog)
+
+    const startTimeInput = within(composerDialog).getByRole('textbox', { name: /^Start time$/i })
+    await pickComposerDate(composerDialog, user, /start date/i, '2026-03-31')
+
+    expect(startTimeInput).toHaveValue('11:59 PM')
+    expect(
+      within(composerDialog).queryByText(
+        /this date is only available starting at 11:59 PM PST because another assignment ends then\./i,
+      ),
+    ).not.toBeInTheDocument()
+
+    const endDateButton = within(composerDialog).getByLabelText(/end date/i)
+    expect(endDateButton).toHaveTextContent(/Apr 3, 2026/i)
+
+    const { calendar: endCalendar } = await openComposerCalendar(
+      composerDialog,
+      user,
+      /^End date$/i,
+    )
+    const manualEndDay = endCalendar.querySelector('button[data-day="4/5/2026"]')
+    expect(manualEndDay).not.toBeNull()
+    expect(manualEndDay as HTMLButtonElement).not.toBeDisabled()
+    await user.click(manualEndDay as HTMLButtonElement)
+    expect(endDateButton).toHaveTextContent(/Apr 5, 2026/i)
+
+    await user.click(
+      within(composerDialog).getByRole('button', { name: /open start time picker/i }),
+    )
+    let listbox = await openSelectOptions(user, /^Hour$/i)
+    expect(within(listbox).getByRole('option', { name: /^10$/i })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(within(listbox).getByRole('option', { name: /^11$/i })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+
+    await user.keyboard('{Escape}')
+    listbox = await openSelectOptions(user, /^Minute$/i)
+    expect(within(listbox).getByRole('option', { name: /^58$/i })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(within(listbox).getByRole('option', { name: /^59$/i })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await user.keyboard('{Escape}')
+
+    fireEvent.change(startTimeInput, { target: { value: '11:30 PM' } })
+    fireEvent.blur(startTimeInput)
+
+    expect(startTimeInput).toHaveValue('11:30 PM')
+    expect(
+      await within(composerDialog).findByText(
+        /this date is only available starting at 11:59 PM PST because another assignment ends then\./i,
+      ),
+    ).toBeVisible()
+    expect(
+      within(composerDialog).queryByText(/this schedule overlaps another assignment\./i),
+    ).not.toBeInTheDocument()
+
+    fireEvent.change(startTimeInput, { target: { value: '11:59 PM' } })
+    fireEvent.blur(startTimeInput)
+
+    expect(startTimeInput).toHaveValue('11:59 PM')
+    await waitFor(() => {
+      expect(
+        within(composerDialog).queryByText(
+          /this date is only available starting at 11:59 PM PST because another assignment ends then\./i,
+        ),
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('keeps the one-off picker inside the anchored academic slice', async () => {
@@ -3737,7 +4006,7 @@ describe('AssignmentPage US3', () => {
     await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, composerDialog)
     await selectOptionByLabel(user, /^Semester$/i, /1st Semester/i, composerDialog)
     await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, composerDialog)
-    const anchorMessage = '1st Semester dates for AY 2025 - 2026 must use calendar year 2025.'
+    const anchorMessage = '1st Semester uses 2025 dates only.'
 
     expect(within(composerDialog).getByText(anchorMessage)).toBeVisible()
 
@@ -3748,228 +4017,6 @@ describe('AssignmentPage US3', () => {
     const yearListbox = await screen.findByRole('listbox')
     expect(within(yearListbox).getByRole('option', { name: /^2025$/ })).toBeInTheDocument()
     expect(within(yearListbox).queryByRole('option', { name: /^2026$/ })).toBeNull()
-  })
-
-  it('keeps recurring slot pickers inside each slot’s anchored first-year slice', async () => {
-    mockUniversityAdminSession()
-
-    server.use(
-      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
-        HttpResponse.json(
-          {
-            server_now: '2025-06-01T10:00:00+08:00',
-            min_window_days: 3,
-            max_window_days: 365,
-            allowed_assessment_periods: ['midterm', 'final'],
-            min_start_lead_hours: 2,
-            default_start_time: '06:00',
-            default_end_time: '23:59',
-            min_end_offset_days: 3,
-            default_notification_enabled: true,
-            template_availability: {
-              has_any_eligible_templates: true,
-              has_shared_templates: true,
-              has_separate_templates: false,
-              shared_count: 1,
-              student_count: 0,
-              department_head_count: 0,
-            },
-          },
-          { status: 200 },
-        ),
-      ),
-    )
-
-    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
-    )
-
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /new assignment/i }))
-    const composerDialog = await screen.findByRole('dialog', {
-      name: /schedule one-off assignment/i,
-    })
-
-    await user.click(within(composerDialog).getByLabelText(/multi-year schedule/i))
-    const recurringComposer = await screen.findByRole('dialog', {
-      name: /schedule multi-year evaluation assignments/i,
-    })
-
-    await selectOptionByLabel(
-      user,
-      /^Starting academic year$/i,
-      /AY 2025 - 2026/i,
-      recurringComposer,
-    )
-    await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, recurringComposer)
-    await user.clear(within(recurringComposer).getByLabelText(/^Additional academic years$/i))
-    await user.type(within(recurringComposer).getByLabelText(/^Additional academic years$/i), '2')
-
-    const firstMidtermRow = getRecurringSlotRow(recurringComposer, /1st Semester - Midterm/i)
-    await user.click(
-      within(firstMidtermRow).getByRole('button', {
-        name: /show details for 1st Semester - Midterm/i,
-      }),
-    )
-    await user.click(within(firstMidtermRow).getByLabelText(/Enable 1st Semester - Midterm/i))
-
-    let calendar = await openComposerCalendar(firstMidtermRow, user, /^Start date$/i)
-    expect(screen.getByRole('grid', { name: /june 2025/i })).toBeInTheDocument()
-    await user.click(within(calendar.calendarSurface).getByLabelText('Choose the Year'))
-    let yearListbox = await screen.findByRole('listbox')
-    expect(within(yearListbox).getByRole('option', { name: /^2025$/ })).toBeInTheDocument()
-    expect(within(yearListbox).queryByRole('option', { name: /^2026$/ })).toBeNull()
-    await user.keyboard('{Escape}')
-
-    const secondFinalRow = getRecurringSlotRow(recurringComposer, /2nd Semester - Final/i)
-    await user.click(
-      within(secondFinalRow).getByRole('button', {
-        name: /show details for 2nd Semester - Final/i,
-      }),
-    )
-    await user.click(within(secondFinalRow).getByLabelText(/Enable 2nd Semester - Final/i))
-
-    calendar = await openComposerCalendar(secondFinalRow, user, /^Start date$/i)
-    expect(screen.getByRole('grid', { name: /january 2026/i })).toBeInTheDocument()
-    await user.click(within(calendar.calendarSurface).getByLabelText('Choose the Year'))
-    yearListbox = await screen.findByRole('listbox')
-    expect(within(yearListbox).getByRole('option', { name: /^2026$/ })).toBeInTheDocument()
-    expect(within(yearListbox).queryByRole('option', { name: /^2025$/ })).toBeNull()
-  })
-
-  it('shows multi-year scheduling validation failures in the schedule section before confirmation', async () => {
-    mockUniversityAdminSession()
-
-    server.use(
-      http.get(`${API_BASE_URL}/api/v1/evaluations/periods/meta`, () =>
-        HttpResponse.json(
-          {
-            server_now: '2025-06-01T10:00:00+08:00',
-            min_window_days: 3,
-            max_window_days: 365,
-            allowed_assessment_periods: ['midterm', 'final'],
-            min_start_lead_hours: 2,
-            default_start_time: '06:00',
-            default_end_time: '23:59',
-            min_end_offset_days: 3,
-            default_notification_enabled: true,
-            template_availability: {
-              has_any_eligible_templates: true,
-              has_shared_templates: true,
-              has_separate_templates: false,
-              shared_count: 1,
-              student_count: 0,
-              department_head_count: 0,
-            },
-          },
-          { status: 200 },
-        ),
-      ),
-      http.get(`${API_BASE_URL}/api/v1/evaluations/templates`, ({ request }) => {
-        const url = new URL(request.url)
-        const page = Number(url.searchParams.get('page') ?? '1')
-
-        return HttpResponse.json(
-          {
-            data:
-              page === 1
-                ? [
-                    {
-                      id: 30,
-                      code: 'TMP-030',
-                      name: 'Shared Faculty Evaluation',
-                      intended_evaluator: 'shared',
-                      status: 'active',
-                      likert_scale: '5_point',
-                      version: 2,
-                      created_at: new Date().toISOString(),
-                      updated_at: new Date().toISOString(),
-                      assigned_counts: { active: 0, scheduled: 0 },
-                    },
-                  ]
-                : [],
-            pagination: { page, page_size: 100, total_items: 1, total_pages: 1 },
-            summary: { total: 1, draft: 0, active: 1, assigned: 0, archived: 0 },
-          },
-          { status: 200 },
-        )
-      }),
-      http.post(`${API_BASE_URL}/api/v1/evaluations/periods/batch/validate`, () =>
-        HttpResponse.json(
-          {
-            error: {
-              code: 'ASSIGNMENT_WINDOW_OVERLAP',
-              message:
-                'AY 2025 - 2026 2nd Semester Final overlaps an existing scheduled assignment.',
-            },
-            requestId: 'req_recurring_failure',
-          },
-          { status: 409 },
-        ),
-      ),
-    )
-
-    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
-    )
-
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /new assignment/i }))
-    const composerDialog = await screen.findByRole('dialog', {
-      name: /schedule one-off assignment/i,
-    })
-
-    await user.click(within(composerDialog).getByLabelText(/multi-year schedule/i))
-    const recurringComposer = await screen.findByRole('dialog', {
-      name: /schedule multi-year evaluation assignments/i,
-    })
-
-    await selectOptionByLabel(
-      user,
-      /^Starting academic year$/i,
-      /AY 2025 - 2026/i,
-      recurringComposer,
-    )
-    await selectOptionByLabel(user, /^Modality$/i, /Face-to-Face/i, recurringComposer)
-    await user.clear(within(recurringComposer).getByLabelText(/^Additional academic years$/i))
-    await user.type(within(recurringComposer).getByLabelText(/^Additional academic years$/i), '2')
-    await fillRecurringSlot(recurringComposer, user, /1st Semester - Midterm/i, {
-      startDate: '2025-08-18',
-      startTime: '09:15',
-      endDate: '2025-08-22',
-      endTime: '18:45',
-    })
-    await fillRecurringSlot(recurringComposer, user, /2nd Semester - Final/i, {
-      startDate: '2026-03-12',
-      startTime: '08:00',
-      endDate: '2026-03-17',
-      endTime: '17:30',
-    })
-    await user.click(within(recurringComposer).getByRole('radio', { name: /^Shared template$/i }))
-    await selectOptionByLabel(
-      user,
-      /^Shared template$/i,
-      /shared faculty evaluation/i,
-      recurringComposer,
-    )
-    await user.click(within(recurringComposer).getByRole('button', { name: /review schedule/i }))
-
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /review multi-year schedule/i })).toBeNull()
-    })
-    expect(
-      within(recurringComposer).getByText(
-        /AY 2025 - 2026 2nd Semester Final overlaps an existing scheduled assignment\./i,
-      ),
-    ).toBeVisible()
   })
 
   it('keeps active and ended assignments viewable but read-only', async () => {

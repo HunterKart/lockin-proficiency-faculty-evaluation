@@ -39,6 +39,9 @@ SessionUser = Annotated[User, Depends(require_session_user)]
 TERM_SEMESTER_ORDER = {semester: index for index, semester in enumerate(TermSemester)}
 LOCKED_TERM_REASON = 'This term already has linked records and cannot be removed.'
 SCHOOL_YEAR_DUPLICATE_MESSAGE = 'This school year already exists for your university.'
+SCHOOL_YEAR_IN_USE_MESSAGE = (
+    'This school year already has linked evaluation data and cannot be retired.'
+)
 
 
 async def _require_university_admin(
@@ -63,9 +66,12 @@ def _serialize_school_year(
     year: SchoolYear,
     user_university_id: int | None,
     current_year: int,
+    linked_school_year_ids: set[int] | None = None,
 ) -> SchoolYearRead:
     year_label = f'AY {year.year_start} - {year.year_end}'
     owned_by_tenant = year.university_id is not None and year.university_id == user_university_id
+    is_active = _is_school_year_active(year=year, current_year=current_year)
+    can_retire = is_active and year.id not in (linked_school_year_ids or set())
     terms = sorted(
         year.terms, key=lambda term: TERM_SEMESTER_ORDER[_resolve_term_semester(term.semester)]
     )
@@ -74,7 +80,9 @@ def _serialize_school_year(
         year_start=year.year_start,
         year_end=year.year_end,
         label=year_label,
-        is_active=_is_school_year_active(year=year, current_year=current_year),
+        is_active=is_active,
+        can_retire=can_retire,
+        retire_lock_message=SCHOOL_YEAR_IN_USE_MESSAGE if is_active and not can_retire else None,
         version=year.version,
         owned_by_tenant=owned_by_tenant,
         source='tenant' if owned_by_tenant else 'system',
@@ -167,6 +175,38 @@ async def _resolve_locked_school_year_terms(
     return {semester for semester, term_id in existing_terms.items() if term_id in locked_ids}
 
 
+async def _school_year_has_linked_core_records(
+    *,
+    session: AsyncSession,
+    school_year: SchoolYear,
+) -> bool:
+    term_ids = [term.id for term in school_year.terms]
+    if not term_ids:
+        return False
+
+    linked_period_id = await session.scalar(
+        select(EvaluationPeriod.id).where(EvaluationPeriod.term_id.in_(term_ids)).limit(1)
+    )
+    return linked_period_id is not None
+
+
+async def _resolve_school_years_with_linked_core_records(
+    *,
+    session: AsyncSession,
+    school_year_ids: list[int],
+) -> set[int]:
+    if not school_year_ids:
+        return set()
+
+    result = await session.execute(
+        select(SchoolTerm.school_year_id)
+        .join(EvaluationPeriod, EvaluationPeriod.term_id == SchoolTerm.id)
+        .where(SchoolTerm.school_year_id.in_(school_year_ids))
+        .distinct()
+    )
+    return set(result.scalars().all())
+
+
 async def _build_school_year_terms_edit_state(
     *,
     session: AsyncSession,
@@ -219,6 +259,10 @@ async def list_school_terms(
 
     result = await session.execute(stmt)
     years = result.scalars().unique().all()
+    linked_school_year_ids = await _resolve_school_years_with_linked_core_records(
+        session=session,
+        school_year_ids=[year.id for year in years],
+    )
     data: list[SchoolYearRead] = []
     for year in years:
         data.append(
@@ -226,6 +270,7 @@ async def list_school_terms(
                 year=year,
                 user_university_id=user.university_id,
                 current_year=current_year,
+                linked_school_year_ids=linked_school_year_ids,
             )
         )
     return AcademicTermsResponse(data=data)
@@ -352,11 +397,16 @@ async def list_school_year_manager(
         .where(SchoolYear.id.in_(year_ids))
     )
     years_by_id = {year.id: year for year in result.scalars().unique().all()}
+    linked_school_year_ids = await _resolve_school_years_with_linked_core_records(
+        session=session,
+        school_year_ids=year_ids,
+    )
     data = [
         _serialize_school_year(
             year=years_by_id[year_id],
             user_university_id=user.university_id,
             current_year=current_year,
+            linked_school_year_ids=linked_school_year_ids,
         )
         for year_id in year_ids
     ]
@@ -449,6 +499,7 @@ async def create_school_year(
         year=created,
         user_university_id=user.university_id,
         current_year=current_year,
+        linked_school_year_ids=set(),
     )
 
 
@@ -606,10 +657,16 @@ async def update_school_year_terms(
         await session.commit()
         await session.refresh(school_year, attribute_names=['terms'])
 
+    linked_school_year_ids = (
+        {school_year.id}
+        if await _school_year_has_linked_core_records(session=session, school_year=school_year)
+        else set()
+    )
     return _serialize_school_year(
         year=school_year,
         user_university_id=user.university_id,
         current_year=current_year,
+        linked_school_year_ids=linked_school_year_ids,
     )
 
 
@@ -656,6 +713,18 @@ async def update_school_year(
             request_id=request_id,
         )
 
+    if (
+        school_year.is_active
+        and not payload.is_active
+        and await _school_year_has_linked_core_records(session=session, school_year=school_year)
+    ):
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='SCHOOL_YEAR_IN_USE',
+            message=SCHOOL_YEAR_IN_USE_MESSAGE,
+            request_id=request_id,
+        )
+
     school_year.is_active = payload.is_active
     school_year.version += 1
     await session.commit()
@@ -666,8 +735,14 @@ async def update_school_year(
         university_id=user.university_id,
     )
     assert updated is not None
+    linked_school_year_ids = (
+        {updated.id}
+        if await _school_year_has_linked_core_records(session=session, school_year=updated)
+        else set()
+    )
     return _serialize_school_year(
         year=updated,
         user_university_id=user.university_id,
         current_year=current_year,
+        linked_school_year_ids=linked_school_year_ids,
     )

@@ -1,5 +1,7 @@
 # Evaluation Assignment Module Analysis (Current-State Context)
 
+> Superseded note: this analysis predates the 2026-03-27 simplification pass and may still describe now-removed recurring planning context as if it were active. Preserve it as repository-history context only. Use `specs/009-evaluation-assignment/spec.md`, `specs/009-evaluation-assignment/quickstart.md`, `specs/009-evaluation-assignment/data-model.md`, `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md` for current shipped behavior.
+
 ## Purpose (Non-binding)
 
 This document is contextual reference material only, produced from repository inspection, focused test reruns, and limited historical git reconstruction on the current branch.

@@ -1,5 +1,7 @@
 # Evaluation Assignment Phase 7B Handoff
 
+> Historical note: this handoff preserves the pre-simplification Phase 7B implementation context. It remains useful for branch history, but current shipped behavior now follows the simplified one-off-only Evaluation Assignment scope. Use `specs/009-evaluation-assignment/spec.md`, `specs/009-evaluation-assignment/quickstart.md`, `specs/009-evaluation-assignment/data-model.md`, `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md` for current behavior.
+
 Date: 2026-03-27
 Status: Implemented and validated on the current branch
 Scope: Evaluation Assignment Phase 7B recipient notifications and authenticated inbox

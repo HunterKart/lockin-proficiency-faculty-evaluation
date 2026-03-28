@@ -1,5 +1,7 @@
 # Specification Quality Checklist: Evaluation Assignment Module
 
+> Historical note: this checklist validates the original 009 specification before the simplification pass and should not be read as present-tense scope confirmation. Use `spec.md`, `quickstart.md`, `data-model.md`, `contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md` as the current source of truth for shipped behavior.
+
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-03-20
 **Feature**: [spec.md](../spec.md)

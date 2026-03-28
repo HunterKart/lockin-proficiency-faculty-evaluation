@@ -7,12 +7,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 export type SelectFieldOption = {
   value: string
   label: string
   disabled?: boolean
+  disabledReason?: string
 }
 
 type SelectFieldProps = {
@@ -64,11 +66,31 @@ function SelectField({
           className={cn('w-[var(--radix-select-trigger-width)]', contentClassName)}
         >
           <SelectGroup>
-            {options.map((option) => (
-              <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
-                {option.label}
-              </SelectItem>
-            ))}
+            {options.map((option) => {
+              const selectItem = (
+                <SelectItem
+                  key={option.value}
+                  value={option.value}
+                  disabled={option.disabled}
+                  textValue={option.label}
+                >
+                  {option.label}
+                </SelectItem>
+              )
+
+              if (option.disabled && option.disabledReason) {
+                return (
+                  <Tooltip key={option.value}>
+                    <TooltipTrigger asChild>{selectItem}</TooltipTrigger>
+                    <TooltipContent side="top" sideOffset={6}>
+                      {option.disabledReason}
+                    </TooltipContent>
+                  </Tooltip>
+                )
+              }
+
+              return selectItem
+            })}
           </SelectGroup>
         </SelectContent>
       </Select>

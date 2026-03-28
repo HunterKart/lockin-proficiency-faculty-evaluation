@@ -1,5 +1,7 @@
 # Evaluation Assignment — Template Reuse, Scheduling, Domain Rules, and Versioning Plan
 
+> Superseded note: this plan predates the 2026-03-27 simplification pass and still describes older reuse, scheduling, and versioning work as if recurring planning were active. Preserve it as historical planning context only. Use `specs/009-evaluation-assignment/spec.md`, `specs/009-evaluation-assignment/quickstart.md`, `specs/009-evaluation-assignment/data-model.md`, `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md` for current shipped behavior.
+
 Cluster: **4 of 4** (Evaluation Assignment window & term metadata).
 
 This document is the implementation-ready plan for resolving the remaining issues discovered during manual QA of the Evaluation Assignment page (`/university-admin/dashboard?view=evaluation_assignment`) and extending it with domain-aware rules about template reuse, scheduling, and assessment periods. It is scoped to Philippine university workflows and refines the behavior originally laid out in:

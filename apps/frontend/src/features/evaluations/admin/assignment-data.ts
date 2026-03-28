@@ -2,7 +2,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 
 import {
   archiveEvaluationPeriod,
-  createAssignmentBatch,
   createEvaluationPeriod,
   getEvaluationPeriodDetail,
   getEvaluationPeriodMeta,
@@ -10,15 +9,10 @@ import {
   listEvaluationPeriods,
   replaceEvaluationPeriod,
   restoreEvaluationPeriod,
-  validateAssignmentBatch,
   validateEvaluationPeriod,
   type AssessmentPeriod,
   type AssignmentRole,
   type ArchiveEvaluationPeriodPayload,
-  type AssignmentBatchPreview,
-  type AssignmentBatchSemester,
-  type AssignmentBatchSlotPayload,
-  type CreateAssignmentBatchPayload,
   type CreateEvaluationPeriodPayload,
   type EvaluationPeriodDetail,
   type EvaluationPeriodListSummary,
@@ -27,7 +21,6 @@ import {
   type EvaluationTemplateUsage,
   type IntendedEvaluator,
   type ReplaceEvaluationPeriodPayload,
-  type ValidateAssignmentBatchPayload,
   type ValidateEvaluationPeriodPayload,
   type VersionedEvaluationPeriodActionPayload,
 } from '@/api/evaluations/periods'
@@ -44,11 +37,6 @@ export type AssignmentValidationInput = ValidateEvaluationPeriodPayload
 export type AssignmentReplaceInput = ReplaceEvaluationPeriodPayload
 export type AssignmentVersionedActionInput = VersionedEvaluationPeriodActionPayload
 export type AssignmentArchiveActionInput = ArchiveEvaluationPeriodPayload
-export type RecurringAssignmentPlanSemester = AssignmentBatchSemester
-export type RecurringAssignmentPlanSlotInput = AssignmentBatchSlotPayload
-export type RecurringAssignmentPlanValidateInput = ValidateAssignmentBatchPayload
-export type RecurringAssignmentPlanCreateInput = CreateAssignmentBatchPayload
-export type RecurringAssignmentPlanPreview = AssignmentBatchPreview
 export type AssignmentTemplateDisplayRow = {
   id: string
   templateId: number
@@ -181,30 +169,6 @@ export function useEvaluationAssignments(params?: ListParams) {
     validatePeriod: validateMutation.mutateAsync,
     isSaving: createMutation.isPending,
     isValidatingSchedule: validateMutation.isPending,
-  }
-}
-
-export function useEvaluationAssignmentBatches() {
-  const queryClient = useQueryClient()
-  const createMutation = useMutation({
-    mutationFn: (payload: CreateAssignmentBatchPayload) => createAssignmentBatch(payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: PERIODS_QUERY_KEY })
-      queryClient.invalidateQueries({ queryKey: PERIOD_META_QUERY_KEY })
-      queryClient.invalidateQueries({ queryKey: ['academic', 'terms'] })
-      queryClient.invalidateQueries({ queryKey: ['academic', 'school-years'] })
-      queryClient.invalidateQueries({ queryKey: ['evaluations', 'templates'] })
-    },
-  })
-  const validateMutation = useMutation({
-    mutationFn: (payload: ValidateAssignmentBatchPayload) => validateAssignmentBatch(payload),
-  })
-
-  return {
-    createAssignmentBatch: createMutation.mutateAsync,
-    validateAssignmentBatch: validateMutation.mutateAsync,
-    isCreatingRecurringPlan: createMutation.isPending,
-    isValidatingRecurringPlan: validateMutation.isPending,
   }
 }
 

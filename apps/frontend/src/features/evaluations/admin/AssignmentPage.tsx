@@ -15,7 +15,6 @@ import {
   Archive,
   CalendarDays,
   CheckCircle2,
-  ChevronDown,
   Clock3,
   Eye,
   FileText,
@@ -45,7 +44,7 @@ import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import {
   Dialog,
   DialogContent,
@@ -83,10 +82,6 @@ import {
   type AssignmentAssessmentPeriod,
   type AssignmentTemplateSetupInput,
   type AssignmentValidationInput,
-  type RecurringAssignmentPlanCreateInput,
-  type RecurringAssignmentPlanSemester,
-  type RecurringAssignmentPlanSlotInput,
-  useEvaluationAssignmentBatches,
   useEvaluationAssignmentDetail,
   type EvaluatorRole,
   type PeriodRead,
@@ -96,7 +91,7 @@ import {
   type TemplateUsage,
   useEvaluationAssignments,
   useTemplateUsage,
-} from '@/features/evaluations/admin/assignment-backend-disabled'
+} from '@/features/evaluations/admin/assignment-data'
 import {
   formatTimeFor12HourDisplay,
   formatTimeInputLabel,
@@ -122,7 +117,6 @@ import { cn } from '@/lib/utils'
 import { logger } from '@/lib/logger'
 
 const SUMMARY_CONFIRM_PHRASE = 'SCHEDULE'
-const RECURRING_SUMMARY_CONFIRM_PHRASE = 'SCHEDULE MULTIPLE'
 const ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE = 'Archive Assignment'
 const PERIOD_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 const SCHOOL_YEAR_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
@@ -175,7 +169,6 @@ const ASSESSMENT_PERIOD_OPTIONS: Array<{
 type TemplateMode = 'shared' | 'separate'
 type TemplateWizardMode = 'create' | 'import'
 type AssignmentMutationMode = 'create' | 'edit'
-type AssignmentPlannerMode = 'one_off' | 'recurring'
 type AssignmentDetailAction = 'archive' | 'restore'
 type PeriodStatusFilter = 'all' | PeriodState
 type PeriodRoleFilter = 'all' | EvaluatorRole
@@ -201,12 +194,13 @@ type AssignmentRouteSearch = {
   schoolYearPageSize?: string
 }
 
+type ComposerAssessmentPeriod = AssignmentAssessmentPeriod | ''
+
 type AssignmentFormState = {
   schoolYearId: string
   termId: string
   modalityId: string
-  academicYearCount: string
-  assessmentPeriod: AssignmentAssessmentPeriod
+  assessmentPeriod: ComposerAssessmentPeriod
   startAt: string
   endAt: string
   templateMode: TemplateMode | null
@@ -215,28 +209,9 @@ type AssignmentFormState = {
   departmentHeadTemplateId: string
 }
 
-type RecurringSlotFormState = {
-  id: RecurringSlotId
-  semester: RecurringAssignmentPlanSemester
-  assessmentPeriod: AssignmentAssessmentPeriod
-  enabled: boolean
-  startAt: string
-  endAt: string
-}
-
-type RecurringSlotId =
-  | 'first_midterm'
-  | 'first_final'
-  | 'second_midterm'
-  | 'second_final'
-  | 'summer_midterm'
-  | 'summer_final'
-
 type StructuralAssignmentField = 'schoolYearId' | 'termId' | 'modalityId' | 'assessmentPeriod'
 type ComposerDraftState = {
-  plannerMode: AssignmentPlannerMode
   formState: AssignmentFormState
-  recurringSlots: RecurringSlotFormState[]
   notificationEnabled: boolean
   startTimeDraft: string
   endTimeDraft: string
@@ -252,7 +227,6 @@ type PendingComposerExit =
 
 type ReviewTemplateRow = AssignmentTemplateDisplayRow
 type AssignmentReviewSnapshot = {
-  kind: 'single'
   schoolYearLabel: string
   semesterLabel: string
   modalityLabel: string
@@ -263,29 +237,7 @@ type AssignmentReviewSnapshot = {
   templateMode: TemplateMode
   assignments: ReviewTemplateRow[]
 }
-
-type RecurringSlotReviewSnapshot = {
-  id: RecurringSlotId
-  label: string
-  assessmentLabel: string
-  startAt: string
-  endAt: string
-}
-
-type RecurringPlanReviewSnapshot = {
-  kind: 'recurring'
-  startSchoolYearLabel: string
-  modalityLabel: string
-  academicYearCount: number
-  coveredSpanLabel: string
-  notificationEnabled: boolean
-  template: ReviewTemplateRow
-  autoCreatedSchoolYears: Array<{ label: string }>
-  slots: RecurringSlotReviewSnapshot[]
-}
-
-type ReviewSnapshot = AssignmentReviewSnapshot | RecurringPlanReviewSnapshot
-type RecurringSlotErrorState = Record<RecurringSlotId, string | null>
+type ReviewSnapshot = AssignmentReviewSnapshot
 type AnchoredScheduleAvailability = {
   expectedYear: number | null
   anchorMessage: string | null
@@ -293,27 +245,17 @@ type AnchoredScheduleAvailability = {
   unavailableMessage: string | null
   shortUnavailableReason: string | null
 }
-type RecurringSlotAvailabilityState = Record<RecurringSlotId, AnchoredScheduleAvailability>
 type OneOffSemesterAvailabilityState = Record<SchoolYearTermSemester, AnchoredScheduleAvailability>
-type RecurringStartYearEligibility = {
-  isEligible: boolean
-  availableSlotIds: RecurringSlotId[]
-  blockedReason: string | null
-}
 type PlannerWindowRange = {
   periodId: number
-  semester: RecurringAssignmentPlanSemester
+  semester: SchoolYearTermSemester
   assessmentPeriod: AssignmentAssessmentPeriod
   startAt: string
   endAt: string
   startDate: string
   endDate: string
 }
-type RecurringCoverageState = {
-  hasCoreCoverage: boolean
-  allowsSingleSlotGapFill: boolean
-  missingYearLabels: string[]
-}
+type CalendarDisabledRule = { before: Date } | { after: Date } | { from: Date; to: Date }
 type OneOffTermAvailability = {
   isUnavailable: boolean
   unavailableMessage: string | null
@@ -376,77 +318,6 @@ const TEMPLATE_MODE_OPTIONS: Array<{
     description: 'Use one shared template for both evaluator groups.',
   },
 ]
-
-const PLANNER_MODE_OPTIONS: Array<{
-  value: AssignmentPlannerMode
-  label: string
-  description: string
-}> = [
-  {
-    value: 'one_off',
-    label: 'One-off assignment',
-    description: 'Single schedule',
-  },
-  {
-    value: 'recurring',
-    label: 'Multi-year schedule',
-    description: 'Fixed slots across years',
-  },
-]
-
-const RECURRING_SLOT_DEFINITIONS: Array<{
-  id: RecurringSlotId
-  semester: RecurringAssignmentPlanSemester
-  assessmentPeriod: AssignmentAssessmentPeriod
-  label: string
-}> = [
-  {
-    id: 'first_midterm',
-    semester: '1st Semester',
-    assessmentPeriod: 'midterm',
-    label: '1st Semester - Midterm',
-  },
-  {
-    id: 'first_final',
-    semester: '1st Semester',
-    assessmentPeriod: 'final',
-    label: '1st Semester - Final',
-  },
-  {
-    id: 'second_midterm',
-    semester: '2nd Semester',
-    assessmentPeriod: 'midterm',
-    label: '2nd Semester - Midterm',
-  },
-  {
-    id: 'second_final',
-    semester: '2nd Semester',
-    assessmentPeriod: 'final',
-    label: '2nd Semester - Final',
-  },
-  {
-    id: 'summer_midterm',
-    semester: 'Summer',
-    assessmentPeriod: 'midterm',
-    label: 'Summer - Midterm',
-  },
-  {
-    id: 'summer_final',
-    semester: 'Summer',
-    assessmentPeriod: 'final',
-    label: 'Summer - Final',
-  },
-]
-
-function getRecurringSlotId(
-  semester: RecurringAssignmentPlanSemester,
-  assessmentPeriod: AssignmentAssessmentPeriod,
-): RecurringSlotId {
-  const match = RECURRING_SLOT_DEFINITIONS.find(
-    (slot) => slot.semester === semester && slot.assessmentPeriod === assessmentPeriod,
-  )
-  return match?.id ?? 'first_midterm'
-}
 
 const EMPTY_SECTION_ERRORS: ComposerSectionErrors = {
   academic: null,
@@ -847,7 +718,7 @@ function formatCalendarRangeLabel(startValue: string, endValue: string): string 
 }
 
 function resolveAnchorCalendarYear(
-  semester: RecurringAssignmentPlanSemester | SchoolYearTermSemester,
+  semester: SchoolYearTermSemester,
   schoolYear: Pick<SchoolYearRecord, 'year_start' | 'year_end'> | null | undefined,
 ): number | null {
   if (!schoolYear) {
@@ -857,11 +728,11 @@ function resolveAnchorCalendarYear(
 }
 
 function buildAnchorRuleMessage(
-  semester: RecurringAssignmentPlanSemester | SchoolYearTermSemester,
-  schoolYearLabel: string,
+  semester: SchoolYearTermSemester,
+  _schoolYearLabel: string,
   expectedYear: number,
 ): string {
-  return `${semester} dates for ${schoolYearLabel} must use calendar year ${expectedYear}.`
+  return `${semester} uses ${expectedYear} dates only.`
 }
 
 function validateAnchoredWindowYears({
@@ -870,7 +741,7 @@ function validateAnchoredWindowYears({
   startAt,
   endAt,
 }: {
-  semester: RecurringAssignmentPlanSemester | SchoolYearTermSemester
+  semester: SchoolYearTermSemester
   schoolYear: Pick<SchoolYearRecord, 'label' | 'year_start' | 'year_end'> | null | undefined
   startAt: Date | null
   endAt: Date | null
@@ -889,7 +760,7 @@ function validateAnchoredWindowYears({
 }
 
 function buildPastOnlyAnchoredSlotMessage(
-  semester: RecurringAssignmentPlanSemester | SchoolYearTermSemester,
+  semester: SchoolYearTermSemester,
   schoolYearLabel: string,
   expectedYear: number,
 ): string {
@@ -900,23 +771,47 @@ function buildAnchoredUnavailableSummary(expectedYear: number): string {
   return `Year ${expectedYear} has passed.`
 }
 
-function buildAcademicYearLabel(yearStart: number, yearEnd = yearStart + 1): string {
-  return `AY ${yearStart} - ${yearEnd}`
+function buildUnavailableSemesterReason(
+  termLabel: string,
+  availability: OneOffTermAvailability | undefined,
+): string | null {
+  if (!availability?.isUnavailable) {
+    return null
+  }
+  if (availability.shortUnavailableReason === 'All slots already used.') {
+    return `${termLabel} is already full.`
+  }
+  if (availability.shortUnavailableReason?.startsWith('Year ')) {
+    return `${termLabel} can no longer be scheduled for this school year.`
+  }
+  return `${termLabel} is unavailable for this school year.`
 }
 
-function getRecurringCoveredYearStarts(startYear: number, additionalYears: number): number[] {
-  return Array.from({ length: additionalYears + 1 }, (_value, index) => startYear + index)
-}
-
-function getRecurringSlotKey(
-  semester: RecurringAssignmentPlanSemester | SchoolYearTermSemester,
+function getPlannerSlotKey(
+  semester: SchoolYearTermSemester,
   assessmentPeriod: AssignmentAssessmentPeriod,
 ): string {
   return `${semester}::${assessmentPeriod}`
 }
 
+function resolveComposerAssessmentPeriod(
+  current: ComposerAssessmentPeriod,
+  availableAssessmentPeriods: AssignmentAssessmentPeriod[],
+): ComposerAssessmentPeriod {
+  if (availableAssessmentPeriods.length === 0) {
+    return ''
+  }
+  if (
+    current &&
+    availableAssessmentPeriods.includes(current as AssignmentAssessmentPeriod)
+  ) {
+    return current
+  }
+  return availableAssessmentPeriods[0]
+}
+
 function getAnchorSliceBounds(
-  semester: RecurringAssignmentPlanSemester | SchoolYearTermSemester,
+  semester: SchoolYearTermSemester,
   schoolYear: Pick<SchoolYearRecord, 'year_start' | 'year_end'> | null | undefined,
 ): { expectedYear: number; startDate: Date; endDate: Date } | null {
   const expectedYear = resolveAnchorCalendarYear(semester, schoolYear)
@@ -942,40 +837,150 @@ function clampCalendarDateToBounds(value: Date, minDate: Date, maxDate: Date): D
 
 function resolveCalendarDefaultMonth({
   selectedDate,
+  preferredDate,
   minDate,
   maxDate,
 }: {
   selectedDate?: Date
+  preferredDate?: Date
   minDate?: Date
   maxDate?: Date
 }): Date | undefined {
   if (!minDate || !maxDate) {
-    return selectedDate ?? minDate ?? maxDate
+    return selectedDate ?? preferredDate ?? minDate ?? maxDate
   }
   if (selectedDate) {
     return clampCalendarDateToBounds(selectedDate, minDate, maxDate)
   }
+  if (preferredDate) {
+    return clampCalendarDateToBounds(preferredDate, minDate, maxDate)
+  }
   return minDate
+}
+
+function isCalendarDateDisabled(date: Date, rules: CalendarDisabledRule[]): boolean {
+  const dateMs = date.getTime()
+  return rules.some((rule) => {
+    if ('before' in rule) {
+      return dateMs < rule.before.getTime()
+    }
+    if ('after' in rule) {
+      return dateMs > rule.after.getTime()
+    }
+    return dateMs >= rule.from.getTime() && dateMs <= rule.to.getTime()
+  })
+}
+
+function findFirstSelectableCalendarDate({
+  minDate,
+  maxDate,
+  disabledRules,
+}: {
+  minDate?: Date
+  maxDate?: Date
+  disabledRules: CalendarDisabledRule[]
+}): Date | undefined {
+  if (!minDate || !maxDate || minDate.getTime() > maxDate.getTime()) {
+    return undefined
+  }
+  const cursor = new Date(minDate)
+  while (cursor.getTime() <= maxDate.getTime()) {
+    if (!isCalendarDateDisabled(cursor, disabledRules)) {
+      return new Date(cursor)
+    }
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return undefined
 }
 
 function buildCalendarRangeMatcher(startDate: string, endDate: string) {
   const from = parseCalendarDateValue(startDate)
   const to = parseCalendarDateValue(endDate)
-  if (!from || !to) {
+  if (!from || !to || from.getTime() > to.getTime()) {
     return null
   }
   return { from, to }
 }
 
-function calendarDateRangesOverlap(
-  startDate: string,
-  endDate: string,
-  range: Pick<PlannerWindowRange, 'startDate' | 'endDate'>,
+function buildStartDateDisabledMatcher(range: Pick<PlannerWindowRange, 'startDate' | 'endDate'>) {
+  return buildCalendarRangeMatcher(range.startDate, addDaysToCalendarDate(range.endDate, -1))
+}
+
+function buildEndDateDisabledMatcher(range: Pick<PlannerWindowRange, 'startDate' | 'endDate'>) {
+  return buildCalendarRangeMatcher(addDaysToCalendarDate(range.startDate, 1), range.endDate)
+}
+
+function plannerWindowOverlaps(
+  startAt: Date,
+  endAt: Date,
+  range: Pick<PlannerWindowRange, 'startAt' | 'endAt'>,
 ): boolean {
-  if (!startDate || !endDate || !range.startDate || !range.endDate) {
+  const rangeStart = new Date(range.startAt)
+  const rangeEnd = new Date(range.endAt)
+  if (
+    Number.isNaN(startAt.getTime()) ||
+    Number.isNaN(endAt.getTime()) ||
+    Number.isNaN(rangeStart.getTime()) ||
+    Number.isNaN(rangeEnd.getTime())
+  ) {
     return false
   }
-  return !(endDate < range.startDate || startDate > range.endDate)
+  return startAt.getTime() < rangeEnd.getTime() && endAt.getTime() > rangeStart.getTime()
+}
+
+function toPstTimeValue(value: string): string {
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) {
+    return ''
+  }
+  return formatDateTimeForPstInput(parsed).slice(11, 16)
+}
+
+function resolveLaterTime(left?: string, right?: string): string | undefined {
+  if (left && right) {
+    const leftMinutes = toTotalMinutes(left)
+    const rightMinutes = toTotalMinutes(right)
+    if (leftMinutes == null) return right
+    if (rightMinutes == null) return left
+    return leftMinutes >= rightMinutes ? left : right
+  }
+  return left ?? right
+}
+
+function getBoundaryStartTimeForDate(
+  dateValue: string,
+  occupiedWindows: PlannerWindowRange[],
+): string | undefined {
+  let latestBoundaryTime: string | undefined
+  for (const window of occupiedWindows) {
+    if (window.endDate !== dateValue) {
+      continue
+    }
+    const windowEndTime = toPstTimeValue(window.endAt)
+    latestBoundaryTime = resolveLaterTime(latestBoundaryTime, windowEndTime)
+  }
+  return latestBoundaryTime
+}
+
+function getMinimumStartTimeForDate({
+  dateValue,
+  occupiedWindows,
+  minStartDate,
+  minStartTime,
+}: {
+  dateValue: string
+  occupiedWindows: PlannerWindowRange[]
+  minStartDate: string
+  minStartTime: string
+}): string | undefined {
+  const boundaryStartTime = getBoundaryStartTimeForDate(dateValue, occupiedWindows)
+  return dateValue === minStartDate
+    ? resolveLaterTime(minStartTime, boundaryStartTime)
+    : boundaryStartTime
+}
+
+function buildBoundaryStartTimeMessage(boundaryStartTime: string): string {
+  return `This date is only available starting at ${formatTimeInputLabel(boundaryStartTime)} because another assignment ends then.`
 }
 
 function toPstCalendarDateValue(value: string): string {
@@ -1002,7 +1007,7 @@ function resolveAnchoredScheduleAvailability({
   minimumStartAt,
   minEndOffsetDays,
 }: {
-  semester: RecurringAssignmentPlanSemester | SchoolYearTermSemester
+  semester: SchoolYearTermSemester
   schoolYear: Pick<SchoolYearRecord, 'label' | 'year_start' | 'year_end'> | null | undefined
   minimumStartAt: Date
   minEndOffsetDays: number
@@ -1036,39 +1041,6 @@ function resolveAnchoredScheduleAvailability({
       : null,
     shortUnavailableReason: isUnavailable ? buildAnchoredUnavailableSummary(expectedYear) : null,
   }
-}
-
-function resolveRecurringSlotAvailability({
-  slot,
-  schoolYear,
-  minimumStartAt,
-  minEndOffsetDays,
-}: {
-  slot: Pick<RecurringSlotFormState, 'id' | 'semester'>
-  schoolYear: Pick<SchoolYearRecord, 'label' | 'year_start' | 'year_end'> | null | undefined
-  minimumStartAt: Date
-  minEndOffsetDays: number
-}): RecurringSlotAvailabilityState[RecurringSlotId] {
-  return resolveAnchoredScheduleAvailability({
-    semester: slot.semester,
-    schoolYear,
-    minimumStartAt,
-    minEndOffsetDays,
-  })
-}
-
-function buildRecurringStartYearIneligibleMessage(
-  schoolYearLabel: string,
-  nextEligibleYearLabel: string | null,
-  blockedReason: string | null = null,
-): string {
-  const nextStep = nextEligibleYearLabel
-    ? `Choose ${nextEligibleYearLabel}, or use one-off mode for ${schoolYearLabel}.`
-    : `Choose the next eligible year, or use one-off mode for ${schoolYearLabel}.`
-  if (blockedReason) {
-    return `${blockedReason} ${nextStep}`
-  }
-  return `${schoolYearLabel} can't be the first year for a multi-year schedule anymore. ${nextStep}`
 }
 
 function addDaysToCalendarDate(value: string, days: number): string {
@@ -1245,12 +1217,10 @@ function buildInitialFormState(
   defaults?: Pick<SchedulingDefaults, 'defaultStartTime' | 'defaultEndTime'>,
 ): ComposerDraftState {
   return {
-    plannerMode: 'one_off' as const,
     formState: {
       schoolYearId: '',
       termId: '',
       modalityId: '',
-      academicYearCount: '3',
       assessmentPeriod: 'midterm' as const,
       startAt: '',
       endAt: '',
@@ -1259,7 +1229,6 @@ function buildInitialFormState(
       studentTemplateId: '',
       departmentHeadTemplateId: '',
     },
-    recurringSlots: buildInitialRecurringSlots(),
     notificationEnabled: defaultNotificationEnabled,
     startTimeDraft: defaults?.defaultStartTime ?? '06:00',
     endTimeDraft: defaults?.defaultEndTime ?? '23:59',
@@ -1273,12 +1242,10 @@ function buildEditFormState(period: PeriodRead) {
   const endParts = splitDateTimeInput(endAt)
 
   return {
-    plannerMode: 'one_off' as const,
     formState: {
       schoolYearId: String(period.school_year_id),
       termId: String(period.term_id),
       modalityId: String(period.modality_id),
-      academicYearCount: '3',
       assessmentPeriod: period.assessment_period,
       startAt,
       endAt,
@@ -1296,36 +1263,20 @@ function buildEditFormState(period: PeriodRead) {
           ? String(period.template_setup.department_head_template.template_id)
           : '',
     },
-    recurringSlots: buildInitialRecurringSlots(),
     notificationEnabled: period.notification_enabled,
     startTimeDraft: startParts.time || '06:00',
     endTimeDraft: endParts.time || '23:59',
   }
 }
 
-function buildInitialRecurringSlots(): RecurringSlotFormState[] {
-  return RECURRING_SLOT_DEFINITIONS.map((slot) => ({
-    id: slot.id,
-    semester: slot.semester,
-    assessmentPeriod: slot.assessmentPeriod,
-    enabled: false,
-    startAt: '',
-    endAt: '',
-  }))
-}
-
 function buildComposerDraftState(
-  plannerMode: AssignmentPlannerMode,
   formState: AssignmentFormState,
-  recurringSlots: RecurringSlotFormState[],
   notificationEnabled: boolean,
   startTimeDraft: string,
   endTimeDraft: string,
 ): ComposerDraftState {
   return {
-    plannerMode,
     formState: { ...formState },
-    recurringSlots: recurringSlots.map((slot) => ({ ...slot })),
     notificationEnabled,
     startTimeDraft,
     endTimeDraft,
@@ -2095,6 +2046,8 @@ function SchoolYearRowActions({
   className?: string
 }) {
   const actionLabel = row.is_active ? 'Retire' : 'Activate'
+  const retireUnavailableReason = row.is_active && !row.can_retire ? row.retire_lock_message : null
+  const isRetireUnavailable = Boolean(retireUnavailableReason)
 
   return (
     <div className={cn('flex items-center gap-1.5', className)}>
@@ -2125,26 +2078,38 @@ function SchoolYearRowActions({
       ) : (
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-8 text-muted-foreground hover:text-primary"
-              onClick={() => onToggleActive(row, !row.is_active)}
-              disabled={isUpdating}
-              aria-label={`${actionLabel} ${row.label}`}
-            >
-              {isUpdating ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : row.is_active ? (
-                <Archive className="size-4" aria-hidden="true" />
-              ) : (
-                <RotateCcw className="size-4" aria-hidden="true" />
-              )}
-            </Button>
+            <span className="inline-flex">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  'size-8 text-muted-foreground hover:text-primary',
+                  isRetireUnavailable && 'cursor-not-allowed opacity-45 hover:bg-transparent',
+                )}
+                onClick={(event) => {
+                  if (isUpdating || isRetireUnavailable) {
+                    event.preventDefault()
+                    return
+                  }
+                  onToggleActive(row, !row.is_active)
+                }}
+                disabled={isUpdating}
+                aria-label={`${actionLabel} ${row.label}`}
+                aria-disabled={isRetireUnavailable ? true : undefined}
+              >
+                {isUpdating ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : row.is_active ? (
+                  <Archive className="size-4" aria-hidden="true" />
+                ) : (
+                  <RotateCcw className="size-4" aria-hidden="true" />
+                )}
+              </Button>
+            </span>
           </TooltipTrigger>
           <TooltipContent side="top" sideOffset={6}>
-            {actionLabel}
+            {retireUnavailableReason ?? actionLabel}
           </TooltipContent>
         </Tooltip>
       )}
@@ -2907,13 +2872,11 @@ function SummaryDialog({
   onConfirmationChange: (value: string) => void
   onConfirm: () => Promise<void>
 }) {
-  const confirmationPhrase =
-    snapshot?.kind === 'recurring' ? RECURRING_SUMMARY_CONFIRM_PHRASE : SUMMARY_CONFIRM_PHRASE
+  const confirmationPhrase = SUMMARY_CONFIRM_PHRASE
   const canConfirm =
     Boolean(snapshot) &&
     (mode === 'edit' || confirmationValue.trim() === confirmationPhrase) &&
     !isSubmitting
-  const isRecurringSnapshot = snapshot?.kind === 'recurring'
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!canConfirm) return
@@ -2926,189 +2889,92 @@ function SummaryDialog({
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <DialogHeader className="shrink-0 border-b border-border px-6 py-5">
             <DialogTitle>
-              {mode === 'edit'
-                ? 'Review assignment changes'
-                : isRecurringSnapshot
-                  ? 'Review multi-year schedule'
-                  : 'Review assignment schedule'}
+              {mode === 'edit' ? 'Review assignment changes' : 'Review assignment schedule'}
             </DialogTitle>
             <DialogDescription>
               {mode === 'edit'
                 ? 'Review the replacement details before the scheduled assignment is updated.'
-                : isRecurringSnapshot
-                  ? 'Confirm the academic span, fixed slots, and shared template before assignments are generated.'
-                  : 'Confirm the academic term, schedule window, and template specification before the assignment is saved.'}
+                : 'Confirm the academic term, schedule window, and template specification before the assignment is saved.'}
             </DialogDescription>
           </DialogHeader>
           {snapshot ? (
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
               <div className="space-y-5">
-                {snapshot.kind === 'single' ? (
-                  <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-3">
-                    <div>
-                      <p className="text-sm font-medium text-muted-foreground">School year</p>
-                      <p className="mt-1 font-semibold text-foreground">
-                        {snapshot.schoolYearLabel}
+                <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-3">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">School year</p>
+                    <p className="mt-1 font-semibold text-foreground">{snapshot.schoolYearLabel}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Semester</p>
+                    <p className="mt-1 font-semibold text-foreground">{snapshot.semesterLabel}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Modality</p>
+                    <p className="mt-1 font-semibold text-foreground">{snapshot.modalityLabel}</p>
+                  </div>
+                </section>
+
+                <section className="rounded-xl border border-border p-4">
+                  <div className="flex items-center gap-2">
+                    <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
+                    <h3 className="font-semibold text-foreground">Schedule window</h3>
+                  </div>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    <div className="rounded-xl border border-border bg-muted/20 p-3">
+                      <p className="text-sm font-medium text-muted-foreground">Starts</p>
+                      <p className="mt-1 text-sm font-semibold text-foreground">
+                        {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.startAt))} PST
                       </p>
                     </div>
-                    <div>
-                      <p className="text-sm font-medium text-muted-foreground">Semester</p>
-                      <p className="mt-1 font-semibold text-foreground">{snapshot.semesterLabel}</p>
+                    <div className="rounded-xl border border-border bg-muted/20 p-3">
+                      <p className="text-sm font-medium text-muted-foreground">Ends</p>
+                      <p className="mt-1 text-sm font-semibold text-foreground">
+                        {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.endAt))} PST
+                      </p>
                     </div>
-                    <div>
-                      <p className="text-sm font-medium text-muted-foreground">Modality</p>
-                      <p className="mt-1 font-semibold text-foreground">{snapshot.modalityLabel}</p>
-                    </div>
-                  </section>
-                ) : (
-                  <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-2">
+                  </div>
+                </section>
+
+                <section className="rounded-xl border border-border p-4">
+                  <div className="flex items-center gap-2">
+                    <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
+                    <h3 className="font-semibold text-foreground">Template specification</h3>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-3">
                     <div>
                       <p className="text-sm font-medium text-muted-foreground">
-                        Starting academic year
+                        Template specification
                       </p>
-                      <p className="mt-1 font-semibold text-foreground">
-                        {snapshot.startSchoolYearLabel}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-muted-foreground">Additional years</p>
-                      <p className="mt-1 font-semibold text-foreground">
-                        {snapshot.academicYearCount}
+                      <p className="mt-1 text-sm font-semibold text-foreground">
+                        {snapshot.templateMode === 'shared'
+                          ? 'Shared template'
+                          : 'Separate templates'}
                       </p>
                     </div>
-                    <div>
-                      <p className="text-sm font-medium text-muted-foreground">Resulting span</p>
-                      <p className="mt-1 font-semibold text-foreground">
-                        {snapshot.coveredSpanLabel}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-muted-foreground">Modality</p>
-                      <p className="mt-1 font-semibold text-foreground">{snapshot.modalityLabel}</p>
-                    </div>
-                  </section>
-                )}
-
-                {snapshot.kind === 'single' ? (
-                  <section className="rounded-xl border border-border p-4">
-                    <div className="flex items-center gap-2">
-                      <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-                      <h3 className="font-semibold text-foreground">Schedule window</h3>
-                    </div>
-                    <div className="mt-3 grid gap-3 md:grid-cols-2">
-                      <div className="rounded-xl border border-border bg-muted/20 p-3">
-                        <p className="text-sm font-medium text-muted-foreground">Starts</p>
-                        <p className="mt-1 text-sm font-semibold text-foreground">
-                          {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.startAt))} PST
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-border bg-muted/20 p-3">
-                        <p className="text-sm font-medium text-muted-foreground">Ends</p>
-                        <p className="mt-1 text-sm font-semibold text-foreground">
-                          {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.endAt))} PST
-                        </p>
-                      </div>
-                    </div>
-                  </section>
-                ) : (
-                  <>
-                    <section className="rounded-xl border border-border p-4">
-                      <div className="rounded-xl border border-border bg-muted/20 p-3">
-                        <p className="text-sm font-medium text-muted-foreground">
-                          Shared evaluation form
-                        </p>
-                        <p className="mt-1 text-sm font-semibold text-foreground">
-                          {snapshot.template.templateName}
-                        </p>
-                      </div>
-                      <div className="mt-3 rounded-xl border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-                        {snapshot.autoCreatedSchoolYears.length > 0
-                          ? `Will create: ${snapshot.autoCreatedSchoolYears.map((year) => year.label).join(', ')}.`
-                          : 'No new academic years needed.'}
-                      </div>
-                    </section>
-
-                    <section className="rounded-xl border border-border p-4">
-                      <div className="flex items-center gap-2">
-                        <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-                        <h3 className="font-semibold text-foreground">
-                          Multi-year assessment slots
-                        </h3>
-                      </div>
-                      <div className="mt-3 space-y-3">
-                        {snapshot.slots.map((slot) => (
-                          <div
-                            key={slot.id}
-                            className="rounded-xl border border-border bg-muted/20 px-3 py-3"
-                          >
-                            <div className="flex items-center justify-between gap-3">
-                              <p className="font-medium text-foreground">{slot.label}</p>
-                              <span className="text-xs leading-5 text-muted-foreground">
-                                {slot.assessmentLabel}
-                              </span>
-                            </div>
-                            <div className="mt-2 grid gap-3 md:grid-cols-2">
-                              <div>
-                                <p className="text-sm font-medium text-muted-foreground">Starts</p>
-                                <p className="mt-1 text-sm font-semibold text-foreground">
-                                  {MANILA_DATE_TIME_FORMATTER.format(new Date(slot.startAt))} PST
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-sm font-medium text-muted-foreground">Ends</p>
-                                <p className="mt-1 text-sm font-semibold text-foreground">
-                                  {MANILA_DATE_TIME_FORMATTER.format(new Date(slot.endAt))} PST
-                                </p>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-                  </>
-                )}
-
-                {snapshot.kind === 'single' ? (
-                  <section className="rounded-xl border border-border p-4">
-                    <div className="flex items-center gap-2">
-                      <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-                      <h3 className="font-semibold text-foreground">Template specification</h3>
-                    </div>
-                    <div className="mt-3 flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-medium text-muted-foreground">
-                          Template specification
-                        </p>
-                        <p className="mt-1 text-sm font-semibold text-foreground">
-                          {snapshot.templateMode === 'shared'
-                            ? 'Shared template'
-                            : 'Separate templates'}
-                        </p>
-                      </div>
-                      <span className="rounded-full border border-border bg-muted/30 px-2.5 py-1 text-xs leading-5 text-muted-foreground">
-                        {snapshot.assessmentLabel}
-                      </span>
-                    </div>
-                    <div className="mt-3 space-y-2">
-                      {snapshot.assignments.map((assignment) => (
-                        <div
-                          key={assignment.id}
-                          className="rounded-xl border border-border bg-muted/20 px-3 py-2.5"
-                        >
-                          <div>
-                            <p className="font-medium text-foreground">{assignment.templateName}</p>
-                            <p className="text-xs leading-5 text-muted-foreground">
-                              {assignment.audienceLabel}
-                            </p>
-                          </div>
+                    <span className="rounded-full border border-border bg-muted/30 px-2.5 py-1 text-xs leading-5 text-muted-foreground">
+                      {snapshot.assessmentLabel}
+                    </span>
+                  </div>
+                  <div className="mt-3 space-y-2">
+                    {snapshot.assignments.map((assignment) => (
+                      <div
+                        key={assignment.id}
+                        className="rounded-xl border border-border bg-muted/20 px-3 py-2.5"
+                      >
+                        <div>
+                          <p className="font-medium text-foreground">{assignment.templateName}</p>
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            {assignment.audienceLabel}
+                          </p>
                         </div>
-                      ))}
-                    </div>
-                    <div className="mt-3 rounded-xl border border-border bg-muted/20 px-3 py-2.5 text-sm text-muted-foreground">
-                      Notifications: {snapshot.notificationEnabled ? 'Enabled' : 'Disabled'}
-                    </div>
-                  </section>
-                ) : null}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-3 rounded-xl border border-border bg-muted/20 px-3 py-2.5 text-sm text-muted-foreground">
+                    Notifications: {snapshot.notificationEnabled ? 'Enabled' : 'Disabled'}
+                  </div>
+                </section>
 
                 {mode === 'create' ? (
                   <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-4">
@@ -3127,9 +2993,7 @@ function SummaryDialog({
                       sensitive
                     />
                     <p className="mt-2 text-sm leading-5 text-amber-900/80">
-                      {snapshot.kind === 'recurring'
-                        ? 'This plan will be scheduled after confirmation.'
-                        : 'This schedule will be saved after confirmation.'}
+                      This schedule will be saved after confirmation.
                     </p>
                   </section>
                 ) : (
@@ -3167,8 +3031,6 @@ function SummaryDialog({
                 </span>
               ) : mode === 'edit' ? (
                 'Save changes'
-              ) : snapshot?.kind === 'recurring' ? (
-                'Confirm schedule'
               ) : (
                 'Confirm schedule'
               )}
@@ -3240,14 +3102,6 @@ export default function AssignmentPage() {
   const [summaryConfirmationValue, setSummaryConfirmationValue] = useState('')
   const [summaryError, setSummaryError] = useState<string | null>(null)
   const [sectionErrors, setSectionErrors] = useState<ComposerSectionErrors>(EMPTY_SECTION_ERRORS)
-  const [recurringSlotErrors, setRecurringSlotErrors] = useState<RecurringSlotErrorState>({
-    first_midterm: null,
-    first_final: null,
-    second_midterm: null,
-    second_final: null,
-    summer_midterm: null,
-    summer_final: null,
-  })
   const [usageTemplateId, setUsageTemplateId] = useState<number | null>(null)
   const [optimisticKpisHidden, setOptimisticKpisHidden] = useState<boolean | null>(null)
   const [activeComposerPicker, setActiveComposerPicker] = useState<ComposerPickerSurface>(null)
@@ -3260,12 +3114,10 @@ export default function AssignmentPage() {
     clientNowMs: number
     serverNowMs: number
   } | null>(null)
-  const [plannerMode, setPlannerMode] = useState<AssignmentPlannerMode>('one_off')
   const [formState, setFormState] = useState<AssignmentFormState>({
     schoolYearId: '',
     termId: '',
     modalityId: '',
-    academicYearCount: '3',
     assessmentPeriod: 'midterm',
     startAt: '',
     endAt: '',
@@ -3274,10 +3126,6 @@ export default function AssignmentPage() {
     studentTemplateId: '',
     departmentHeadTemplateId: '',
   })
-  const [recurringSlots, setRecurringSlots] = useState<RecurringSlotFormState[]>(
-    buildInitialRecurringSlots,
-  )
-  const [expandedRecurringSlotIds, setExpandedRecurringSlotIds] = useState<RecurringSlotId[]>([])
   const [startTimeDraft, setStartTimeDraft] = useState('06:00')
   const [endTimeDraft, setEndTimeDraft] = useState('23:59')
   const [notifyParticipants, setNotifyParticipants] = useState(true)
@@ -3419,12 +3267,6 @@ export default function AssignmentPage() {
     pageSize: periodPageSize,
   })
   const {
-    createAssignmentBatch,
-    validateAssignmentBatch,
-    isCreatingRecurringPlan,
-    isValidatingRecurringPlan,
-  } = useEvaluationAssignmentBatches()
-  const {
     detailQuery: assignmentDetailQuery,
     replacePeriod,
     archivePeriod,
@@ -3468,7 +3310,7 @@ export default function AssignmentPage() {
     schoolYearManagerQuery.isFetching && Boolean(schoolYearManagerQuery.data),
     250,
   )
-  const isAssignmentMutationPending = isSaving || isCreatingRecurringPlan || isReplacing
+  const isAssignmentMutationPending = isSaving || isReplacing
   const isDetailActionPending =
     pendingDetailAction === 'archive'
       ? isArchiving
@@ -3640,16 +3482,9 @@ export default function AssignmentPage() {
   const composerDraftSnapshot = useMemo(
     () =>
       serializeComposerDraftState(
-        buildComposerDraftState(
-          plannerMode,
-          formState,
-          recurringSlots,
-          notifyParticipants,
-          startTimeDraft,
-          endTimeDraft,
-        ),
+        buildComposerDraftState(formState, notifyParticipants, startTimeDraft, endTimeDraft),
       ),
-    [endTimeDraft, formState, notifyParticipants, plannerMode, recurringSlots, startTimeDraft],
+    [endTimeDraft, formState, notifyParticipants, startTimeDraft],
   )
   const isComposerDirty =
     showAssignmentComposer && composerDraftSnapshot !== composerBaselineRef.current
@@ -3717,9 +3552,6 @@ export default function AssignmentPage() {
   const minStartInputValue = formatDateTimeForPstInput(minimumStartAt)
   const minStartDate = minStartInputValue.slice(0, 10)
   const minStartTime = minStartInputValue.slice(11, 16)
-  const additionalAcademicYears = Number.isInteger(Number(formState.academicYearCount))
-    ? Math.max(0, Number(formState.academicYearCount))
-    : 0
   const startInputParts = splitDateTimeInput(formState.startAt)
   const endInputParts = splitDateTimeInput(formState.endAt)
   const displayedStartTime = startInputParts.time || startTimeDraft
@@ -3731,23 +3563,22 @@ export default function AssignmentPage() {
     ? mergeDateTimeInput(endInputParts.date, displayedEndTime)
     : ''
   const minStartCalendarDate = parseCalendarDateValue(minStartDate)
-  const plannerOccupiedSlotKeysByYearStart = useMemo(() => {
+  const plannerOccupiedSlotKeysBySchoolYearId = useMemo(() => {
     const next = new Map<number, Set<string>>()
     for (const slot of periodMetaQuery.data?.planner_occupancy?.occupied_slots ?? []) {
-      const key = getRecurringSlotKey(slot.semester, slot.assessment_period)
-      const yearSlots = next.get(slot.year_start) ?? new Set<string>()
-      yearSlots.add(key)
-      next.set(slot.year_start, yearSlots)
+      const key = getPlannerSlotKey(slot.semester, slot.assessment_period)
+      const schoolYearSlots = next.get(slot.school_year_id) ?? new Set<string>()
+      schoolYearSlots.add(key)
+      next.set(slot.school_year_id, schoolYearSlots)
     }
     return next
   }, [periodMetaQuery.data?.planner_occupancy?.occupied_slots])
-  const plannerOccupiedWindowsByTermId = useMemo(() => {
-    const next = new Map<number, PlannerWindowRange[]>()
+  const plannerOccupiedWindows = useMemo(() => {
+    const next: PlannerWindowRange[] = []
     for (const window of periodMetaQuery.data?.planner_occupancy?.occupied_windows ?? []) {
       const startDate = toPstCalendarDateValue(window.start_at)
       const endDate = toPstCalendarDateValue(window.end_at)
-      const termWindows = next.get(window.term_id) ?? []
-      termWindows.push({
+      next.push({
         periodId: window.period_id,
         semester: window.semester,
         assessmentPeriod: window.assessment_period,
@@ -3756,124 +3587,9 @@ export default function AssignmentPage() {
         startDate,
         endDate,
       })
-      next.set(window.term_id, termWindows)
     }
     return next
   }, [periodMetaQuery.data?.planner_occupancy?.occupied_windows])
-  const recurringStartYearEligibilityById = useMemo(
-    () =>
-      Object.fromEntries(
-        schoolYears.map((year) => {
-          const coveredYearStarts = getRecurringCoveredYearStarts(
-            year.year_start,
-            additionalAcademicYears,
-          )
-          const availableSlotIds = RECURRING_SLOT_DEFINITIONS.filter((slot) => {
-            const anchorAvailability = resolveAnchoredScheduleAvailability({
-              semester: slot.semester,
-              schoolYear: year,
-              minimumStartAt,
-              minEndOffsetDays: schedulingDefaults.minEndOffsetDays,
-            })
-            if (anchorAvailability.isUnavailable) {
-              return false
-            }
-            const slotKey = getRecurringSlotKey(slot.semester, slot.assessmentPeriod)
-            return coveredYearStarts.every(
-              (yearStart) => !plannerOccupiedSlotKeysByYearStart.get(yearStart)?.has(slotKey),
-            )
-          }).map((slot) => slot.id)
-          const spanEnd = coveredYearStarts.at(-1) ?? year.year_start
-          return [
-            year.id,
-            {
-              isEligible: availableSlotIds.length > 0,
-              availableSlotIds,
-              blockedReason:
-                availableSlotIds.length > 0
-                  ? null
-                  : `No slots are left across ${buildAcademicYearLabel(year.year_start)} to ${buildAcademicYearLabel(spanEnd)}.`,
-            } satisfies RecurringStartYearEligibility,
-          ]
-        }),
-      ) as Record<number, RecurringStartYearEligibility>,
-    [
-      additionalAcademicYears,
-      minimumStartAt,
-      plannerOccupiedSlotKeysByYearStart,
-      schedulingDefaults.minEndOffsetDays,
-      schoolYears,
-    ],
-  )
-  const sortedEligibleRecurringSchoolYears = useMemo(
-    () =>
-      schoolYears
-        .filter((year) => recurringStartYearEligibilityById[year.id]?.isEligible)
-        .sort((left, right) => left.year_start - right.year_start),
-    [recurringStartYearEligibilityById, schoolYears],
-  )
-  const selectedRecurringStartYearEligibility =
-    plannerMode === 'recurring' && assignmentMutationMode === 'create' && selectedYear
-      ? (recurringStartYearEligibilityById[selectedYear.id] ?? null)
-      : null
-  const nextEligibleRecurringSchoolYear = useMemo(() => {
-    if (sortedEligibleRecurringSchoolYears.length === 0) {
-      return null
-    }
-    if (!selectedYear) {
-      return sortedEligibleRecurringSchoolYears[0] ?? null
-    }
-    return (
-      sortedEligibleRecurringSchoolYears.find(
-        (year) => year.year_start > selectedYear.year_start,
-      ) ?? null
-    )
-  }, [selectedYear, sortedEligibleRecurringSchoolYears])
-  const recurringStartYearHelperMessage = useMemo(() => {
-    if (plannerMode !== 'recurring' || assignmentMutationMode !== 'create') {
-      return null
-    }
-    const hasIneligibleYears = schoolYears.some(
-      (year) => !recurringStartYearEligibilityById[year.id]?.isEligible,
-    )
-    if (!hasIneligibleYears) {
-      return null
-    }
-    if (sortedEligibleRecurringSchoolYears.length === 0) {
-      return 'Multi-year scheduling needs a full first year. No loaded year works right now. Use one-off mode or create the next academic year first.'
-    }
-    const recommendedYear =
-      selectedYear && !selectedRecurringStartYearEligibility?.isEligible
-        ? (nextEligibleRecurringSchoolYear ?? sortedEligibleRecurringSchoolYears[0])
-        : sortedEligibleRecurringSchoolYears[0]
-    return `Choose ${recommendedYear.label} for multi-year scheduling, or use one-off mode for the current year.`
-  }, [
-    assignmentMutationMode,
-    nextEligibleRecurringSchoolYear,
-    plannerMode,
-    recurringStartYearEligibilityById,
-    schoolYears,
-    selectedRecurringStartYearEligibility?.isEligible,
-    selectedYear,
-    sortedEligibleRecurringSchoolYears,
-  ])
-  const selectedRecurringStartYearBlockingMessage =
-    selectedYear &&
-    selectedRecurringStartYearEligibility &&
-    !selectedRecurringStartYearEligibility.isEligible
-      ? buildRecurringStartYearIneligibleMessage(
-          selectedYear.label,
-          nextEligibleRecurringSchoolYear?.label ?? null,
-          selectedRecurringStartYearEligibility.blockedReason,
-        )
-      : null
-  const selectedRecurringCoveredYearStarts = useMemo(
-    () =>
-      selectedYear
-        ? getRecurringCoveredYearStarts(selectedYear.year_start, additionalAcademicYears)
-        : [],
-    [additionalAcademicYears, selectedYear],
-  )
   const oneOffSemesterAvailabilityBySemester = useMemo<OneOffSemesterAvailabilityState>(() => {
     const base: OneOffSemesterAvailabilityState = {
       '1st Semester': buildDefaultAnchoredScheduleAvailability(),
@@ -3898,7 +3614,7 @@ export default function AssignmentPage() {
     if (assignmentMutationMode !== 'create' || !selectedYear) {
       return next
     }
-    const occupiedYearSlots = plannerOccupiedSlotKeysByYearStart.get(selectedYear.year_start)
+    const occupiedYearSlots = plannerOccupiedSlotKeysBySchoolYearId.get(selectedYear.id)
     for (const term of termOptions) {
       const anchorAvailability = oneOffSemesterAvailabilityBySemester[term.semester]
       if (anchorAvailability.isUnavailable) {
@@ -3911,7 +3627,7 @@ export default function AssignmentPage() {
         continue
       }
       const availableAssessmentPeriods = ASSESSMENT_PERIOD_OPTIONS.filter(
-        (option) => !occupiedYearSlots?.has(getRecurringSlotKey(term.semester, option.value)),
+        (option) => !occupiedYearSlots?.has(getPlannerSlotKey(term.semester, option.value)),
       ).map((option) => option.value)
       const isUnavailable = availableAssessmentPeriods.length === 0
       next.set(term.id, {
@@ -3927,7 +3643,7 @@ export default function AssignmentPage() {
   }, [
     assignmentMutationMode,
     oneOffSemesterAvailabilityBySemester,
-    plannerOccupiedSlotKeysByYearStart,
+    plannerOccupiedSlotKeysBySchoolYearId,
     selectedYear,
     termOptions,
   ])
@@ -3935,7 +3651,7 @@ export default function AssignmentPage() {
     () =>
       new Map(
         schoolYears.map((year) => {
-          const occupiedYearSlots = plannerOccupiedSlotKeysByYearStart.get(year.year_start)
+          const occupiedYearSlots = plannerOccupiedSlotKeysBySchoolYearId.get(year.id)
           const hasRemainingSlots = year.terms.some((term) => {
             const anchorAvailability = resolveAnchoredScheduleAvailability({
               semester: term.semester,
@@ -3947,7 +3663,7 @@ export default function AssignmentPage() {
               return false
             }
             return ASSESSMENT_PERIOD_OPTIONS.some(
-              (option) => !occupiedYearSlots?.has(getRecurringSlotKey(term.semester, option.value)),
+              (option) => !occupiedYearSlots?.has(getPlannerSlotKey(term.semester, option.value)),
             )
           })
           return [year.id, hasRemainingSlots] as const
@@ -3955,43 +3671,18 @@ export default function AssignmentPage() {
       ),
     [
       minimumStartAt,
-      plannerOccupiedSlotKeysByYearStart,
+      plannerOccupiedSlotKeysBySchoolYearId,
       schedulingDefaults.minEndOffsetDays,
       schoolYears,
     ],
   )
-  const disabledOneOffSemesterHints = useMemo(
-    () =>
-      assignmentMutationMode === 'create'
-        ? termOptions
-            .filter((term) => oneOffTermAvailabilityById.get(term.id)?.isUnavailable)
-            .map(
-              (term) =>
-                `${term.label}: ${oneOffTermAvailabilityById.get(term.id)?.shortUnavailableReason ?? oneOffTermAvailabilityById.get(term.id)?.unavailableMessage}`,
-            )
-        : [],
-    [assignmentMutationMode, oneOffTermAvailabilityById, termOptions],
-  )
   const schoolYearSelectOptions = schoolYears.map((year) => {
-    const recurringStartYearEligibility = recurringStartYearEligibilityById[year.id]
     const yearHasRemainingOneOffSlots = oneOffYearHasRemainingSlotsById.get(year.id) ?? true
-    const isRecurringUnavailable =
-      plannerMode === 'recurring' &&
-      assignmentMutationMode === 'create' &&
-      recurringStartYearEligibility != null &&
-      !recurringStartYearEligibility.isEligible
-    const isOneOffUnavailable =
-      plannerMode === 'one_off' &&
-      assignmentMutationMode === 'create' &&
-      !yearHasRemainingOneOffSlots
+    const isOneOffUnavailable = assignmentMutationMode === 'create' && !yearHasRemainingOneOffSlots
     return {
       value: String(year.id),
-      label: isRecurringUnavailable
-        ? `${year.label} · Unavailable for multi-year scheduling`
-        : isOneOffUnavailable
-          ? `${year.label} · Fully scheduled`
-          : year.label,
-      disabled: isRecurringUnavailable || isOneOffUnavailable,
+      label: isOneOffUnavailable ? `${year.label} · Fully scheduled` : year.label,
+      disabled: isOneOffUnavailable,
     } satisfies SelectFieldOption
   })
   const termSelectOptions = termOptions.map((term) => {
@@ -4002,6 +3693,9 @@ export default function AssignmentPage() {
       value: String(term.id),
       label: isUnavailable ? `${term.label} · Unavailable` : term.label,
       disabled: isUnavailable,
+      disabledReason: isUnavailable
+        ? (buildUnavailableSemesterReason(term.label, availability) ?? undefined)
+        : undefined,
     } satisfies SelectFieldOption
   })
   const modalitySelectOptions = modalities.map((modality) => ({
@@ -4011,7 +3705,6 @@ export default function AssignmentPage() {
   const assessmentPeriodSelectOptions = ASSESSMENT_PERIOD_OPTIONS.map((option) => {
     const isUnavailable =
       assignmentMutationMode === 'create' &&
-      plannerMode === 'one_off' &&
       selectedTerm != null &&
       !oneOffTermAvailabilityById
         .get(selectedTerm.id)
@@ -4020,6 +3713,9 @@ export default function AssignmentPage() {
       value: option.value,
       label: isUnavailable ? `${option.label} · Unavailable` : option.label,
       disabled: isUnavailable,
+      disabledReason: isUnavailable
+        ? `${option.label} is already scheduled for this semester.`
+        : undefined,
     } satisfies SelectFieldOption
   })
 
@@ -4338,22 +4034,11 @@ export default function AssignmentPage() {
           defaultEndTime: schedulingDefaults.defaultEndTime,
         },
       )
-      setPlannerMode(initial.plannerMode)
       setFormState(initial.formState)
-      setRecurringSlots(initial.recurringSlots)
-      setExpandedRecurringSlotIds([])
       setEditingAssignment(null)
       setNotifyParticipants(initial.notificationEnabled)
       setStartTimeDraft(initial.startTimeDraft)
       setEndTimeDraft(initial.endTimeDraft)
-      setRecurringSlotErrors({
-        first_midterm: null,
-        first_final: null,
-        second_midterm: null,
-        second_final: null,
-        summer_midterm: null,
-        summer_final: null,
-      })
       setUsageTemplateId(null)
       setSectionErrors(EMPTY_SECTION_ERRORS)
       setSummaryConfirmationValue('')
@@ -4372,9 +4057,7 @@ export default function AssignmentPage() {
         baselineMode === 'capture'
           ? serializeComposerDraftState(
               buildComposerDraftState(
-                initial.plannerMode,
                 initial.formState,
-                initial.recurringSlots,
                 initial.notificationEnabled,
                 initial.startTimeDraft,
                 initial.endTimeDraft,
@@ -4506,9 +4189,7 @@ export default function AssignmentPage() {
   const openComposerWithDraft = useCallback(
     (
       draft: {
-        plannerMode: AssignmentPlannerMode
         formState: AssignmentFormState
-        recurringSlots: RecurringSlotFormState[]
         notificationEnabled: boolean
         startTimeDraft: string
         endTimeDraft: string
@@ -4516,23 +4197,10 @@ export default function AssignmentPage() {
       nextEditingAssignment: EditingAssignmentContext | null,
     ) => {
       setEditingAssignment(nextEditingAssignment)
-      setPlannerMode(draft.plannerMode)
       setFormState(draft.formState)
-      setRecurringSlots(draft.recurringSlots)
-      setExpandedRecurringSlotIds(
-        draft.recurringSlots.filter((slot) => slot.enabled).map((slot) => slot.id),
-      )
       setNotifyParticipants(draft.notificationEnabled)
       setStartTimeDraft(draft.startTimeDraft)
       setEndTimeDraft(draft.endTimeDraft)
-      setRecurringSlotErrors({
-        first_midterm: null,
-        first_final: null,
-        second_midterm: null,
-        second_final: null,
-        summer_midterm: null,
-        summer_final: null,
-      })
       setUsageTemplateId(null)
       setSectionErrors(EMPTY_SECTION_ERRORS)
       setSummaryConfirmationValue('')
@@ -4549,9 +4217,7 @@ export default function AssignmentPage() {
       setPendingDetailAction(null)
       composerBaselineRef.current = serializeComposerDraftState(
         buildComposerDraftState(
-          draft.plannerMode,
           draft.formState,
-          draft.recurringSlots,
           draft.notificationEnabled,
           draft.startTimeDraft,
           draft.endTimeDraft,
@@ -4688,6 +4354,41 @@ export default function AssignmentPage() {
     })
   }, [])
 
+  useEffect(() => {
+    if (assignmentMutationMode !== 'create' || !selectedTerm) {
+      return
+    }
+
+    const availableAssessmentPeriods =
+      oneOffTermAvailabilityById.get(selectedTerm.id)?.availableAssessmentPeriods ?? []
+    let didChange = false
+
+    setFormState((prev) => {
+      const nextAssessmentPeriod = resolveComposerAssessmentPeriod(
+        prev.assessmentPeriod,
+        availableAssessmentPeriods,
+      )
+      if (nextAssessmentPeriod === prev.assessmentPeriod) {
+        return prev
+      }
+      didChange = true
+      return {
+        ...prev,
+        assessmentPeriod: nextAssessmentPeriod,
+      }
+    })
+
+    if (didChange) {
+      setSummaryError(null)
+      clearSectionErrors('academic', 'schedule', 'template')
+    }
+  }, [
+    assignmentMutationMode,
+    clearSectionErrors,
+    oneOffTermAvailabilityById,
+    selectedTerm,
+  ])
+
   const updateForm = <K extends keyof AssignmentFormState>(
     field: K,
     value: AssignmentFormState[K],
@@ -4707,18 +4408,6 @@ export default function AssignmentPage() {
       setEndTimeDraft(schedulingDefaults.defaultEndTime)
       setActiveComposerPicker(null)
       setTemplateSectionUnlocked(false)
-      if (field === 'schoolYearId' && plannerMode === 'recurring') {
-        setRecurringSlotErrors({
-          first_midterm: null,
-          first_final: null,
-          second_midterm: null,
-          second_final: null,
-          summer_midterm: null,
-          summer_final: null,
-        })
-        setRecurringSlots(buildInitialRecurringSlots())
-        setExpandedRecurringSlotIds([])
-      }
     }
     setFormState((prev) => {
       if (field === 'schoolYearId') {
@@ -4795,310 +4484,12 @@ export default function AssignmentPage() {
     clearSectionErrors('template')
   }
 
-  const setPlannerModeForCreate = useCallback(
-    (nextMode: AssignmentPlannerMode) => {
-      if (editingAssignment != null || plannerMode === nextMode) {
-        return
-      }
-      setPlannerMode(nextMode)
-      setSummaryError(null)
-      setSummaryOpen(false)
-      setSummarySnapshot(null)
-      setSummaryConfirmationValue('')
-      setSectionErrors(EMPTY_SECTION_ERRORS)
-      setRecurringSlotErrors({
-        first_midterm: null,
-        first_final: null,
-        second_midterm: null,
-        second_final: null,
-        summer_midterm: null,
-        summer_final: null,
-      })
-      setTemplateSectionUnlocked(false)
-      setActiveComposerPicker(null)
-      setFormState((prev) => ({
-        ...prev,
-        academicYearCount: nextMode === 'recurring' ? prev.academicYearCount || '3' : '3',
-        assessmentPeriod: 'midterm',
-        startAt: '',
-        endAt: '',
-      }))
-      setStartTimeDraft(schedulingDefaults.defaultStartTime)
-      setEndTimeDraft(schedulingDefaults.defaultEndTime)
-      setRecurringSlots(buildInitialRecurringSlots())
-      setExpandedRecurringSlotIds([])
-    },
-    [
-      editingAssignment,
-      plannerMode,
-      setExpandedRecurringSlotIds,
-      schedulingDefaults.defaultEndTime,
-      schedulingDefaults.defaultStartTime,
-    ],
+  const academicSliceComplete = Boolean(
+    formState.schoolYearId &&
+      formState.termId &&
+      formState.modalityId &&
+      formState.assessmentPeriod,
   )
-
-  const recurringSlotAvailabilityById = useMemo(
-    () =>
-      Object.fromEntries(
-        recurringSlots.map((slot) => {
-          const baseAvailability = resolveRecurringSlotAvailability({
-            slot,
-            schoolYear: selectedYear,
-            minimumStartAt,
-            minEndOffsetDays: schedulingDefaults.minEndOffsetDays,
-          })
-          const slotIsAvailableAcrossSpan =
-            selectedRecurringStartYearEligibility?.availableSlotIds.includes(slot.id) ?? true
-          if (baseAvailability.isUnavailable || selectedYear == null || slotIsAvailableAcrossSpan) {
-            return [slot.id, baseAvailability]
-          }
-          const occupiedLabels = selectedRecurringCoveredYearStarts
-            .filter((yearStart) =>
-              plannerOccupiedSlotKeysByYearStart
-                .get(yearStart)
-                ?.has(getRecurringSlotKey(slot.semester, slot.assessmentPeriod)),
-            )
-            .map((yearStart) => buildAcademicYearLabel(yearStart))
-          return [
-            slot.id,
-            {
-              ...baseAvailability,
-              isUnavailable: true,
-              unavailableMessage: `This slot already exists in ${occupiedLabels.join(', ')}.`,
-              shortUnavailableReason: 'Already scheduled.',
-            },
-          ]
-        }),
-      ) as RecurringSlotAvailabilityState,
-    [
-      minimumStartAt,
-      plannerOccupiedSlotKeysByYearStart,
-      recurringSlots,
-      schedulingDefaults.minEndOffsetDays,
-      selectedRecurringCoveredYearStarts,
-      selectedRecurringStartYearEligibility?.availableSlotIds,
-      selectedYear,
-    ],
-  )
-  const enabledRecurringSlots = useMemo(
-    () => recurringSlots.filter((slot) => slot.enabled),
-    [recurringSlots],
-  )
-  const enabledRecurringSlotKeys = useMemo(
-    () =>
-      enabledRecurringSlots.map((slot) =>
-        getRecurringSlotKey(slot.semester, slot.assessmentPeriod),
-      ),
-    [enabledRecurringSlots],
-  )
-  const recurringCoverageState = useMemo<RecurringCoverageState>(() => {
-    if (plannerMode !== 'recurring' || selectedRecurringCoveredYearStarts.length === 0) {
-      return {
-        hasCoreCoverage: false,
-        allowsSingleSlotGapFill: false,
-        missingYearLabels: [],
-      }
-    }
-    const missingYearLabels = selectedRecurringCoveredYearStarts.filter((yearStart) => {
-      const combinedKeys = new Set([
-        ...Array.from(plannerOccupiedSlotKeysByYearStart.get(yearStart) ?? new Set<string>()),
-        ...enabledRecurringSlotKeys,
-      ])
-      const hasFirstSemester = Array.from(combinedKeys).some((key) =>
-        key.startsWith(`${'1st Semester'}::`),
-      )
-      const hasSecondSemester = Array.from(combinedKeys).some((key) =>
-        key.startsWith(`${'2nd Semester'}::`),
-      )
-      return !hasFirstSemester || !hasSecondSemester
-    })
-    return {
-      hasCoreCoverage: missingYearLabels.length === 0,
-      allowsSingleSlotGapFill: enabledRecurringSlots.length === 1 && missingYearLabels.length === 0,
-      missingYearLabels: missingYearLabels.map((yearStart) => buildAcademicYearLabel(yearStart)),
-    }
-  }, [
-    enabledRecurringSlotKeys,
-    enabledRecurringSlots.length,
-    plannerMode,
-    plannerOccupiedSlotKeysByYearStart,
-    selectedRecurringCoveredYearStarts,
-  ])
-
-  const updateRecurringSlot = useCallback(
-    (
-      slotId: RecurringSlotId,
-      updater: (slot: RecurringSlotFormState) => RecurringSlotFormState,
-    ) => {
-      setSummaryError(null)
-      setRecurringSlotErrors((prev) => ({ ...prev, [slotId]: null }))
-      clearSectionErrors('schedule', 'template')
-      setRecurringSlots((prev) => prev.map((slot) => (slot.id === slotId ? updater(slot) : slot)))
-    },
-    [clearSectionErrors],
-  )
-  const setRecurringSlotExpanded = useCallback((slotId: RecurringSlotId, open: boolean) => {
-    setExpandedRecurringSlotIds((prev) => {
-      if (open) {
-        return prev.includes(slotId) ? prev : [...prev, slotId]
-      }
-      return prev.filter((current) => current !== slotId)
-    })
-  }, [])
-
-  const getRecurringSlotValidationError = useCallback(
-    (slot: RecurringSlotFormState): string | null => {
-      if (!slot.enabled) {
-        return null
-      }
-      if (periodMetaQuery.isLoading) {
-        return 'Scheduling rules are still loading. Please wait a moment and try again.'
-      }
-      if (periodMetaQuery.isError) {
-        return 'Unable to load scheduling rules. Retry before scheduling.'
-      }
-      if (!slot.startAt) {
-        return 'Enter a start date and time.'
-      }
-      if (!slot.endAt) {
-        return 'Enter an end date and time.'
-      }
-
-      const startAt = parseInputAsPst(slot.startAt)
-      const endAt = parseInputAsPst(slot.endAt)
-      if (!startAt || !endAt) {
-        return 'Enter a valid schedule window.'
-      }
-      const slotAvailability = recurringSlotAvailabilityById[slot.id]
-      if (slotAvailability?.isUnavailable) {
-        return slotAvailability.unavailableMessage
-      }
-      const anchorError = validateAnchoredWindowYears({
-        semester: slot.semester,
-        schoolYear: selectedYear,
-        startAt,
-        endAt,
-      })
-      if (anchorError) {
-        return anchorError
-      }
-      if (startAt.getTime() < roundedServerNow.getTime()) {
-        return 'Start time cannot be in the past.'
-      }
-      if (startAt.getTime() < minimumStartAt.getTime()) {
-        return `Start time must be at least ${schedulingDefaults.minStartLeadHours} hours ahead.`
-      }
-      if (endAt.getTime() <= startAt.getTime()) {
-        return 'End date must be later than the start date.'
-      }
-
-      const minimumEndAt = parseInputAsPst(
-        mergeDateTimeInput(
-          addDaysToCalendarDate(slot.startAt.slice(0, 10), schedulingDefaults.minEndOffsetDays),
-          schedulingDefaults.defaultEndTime,
-        ),
-      )
-      if (!minimumEndAt || endAt.getTime() < minimumEndAt.getTime()) {
-        return `End date must be at least ${schedulingDefaults.minEndOffsetDays} days later and stay at ${schedulingDefaults.defaultEndTime} on the earliest allowed end day.`
-      }
-
-      const maximumEndAt = new Date(
-        startAt.getTime() + (periodMetaQuery.data?.max_window_days ?? 365) * 24 * 60 * 60 * 1000,
-      )
-      if (endAt.getTime() > maximumEndAt.getTime()) {
-        return `Evaluation windows cannot exceed ${periodMetaQuery.data?.max_window_days ?? 365} days.`
-      }
-      const slotTermId = selectedYear?.terms.find((term) => term.semester === slot.semester)?.id
-      const slotStartDate = slot.startAt.slice(0, 10)
-      const slotEndDate = slot.endAt.slice(0, 10)
-      if (
-        assignmentMutationMode === 'create' &&
-        slotTermId != null &&
-        plannerOccupiedWindowsByTermId
-          .get(slotTermId)
-          ?.some((window) => calendarDateRangesOverlap(slotStartDate, slotEndDate, window))
-      ) {
-        return 'This schedule overlaps an existing assignment in the same semester.'
-      }
-      const overlappingSibling = recurringSlots.some((otherSlot) => {
-        if (
-          otherSlot.id === slot.id ||
-          !otherSlot.enabled ||
-          otherSlot.semester !== slot.semester ||
-          !otherSlot.startAt ||
-          !otherSlot.endAt
-        ) {
-          return false
-        }
-        return calendarDateRangesOverlap(slotStartDate, slotEndDate, {
-          startDate: otherSlot.startAt.slice(0, 10),
-          endDate: otherSlot.endAt.slice(0, 10),
-        })
-      })
-      if (overlappingSibling) {
-        return 'This schedule overlaps another enabled slot in the same semester.'
-      }
-      return null
-    },
-    [
-      assignmentMutationMode,
-      minimumStartAt,
-      plannerOccupiedWindowsByTermId,
-      periodMetaQuery.data?.max_window_days,
-      periodMetaQuery.isError,
-      periodMetaQuery.isLoading,
-      recurringSlots,
-      recurringSlotAvailabilityById,
-      roundedServerNow,
-      selectedYear,
-      schedulingDefaults.defaultEndTime,
-      schedulingDefaults.minEndOffsetDays,
-      schedulingDefaults.minStartLeadHours,
-    ],
-  )
-
-  const resolveStartTimeForDate = (dateValue: string, candidateTime: string): string => {
-    const normalizedCandidate = normalizeTimeInputValue(candidateTime || displayedStartTime)
-    if (dateValue === minStartDate) {
-      return clampTimeValue(normalizedCandidate, minStartTime, undefined, minStartTime)
-    }
-    const parsed = parseTimeInputValue(normalizedCandidate)
-    if (parsed) {
-      return normalizedCandidate
-    }
-    return schedulingDefaults.defaultStartTime
-  }
-
-  const handleStartDateChange = (value: string) => {
-    if (!value) {
-      setStartTimeDraft(schedulingDefaults.defaultStartTime)
-      updateForm('startAt', '')
-      return
-    }
-    const nextTime = resolveStartTimeForDate(value, displayedStartTime)
-    setStartTimeDraft(nextTime)
-    updateForm('startAt', mergeDateTimeInput(value, nextTime))
-  }
-
-  const handleStartTimeChange = (value: string) => {
-    setSummaryError(null)
-    clearSectionErrors('schedule', 'template')
-    setStartTimeDraft(value)
-    if (!startInputParts.date) {
-      return
-    }
-    updateForm('startAt', mergeDateTimeInput(startInputParts.date, value))
-  }
-
-  const handleStartTimeBlur = (value: string) => {
-    const normalizedTime = normalizeTimeInputValue(value)
-    const nextTime = normalizedTime || schedulingDefaults.defaultStartTime
-    setStartTimeDraft(nextTime)
-    if (!startInputParts.date) {
-      return
-    }
-    updateForm('startAt', mergeDateTimeInput(startInputParts.date, nextTime))
-  }
 
   const startAtDate = parseInputAsPst(startDateTimeValue)
   const endAtDate = parseInputAsPst(endDateTimeValue)
@@ -5140,24 +4531,92 @@ export default function AssignmentPage() {
         oneOffAnchorSlice.endDate.getDate() - schedulingDefaults.minEndOffsetDays,
       )
     : undefined
-  const oneOffStartCalendarDefaultMonth = resolveCalendarDefaultMonth({
-    selectedDate: parseCalendarDateValue(startInputParts.date),
-    minDate: oneOffStartMinDate,
-    maxDate: oneOffStartMaxDate,
-  })
-  const selectedTermOccupiedWindows =
-    assignmentMutationMode === 'create' && selectedTerm
-      ? (plannerOccupiedWindowsByTermId.get(selectedTerm.id) ?? [])
-      : []
+  const createModeOccupiedWindows =
+    assignmentMutationMode === 'create' ? plannerOccupiedWindows : []
+  const boundaryStartTimeForSelectedDate = startInputParts.date
+    ? getBoundaryStartTimeForDate(startInputParts.date, createModeOccupiedWindows)
+    : undefined
+  const minimumStartTimeForSelectedDate = startInputParts.date
+    ? getMinimumStartTimeForDate({
+        dateValue: startInputParts.date,
+        occupiedWindows: createModeOccupiedWindows,
+        minStartDate,
+        minStartTime,
+      })
+    : undefined
+
+  const resolveStartTimeForDate = (dateValue: string, candidateTime: string): string => {
+    const normalizedCandidate = normalizeTimeInputValue(candidateTime || displayedStartTime)
+    const minimumTimeForDate = getMinimumStartTimeForDate({
+      dateValue,
+      occupiedWindows: createModeOccupiedWindows,
+      minStartDate,
+      minStartTime,
+    })
+    if (minimumTimeForDate) {
+      const parsed = parseTimeInputValue(normalizedCandidate)
+      if (parsed && isTimeValueAllowed(normalizedCandidate, minimumTimeForDate)) {
+        return normalizedCandidate
+      }
+      return clampTimeValue(normalizedCandidate, minimumTimeForDate, undefined, minimumTimeForDate)
+    }
+    const parsed = parseTimeInputValue(normalizedCandidate)
+    if (parsed) {
+      return normalizedCandidate
+    }
+    return schedulingDefaults.defaultStartTime
+  }
+
+  const handleStartDateChange = (value: string) => {
+    if (!value) {
+      setStartTimeDraft(schedulingDefaults.defaultStartTime)
+      updateForm('startAt', '')
+      return
+    }
+    const nextTime = resolveStartTimeForDate(value, displayedStartTime)
+    setStartTimeDraft(nextTime)
+    updateForm('startAt', mergeDateTimeInput(value, nextTime))
+  }
+
+  const handleStartTimeChange = (value: string) => {
+    setSummaryError(null)
+    clearSectionErrors('schedule', 'template')
+    setStartTimeDraft(value)
+    if (!startInputParts.date) {
+      return
+    }
+    updateForm('startAt', mergeDateTimeInput(startInputParts.date, value))
+  }
+
+  const handleStartTimeBlur = (value: string) => {
+    const normalizedTime = normalizeTimeInputValue(value)
+    const nextTime = startInputParts.date
+      ? normalizedTime || resolveStartTimeForDate(startInputParts.date, value)
+      : normalizedTime || schedulingDefaults.defaultStartTime
+    setStartTimeDraft(nextTime)
+    if (!startInputParts.date) {
+      return
+    }
+    updateForm('startAt', mergeDateTimeInput(startInputParts.date, nextTime))
+  }
   const oneOffStartDateDisabled = [
     oneOffStartMinDate ? { before: oneOffStartMinDate } : null,
     oneOffStartMaxDate ? { after: oneOffStartMaxDate } : null,
-    ...selectedTermOccupiedWindows
-      .map((window) => buildCalendarRangeMatcher(window.startDate, window.endDate))
+    ...createModeOccupiedWindows
+      .map((window) => buildStartDateDisabledMatcher(window))
       .filter((matcher): matcher is { from: Date; to: Date } => matcher != null),
-  ].filter(
-    (rule): rule is { before: Date } | { after: Date } | { from: Date; to: Date } => rule != null,
-  )
+  ].filter((rule): rule is CalendarDisabledRule => rule != null)
+  const firstSelectableStartDate = findFirstSelectableCalendarDate({
+    minDate: oneOffStartMinDate,
+    maxDate: oneOffStartMaxDate,
+    disabledRules: oneOffStartDateDisabled,
+  })
+  const oneOffStartCalendarDefaultMonth = resolveCalendarDefaultMonth({
+    selectedDate: parseCalendarDateValue(startInputParts.date),
+    preferredDate: firstSelectableStartDate,
+    minDate: oneOffStartMinDate,
+    maxDate: oneOffStartMaxDate,
+  })
   const oneOffEndMaxDate =
     oneOffAnchorSlice && maxEndCalendarDate
       ? new Date(Math.min(oneOffAnchorSlice.endDate.getTime(), maxEndCalendarDate.getTime()))
@@ -5167,14 +4626,14 @@ export default function AssignmentPage() {
       ? [
           minEndCalendarDate ? { before: minEndCalendarDate } : null,
           oneOffEndMaxDate ? { after: oneOffEndMaxDate } : null,
-          ...selectedTermOccupiedWindows
+          ...createModeOccupiedWindows
             .map((window) =>
-              startInputParts.date && startInputParts.date <= window.endDate
+              startInputParts.date && startInputParts.date < window.endDate
                 ? buildCalendarRangeMatcher(
-                    window.startDate,
+                    addDaysToCalendarDate(window.startDate, 1),
                     oneOffEndMaxDate ? formatCalendarDateValue(oneOffEndMaxDate) : window.endDate,
                   )
-                : buildCalendarRangeMatcher(window.startDate, window.endDate),
+                : buildEndDateDisabledMatcher(window),
             )
             .filter((matcher): matcher is { from: Date; to: Date } => matcher != null),
         ].filter(
@@ -5187,10 +4646,6 @@ export default function AssignmentPage() {
     minDate: minEndCalendarDate ?? oneOffStartMinDate,
     maxDate: oneOffEndMaxDate,
   })
-  const selectedScheduleRangeLabel =
-    startInputParts.date && endInputParts.date
-      ? formatCalendarRangeLabel(startInputParts.date, endInputParts.date)
-      : null
   const oneOffAnchorGuidanceMessage =
     assignmentMutationMode === 'create' && selectedYear && selectedTerm
       ? buildAnchorRuleMessage(
@@ -5199,35 +4654,6 @@ export default function AssignmentPage() {
           resolveAnchorCalendarYear(selectedTerm.semester, selectedYear) ?? selectedYear.year_start,
         )
       : null
-  const recurringSlotValidationById = useMemo(
-    () =>
-      Object.fromEntries(
-        recurringSlots.map((slot) => [slot.id, getRecurringSlotValidationError(slot)]),
-      ) as RecurringSlotErrorState,
-    [getRecurringSlotValidationError, recurringSlots],
-  )
-  const recurringSlotSectionError =
-    enabledRecurringSlots.length === 0
-      ? 'Enable at least 1 slot before review.'
-      : !recurringCoverageState.hasCoreCoverage
-        ? 'Cover 1st Semester and 2nd Semester across the selected years before review.'
-        : enabledRecurringSlots.length < 2 && !recurringCoverageState.allowsSingleSlotGapFill
-          ? 'Enable at least 2 slots unless this run is only filling an uncovered gap.'
-          : enabledRecurringSlots.find((slot) => recurringSlotValidationById[slot.id] != null)
-            ? 'Resolve the highlighted recurring slot issues before review.'
-            : null
-  const recurringStartYearBlocked =
-    plannerMode === 'recurring' &&
-    assignmentMutationMode === 'create' &&
-    selectedRecurringStartYearEligibility != null &&
-    !selectedRecurringStartYearEligibility.isEligible
-  const academicSliceComplete = Boolean(
-    formState.schoolYearId &&
-      formState.modalityId &&
-      (plannerMode === 'recurring'
-        ? formState.academicYearCount
-        : formState.termId && formState.assessmentPeriod),
-  )
 
   const startValidationError = (): string | null => {
     if (periodMetaQuery.isLoading) {
@@ -5294,55 +4720,6 @@ export default function AssignmentPage() {
     schedulingDefaults.defaultEndTime,
     schedulingDefaults.defaultStartTime,
   ])
-
-  useEffect(() => {
-    if (plannerMode !== 'recurring' || assignmentMutationMode !== 'create') {
-      return
-    }
-    const unavailableEnabledSlotIds = recurringSlots
-      .filter(
-        (slot) =>
-          slot.enabled &&
-          (recurringStartYearBlocked || recurringSlotAvailabilityById[slot.id]?.isUnavailable),
-      )
-      .map((slot) => slot.id)
-    if (unavailableEnabledSlotIds.length === 0) {
-      return
-    }
-    setSummaryError(null)
-    clearSectionErrors('schedule', 'template')
-    setRecurringSlotErrors((prev) => ({
-      ...prev,
-      ...Object.fromEntries(unavailableEnabledSlotIds.map((slotId) => [slotId, null])),
-    }))
-    setRecurringSlots((prev) =>
-      prev.map((slot) =>
-        unavailableEnabledSlotIds.includes(slot.id)
-          ? { ...slot, enabled: false, startAt: '', endAt: '' }
-          : slot,
-      ),
-    )
-    setExpandedRecurringSlotIds((prev) =>
-      prev.filter((slotId) => !unavailableEnabledSlotIds.includes(slotId)),
-    )
-  }, [
-    assignmentMutationMode,
-    clearSectionErrors,
-    plannerMode,
-    recurringStartYearBlocked,
-    recurringSlotAvailabilityById,
-    recurringSlots,
-  ])
-
-  useEffect(() => {
-    const slotIdsWithErrors = recurringSlots
-      .filter((slot) => recurringSlotValidationById[slot.id] || recurringSlotErrors[slot.id])
-      .map((slot) => slot.id)
-    if (slotIdsWithErrors.length === 0) {
-      return
-    }
-    setExpandedRecurringSlotIds((prev) => Array.from(new Set([...prev, ...slotIdsWithErrors])))
-  }, [recurringSlotErrors, recurringSlotValidationById, recurringSlots])
 
   useEffect(() => {
     if (!validStartWindow) {
@@ -5490,28 +4867,19 @@ export default function AssignmentPage() {
       return 'Unable to load school years, semesters, or modalities. Retry before scheduling.'
     }
     if (!formState.schoolYearId) {
-      return plannerMode === 'recurring'
-        ? 'Select the starting academic year before scheduling.'
-        : 'Select a school year before scheduling.'
+      return 'Select a school year before scheduling.'
     }
-    if (plannerMode !== 'recurring' && !formState.termId) {
+    if (!formState.termId) {
       return 'Select a semester before scheduling.'
     }
     if (!formState.modalityId) {
       return 'Select a modality before scheduling.'
     }
-    if (!selectedYear || (plannerMode !== 'recurring' && !selectedTerm) || !selectedModality) {
-      return 'The selected academic references could not be resolved.'
+    if (!formState.assessmentPeriod) {
+      return 'Select an assessment period before scheduling.'
     }
-    if (plannerMode === 'recurring') {
-      if (selectedRecurringStartYearBlockingMessage) {
-        return selectedRecurringStartYearBlockingMessage
-      }
-      const years = Number(formState.academicYearCount)
-      if (!Number.isInteger(years) || years < 0) {
-        return 'Enter how many additional academic years the multi-year schedule should cover.'
-      }
-      return null
+    if (!selectedYear || !selectedTerm || !selectedModality) {
+      return 'The selected academic references could not be resolved.'
     }
     return null
   }
@@ -5559,13 +4927,20 @@ export default function AssignmentPage() {
     }
     if (
       assignmentMutationMode === 'create' &&
+      boundaryStartTimeForSelectedDate &&
       startInputParts.date &&
-      endInputParts.date &&
-      selectedTermOccupiedWindows.some((window) =>
-        calendarDateRangesOverlap(startInputParts.date, endInputParts.date, window),
+      startInputParts.date === toPstCalendarDateValue(startAtDate.toISOString()) &&
+      !isTimeValueAllowed(displayedStartTime, boundaryStartTimeForSelectedDate)
+    ) {
+      return buildBoundaryStartTimeMessage(boundaryStartTimeForSelectedDate)
+    }
+    if (
+      assignmentMutationMode === 'create' &&
+      createModeOccupiedWindows.some((window) =>
+        plannerWindowOverlaps(startAtDate, endAtDate, window),
       )
     ) {
-      return 'This schedule overlaps an existing assignment in the same semester.'
+      return 'This schedule overlaps another assignment.'
     }
     return null
   }
@@ -5573,9 +4948,7 @@ export default function AssignmentPage() {
   const scheduleSectionVisible = academicSliceComplete || editingAssignment != null
   const templateSectionVisible =
     editingAssignment != null ||
-    (plannerMode === 'recurring'
-      ? academicSliceComplete && !recurringStartYearBlocked && recurringSlotSectionError == null
-      : academicSliceComplete && (templateSectionUnlocked || scheduleValidationError() == null))
+    (academicSliceComplete && (templateSectionUnlocked || scheduleValidationError() == null))
 
   const templateValidationError = (): string | null => {
     if (schedulingTemplatesQuery.isLoading) {
@@ -5589,9 +4962,6 @@ export default function AssignmentPage() {
     }
     if (formState.templateMode == null) {
       return 'Choose whether this assignment uses separate templates or a shared template.'
-    }
-    if (plannerMode === 'recurring' && formState.templateMode !== 'shared') {
-      return 'Multi-year scheduling reuses one shared evaluation form template.'
     }
     if (selectedTemplateModeNotice) {
       return selectedTemplateModeNotice.title
@@ -5616,15 +4986,9 @@ export default function AssignmentPage() {
     if (academicError) {
       return { section: 'academic', message: academicError }
     }
-    if (plannerMode === 'recurring') {
-      if (recurringSlotSectionError) {
-        return { section: 'schedule', message: recurringSlotSectionError }
-      }
-    } else {
-      const scheduleError = scheduleValidationError()
-      if (scheduleError) {
-        return { section: 'schedule', message: scheduleError }
-      }
+    const scheduleError = scheduleValidationError()
+    if (scheduleError) {
+      return { section: 'schedule', message: scheduleError }
     }
     const templateError = templateValidationError()
     if (templateError) {
@@ -5634,12 +4998,7 @@ export default function AssignmentPage() {
   }
 
   const canReviewSchedule =
-    !reviewValidationFailure() &&
-    !isSaving &&
-    !isCreatingRecurringPlan &&
-    !isReplacing &&
-    !isValidatingSchedule &&
-    !isValidatingRecurringPlan
+    !reviewValidationFailure() && !isSaving && !isReplacing && !isValidatingSchedule
   const composerBlockedByMissingTemplates =
     showAssignmentComposer &&
     !periodMetaQuery.isLoading &&
@@ -5648,7 +5007,7 @@ export default function AssignmentPage() {
     assignmentMutationMode === 'create'
 
   const buildValidationPayload = (): AssignmentValidationInput | null => {
-    if (!startAtDate || !endAtDate || formState.templateMode == null) {
+    if (!startAtDate || !endAtDate || !formState.assessmentPeriod || formState.templateMode == null) {
       return null
     }
 
@@ -5678,41 +5037,6 @@ export default function AssignmentPage() {
     }
   }
 
-  const buildRecurringPlanPayload = (): RecurringAssignmentPlanCreateInput | null => {
-    if (
-      formState.templateMode !== 'shared' ||
-      !selectedYear ||
-      !selectedModality ||
-      !formState.sharedTemplateId
-    ) {
-      return null
-    }
-    const academicYearCount = Number(formState.academicYearCount)
-    if (!Number.isInteger(academicYearCount) || academicYearCount < 0) {
-      return null
-    }
-    const slots: RecurringAssignmentPlanSlotInput[] = recurringSlots
-      .filter((slot) => slot.enabled)
-      .map((slot) => ({
-        semester: slot.semester,
-        assessment_period: slot.assessmentPeriod,
-        start_at: parseInputAsPst(slot.startAt)?.toISOString() ?? '',
-        end_at: parseInputAsPst(slot.endAt)?.toISOString() ?? '',
-      }))
-    if (slots.length < 1 || slots.some((slot) => !slot.start_at || !slot.end_at)) {
-      return null
-    }
-    return {
-      start_school_year_id: Number(formState.schoolYearId),
-      academic_year_count: academicYearCount,
-      modality_id: Number(formState.modalityId),
-      shared_template_id: Number(formState.sharedTemplateId),
-      notification_enabled: notifyParticipants,
-      slots,
-      confirmation_phrase: RECURRING_SUMMARY_CONFIRM_PHRASE,
-    }
-  }
-
   const handleReviewAssignment = async () => {
     const validationFailure = reviewValidationFailure()
     if (validationFailure) {
@@ -5720,62 +5044,6 @@ export default function AssignmentPage() {
         ...EMPTY_SECTION_ERRORS,
         [validationFailure.section]: validationFailure.message,
       })
-      return
-    }
-
-    if (plannerMode === 'recurring') {
-      const payload = buildRecurringPlanPayload()
-      const selectedTemplate = resolveSelectedTemplates()[0]
-      if (!payload || !selectedYear || !selectedModality || !selectedTemplate) {
-        const message = 'The selected assignment details could not be prepared for review.'
-        setSectionErrors({ ...EMPTY_SECTION_ERRORS, academic: message })
-        return
-      }
-      try {
-        const preview = await validateAssignmentBatch(payload)
-        const recurringSnapshot: RecurringPlanReviewSnapshot = {
-          kind: 'recurring',
-          startSchoolYearLabel: preview.start_school_year_label,
-          modalityLabel: preview.modality_label,
-          academicYearCount: preview.academic_year_count,
-          coveredSpanLabel: preview.covered_span_label,
-          notificationEnabled: preview.notification_enabled,
-          template: selectedTemplate,
-          autoCreatedSchoolYears: preview.auto_created_school_years.map((year) => ({
-            label: year.label,
-          })),
-          slots: preview.slots.map((slot) => ({
-            id: getRecurringSlotId(slot.semester, slot.assessment_period),
-            label: `${slot.semester} - ${slot.assessment_label}`,
-            assessmentLabel: slot.assessment_label,
-            startAt: slot.first_start_at,
-            endAt: slot.first_end_at,
-          })),
-        }
-        setSectionErrors(EMPTY_SECTION_ERRORS)
-        setSummaryConfirmationValue('')
-        setSummaryError(null)
-        setSummarySnapshot(recurringSnapshot)
-        setSummaryOpen(true)
-      } catch (error) {
-        const code =
-          isAxiosError(error) && typeof error.response?.data?.error?.code === 'string'
-            ? error.response.data.error.code
-            : undefined
-        const message =
-          isAxiosError(error) && error.response?.data?.error?.message
-            ? error.response.data.error.message
-            : 'Unable to validate the multi-year schedule. Please review the plan and try again.'
-        const section = mapAssignmentErrorToSection(code)
-        setSummaryOpen(false)
-        setSummaryConfirmationValue('')
-        setSummaryError(null)
-        setSectionErrors({ ...EMPTY_SECTION_ERRORS, [section]: message })
-        logger.error({
-          error,
-          context: 'AssignmentPage:validateAssignmentBatch',
-        })
-      }
       return
     }
 
@@ -5793,11 +5061,10 @@ export default function AssignmentPage() {
     }
 
     const reviewSnapshot: AssignmentReviewSnapshot = {
-      kind: 'single',
       schoolYearLabel: selectedYear.label,
       semesterLabel: selectedTerm.label,
       modalityLabel: selectedModality.label,
-      assessmentLabel: formatAssessmentLabel(formState.assessmentPeriod),
+      assessmentLabel: formatAssessmentLabel(payload.assessment_period),
       startAt: payload.start_at,
       endAt: payload.end_at,
       notificationEnabled: notifyParticipants,
@@ -5843,33 +5110,6 @@ export default function AssignmentPage() {
   }
 
   const submitPeriodSchedule = async () => {
-    if (plannerMode === 'recurring' && assignmentMutationMode === 'create') {
-      const payload = buildRecurringPlanPayload()
-      if (!payload) {
-        setSummaryConfirmationValue('')
-        setSummaryError('The multi-year schedule could not be prepared for scheduling.')
-        return
-      }
-
-      try {
-        await createAssignmentBatch(payload)
-        toast.success('Evaluation assignments scheduled.')
-        closeComposerImmediately()
-      } catch (error) {
-        const message =
-          isAxiosError(error) && error.response?.data?.error?.message
-            ? error.response.data.error.message
-            : 'Unable to schedule the multi-year assignments. Please try again.'
-        setSummaryConfirmationValue('')
-        setSummaryError(message)
-        logger.error({
-          error,
-          context: 'AssignmentPage:createAssignmentBatch',
-        })
-      }
-      return
-    }
-
     const payload = buildValidationPayload()
     if (!payload) {
       setSummaryConfirmationValue('')
@@ -5962,7 +5202,7 @@ export default function AssignmentPage() {
       <PageSectionIntro
         eyebrow="Evaluations Management"
         title="Evaluation Assignment"
-        description="Schedule one-off or multi-year evaluation assignments and keep the workspace synced with live backend data."
+        description="Schedule one-off evaluation assignments and keep the workspace synced with live backend data."
         actions={
           <>
             <Button variant="outline" onClick={() => handleSchoolYearManagerOpenChange(true)}>
@@ -6736,9 +5976,7 @@ export default function AssignmentPage() {
                   <DialogTitle className="text-2xl font-semibold text-foreground">
                     {assignmentMutationMode === 'edit'
                       ? 'Edit assignment'
-                      : plannerMode === 'recurring'
-                        ? 'Schedule multi-year evaluation assignments'
-                        : 'Schedule one-off assignment'}
+                      : 'Schedule one-off assignment'}
                   </DialogTitle>
                 </div>
                 <Button
@@ -6764,101 +6002,28 @@ export default function AssignmentPage() {
                 </div>
               ) : (
                 <div className="space-y-6">
-                  {assignmentMutationMode === 'create' ? (
-                    <section className="space-y-3">
-                      {renderSectionHeading('Planning mode', Clock3)}
-                      <RadioGroup
-                        value={plannerMode}
-                        onValueChange={(value) =>
-                          setPlannerModeForCreate(value as AssignmentPlannerMode)
-                        }
-                        className="grid gap-3 md:grid-cols-2"
-                      >
-                        {PLANNER_MODE_OPTIONS.map((option) => {
-                          const selected = plannerMode === option.value
-                          return (
-                            <label
-                              key={option.value}
-                              className={cn(
-                                'flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-4 transition-colors',
-                                selected
-                                  ? 'border-foreground/30 bg-muted/30'
-                                  : 'border-border bg-background hover:bg-muted/20',
-                              )}
-                            >
-                              <RadioGroupItem value={option.value} className="mt-0.5" />
-                              <span className="space-y-1">
-                                <span className="block text-sm font-medium text-foreground">
-                                  {option.label}
-                                </span>
-                                <span className="block text-sm text-muted-foreground">
-                                  {option.description}
-                                </span>
-                              </span>
-                            </label>
-                          )
-                        })}
-                      </RadioGroup>
-                    </section>
-                  ) : null}
-
                   <section className="space-y-3">
-                    {renderSectionHeading(
-                      plannerMode === 'recurring' ? 'Multi-Year Schedule Scope' : 'Academic Term',
-                      GraduationCap,
-                    )}
-                    <div
-                      className={cn(
-                        'grid grid-cols-1 gap-3 md:grid-cols-2',
-                        plannerMode === 'recurring' && assignmentMutationMode === 'create'
-                          ? 'lg:grid-cols-3'
-                          : 'lg:grid-cols-4',
-                      )}
-                    >
+                    {renderSectionHeading('Academic Term', GraduationCap)}
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
                       <ComposerSelectField
                         id="school-year"
-                        label={
-                          plannerMode === 'recurring' ? 'Starting academic year' : 'School year'
-                        }
+                        label="School year"
                         value={formState.schoolYearId}
                         options={schoolYearSelectOptions}
                         onChange={(value) => updateForm('schoolYearId', value)}
-                        placeholder={
-                          plannerMode === 'recurring'
-                            ? 'Select a starting academic year'
-                            : 'Select a school year'
-                        }
+                        placeholder="Select a school year"
                         ariaInvalid={sectionErrors.academic != null}
                       />
-                      {plannerMode === 'recurring' && assignmentMutationMode === 'create' ? (
-                        <div className="space-y-2">
-                          <Label htmlFor="academic-year-count">Additional academic years</Label>
-                          <Input
-                            id="academic-year-count"
-                            value={formState.academicYearCount}
-                            onChange={(event) =>
-                              updateForm(
-                                'academicYearCount',
-                                event.target.value.replace(/\D+/g, '').slice(0, 2),
-                              )
-                            }
-                            inputMode="numeric"
-                            placeholder="Enter additional years"
-                            aria-invalid={sectionErrors.academic != null}
-                          />
-                        </div>
-                      ) : (
-                        <ComposerSelectField
-                          id="term-id"
-                          label="Semester"
-                          value={formState.termId}
-                          options={termSelectOptions}
-                          onChange={(value) => updateForm('termId', value)}
-                          placeholder="Select a semester"
-                          disabled={!selectedYear}
-                          ariaInvalid={sectionErrors.academic != null}
-                        />
-                      )}
+                      <ComposerSelectField
+                        id="term-id"
+                        label="Semester"
+                        value={formState.termId}
+                        options={termSelectOptions}
+                        onChange={(value) => updateForm('termId', value)}
+                        placeholder="Select a semester"
+                        disabled={!selectedYear}
+                        ariaInvalid={sectionErrors.academic != null}
+                      />
                       <ComposerSelectField
                         id="modality-id"
                         label="Modality"
@@ -6868,46 +6033,17 @@ export default function AssignmentPage() {
                         placeholder="Select a modality"
                         ariaInvalid={sectionErrors.academic != null}
                       />
-                      {plannerMode === 'one_off' || assignmentMutationMode === 'edit' ? (
-                        <ComposerSelectField
-                          id="assessment-period"
-                          label="Assessment period"
-                          value={formState.assessmentPeriod}
-                          options={assessmentPeriodSelectOptions}
-                          onChange={(value) =>
-                            updateForm('assessmentPeriod', value as AssignmentAssessmentPeriod)
-                          }
-                          placeholder="Select an assessment period"
-                        />
-                      ) : null}
+                      <ComposerSelectField
+                        id="assessment-period"
+                        label="Assessment period"
+                        value={formState.assessmentPeriod}
+                        options={assessmentPeriodSelectOptions}
+                        onChange={(value) =>
+                          updateForm('assessmentPeriod', value as AssignmentAssessmentPeriod)
+                        }
+                        placeholder="Select an assessment period"
+                      />
                     </div>
-                    {plannerMode === 'recurring' &&
-                    assignmentMutationMode === 'create' &&
-                    recurringStartYearHelperMessage &&
-                    !selectedRecurringStartYearBlockingMessage ? (
-                      <div className="rounded-xl border border-border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
-                        {recurringStartYearHelperMessage}
-                      </div>
-                    ) : null}
-                    {plannerMode === 'recurring' &&
-                    assignmentMutationMode === 'create' &&
-                    selectedRecurringStartYearBlockingMessage ? (
-                      <div className="rounded-xl border border-amber-300/70 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 dark:border-amber-400/40 dark:bg-amber-500/10 dark:text-amber-100">
-                        <div className="flex items-start gap-3">
-                          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                          <p>{selectedRecurringStartYearBlockingMessage}</p>
-                        </div>
-                      </div>
-                    ) : null}
-                    {plannerMode === 'one_off' &&
-                    assignmentMutationMode === 'create' &&
-                    disabledOneOffSemesterHints.length > 0 ? (
-                      <div className="rounded-xl border border-border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
-                        {disabledOneOffSemesterHints.map((hint) => (
-                          <p key={hint}>{hint}</p>
-                        ))}
-                      </div>
-                    ) : null}
                     {renderSectionError(
                       sectionErrors.academic ||
                         (termsQuery.isError || modalitiesQuery.isError
@@ -6920,639 +6056,112 @@ export default function AssignmentPage() {
                     open={scheduleSectionVisible}
                     className="border-t border-border pt-5"
                   >
-                    {plannerMode === 'recurring' && assignmentMutationMode === 'create' ? (
-                      <section className="space-y-3">
-                        {renderSectionHeading('Recurring assessment slots', CalendarDays)}
-                        {recurringStartYearBlocked ? (
-                          <div className="rounded-xl border border-amber-300/70 bg-amber-50/80 px-4 py-4 text-sm text-amber-950 dark:border-amber-400/40 dark:bg-amber-500/10 dark:text-amber-100">
-                            <div className="flex items-start gap-3">
-                              <AlertTriangle
-                                className="mt-0.5 size-4 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <div className="space-y-2">
-                                <p className="font-medium">Start year unavailable</p>
-                                <p>{selectedRecurringStartYearBlockingMessage}</p>
-                              </div>
-                            </div>
-                          </div>
-                        ) : null}
-                        <div className="rounded-xl border border-border bg-muted/20 px-4 py-3">
-                          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                            <p className="text-sm font-medium text-foreground">
-                              Enabled slots: {enabledRecurringSlots.length} of{' '}
-                              {RECURRING_SLOT_DEFINITIONS.length}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                              2 slots minimum unless filling a gap.
-                            </p>
+                    <section className="space-y-3">
+                      {renderSectionHeading('Schedule window', CalendarDays)}
+                      {oneOffAnchorGuidanceMessage ? (
+                        <div className="rounded-md border border-border/80 bg-muted/15 px-3 py-2 text-sm leading-5 text-muted-foreground">
+                          {oneOffAnchorGuidanceMessage}
+                        </div>
+                      ) : null}
+                      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                        <div className="space-y-3 rounded-xl border border-border bg-muted/15 p-4">
+                          <p className="text-sm font-semibold text-foreground/90">
+                            Start date & time
+                          </p>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <ScheduleDateField
+                              id="start-date"
+                              label="Start date"
+                              value={startInputParts.date}
+                              placeholder="Pick a start date"
+                              open={activeComposerPicker === 'startDate'}
+                              onOpenChange={(open) =>
+                                setActiveComposerPicker(open ? 'startDate' : null)
+                              }
+                              onChange={handleStartDateChange}
+                              error={sectionErrors.schedule != null}
+                              calendarDisabled={oneOffStartDateDisabled}
+                              minDate={oneOffStartMinDate}
+                              maxDate={oneOffStartMaxDate}
+                              defaultMonth={oneOffStartCalendarDefaultMonth}
+                              rangeStart={startInputParts.date}
+                              rangeEnd={endInputParts.date}
+                              closeOnSelect={false}
+                            />
+                            <ScheduleTimeField
+                              id="start-time"
+                              label="Start time"
+                              value={displayedStartTime}
+                              open={activeComposerPicker === 'startTime'}
+                              onOpenChange={(open) =>
+                                setActiveComposerPicker(open ? 'startTime' : null)
+                              }
+                              onChange={handleStartTimeChange}
+                              onCommit={handleStartTimeBlur}
+                              error={sectionErrors.schedule != null}
+                              min={minimumStartTimeForSelectedDate}
+                            />
                           </div>
                         </div>
-                        <div className="space-y-3">
-                          {recurringSlots.map((slot) => {
-                            const slotDefinition = RECURRING_SLOT_DEFINITIONS.find(
-                              (definition) => definition.id === slot.id,
-                            )
-                            const slotAvailability = recurringSlotAvailabilityById[slot.id]
-                            const startParts = splitDateTimeInput(slot.startAt)
-                            const endParts = splitDateTimeInput(slot.endAt)
-                            const startTimeValue =
-                              startParts.time || schedulingDefaults.defaultStartTime
-                            const endTimeValue = endParts.time || schedulingDefaults.defaultEndTime
-                            const rowError =
-                              recurringSlotValidationById[slot.id] ?? recurringSlotErrors[slot.id]
-                            const minSlotEndInputValue = startParts.date
-                              ? mergeDateTimeInput(
-                                  addDaysToCalendarDate(
-                                    startParts.date,
-                                    schedulingDefaults.minEndOffsetDays,
-                                  ),
-                                  schedulingDefaults.defaultEndTime,
-                                )
-                              : ''
-                            const maxSlotEndInputValue = startParts.date
-                              ? formatDateTimeForPstInput(
-                                  new Date(
-                                    (parseInputAsPst(slot.startAt)?.getTime() ?? 0) +
-                                      (periodMetaQuery.data?.max_window_days ?? 365) *
-                                        24 *
-                                        60 *
-                                        60 *
-                                        1000,
-                                  ),
-                                )
-                              : ''
-                            const slotMinEndDate = minSlotEndInputValue.slice(0, 10)
-                            const slotMinEndTime = minSlotEndInputValue.slice(11, 16)
-                            const slotMaxEndDate = maxSlotEndInputValue.slice(0, 10)
-                            const slotMaxEndTime = maxSlotEndInputValue.slice(11, 16)
-                            const slotMinEndCalendarDate = parseCalendarDateValue(slotMinEndDate)
-                            const slotMaxEndCalendarDate = parseCalendarDateValue(slotMaxEndDate)
-                            const slotAnchorSlice = selectedYear
-                              ? getAnchorSliceBounds(slot.semester, selectedYear)
-                              : null
-                            const slotStartMinDate = slotAnchorSlice
-                              ? minStartCalendarDate
-                                ? new Date(
-                                    Math.max(
-                                      slotAnchorSlice.startDate.getTime(),
-                                      minStartCalendarDate.getTime(),
-                                    ),
-                                  )
-                                : slotAnchorSlice.startDate
-                              : minStartCalendarDate
-                            const slotStartMaxDate = slotAnchorSlice
-                              ? new Date(
-                                  slotAnchorSlice.endDate.getFullYear(),
-                                  slotAnchorSlice.endDate.getMonth(),
-                                  slotAnchorSlice.endDate.getDate() -
-                                    schedulingDefaults.minEndOffsetDays,
-                                )
-                              : undefined
-                            const slotTermId = selectedYear?.terms.find(
-                              (term) => term.semester === slot.semester,
-                            )?.id
-                            const siblingOccupiedWindows: PlannerWindowRange[] = recurringSlots
-                              .filter(
-                                (otherSlot) =>
-                                  otherSlot.id !== slot.id &&
-                                  otherSlot.enabled &&
-                                  otherSlot.semester === slot.semester &&
-                                  Boolean(otherSlot.startAt) &&
-                                  Boolean(otherSlot.endAt),
-                              )
-                              .map((otherSlot) => ({
-                                periodId: 0,
-                                semester: otherSlot.semester,
-                                assessmentPeriod: otherSlot.assessmentPeriod,
-                                startAt: otherSlot.startAt,
-                                endAt: otherSlot.endAt,
-                                startDate: otherSlot.startAt.slice(0, 10),
-                                endDate: otherSlot.endAt.slice(0, 10),
-                              }))
-                            const slotBlockedWindows = [
-                              ...(slotTermId != null
-                                ? (plannerOccupiedWindowsByTermId.get(slotTermId) ?? [])
-                                : []),
-                              ...siblingOccupiedWindows,
-                            ]
-                            const slotStartDateDisabled = [
-                              slotStartMinDate ? { before: slotStartMinDate } : null,
-                              slotStartMaxDate ? { after: slotStartMaxDate } : null,
-                              ...slotBlockedWindows
-                                .map((window) =>
-                                  buildCalendarRangeMatcher(window.startDate, window.endDate),
-                                )
-                                .filter(
-                                  (matcher): matcher is { from: Date; to: Date } => matcher != null,
-                                ),
-                            ].filter(
-                              (
-                                rule,
-                              ): rule is
-                                | { before: Date }
-                                | { after: Date }
-                                | { from: Date; to: Date } => rule != null,
-                            )
-                            const slotEndMaxDate =
-                              slotAnchorSlice && slotMaxEndCalendarDate
-                                ? new Date(
-                                    Math.min(
-                                      slotAnchorSlice.endDate.getTime(),
-                                      slotMaxEndCalendarDate.getTime(),
-                                    ),
-                                  )
-                                : (slotAnchorSlice?.endDate ?? slotMaxEndCalendarDate)
-                            const slotEndDateDisabled = [
-                              slotMinEndCalendarDate ? { before: slotMinEndCalendarDate } : null,
-                              slotEndMaxDate ? { after: slotEndMaxDate } : null,
-                              ...slotBlockedWindows
-                                .map((window) =>
-                                  startParts.date && startParts.date <= window.endDate
-                                    ? buildCalendarRangeMatcher(
-                                        window.startDate,
-                                        slotEndMaxDate
-                                          ? formatCalendarDateValue(slotEndMaxDate)
-                                          : window.endDate,
-                                      )
-                                    : buildCalendarRangeMatcher(window.startDate, window.endDate),
-                                )
-                                .filter(
-                                  (matcher): matcher is { from: Date; to: Date } => matcher != null,
-                                ),
-                            ]
-                            const slotStartDefaultMonth = resolveCalendarDefaultMonth({
-                              selectedDate: parseCalendarDateValue(startParts.date),
-                              minDate: slotStartMinDate,
-                              maxDate: slotStartMaxDate,
-                            })
-                            const slotEndDefaultMonth = resolveCalendarDefaultMonth({
-                              selectedDate: parseCalendarDateValue(endParts.date),
-                              minDate: slotMinEndCalendarDate ?? slotStartMinDate,
-                              maxDate: slotEndMaxDate,
-                            })
-                            const slotLabel =
-                              slotDefinition?.label ??
-                              `${slot.semester} - ${formatAssessmentLabel(slot.assessmentPeriod)}`
-                            const slotBlockedByStartYear = recurringStartYearBlocked
-                            const slotIsUnavailable =
-                              slotBlockedByStartYear || Boolean(slotAvailability?.isUnavailable)
-                            const slotSummary = slotBlockedByStartYear
-                              ? 'Choose a different starting academic year first.'
-                              : slotAvailability?.isUnavailable
-                                ? slotAvailability.shortUnavailableReason
-                                : slot.enabled && startParts.date && endParts.date
-                                  ? `Configured: ${formatCalendarRangeLabel(
-                                      startParts.date,
-                                      endParts.date,
-                                    )}`
-                                  : slot.enabled
-                                    ? 'Enabled. Expand to choose the first-year schedule.'
-                                    : 'Not enabled'
-                            const isExpanded = expandedRecurringSlotIds.includes(slot.id)
 
-                            return (
-                              <Collapsible
-                                key={slot.id}
-                                open={isExpanded}
-                                onOpenChange={(open) => setRecurringSlotExpanded(slot.id, open)}
-                              >
-                                <div
-                                  className={cn(
-                                    'rounded-xl border p-4 transition-colors',
-                                    rowError
-                                      ? 'border-destructive/40 bg-destructive/5'
-                                      : slotIsUnavailable
-                                        ? 'border-border bg-muted/10 text-muted-foreground opacity-85'
-                                        : 'border-border bg-muted/15',
-                                  )}
-                                >
-                                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                                    <div className="min-w-0 space-y-2">
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <p
-                                          className={cn(
-                                            'font-medium',
-                                            slotIsUnavailable
-                                              ? 'text-foreground/70'
-                                              : 'text-foreground',
-                                          )}
-                                        >
-                                          {slotLabel}
-                                        </p>
-                                        <span
-                                          className={cn(
-                                            'inline-flex rounded-md border px-2 py-1 text-xs font-medium',
-                                            'border-border bg-background text-muted-foreground',
-                                          )}
-                                        >
-                                          {slotIsUnavailable ? 'Unavailable' : 'Available'}
-                                        </span>
-                                        <span
-                                          className={cn(
-                                            'inline-flex rounded-md border px-2 py-1 text-xs font-medium',
-                                            slot.enabled && !slotIsUnavailable
-                                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-400/40 dark:bg-emerald-500/10 dark:text-emerald-200'
-                                              : 'border-border bg-background text-muted-foreground',
-                                          )}
-                                        >
-                                          {slot.enabled && !slotIsUnavailable
-                                            ? 'Enabled'
-                                            : 'Not enabled'}
-                                        </span>
-                                      </div>
-                                      <p className="text-sm text-muted-foreground">{slotSummary}</p>
-                                    </div>
-                                    <div className="flex items-center justify-end gap-2">
-                                      <label
-                                        className={cn(
-                                          'flex items-center gap-2 text-sm font-medium',
-                                          slotIsUnavailable
-                                            ? 'cursor-not-allowed text-muted-foreground/80'
-                                            : 'cursor-pointer text-foreground',
-                                        )}
-                                      >
-                                        <Checkbox
-                                          checked={slot.enabled}
-                                          disabled={slotIsUnavailable}
-                                          className={cn(
-                                            slotIsUnavailable &&
-                                              'border-border bg-muted text-muted-foreground opacity-60',
-                                          )}
-                                          onChange={(event) => {
-                                            const nextEnabled = event.target.checked
-                                            updateRecurringSlot(slot.id, (current) => ({
-                                              ...current,
-                                              enabled: nextEnabled,
-                                              startAt: nextEnabled ? current.startAt : '',
-                                              endAt: nextEnabled ? current.endAt : '',
-                                            }))
-                                            if (nextEnabled) {
-                                              setRecurringSlotExpanded(slot.id, true)
-                                            } else {
-                                              setRecurringSlotExpanded(slot.id, false)
-                                            }
-                                          }}
-                                          aria-label={`Enable ${slotLabel}`}
-                                        />
-                                        Enable
-                                      </label>
-                                      <CollapsibleTrigger asChild>
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="sm"
-                                          aria-label={`${isExpanded ? 'Hide' : 'Show'} details for ${slotLabel}`}
-                                          className={cn(
-                                            'gap-2 px-2.5',
-                                            slotIsUnavailable
-                                              ? 'text-muted-foreground/80 hover:bg-transparent hover:text-muted-foreground'
-                                              : 'text-muted-foreground',
-                                          )}
-                                        >
-                                          Details
-                                          <ChevronDown
-                                            className={cn(
-                                              'size-4 transition-transform',
-                                              isExpanded && 'rotate-180',
-                                            )}
-                                            aria-hidden="true"
-                                          />
-                                        </Button>
-                                      </CollapsibleTrigger>
-                                    </div>
-                                  </div>
-                                  <CollapsibleContent className="pt-4">
-                                    <div className="space-y-3">
-                                      {slotAvailability?.anchorMessage ? (
-                                        <div className="rounded-md border border-border bg-background px-3 py-2 text-sm text-muted-foreground">
-                                          {slotAvailability.anchorMessage}
-                                        </div>
-                                      ) : null}
-                                      {slotBlockedByStartYear ? (
-                                        <div className="rounded-lg border border-amber-300/70 bg-amber-50/80 px-3 py-2 text-sm text-amber-950 dark:border-amber-400/40 dark:bg-amber-500/10 dark:text-amber-100">
-                                          {slotAvailability?.unavailableMessage ??
-                                            selectedRecurringStartYearBlockingMessage}
-                                        </div>
-                                      ) : slot.enabled ? (
-                                        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                                          <div className="space-y-3 rounded-xl border border-border bg-background/70 p-4">
-                                            <p className="text-sm font-semibold text-foreground/90">
-                                              Start date & time
-                                            </p>
-                                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                              <ScheduleDateField
-                                                id={`${slot.id}-start-date`}
-                                                label="Start date"
-                                                value={startParts.date}
-                                                placeholder="Pick a start date"
-                                                open={
-                                                  activeComposerPicker === `${slot.id}-startDate`
-                                                }
-                                                onOpenChange={(open) =>
-                                                  setActiveComposerPicker(
-                                                    open ? `${slot.id}-startDate` : null,
-                                                  )
-                                                }
-                                                onChange={(value) =>
-                                                  updateRecurringSlot(slot.id, (current) => ({
-                                                    ...current,
-                                                    startAt: value
-                                                      ? mergeDateTimeInput(value, startTimeValue)
-                                                      : '',
-                                                  }))
-                                                }
-                                                error={rowError != null}
-                                                calendarDisabled={slotStartDateDisabled}
-                                                minDate={slotStartMinDate}
-                                                maxDate={slotStartMaxDate}
-                                                defaultMonth={slotStartDefaultMonth}
-                                                rangeStart={startParts.date}
-                                                rangeEnd={endParts.date}
-                                                closeOnSelect={false}
-                                              />
-                                              <ScheduleTimeField
-                                                id={`${slot.id}-start-time`}
-                                                label="Start time"
-                                                value={startTimeValue}
-                                                open={
-                                                  activeComposerPicker === `${slot.id}-startTime`
-                                                }
-                                                onOpenChange={(open) =>
-                                                  setActiveComposerPicker(
-                                                    open ? `${slot.id}-startTime` : null,
-                                                  )
-                                                }
-                                                onChange={(value) =>
-                                                  updateRecurringSlot(slot.id, (current) => ({
-                                                    ...current,
-                                                    startAt: startParts.date
-                                                      ? mergeDateTimeInput(startParts.date, value)
-                                                      : current.startAt,
-                                                  }))
-                                                }
-                                                onCommit={(value) => {
-                                                  const normalized =
-                                                    normalizeTimeInputValue(value) ||
-                                                    schedulingDefaults.defaultStartTime
-                                                  updateRecurringSlot(slot.id, (current) => ({
-                                                    ...current,
-                                                    startAt: startParts.date
-                                                      ? mergeDateTimeInput(
-                                                          startParts.date,
-                                                          normalized,
-                                                        )
-                                                      : current.startAt,
-                                                  }))
-                                                }}
-                                                error={rowError != null}
-                                                min={
-                                                  startParts.date === minStartDate
-                                                    ? minStartTime
-                                                    : undefined
-                                                }
-                                              />
-                                            </div>
-                                          </div>
-
-                                          <div className="space-y-3 rounded-xl border border-border bg-background/70 p-4">
-                                            <p className="text-sm font-semibold text-foreground/90">
-                                              End date & time
-                                            </p>
-                                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                              <ScheduleDateField
-                                                id={`${slot.id}-end-date`}
-                                                label="End date"
-                                                value={endParts.date}
-                                                placeholder="Pick an end date"
-                                                open={activeComposerPicker === `${slot.id}-endDate`}
-                                                onOpenChange={(open) =>
-                                                  setActiveComposerPicker(
-                                                    open ? `${slot.id}-endDate` : null,
-                                                  )
-                                                }
-                                                onChange={(value) =>
-                                                  updateRecurringSlot(slot.id, (current) => ({
-                                                    ...current,
-                                                    endAt: value
-                                                      ? mergeDateTimeInput(value, endTimeValue)
-                                                      : '',
-                                                  }))
-                                                }
-                                                error={rowError != null}
-                                                calendarDisabled={slotEndDateDisabled.filter(
-                                                  (
-                                                    rule,
-                                                  ): rule is
-                                                    | { before: Date }
-                                                    | { after: Date }
-                                                    | { from: Date; to: Date } => rule != null,
-                                                )}
-                                                minDate={slotMinEndCalendarDate}
-                                                maxDate={slotEndMaxDate}
-                                                defaultMonth={slotEndDefaultMonth}
-                                                rangeStart={startParts.date}
-                                                rangeEnd={endParts.date}
-                                                closeOnSelect={false}
-                                              />
-                                              <ScheduleTimeField
-                                                id={`${slot.id}-end-time`}
-                                                label="End time"
-                                                value={endTimeValue}
-                                                open={activeComposerPicker === `${slot.id}-endTime`}
-                                                onOpenChange={(open) =>
-                                                  setActiveComposerPicker(
-                                                    open ? `${slot.id}-endTime` : null,
-                                                  )
-                                                }
-                                                onChange={(value) =>
-                                                  updateRecurringSlot(slot.id, (current) => ({
-                                                    ...current,
-                                                    endAt: endParts.date
-                                                      ? mergeDateTimeInput(endParts.date, value)
-                                                      : current.endAt,
-                                                  }))
-                                                }
-                                                onCommit={(value) => {
-                                                  const nextTime = clampTimeValue(
-                                                    value,
-                                                    endParts.date === slotMinEndDate
-                                                      ? slotMinEndTime || undefined
-                                                      : undefined,
-                                                    endParts.date === slotMaxEndDate
-                                                      ? slotMaxEndTime || undefined
-                                                      : undefined,
-                                                    schedulingDefaults.defaultEndTime,
-                                                  )
-                                                  updateRecurringSlot(slot.id, (current) => ({
-                                                    ...current,
-                                                    endAt: endParts.date
-                                                      ? mergeDateTimeInput(endParts.date, nextTime)
-                                                      : current.endAt,
-                                                  }))
-                                                }}
-                                                error={rowError != null}
-                                                min={
-                                                  endParts.date === slotMinEndDate
-                                                    ? slotMinEndTime || undefined
-                                                    : undefined
-                                                }
-                                                max={
-                                                  endParts.date === slotMaxEndDate
-                                                    ? slotMaxEndTime || undefined
-                                                    : undefined
-                                                }
-                                              />
-                                            </div>
-                                          </div>
-                                        </div>
-                                      ) : slotAvailability?.isUnavailable ? (
-                                        <div className="rounded-lg border border-amber-300/70 bg-amber-50/80 px-3 py-2 text-sm text-amber-950 dark:border-amber-400/40 dark:bg-amber-500/10 dark:text-amber-100">
-                                          {slotAvailability.unavailableMessage}
-                                        </div>
-                                      ) : (
-                                        <div className="rounded-md border border-border bg-background px-3 py-2 text-sm text-muted-foreground">
-                                          Enable to set dates.
-                                        </div>
-                                      )}
-                                      {slot.enabled && startParts.date && endParts.date ? (
-                                        <div className="rounded-md border border-border bg-background px-3 py-2 text-sm text-muted-foreground">
-                                          Range:{' '}
-                                          {formatCalendarRangeLabel(startParts.date, endParts.date)}
-                                        </div>
-                                      ) : null}
-                                      {rowError ? (
-                                        <div
-                                          role="alert"
-                                          className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
-                                        >
-                                          {rowError}
-                                        </div>
-                                      ) : null}
-                                    </div>
-                                  </CollapsibleContent>
-                                </div>
-                              </Collapsible>
-                            )
-                          })}
-                        </div>
-                        {renderSectionError(sectionErrors.schedule)}
-                      </section>
-                    ) : (
-                      <section className="space-y-3">
-                        {renderSectionHeading('Schedule window', CalendarDays)}
-                        {oneOffAnchorGuidanceMessage ? (
-                          <div className="rounded-xl border border-border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
-                            {oneOffAnchorGuidanceMessage}
-                          </div>
-                        ) : null}
-                        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                          <div className="space-y-3 rounded-xl border border-border bg-muted/15 p-4">
-                            <p className="text-sm font-semibold text-foreground/90">
-                              Start date & time
-                            </p>
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              <ScheduleDateField
-                                id="start-date"
-                                label="Start date"
-                                value={startInputParts.date}
-                                placeholder="Pick a start date"
-                                open={activeComposerPicker === 'startDate'}
-                                onOpenChange={(open) =>
-                                  setActiveComposerPicker(open ? 'startDate' : null)
-                                }
-                                onChange={handleStartDateChange}
-                                error={sectionErrors.schedule != null}
-                                calendarDisabled={oneOffStartDateDisabled}
-                                minDate={oneOffStartMinDate}
-                                maxDate={oneOffStartMaxDate}
-                                defaultMonth={oneOffStartCalendarDefaultMonth}
-                                rangeStart={startInputParts.date}
-                                rangeEnd={endInputParts.date}
-                                closeOnSelect={false}
-                              />
-                              <ScheduleTimeField
-                                id="start-time"
-                                label="Start time"
-                                value={displayedStartTime}
-                                open={activeComposerPicker === 'startTime'}
-                                onOpenChange={(open) =>
-                                  setActiveComposerPicker(open ? 'startTime' : null)
-                                }
-                                onChange={handleStartTimeChange}
-                                onCommit={handleStartTimeBlur}
-                                error={sectionErrors.schedule != null}
-                                min={
-                                  startInputParts.date === minStartDate ? minStartTime : undefined
-                                }
-                              />
-                            </div>
-                          </div>
-
-                          <div className="space-y-3 rounded-xl border border-border bg-muted/15 p-4">
-                            <p className="text-sm font-semibold text-foreground/90">
-                              End date & time
-                            </p>
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              <ScheduleDateField
-                                id="end-date"
-                                label="End date"
-                                value={endInputParts.date}
-                                placeholder="Pick an end date"
-                                open={activeComposerPicker === 'endDate'}
-                                onOpenChange={(open) =>
-                                  setActiveComposerPicker(open ? 'endDate' : null)
-                                }
-                                onChange={handleEndDateChange}
-                                error={sectionErrors.schedule != null}
-                                calendarDisabled={oneOffEndDateDisabled}
-                                fieldDisabled={!canEditEndWindow}
-                                minDate={minEndCalendarDate}
-                                maxDate={oneOffEndMaxDate}
-                                defaultMonth={oneOffEndCalendarDefaultMonth}
-                                rangeStart={startInputParts.date}
-                                rangeEnd={endInputParts.date}
-                                closeOnSelect={false}
-                              />
-                              <ScheduleTimeField
-                                id="end-time"
-                                label="End time"
-                                value={displayedEndTime}
-                                open={activeComposerPicker === 'endTime'}
-                                onOpenChange={(open) =>
-                                  setActiveComposerPicker(open ? 'endTime' : null)
-                                }
-                                onChange={handleEndTimeChange}
-                                onCommit={handleEndTimeBlur}
-                                error={sectionErrors.schedule != null}
-                                disabled={!canEditEndWindow}
-                                min={
-                                  endInputParts.date === minEndDate
-                                    ? minEndTime || undefined
-                                    : undefined
-                                }
-                                max={
-                                  endInputParts.date === maxEndDate
-                                    ? maxEndTime || undefined
-                                    : undefined
-                                }
-                              />
-                            </div>
+                        <div className="space-y-3 rounded-xl border border-border bg-muted/15 p-4">
+                          <p className="text-sm font-semibold text-foreground/90">
+                            End date & time
+                          </p>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <ScheduleDateField
+                              id="end-date"
+                              label="End date"
+                              value={endInputParts.date}
+                              placeholder="Pick an end date"
+                              open={activeComposerPicker === 'endDate'}
+                              onOpenChange={(open) =>
+                                setActiveComposerPicker(open ? 'endDate' : null)
+                              }
+                              onChange={handleEndDateChange}
+                              error={sectionErrors.schedule != null}
+                              calendarDisabled={oneOffEndDateDisabled}
+                              fieldDisabled={!canEditEndWindow}
+                              minDate={minEndCalendarDate}
+                              maxDate={oneOffEndMaxDate}
+                              defaultMonth={oneOffEndCalendarDefaultMonth}
+                              rangeStart={startInputParts.date}
+                              rangeEnd={endInputParts.date}
+                              closeOnSelect={false}
+                            />
+                            <ScheduleTimeField
+                              id="end-time"
+                              label="End time"
+                              value={displayedEndTime}
+                              open={activeComposerPicker === 'endTime'}
+                              onOpenChange={(open) =>
+                                setActiveComposerPicker(open ? 'endTime' : null)
+                              }
+                              onChange={handleEndTimeChange}
+                              onCommit={handleEndTimeBlur}
+                              error={sectionErrors.schedule != null}
+                              disabled={!canEditEndWindow}
+                              min={
+                                endInputParts.date === minEndDate
+                                  ? minEndTime || undefined
+                                  : undefined
+                              }
+                              max={
+                                endInputParts.date === maxEndDate
+                                  ? maxEndTime || undefined
+                                  : undefined
+                              }
+                            />
                           </div>
                         </div>
-                        {selectedScheduleRangeLabel ? (
-                          <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
-                            Range: {selectedScheduleRangeLabel}
-                          </div>
-                        ) : null}
-                        {renderSectionError(
-                          sectionErrors.schedule ||
-                            (startInputParts.date || endInputParts.date
-                              ? scheduleValidationError()
-                              : null),
-                        )}
-                      </section>
-                    )}
+                      </div>
+                      {renderSectionError(
+                        sectionErrors.schedule ||
+                          (startInputParts.date || endInputParts.date
+                            ? scheduleValidationError()
+                            : null),
+                      )}
+                    </section>
                   </SectionReveal>
 
                   <SectionReveal
@@ -7563,9 +6172,7 @@ export default function AssignmentPage() {
                       {renderSectionHeading('Template specification', FileText)}
                       <TemplateModeSelector
                         value={formState.templateMode}
-                        hasSeparateTemplates={
-                          plannerMode === 'recurring' ? false : hasSeparateTemplates
-                        }
+                        hasSeparateTemplates={hasSeparateTemplates}
                         hasSharedTemplates={hasSharedTemplates}
                         onChange={(value) => updateForm('templateMode', value)}
                       />
@@ -7725,10 +6332,7 @@ export default function AssignmentPage() {
                     onClick={() => void handleReviewAssignment()}
                     disabled={!canReviewSchedule}
                   >
-                    {assignmentMutationMode === 'create' &&
-                    (plannerMode === 'recurring'
-                      ? isValidatingRecurringPlan
-                      : isValidatingSchedule) ? (
+                    {assignmentMutationMode === 'create' && isValidatingSchedule ? (
                       <span className="inline-flex items-center">
                         <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
                         Checking schedule...
@@ -7759,13 +6363,7 @@ export default function AssignmentPage() {
         mode={assignmentMutationMode}
         confirmationValue={summaryConfirmationValue}
         errorMessage={summaryError}
-        isSubmitting={
-          assignmentMutationMode === 'edit'
-            ? isReplacing
-            : plannerMode === 'recurring'
-              ? isCreatingRecurringPlan
-              : isSaving
-        }
+        isSubmitting={assignmentMutationMode === 'edit' ? isReplacing : isSaving}
         onOpenChange={handleSummaryOpenChange}
         onConfirmationChange={setSummaryConfirmationValue}
         onConfirm={submitPeriodSchedule}

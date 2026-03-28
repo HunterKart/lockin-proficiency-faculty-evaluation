@@ -1,5 +1,7 @@
 # Implementation Plan: Evaluation Assignment Module
 
+> Historical note: this plan records the pre-simplification implementation design for feature 009 and still includes removed multi-window and batch-planning scope. Preserve it for history only. Use `spec.md`, `quickstart.md`, `data-model.md`, `contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md` as the current source of truth for shipped behavior.
+
 **Branch**: `009-evaluation-assignment` | **Date**: 2026-03-20 | **Spec**: `specs/009-evaluation-assignment/spec.md`
 **Input**: Feature specification from `specs/009-evaluation-assignment/spec.md`
 

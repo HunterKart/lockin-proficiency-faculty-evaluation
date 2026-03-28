@@ -1,5 +1,7 @@
 # Evaluation Assignment — Window Validation, Term Metadata, and Confirmation Flow Plan
 
+> Superseded note: this implementation plan predates the simplified one-off-only Evaluation Assignment scope and still frames older assignment-window planning work as active. Preserve it as historical planning context only. Use `specs/009-evaluation-assignment/spec.md`, `specs/009-evaluation-assignment/quickstart.md`, `specs/009-evaluation-assignment/data-model.md`, `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`, and `docs/evaluations/README.md` for current shipped behavior.
+
 This document is the authoritative implementation plan to resolve issues discovered during manual QA of the Evaluation Assignment page (`/university-admin/dashboard?view=evaluation_assignment`) and to extend it with school year, semester, and modality metadata. It exists to realign the implementation with `specs/006-faculty-evaluation-flow/spec.md`, `specs/006-faculty-evaluation-flow/data-model.md`, and `docs/database-schema.md`. No code or database changes should occur until this plan is explicitly approved.
 
 References (current implementation)

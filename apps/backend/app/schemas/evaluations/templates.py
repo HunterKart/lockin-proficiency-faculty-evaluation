@@ -82,19 +82,8 @@ class TemplateCreateRequest(TemplateMutationBase):
     pass
 
 
-class TemplateAssignmentCascadeTarget(BaseModel):
-    period_id: int = Field(..., ge=1)
-    version: int = Field(..., ge=1)
-
-
-class TemplateAssignmentCascadeRequest(BaseModel):
-    mode: Literal['keep_existing', 'cascade_selected'] = 'keep_existing'
-    period_targets: list[TemplateAssignmentCascadeTarget] | None = None
-
-
 class TemplateUpdateRequest(TemplateMutationBase):
     version: int
-    assignment_cascade: TemplateAssignmentCascadeRequest | None = None
 
 
 class TemplateArchiveRequest(BaseModel):

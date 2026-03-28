@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from app.core.config import get_settings
-from app.models.academic import Modality, SchoolTerm
+from app.models.academic import Modality, SchoolTerm, SchoolYear, TermSemester
 from app.models.evaluations import (
     EvaluationPeriod,
     EvaluationTemplateVersion,
@@ -119,7 +119,7 @@ async def test_build_summary_snapshot_emits_canonical_assessment_values(
 
 
 @pytest.mark.asyncio
-async def test_find_overlapping_period_uses_canonical_assessment_period(
+async def test_find_window_conflict_blocks_overlaps_across_school_years(
     db_session: AsyncSession,
     university_factory,
     user_factory,
@@ -129,11 +129,47 @@ async def test_find_overlapping_period_uses_canonical_assessment_period(
 
     university = await university_factory(name='Helper Validation University')
     user = await user_factory(university=university, username='assignment.helper')
+    school_year = SchoolYear(
+        university_id=university.id,
+        year_start=2025,
+        year_end=2026,
+        is_active=True,
+    )
+    db_session.add(school_year)
+    await db_session.flush()
+    second_term = SchoolTerm(
+        school_year_id=school_year.id,
+        university_id=university.id,
+        semester=TermSemester.SECOND,
+    )
+    summer_term = SchoolTerm(
+        school_year_id=school_year.id,
+        university_id=university.id,
+        semester=TermSemester.SUMMER,
+    )
+    db_session.add_all([second_term, summer_term])
+    await db_session.flush()
+    next_school_year = SchoolYear(
+        university_id=university.id,
+        year_start=2026,
+        year_end=2027,
+        is_active=True,
+    )
+    db_session.add(next_school_year)
+    await db_session.flush()
+    db_session.add(
+        SchoolTerm(
+            school_year_id=next_school_year.id,
+            university_id=university.id,
+            semester=TermSemester.FIRST,
+        )
+    )
+    await db_session.flush()
     start_at = datetime.now(tz=UTC) + timedelta(days=14)
     end_at = start_at + timedelta(days=7)
     overlapping_period = EvaluationPeriod(
         university_id=university.id,
-        term_id=1,
+        term_id=second_term.id,
         modality_id=1,
         assessment_period='midterm',
         state=PeriodState.SCHEDULED,
@@ -145,11 +181,8 @@ async def test_find_overlapping_period_uses_canonical_assessment_period(
     db_session.add(overlapping_period)
     await db_session.commit()
 
-    found = await service.find_overlapping_period(
+    found = await service.find_window_conflict(
         university_id=university.id,
-        term_id=1,
-        modality_id=1,
-        assessment_period=' MIDTERM ',
         start_at=start_at + timedelta(days=1),
         end_at=end_at + timedelta(days=1),
     )

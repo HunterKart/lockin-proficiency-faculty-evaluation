@@ -25,11 +25,6 @@ import {
 
 import { TemplateImportAnalyzeError, checkTemplateName } from '@/api/evaluations/templates'
 import type {
-  AssignmentRole,
-  EvaluationTemplateUsage,
-  EvaluationTemplateUsagePeriod,
-} from '@/api/evaluations/periods'
-import type {
   IntendedEvaluator,
   LikertScale,
   TemplateDetail,
@@ -207,7 +202,6 @@ type SubmitOptions = {
   suppressNameConflict?: boolean
   questionOverride?: DraftQuestion[]
   skipBlankPromptCheck?: boolean
-  assignmentCascade?: TemplateUpsertPayload['assignment_cascade']
 }
 
 type BlankPromptDialogState = {
@@ -930,29 +924,6 @@ function mapDetailToDraftQuestions(detail: TemplateDetail): DraftQuestion[] {
   }))
 }
 
-function formatAssessmentPeriodLabel(value: EvaluationTemplateUsagePeriod['assessment_period']) {
-  return value === 'midterm' ? 'Midterm' : 'Final'
-}
-
-function formatCascadeRoleLabel(roles: AssignmentRole[]) {
-  if (roles.length === 2) {
-    return 'Students and Department Head'
-  }
-  if (roles[0] === 'department_head') {
-    return 'Department Head'
-  }
-  return 'Students'
-}
-
-function formatCascadeWindow(startAt: string, endAt: string) {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
-  return `${formatter.format(new Date(startAt))} to ${formatter.format(new Date(endAt))}`
-}
-
 export type TemplateWizardProps = {
   mode?: 'create' | 'edit' | 'import'
   initialTemplate?: TemplateDetail | null
@@ -964,7 +935,6 @@ export type TemplateWizardProps = {
   onImportPreview?: (params: TemplateImportPreviewParams) => Promise<TemplateImportPreviewResponse>
   onImportAnalyze?: (params: TemplateImportPreviewParams) => Promise<TemplateImportPreviewResponse>
   onImportMetadata?: (params: { file: File }) => Promise<TemplateImportMetadataResponse>
-  onLoadAssignmentUsage?: (templateId: number) => Promise<EvaluationTemplateUsage>
   onDownloadExample?: (
     format?: TemplateExportFormat,
   ) => Promise<TemplateExampleDownloadResult | void | undefined>
@@ -1013,7 +983,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       onImportPreview,
       onImportAnalyze,
       onImportMetadata,
-      onLoadAssignmentUsage,
       onDownloadExample,
       isDownloadingExample = false,
       onCancel,
@@ -1074,16 +1043,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const baselineSnapshotRef = useRef<string>('')
     const [guidelinesOpen, setGuidelinesOpen] = useState(false)
     const [startingPointOpen, setStartingPointOpen] = useState(false)
-    const [cascadeReviewOpen, setCascadeReviewOpen] = useState(false)
-    const [cascadeUsage, setCascadeUsage] = useState<EvaluationTemplateUsage | null>(null)
-    const [cascadeUsageError, setCascadeUsageError] = useState<string | null>(null)
-    const [isCascadeUsageLoading, setIsCascadeUsageLoading] = useState(false)
-    const [selectedCascadeTargets, setSelectedCascadeTargets] = useState<Record<number, number>>({})
 
     const isAssignedTemplate = mode === 'edit' && initialTemplate?.status === 'assigned'
-    const shouldReviewAssignedCascade = Boolean(
-      isAssignedTemplate && initialTemplate?.can_edit && initialTemplate?.id,
-    )
     const nameInputRef = useRef<HTMLInputElement | null>(null)
     const nameCheckRequestIdRef = useRef(0)
     const lastNameCheckedRef = useRef('')
@@ -1214,11 +1175,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     useEffect(() => {
       setTouchedPromptKeys(new Set())
       setBlankPromptDialog(null)
-      setCascadeReviewOpen(false)
-      setCascadeUsage(null)
-      setCascadeUsageError(null)
-      setIsCascadeUsageLoading(false)
-      setSelectedCascadeTargets({})
       if (initialTemplate) {
         updateName(initialTemplate.name)
         setIntendedEvaluator(initialTemplate.intended_evaluator)
@@ -1843,7 +1799,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         overrides?: {
           name?: string
           questions?: DraftQuestion[]
-          assignmentCascade?: TemplateUpsertPayload['assignment_cascade']
         },
       ): TemplateUpsertPayload => {
         const sourceQuestions = overrides?.questions ?? questions
@@ -1873,7 +1828,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           questions: questionsPayload,
           version: initialTemplate?.version,
           intent,
-          assignment_cascade: overrides?.assignmentCascade ?? null,
         }
       },
       [
@@ -1923,7 +1877,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           const payload = buildPayload(intent, {
             name: effectiveName,
             questions: effectiveQuestions,
-            assignmentCascade: options?.assignmentCascade,
           })
           const snapshotAtSubmit = serializeWizardState({
             name: effectiveName,
@@ -2206,49 +2159,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       allowNavigationOnce(onCancel)
     }
 
-    const eligibleCascadePeriods = useMemo(
-      () => cascadeUsage?.periods.filter((period) => period.cascade_eligible) ?? [],
-      [cascadeUsage],
-    )
-    const selectedCascadeCount = Object.keys(selectedCascadeTargets).length
-
-    const maybeOpenAssignedCascadeReview = useCallback(async (): Promise<boolean> => {
-      if (!shouldReviewAssignedCascade || !initialTemplate?.id || !onLoadAssignmentUsage) {
-        return false
-      }
-
-      setCascadeReviewOpen(true)
-      setCascadeUsageError(null)
-      setFormError(null)
-      setIsCascadeUsageLoading(true)
-      try {
-        const usage = await onLoadAssignmentUsage(initialTemplate.id)
-        if (usage.periods.length === 0) {
-          setCascadeReviewOpen(false)
-          setCascadeUsage(null)
-          setSelectedCascadeTargets({})
-          return false
-        }
-        setCascadeUsage(usage)
-        setSelectedCascadeTargets({})
-        return true
-      } catch {
-        setCascadeUsage(null)
-        setCascadeUsageError('Unable to load linked assignments. Please try again.')
-        return true
-      } finally {
-        setIsCascadeUsageLoading(false)
-      }
-    }, [initialTemplate?.id, onLoadAssignmentUsage, shouldReviewAssignedCascade])
-
     async function handleActivateAndExit(options?: SubmitOptions) {
       if (isSubmitting || isImporting || isSavingDraftToExit) return
-      if (!options?.assignmentCascade) {
-        const reviewOpened = await maybeOpenAssignedCascadeReview()
-        if (reviewOpened) {
-          return false
-        }
-      }
       const result = await handleSubmit('activate', { context: 'activate', ...options })
       if (!result.success) {
         if (result.blockedByBlankPrompts) {
@@ -2266,39 +2178,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       }
       const actionLabel = mode === 'create' ? 'created' : mode === 'import' ? 'imported' : 'updated'
       toast.success(`Evaluation form template ${actionLabel}.`)
-      setCascadeReviewOpen(false)
       allowNavigationOnce(onCancel)
       return true
-    }
-
-    function toggleCascadeSelection(period: EvaluationTemplateUsagePeriod, checked: boolean) {
-      if (!period.cascade_eligible) return
-      setSelectedCascadeTargets((prev) => {
-        const next = { ...prev }
-        if (checked) {
-          next[period.period_id] = period.period_version
-        } else {
-          delete next[period.period_id]
-        }
-        return next
-      })
-    }
-
-    async function handleCascadeReviewConfirm() {
-      const assignmentCascade =
-        selectedCascadeCount > 0
-          ? {
-              mode: 'cascade_selected' as const,
-              period_targets: Object.entries(selectedCascadeTargets).map(([periodId, version]) => ({
-                period_id: Number(periodId),
-                version,
-              })),
-            }
-          : ({
-              mode: 'keep_existing' as const,
-            } satisfies NonNullable<TemplateUpsertPayload['assignment_cascade']>)
-
-      await handleActivateAndExit({ assignmentCascade })
     }
 
     async function handleBlankPromptDialogRemoveAndContinue() {
@@ -3579,144 +3460,6 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
             <DialogFooter>
               <Button type="button" onClick={() => setGuidelinesOpen(false)}>
                 Got it
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        <Dialog open={cascadeReviewOpen} onOpenChange={setCascadeReviewOpen}>
-          <DialogContent className="sm:max-w-3xl">
-            <DialogHeader>
-              <DialogTitle>Review linked assignments</DialogTitle>
-              <DialogDescription>
-                Choose which scheduled assignments should use the new version. The others keep their
-                current version.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-3">
-              {isCascadeUsageLoading ? (
-                <div className="rounded-lg border border-dashed border-border/80 bg-muted/20 p-4 text-sm text-muted-foreground">
-                  Loading linked assignments…
-                </div>
-              ) : null}
-
-              {cascadeUsageError ? (
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-                  <span>{cascadeUsageError}</span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      void maybeOpenAssignedCascadeReview()
-                    }}
-                  >
-                    Retry
-                  </Button>
-                </div>
-              ) : null}
-
-              {formError && !isCascadeUsageLoading ? (
-                <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-                  {formError}
-                </div>
-              ) : null}
-
-              {cascadeUsage && !isCascadeUsageLoading ? (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 px-4 py-3 text-sm">
-                    <div>
-                      <p className="font-medium">
-                        {eligibleCascadePeriods.length} assignment
-                        {eligibleCascadePeriods.length === 1 ? '' : 's'} can use the new version
-                      </p>
-                      <p className="text-muted-foreground">{selectedCascadeCount} selected.</p>
-                    </div>
-                    <p className="text-muted-foreground">
-                      {cascadeUsage.active_count + cascadeUsage.scheduled_count} assignment
-                      {cascadeUsage.active_count + cascadeUsage.scheduled_count === 1
-                        ? ''
-                        : 's'}{' '}
-                      using this template
-                    </p>
-                  </div>
-
-                  <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
-                    {cascadeUsage.periods.map((period) => {
-                      const isSelected = period.period_id in selectedCascadeTargets
-                      return (
-                        <label
-                          key={period.period_id}
-                          className={cn(
-                            'block rounded-lg border px-4 py-3',
-                            period.cascade_eligible
-                              ? 'cursor-pointer border-border bg-background'
-                              : 'border-border/70 bg-muted/20',
-                          )}
-                        >
-                          <div className="flex items-start gap-3">
-                            <Checkbox
-                              checked={isSelected}
-                              onChange={(event) =>
-                                toggleCascadeSelection(period, event.target.checked)
-                              }
-                              disabled={!period.cascade_eligible}
-                              aria-label={`Select assignment ${period.period_id}`}
-                            />
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="font-medium text-foreground">
-                                  {period.school_year_label} • {period.semester}
-                                </p>
-                                <span className="text-sm text-muted-foreground">
-                                  {formatAssessmentPeriodLabel(period.assessment_period)} •{' '}
-                                  {period.modality_label}
-                                </span>
-                              </div>
-                              <p className="text-sm text-muted-foreground">
-                                {formatCascadeWindow(period.start_at, period.end_at)}
-                              </p>
-                              <p className="text-sm text-muted-foreground">
-                                Used by {formatCascadeRoleLabel(period.affected_roles)} • Using{' '}
-                                version {period.pinned_template_version_number}
-                              </p>
-                              {period.cascade_eligible ? (
-                                <p className="text-xs leading-5 text-muted-foreground">
-                                  Select to use the new version here.
-                                </p>
-                              ) : (
-                                <p className="text-xs leading-5 text-amber-700">
-                                  {period.cascade_lock_message ??
-                                    'This assignment keeps its current version.'}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        </label>
-                      )
-                    })}
-                  </div>
-                </>
-              ) : null}
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setCascadeReviewOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                onClick={() => {
-                  void handleCascadeReviewConfirm()
-                }}
-                disabled={
-                  isSubmitting || isImporting || isSavingDraftToExit || isCascadeUsageLoading
-                }
-              >
-                {selectedCascadeCount > 0
-                  ? 'Save with selected assignments'
-                  : 'Save and keep current versions'}
               </Button>
             </DialogFooter>
           </DialogContent>

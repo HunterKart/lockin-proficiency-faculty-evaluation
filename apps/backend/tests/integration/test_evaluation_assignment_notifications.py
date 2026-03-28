@@ -30,7 +30,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.evaluation_assignment_workflow_support import (
     ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE,
     AssignmentWorkflowContext,
-    build_assignment_batch_payload,
     build_assignment_create_payload,
     login_assignment_admin,
     seed_assignment_lifecycle_roster,
@@ -192,22 +191,6 @@ async def test_assignment_write_flows_reconcile_notification_jobs(
     )
     assert enabled_update.status_code == status.HTTP_200_OK
     assert immediate_calls[-1] == (assignment_id, ASSIGNMENT_NOTIFICATION_UPDATED)
-
-    batch_response = await api_client.post(
-        '/api/v1/evaluations/periods/batch',
-        json=build_assignment_batch_payload(
-            evaluation_assignment_workflow,
-            start_school_year_id=evaluation_assignment_workflow.default_school_year_id,
-        ),
-    )
-    assert batch_response.status_code == status.HTTP_201_CREATED
-    batch_ids = {item['id'] for item in batch_response.json()['data']}
-    assert batch_ids
-    assert all(
-        call[1] != ASSIGNMENT_NOTIFICATION_SCHEDULED or call[0] == assignment_id
-        for call in immediate_calls
-    )
-    assert batch_ids.issubset({period_id for period_id, _enabled in scheduled_calls})
 
 
 @pytest.mark.asyncio

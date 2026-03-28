@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 function CalendarDropdown(props: DropdownProps) {
@@ -136,7 +137,7 @@ function Calendar({
         range_middle: cn('rounded-none', defaultClassNames.range_middle),
         range_end: cn('rounded-r-md bg-accent', defaultClassNames.range_end),
         today: cn(
-          'bg-accent text-accent-foreground rounded-md data-[selected=true]:rounded-none',
+          'rounded-md border border-dashed border-border/70 data-[selected=true]:border-transparent',
           defaultClassNames.today,
         ),
         outside: cn(
@@ -193,7 +194,7 @@ function CalendarDayButton({
     if (modifiers.focused) ref.current?.focus()
   }, [modifiers.focused])
 
-  return (
+  const button = (
     <Button
       ref={ref}
       variant="ghost"
@@ -215,6 +216,32 @@ function CalendarDayButton({
       )}
       {...props}
     />
+  )
+
+  if (!modifiers.today || modifiers.selected) {
+    return button
+  }
+
+  if (modifiers.disabled) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="block h-full w-full">{button}</span>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={6}>
+          Today
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6}>
+        Today
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

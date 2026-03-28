@@ -99,12 +99,6 @@ class TemplateActionState:
     archive_lock_message: str | None
 
 
-@dataclass(frozen=True, slots=True)
-class TemplateCascadeEligibility:
-    eligible: bool
-    lock_message: str | None
-
-
 class AssignmentLifecycleConflictError(Exception):
     """Raised when a lifecycle transition is not currently valid."""
 
@@ -212,8 +206,6 @@ def derive_template_action_state(
     *,
     template_status: TemplateStatus,
     live_periods: Sequence[EvaluationPeriod],
-    action_lock_minutes: int,
-    reference_time: datetime | None = None,
 ) -> TemplateActionState:
     if template_status is TemplateStatus.ARCHIVED:
         return TemplateActionState(
@@ -231,76 +223,11 @@ def derive_template_action_state(
             archive_lock_message=None,
         )
 
-    archive_lock_message = 'Archive unavailable while this template is in use.'
-    if any(period.state is PeriodState.ACTIVE for period in live_periods):
-        return TemplateActionState(
-            can_edit=False,
-            can_archive=False,
-            edit_lock_message='Edit unavailable while a linked assignment is active.',
-            archive_lock_message=archive_lock_message,
-        )
-
-    if any(
-        not derive_assignment_action_flags(
-            period,
-            action_lock_minutes=action_lock_minutes,
-            reference_time=reference_time,
-        ).can_edit
-        for period in live_periods
-    ):
-        return TemplateActionState(
-            can_edit=False,
-            can_archive=False,
-            edit_lock_message=(
-                'Edit unavailable within '
-                f'{action_lock_minutes} minutes of a linked assignment start.'
-            ),
-            archive_lock_message=archive_lock_message,
-        )
-
     return TemplateActionState(
         can_edit=True,
         can_archive=False,
         edit_lock_message=None,
-        archive_lock_message=archive_lock_message,
-    )
-
-
-def derive_template_cascade_eligibility(
-    period: EvaluationPeriod,
-    *,
-    action_lock_minutes: int,
-    reference_time: datetime | None = None,
-) -> TemplateCascadeEligibility:
-    flags = derive_assignment_action_flags(
-        period,
-        action_lock_minutes=action_lock_minutes,
-        reference_time=reference_time,
-    )
-    if flags.can_edit:
-        return TemplateCascadeEligibility(eligible=True, lock_message=None)
-
-    if period.state is PeriodState.ACTIVE:
-        return TemplateCascadeEligibility(
-            eligible=False,
-            lock_message='Active assignments keep using the current version.',
-        )
-    if period.state is PeriodState.SCHEDULED:
-        return TemplateCascadeEligibility(
-            eligible=False,
-            lock_message=(
-                'Assignments starting within '
-                f'{action_lock_minutes} minutes keep using the current version.'
-            ),
-        )
-    if period.state is PeriodState.ARCHIVED:
-        return TemplateCascadeEligibility(
-            eligible=False,
-            lock_message='Archived assignments keep using the saved version.',
-        )
-    return TemplateCascadeEligibility(
-        eligible=False,
-        lock_message='Past assignments keep using the saved version.',
+        archive_lock_message='Archive unavailable while this template is in use.',
     )
 
 
@@ -587,12 +514,10 @@ __all__ = [
     'derive_assignment_action_flags',
     'derive_binding_state',
     'derive_template_action_state',
-    'derive_template_cascade_eligibility',
     'ensure_assignment_edit_allowed',
     'ensure_assignment_version',
     'lifecycle_reference_time',
     'sync_assignment_binding_states',
     'TemplateActionState',
-    'TemplateCascadeEligibility',
     'transition_period_state',
 ]

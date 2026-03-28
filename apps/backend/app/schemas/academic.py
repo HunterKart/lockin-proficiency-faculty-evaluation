@@ -19,6 +19,8 @@ class SchoolYearRecord(BaseModel):
     year_end: int
     label: str
     is_active: bool
+    can_retire: bool = Field(..., alias='can_retire')
+    retire_lock_message: str | None = Field(default=None, alias='retire_lock_message')
     version: int
     owned_by_tenant: bool | None = None
     source: str | None = None

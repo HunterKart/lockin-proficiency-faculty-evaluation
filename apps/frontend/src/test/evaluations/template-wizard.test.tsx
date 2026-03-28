@@ -1883,62 +1883,17 @@ describe('TemplateWizard assigned-template flow', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('opens the linked-assignment cascade review and submits selected versioned targets', async () => {
+  it('submits assigned-template edits directly without cascade metadata', async () => {
     const onSubmit = vi.fn().mockResolvedValue({
       ...editableAssignedTemplateDetail,
       name: 'Assigned Template Revised',
       version: 4,
       updated_at: new Date().toISOString(),
     })
-    const onLoadAssignmentUsage = vi.fn().mockResolvedValue({
-      template_id: editableAssignedTemplateDetail.id,
-      active_count: 1,
-      scheduled_count: 1,
-      periods: [
-        {
-          period_id: 501,
-          period_version: 4,
-          school_year_label: '2025-2026',
-          semester: '1st Semester',
-          modality_label: 'On-campus',
-          assessment_period: 'midterm',
-          state: 'scheduled',
-          start_at: '2026-08-01T08:00:00+08:00',
-          end_at: '2026-08-31T17:00:00+08:00',
-          template_mode: 'shared',
-          affected_roles: ['student', 'department_head'],
-          pinned_template_version_id: 3001,
-          pinned_template_version_number: 3,
-          cascade_eligible: true,
-          cascade_lock_message: null,
-        },
-        {
-          period_id: 502,
-          period_version: 7,
-          school_year_label: '2025-2026',
-          semester: '2nd Semester',
-          modality_label: 'Online',
-          assessment_period: 'final',
-          state: 'active',
-          start_at: '2026-10-01T08:00:00+08:00',
-          end_at: '2026-10-31T17:00:00+08:00',
-          template_mode: 'shared',
-          affected_roles: ['student'],
-          pinned_template_version_id: 3001,
-          pinned_template_version_number: 3,
-          cascade_eligible: false,
-          cascade_lock_message: 'Active assignments keep using the current version.',
-        },
-      ],
-      filter_context: {
-        template_id: editableAssignedTemplateDetail.id,
-      },
-    })
     const { user } = renderWizard({
       mode: 'edit',
       initialTemplate: editableAssignedTemplateDetail,
       onSubmit,
-      onLoadAssignmentUsage,
     })
 
     await user.clear(screen.getByLabelText(/template name/i))
@@ -1946,77 +1901,9 @@ describe('TemplateWizard assigned-template flow', () => {
     await navigateExistingTemplateToReviewStep(user)
     await user.click(screen.getByRole('button', { name: /update template/i }))
 
-    const dialog = await screen.findByRole('dialog', { name: /review linked assignments/i })
-    expect(onLoadAssignmentUsage).toHaveBeenCalledWith(editableAssignedTemplateDetail.id)
-    expect(within(dialog).getByText(/1 assignment can use the new version/i)).toBeVisible()
-
-    await user.click(within(dialog).getByLabelText(/select assignment 501/i))
-    await user.click(
-      within(dialog).getByRole('button', { name: /save with selected assignments/i }),
-    )
-
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
-    expect(onSubmit.mock.calls[0][0].assignment_cascade).toEqual({
-      mode: 'cascade_selected',
-      period_targets: [{ period_id: 501, version: 4 }],
-    })
-  })
-
-  it('submits keep-existing cascade intent when no linked assignments are selected', async () => {
-    const onSubmit = vi.fn().mockResolvedValue({
-      ...editableAssignedTemplateDetail,
-      name: 'Assigned Template Updated',
-      version: 4,
-      updated_at: new Date().toISOString(),
-    })
-    const onLoadAssignmentUsage = vi.fn().mockResolvedValue({
-      template_id: editableAssignedTemplateDetail.id,
-      active_count: 0,
-      scheduled_count: 1,
-      periods: [
-        {
-          period_id: 601,
-          period_version: 9,
-          school_year_label: '2026-2027',
-          semester: '1st Semester',
-          modality_label: 'Hybrid',
-          assessment_period: 'final',
-          state: 'scheduled',
-          start_at: '2026-11-01T08:00:00+08:00',
-          end_at: '2026-11-30T17:00:00+08:00',
-          template_mode: 'shared',
-          affected_roles: ['student', 'department_head'],
-          pinned_template_version_id: 3001,
-          pinned_template_version_number: 3,
-          cascade_eligible: true,
-          cascade_lock_message: null,
-        },
-      ],
-      filter_context: {
-        template_id: editableAssignedTemplateDetail.id,
-      },
-    })
-    const { user } = renderWizard({
-      mode: 'edit',
-      initialTemplate: editableAssignedTemplateDetail,
-      onSubmit,
-      onLoadAssignmentUsage,
-    })
-
-    await user.clear(screen.getByLabelText(/template name/i))
-    await user.type(screen.getByLabelText(/template name/i), 'Assigned Template Updated')
-    await navigateExistingTemplateToReviewStep(user)
-    await user.click(screen.getByRole('button', { name: /update template/i }))
-
-    const dialog = await screen.findByRole('dialog', { name: /review linked assignments/i })
-    await user.click(
-      within(dialog).getByRole('button', { name: /save and keep current versions/i }),
-    )
-
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
-    expect(onSubmit.mock.calls[0][0].assignment_cascade).toEqual({
-      mode: 'keep_existing',
-    })
+    expect(screen.queryByRole('dialog', { name: /review linked assignments/i })).toBeNull()
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('assignment_cascade')
   })
 })
 

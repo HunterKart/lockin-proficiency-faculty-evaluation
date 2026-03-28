@@ -158,6 +158,37 @@ async def test_school_year_manager_lists_tenant_only_rows_with_search_and_effect
         ]
     )
     await db_session.commit()
+    active_school_year_id = await db_session.scalar(
+        select(SchoolYear.id).where(
+            SchoolYear.university_id == admin_context.university.id,
+            SchoolYear.year_start == 2025,
+            SchoolYear.year_end == 2026,
+        )
+    )
+    assert active_school_year_id is not None
+    first_term = await _get_school_term(
+        db_session,
+        school_year_id=active_school_year_id,
+        semester=TermSemester.FIRST,
+    )
+    modality_id = await _get_modality_id(db_session)
+    db_session.add(
+        EvaluationPeriod(
+            university_id=admin_context.university.id,
+            term_id=first_term.id,
+            assessment_period='midterm',
+            state=PeriodState.SCHEDULED,
+            start_at=datetime.now(UTC) + timedelta(days=10),
+            end_at=datetime.now(UTC) + timedelta(days=18),
+            template_mode=TemplateMode.SEPARATE,
+            notification_enabled=True,
+            version=1,
+            created_by=admin_context.user.id,
+            updated_by=admin_context.user.id,
+            modality_id=modality_id,
+        )
+    )
+    await db_session.commit()
 
     default_response = await api_client.get('/api/v1/academic/school-years')
     assert default_response.status_code == status.HTTP_200_OK, default_response.text
@@ -174,6 +205,12 @@ async def test_school_year_manager_lists_tenant_only_rows_with_search_and_effect
         'AY 2024 - 2025',
     ]
     assert [row['is_active'] for row in default_body['data']] == [True, False, False]
+    assert [row['can_retire'] for row in default_body['data']] == [False, False, False]
+    assert default_body['data'][0]['retire_lock_message'] == (
+        'This school year already has linked evaluation data and cannot be retired.'
+    )
+    assert default_body['data'][1]['retire_lock_message'] is None
+    assert default_body['data'][2]['retire_lock_message'] is None
     assert all(row['owned_by_tenant'] is True for row in default_body['data'])
     assert {row['source'] for row in default_body['data']} == {'tenant'}
 
@@ -186,6 +223,8 @@ async def test_school_year_manager_lists_tenant_only_rows_with_search_and_effect
     assert inactive_body['pagination']['totalItems'] == 1
     assert [row['label'] for row in inactive_body['data']] == ['AY 2027 - 2028']
     assert inactive_body['data'][0]['is_active'] is False
+    assert inactive_body['data'][0]['can_retire'] is False
+    assert inactive_body['data'][0]['retire_lock_message'] is None
 
     all_response = await api_client.get(
         '/api/v1/academic/school-years',
@@ -201,6 +240,8 @@ async def test_school_year_manager_lists_tenant_only_rows_with_search_and_effect
     }
     assert [row['label'] for row in all_body['data']] == ['AY 2024 - 2025']
     assert all_body['data'][0]['is_active'] is False
+    assert all_body['data'][0]['can_retire'] is False
+    assert all_body['data'][0]['retire_lock_message'] is None
 
 
 @pytest.mark.asyncio
@@ -517,3 +558,57 @@ async def test_school_year_terms_edit_state_and_update_block_in_use_term_removal
     )
     assert stale_response.status_code == status.HTTP_409_CONFLICT, stale_response.text
     assert stale_response.json()['error']['code'] == 'SCHOOL_YEAR_VERSION_CONFLICT'
+
+
+@pytest.mark.asyncio
+async def test_school_year_inactivation_is_blocked_once_assignments_exist(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    created_response = await api_client.post(
+        '/api/v1/academic/school-years',
+        json={'year_start': 2027, 'terms': ['1st Semester', '2nd Semester']},
+    )
+    assert created_response.status_code == status.HTTP_201_CREATED, created_response.text
+    created_body = created_response.json()
+
+    first_term = await _get_school_term(
+        db_session,
+        school_year_id=created_body['id'],
+        semester=TermSemester.FIRST,
+    )
+    modality_id = await _get_modality_id(db_session)
+
+    db_session.add(
+        EvaluationPeriod(
+            university_id=admin_context.university.id,
+            term_id=first_term.id,
+            assessment_period='midterm',
+            state=PeriodState.SCHEDULED,
+            start_at=datetime.now(UTC) + timedelta(days=10),
+            end_at=datetime.now(UTC) + timedelta(days=18),
+            template_mode=TemplateMode.SEPARATE,
+            notification_enabled=True,
+            version=1,
+            created_by=admin_context.user.id,
+            updated_by=admin_context.user.id,
+            modality_id=modality_id,
+        )
+    )
+    await db_session.commit()
+
+    response = await api_client.patch(
+        f'/api/v1/academic/school-years/{created_body["id"]}',
+        json={'version': created_body['version'], 'is_active': False},
+    )
+
+    assert response.status_code == status.HTTP_409_CONFLICT, response.text
+    body = response.json()
+    assert body['error']['code'] == 'SCHOOL_YEAR_IN_USE'
+    assert body['error']['message'] == (
+        'This school year already has linked evaluation data and cannot be retired.'
+    )
+    assert body['requestId']

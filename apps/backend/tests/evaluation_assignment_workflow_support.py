@@ -31,7 +31,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 password_helper = PasswordHelper()
 ADMIN_PIN = '123456'
 ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE = 'Archive Assignment'
-ASSIGNMENT_BATCH_CONFIRMATION_PHRASE = 'SCHEDULE MULTIPLE'
 
 
 @dataclass(slots=True)
@@ -110,57 +109,6 @@ def build_assignment_create_payload(
         },
         'notification_enabled': settings.evaluation_default_notification_enabled,
         'confirmation_phrase': settings.evaluation_assignment_confirmation_phrase,
-    }
-    payload.update(overrides)
-    return payload
-
-
-def build_assignment_batch_payload(
-    workflow: AssignmentWorkflowContext,
-    **overrides: Any,
-) -> dict[str, Any]:
-    settings = get_settings()
-    reference = now()
-    first_start = reference.replace(
-        month=6,
-        day=18,
-        hour=9,
-        minute=15,
-        second=0,
-        microsecond=0,
-    )
-    first_end = first_start + timedelta(days=settings.evaluation_min_window_days + 2)
-    second_start = reference.replace(
-        year=reference.year + 1,
-        month=3,
-        day=12,
-        hour=8,
-        minute=0,
-        second=0,
-        microsecond=0,
-    )
-    second_end = second_start + timedelta(days=settings.evaluation_min_window_days + 3)
-    payload: dict[str, Any] = {
-        'start_school_year_id': workflow.default_school_year_id,
-        'academic_year_count': 3,
-        'modality_id': workflow.default_modality_id,
-        'shared_template_id': workflow.template_ids.shared,
-        'notification_enabled': settings.evaluation_default_notification_enabled,
-        'slots': [
-            {
-                'semester': '1st Semester',
-                'assessment_period': 'midterm',
-                'start_at': first_start.isoformat(),
-                'end_at': first_end.isoformat(),
-            },
-            {
-                'semester': '2nd Semester',
-                'assessment_period': 'final',
-                'start_at': second_start.isoformat(),
-                'end_at': second_end.isoformat(),
-            },
-        ],
-        'confirmation_phrase': ASSIGNMENT_BATCH_CONFIRMATION_PHRASE,
     }
     payload.update(overrides)
     return payload
@@ -450,11 +398,9 @@ async def build_evaluation_assignment_workflow(
 __all__ = [
     'ADMIN_PIN',
     'ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE',
-    'ASSIGNMENT_BATCH_CONFIRMATION_PHRASE',
     'AssignmentLifecycleRoster',
     'AssignmentWorkflowContext',
     'AssignmentWorkflowTemplateIds',
-    'build_assignment_batch_payload',
     'build_assignment_create_payload',
     'build_evaluation_assignment_workflow',
     'login_assignment_admin',
