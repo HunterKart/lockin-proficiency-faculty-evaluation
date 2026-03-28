@@ -801,10 +801,7 @@ function resolveComposerAssessmentPeriod(
   if (availableAssessmentPeriods.length === 0) {
     return ''
   }
-  if (
-    current &&
-    availableAssessmentPeriods.includes(current as AssignmentAssessmentPeriod)
-  ) {
+  if (current && availableAssessmentPeriods.includes(current as AssignmentAssessmentPeriod)) {
     return current
   }
   return availableAssessmentPeriods[0]
@@ -4382,12 +4379,7 @@ export default function AssignmentPage() {
       setSummaryError(null)
       clearSectionErrors('academic', 'schedule', 'template')
     }
-  }, [
-    assignmentMutationMode,
-    clearSectionErrors,
-    oneOffTermAvailabilityById,
-    selectedTerm,
-  ])
+  }, [assignmentMutationMode, clearSectionErrors, oneOffTermAvailabilityById, selectedTerm])
 
   const updateForm = <K extends keyof AssignmentFormState>(
     field: K,
@@ -4889,6 +4881,10 @@ export default function AssignmentPage() {
     if (startError) {
       return startError
     }
+    const assessmentPeriod = formState.assessmentPeriod
+    if (!assessmentPeriod) {
+      return 'Select an assessment period before scheduling.'
+    }
     if (!endInputParts.date || !displayedEndTime) {
       return 'Enter an end date and time.'
     }
@@ -4921,7 +4917,7 @@ export default function AssignmentPage() {
       selectedTerm &&
       !oneOffTermAvailabilityById
         .get(selectedTerm.id)
-        ?.availableAssessmentPeriods.includes(formState.assessmentPeriod)
+        ?.availableAssessmentPeriods.includes(assessmentPeriod)
     ) {
       return 'This semester and assessment period already has a scheduled assignment.'
     }
@@ -5007,7 +5003,12 @@ export default function AssignmentPage() {
     assignmentMutationMode === 'create'
 
   const buildValidationPayload = (): AssignmentValidationInput | null => {
-    if (!startAtDate || !endAtDate || !formState.assessmentPeriod || formState.templateMode == null) {
+    if (
+      !startAtDate ||
+      !endAtDate ||
+      !formState.assessmentPeriod ||
+      formState.templateMode == null
+    ) {
       return null
     }
 

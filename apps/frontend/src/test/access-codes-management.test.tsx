@@ -123,7 +123,9 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     await user.click(expiryTrigger)
     const reopenedTodayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
-    const reopenedFutureOption = await screen.findByRole('button', { name: dateMatcher(futureDate) })
+    const reopenedFutureOption = await screen.findByRole('button', {
+      name: dateMatcher(futureDate),
+    })
     expect(reopenedTodayOption).not.toHaveAttribute('data-selected-single', 'true')
     expect(reopenedFutureOption).toHaveAttribute('data-selected-single', 'true')
   })
@@ -722,7 +724,9 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     await user.click(editExpiryTrigger)
     const reopenedTodayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
-    const reopenedFutureOption = await screen.findByRole('button', { name: dateMatcher(futureDate) })
+    const reopenedFutureOption = await screen.findByRole('button', {
+      name: dateMatcher(futureDate),
+    })
     expect(reopenedTodayOption).not.toHaveAttribute('data-selected-single', 'true')
     expect(reopenedFutureOption).toHaveAttribute('data-selected-single', 'true')
   })

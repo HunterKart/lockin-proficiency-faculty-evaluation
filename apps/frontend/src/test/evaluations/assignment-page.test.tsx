@@ -3591,7 +3591,10 @@ describe('AssignmentPage US3', () => {
     const todayDay = calendar.querySelector('button[data-day="3/28/2026"]')
     expect(todayDay).not.toBeNull()
     expect(todayDay as HTMLButtonElement).not.toHaveAttribute('data-selected-single', 'true')
-    expect((todayDay as HTMLButtonElement).closest('td')).not.toHaveAttribute('data-selected', 'true')
+    expect((todayDay as HTMLButtonElement).closest('td')).not.toHaveAttribute(
+      'data-selected',
+      'true',
+    )
 
     expect(todayDay as HTMLButtonElement).toHaveAttribute('data-slot', 'tooltip-trigger')
   })
