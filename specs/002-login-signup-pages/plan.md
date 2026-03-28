@@ -54,7 +54,7 @@ specs/002-login-signup-pages/
 ### Source Code (repository root)
 
 ```text
-backend/
+apps/backend/
 ├── app/
 │   ├── api/
 │   ├── core/
@@ -62,7 +62,7 @@ backend/
 │   └── main.py
 └── tests/
 
-frontend/
+apps/frontend/
 ├── src/
 │   ├── components/
 │   ├── content/
@@ -106,7 +106,7 @@ No constitution violations; tracking not required.
 - Draft concise copy for the explanation page following UX and accessibility guidelines.
 
 ### Consolidated Findings (see research.md for details)
-- Decision: Adopt root-level public routes listed above; keep consistent with existing public route organization under `frontend/src/routes/public`.
+- Decision: Adopt root-level public routes listed above; keep consistent with existing public route organization under `apps/frontend/src/routes/public`.
 - Decision: Use shadcn/ui Card, Button, Input, Checkbox, Dialog; Tailwind utility for layout; toast for “Coming soon”.
 - Decision: Back uses `history.back()` when previous exists; fallback link to Home.
 - Decision: Use query param `returnTo` when navigating to Contact from explanation page; on Contact completion, route back to `returnTo` if present.

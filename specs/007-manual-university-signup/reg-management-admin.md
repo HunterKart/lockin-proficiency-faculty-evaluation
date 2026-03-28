@@ -12,7 +12,7 @@ Scope
 
 Primary frontend implementation
 
-- `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
+- `apps/frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 
 ---
 
@@ -307,7 +307,7 @@ Backend suggestion
 
 ## 5) Proposed endpoints (for alignment)
 
-These are *suggestions* only to help backend/frontend line up; final API design can differ.
+These are *suggestions* only to help apps/backend/frontend line up; final API design can differ.
 
 - `GET /api/v1/university-admin/registration/access-codes`
   - list + filters + paging

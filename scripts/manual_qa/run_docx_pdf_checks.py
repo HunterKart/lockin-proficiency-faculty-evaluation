@@ -20,8 +20,10 @@ except ImportError:  # pragma: no cover - optional dependency
     Document = None
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BASE_DIR = REPO_ROOT / 'temp' / 'manual-qa'
-UCLM_DIR = REPO_ROOT / 'temp'
+BASE_DIR = REPO_ROOT / 'docs' / 'manual-qa' / 'assets' / 'evaluation-templates'
+UCLM_DIR = (
+    REPO_ROOT / 'apps' / 'backend' / 'tests' / 'fixtures' / 'evaluations' / 'templates' / 'uclm'
+)
 
 
 @dataclass

@@ -22,12 +22,12 @@ description: "Task list for implementing the Minimal Public Landing Experience"
 
 **Purpose**: Prepare structure and assets used across public pages
 
-- [X] T001 [P] Create public header skeleton in frontend/src/components/layout/PublicHeader.tsx
-- [X] T002 [P] Create public footer skeleton in frontend/src/components/layout/PublicFooter.tsx
-- [X] T003 [P] Create legal modal skeleton in frontend/src/components/legal/TermsModal.tsx
-- [X] T004 [P] Add placeholder image card-1.png in frontend/public/landing/card-1.png
-- [X] T005 [P] Add placeholder image card-2.png in frontend/public/landing/card-2.png
-- [X] T006 [P] Add placeholder image card-3.png in frontend/public/landing/card-3.png
+- [X] T001 [P] Create public header skeleton in apps/frontend/src/components/layout/PublicHeader.tsx
+- [X] T002 [P] Create public footer skeleton in apps/frontend/src/components/layout/PublicFooter.tsx
+- [X] T003 [P] Create legal modal skeleton in apps/frontend/src/components/legal/TermsModal.tsx
+- [X] T004 [P] Add placeholder image card-1.png in apps/frontend/public/landing/card-1.png
+- [X] T005 [P] Add placeholder image card-2.png in apps/frontend/public/landing/card-2.png
+- [X] T006 [P] Add placeholder image card-3.png in apps/frontend/public/landing/card-3.png
 
 ---
 
@@ -37,12 +37,12 @@ description: "Task list for implementing the Minimal Public Landing Experience"
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [X] T007 Update root routing to use public routes in frontend/src/routes/router.tsx
-- [X] T008 [P] Create route stub for home in frontend/src/routes/public/home.tsx
-- [X] T009 [P] Create route stub for About Us in frontend/src/routes/public/about.tsx
-- [X] T010 [P] Create route stub for Privacy Policy in frontend/src/routes/public/privacy.tsx
-- [X] T011 [P] Create route stub for Contact Us in frontend/src/routes/public/contact.tsx
-- [X] T012 Integrate PublicHeader and PublicFooter in frontend/src/App.tsx
+- [X] T007 Update root routing to use public routes in apps/frontend/src/routes/router.tsx
+- [X] T008 [P] Create route stub for home in apps/frontend/src/routes/public/home.tsx
+- [X] T009 [P] Create route stub for About Us in apps/frontend/src/routes/public/about.tsx
+- [X] T010 [P] Create route stub for Privacy Policy in apps/frontend/src/routes/public/privacy.tsx
+- [X] T011 [P] Create route stub for Contact Us in apps/frontend/src/routes/public/contact.tsx
+- [X] T012 Integrate PublicHeader and PublicFooter in apps/frontend/src/App.tsx
 
 **Checkpoint**: Foundation ready - user story implementation can now begin in parallel
 
@@ -56,10 +56,10 @@ description: "Task list for implementing the Minimal Public Landing Experience"
 
 ### Implementation for User Story 1
 
-- [X] T013 [US1] Implement hero section with headline, value, and three cards in frontend/src/routes/public/home.tsx
-- [X] T014 [US1] Add Sign Up and Login CTAs in hero linking to /signup and /login in frontend/src/routes/public/home.tsx
-- [X] T015 [US1] Ensure home contains no content beyond hero and footer in frontend/src/routes/public/home.tsx
-- [X] T016 [US1] Ensure header shows About, Terms, Privacy, Contact, Sign Up, Login in frontend/src/components/layout/PublicHeader.tsx
+- [X] T013 [US1] Implement hero section with headline, value, and three cards in apps/frontend/src/routes/public/home.tsx
+- [X] T014 [US1] Add Sign Up and Login CTAs in hero linking to /signup and /login in apps/frontend/src/routes/public/home.tsx
+- [X] T015 [US1] Ensure home contains no content beyond hero and footer in apps/frontend/src/routes/public/home.tsx
+- [X] T016 [US1] Ensure header shows About, Terms, Privacy, Contact, Sign Up, Login in apps/frontend/src/components/layout/PublicHeader.tsx
 
 **Checkpoint**: User Story 1 should be fully functional and independently testable
 
@@ -73,16 +73,16 @@ description: "Task list for implementing the Minimal Public Landing Experience"
 
 ### Implementation for User Story 2
 
-- [X] T017 [P] [US2] Implement About Us content (mission, who we serve) in frontend/src/routes/public/about.tsx
-- [X] T018 [P] [US2] Implement Privacy Policy content (plain-language outline) in frontend/src/routes/public/privacy.tsx
-- [X] T019 [US2] Implement Contact Us form UI (name, email, message) in frontend/src/routes/public/contact.tsx
-- [X] T020 [P] [US2] Create public API client with submitContactInquiry() in frontend/src/api/public.ts
-- [X] T021 [P] [US2] Create ContactInquiry model in backend/app/models/contact_inquiry.py
-- [X] T022 [P] [US2] Create ContactInquiry schemas (request/response) in backend/app/schemas/contact_inquiry.py
-- [X] T023 [US2] Implement POST /public/contact-inquiries endpoint in backend/app/api/v1/endpoints/public_contact.py
-- [X] T024 [US2] Mount public contact router in backend/app/api/v1/router.py
-- [X] T025 [US2] Create Alembic migration for ContactInquiry in backend/alembic/versions/0002_create_contact_inquiry.py
-- [X] T026 [US2] Wire form submission to API and show success confirmation in frontend/src/routes/public/contact.tsx
+- [X] T017 [P] [US2] Implement About Us content (mission, who we serve) in apps/frontend/src/routes/public/about.tsx
+- [X] T018 [P] [US2] Implement Privacy Policy content (plain-language outline) in apps/frontend/src/routes/public/privacy.tsx
+- [X] T019 [US2] Implement Contact Us form UI (name, email, message) in apps/frontend/src/routes/public/contact.tsx
+- [X] T020 [P] [US2] Create public API client with submitContactInquiry() in apps/frontend/src/api/public.ts
+- [X] T021 [P] [US2] Create ContactInquiry model in apps/backend/app/models/contact_inquiry.py
+- [X] T022 [P] [US2] Create ContactInquiry schemas (request/response) in apps/backend/app/schemas/contact_inquiry.py
+- [X] T023 [US2] Implement POST /public/contact-inquiries endpoint in apps/backend/app/api/v1/endpoints/public_contact.py
+- [X] T024 [US2] Mount public contact router in apps/backend/app/api/v1/router.py
+- [X] T025 [US2] Create Alembic migration for ContactInquiry in apps/backend/alembic/versions/0002_create_contact_inquiry.py
+- [X] T026 [US2] Wire form submission to API and show success confirmation in apps/frontend/src/routes/public/contact.tsx
 
 **Checkpoint**: User Stories 1 and 2 should both work independently
 
@@ -96,10 +96,10 @@ description: "Task list for implementing the Minimal Public Landing Experience"
 
 ### Implementation for User Story 3
 
-- [X] T027 [US3] Implement accessible TermsModal with focus trap and scrolling in frontend/src/components/legal/TermsModal.tsx
-- [X] T028 [US3] Add Terms content sections and title in frontend/src/content/terms.ts
-- [X] T029 [US3] Wire Terms links in header/footer to open/close modal with focus return in frontend/src/components/layout/PublicHeader.tsx
-- [X] T030 [US3] Ensure Esc key and Close button dismiss modal in frontend/src/components/legal/TermsModal.tsx
+- [X] T027 [US3] Implement accessible TermsModal with focus trap and scrolling in apps/frontend/src/components/legal/TermsModal.tsx
+- [X] T028 [US3] Add Terms content sections and title in apps/frontend/src/content/terms.ts
+- [X] T029 [US3] Wire Terms links in header/footer to open/close modal with focus return in apps/frontend/src/components/layout/PublicHeader.tsx
+- [X] T030 [US3] Ensure Esc key and Close button dismiss modal in apps/frontend/src/components/legal/TermsModal.tsx
 
 **Checkpoint**: All user stories should now be independently functional
 
@@ -109,14 +109,14 @@ description: "Task list for implementing the Minimal Public Landing Experience"
 
 **Purpose**: Final refinements across stories
 
-- [X] T031 [P] Add aria-hidden and empty alt for decorative images in frontend/src/routes/public/home.tsx
-- [X] T032 Accessibility pass for keyboard navigation and labels in frontend/src/components/layout/PublicHeader.tsx
+- [X] T031 [P] Add aria-hidden and empty alt for decorative images in apps/frontend/src/routes/public/home.tsx
+- [X] T032 Accessibility pass for keyboard navigation and labels in apps/frontend/src/components/layout/PublicHeader.tsx
 - [X] T033 Update quickstart with any adjusted steps in specs/001-add-public-landing/quickstart.md
-- [X] T034 Retire Privacy page and adjust navigation in frontend/src/routes/router.tsx & components/layout
-- [X] T035 Align landing hero with supplied imagery and personas in frontend/src/routes/public/home.tsx
-- [X] T036 Style Terms modal per mockup and ensure footer-only access in frontend/src/components/legal/TermsModal.tsx
+- [X] T034 Retire Privacy page and adjust navigation in apps/frontend/src/routes/router.tsx & components/layout
+- [X] T035 Align landing hero with supplied imagery and personas in apps/frontend/src/routes/public/home.tsx
+- [X] T036 Style Terms modal per mockup and ensure footer-only access in apps/frontend/src/components/legal/TermsModal.tsx
 - [X] T037 Switch frontend documentation references from pnpm to npm in specs/001-add-public-landing/quickstart.md
-- [X] T038 Implement subtle page transition wrapper in frontend/src/App.tsx and styles/globals.css
+- [X] T038 Implement subtle page transition wrapper in apps/frontend/src/App.tsx and styles/globals.css
 
 ---
 
@@ -155,8 +155,8 @@ description: "Task list for implementing the Minimal Public Landing Experience"
 
 ```bash
 # Parallelizable tasks across different files
-Task: "Implement hero section in frontend/src/routes/public/home.tsx" (T013)
-Task: "Ensure header links (About/Privacy/Contact/CTAs) in frontend/src/components/layout/PublicHeader.tsx" (T016)
+Task: "Implement hero section in apps/frontend/src/routes/public/home.tsx" (T013)
+Task: "Ensure header links (About/Privacy/Contact/CTAs) in apps/frontend/src/components/layout/PublicHeader.tsx" (T016)
 ```
 
 ---
@@ -165,12 +165,12 @@ Task: "Ensure header links (About/Privacy/Contact/CTAs) in frontend/src/componen
 
 ```bash
 # Parallelizable backend tasks
-Task: "Create ContactInquiry model in backend/app/models/contact_inquiry.py" (T021)
-Task: "Create ContactInquiry schemas in backend/app/schemas/contact_inquiry.py" (T022)
+Task: "Create ContactInquiry model in apps/backend/app/models/contact_inquiry.py" (T021)
+Task: "Create ContactInquiry schemas in apps/backend/app/schemas/contact_inquiry.py" (T022)
 
 # Parallelizable frontend tasks
-Task: "Implement About Us content in frontend/src/routes/public/about.tsx" (T017)
-Task: "Implement Privacy Policy content in frontend/src/routes/public/privacy.tsx" (T018)
+Task: "Implement About Us content in apps/frontend/src/routes/public/about.tsx" (T017)
+Task: "Implement Privacy Policy content in apps/frontend/src/routes/public/privacy.tsx" (T018)
 ```
 
 ---
@@ -179,8 +179,8 @@ Task: "Implement Privacy Policy content in frontend/src/routes/public/privacy.ts
 
 ```bash
 # Parallelizable tasks across different files
-Task: "Implement accessible TermsModal in frontend/src/components/legal/TermsModal.tsx" (T027)
-Task: "Add Terms content sections in frontend/src/content/terms.ts" (T028)
+Task: "Implement accessible TermsModal in apps/frontend/src/components/legal/TermsModal.tsx" (T027)
+Task: "Add Terms content sections in apps/frontend/src/content/terms.ts" (T028)
 ```
 
 ---

@@ -27,7 +27,7 @@ Clarification Resolved
 ## Constitution Check
 
 GATE pre-Phase 0 (with explicit tasks ensuring compliance)
-- Simplicity/Maintainability: Aligns to existing patterns under `backend/app/*` and `frontend/src/*`. PASS
+- Simplicity/Maintainability: Aligns to existing patterns under `apps/backend/app/*` and `apps/frontend/src/*`. PASS
 - UX Consistency: Use shadcn/ui + Tailwind tokens; pointer cursor on interactive controls. PASS
 - Testing: Mandatory tests added as tasks (T068–T069, T072–T073, T075–T076, T079–T080, T081, T082). PASS contingent on executing these tasks.
 - Security/Config: .env for secrets; slowapi rate limiting tasks added (T061–T062); requestId middleware/task added (T063); parameterized SQLAlchemy; neutral errors. PASS contingent on executing these tasks.
@@ -52,7 +52,7 @@ specs/003-tenant-auth-rbac/
 ### Source Code (repository root)
 
 ```text
-backend/
+apps/backend/
 ├── app/
 │   ├── api/v1/endpoints/auth/      # login, pin, forgot, reset, session, me
 │   ├── core/                       # config, rate limits
@@ -64,14 +64,14 @@ backend/
     ├── integration/auth/
     └── unit/auth/
 
-frontend/
+apps/frontend/
 └── src/
     ├── routes/auth/                # login, forgot, reset views (wire to API)
     ├── api/                        # client wrappers
     └── test/                       # existing Vitest suites (extend for flows)
 ```
 
-**Structure Decision**: Existing backend/frontend split retained; feature lives under backend `api/v1/endpoints/auth`, `services/auth`, and minimal additions to models. Frontend wires existing placeholders to API.
+**Structure Decision**: Existing apps/backend/frontend split retained; feature lives under backend `api/v1/endpoints/auth`, `services/auth`, and minimal additions to models. Frontend wires existing placeholders to API.
 
 ## Complexity Tracking
 

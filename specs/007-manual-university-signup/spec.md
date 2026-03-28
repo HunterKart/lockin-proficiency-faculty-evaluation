@@ -3,7 +3,7 @@
 **Feature Branch**: `007-manual-university-signup`  
 **Created**: 2026-01-16  
 **Status**: US1 implemented; US2/US3 pending  
-**Input**: Product brief: `docs/feature-specs-temp/prompts/feature-brief-prompt-temp.md` (manual signup continuation; frontend flow already implemented)
+**Input**: Product brief: `docs/planning/prompts/feature-brief-prompt-temp.md` (manual signup continuation; frontend flow already implemented)
 
 ## Implementation Status (as of 2026-01-17)
 

@@ -57,7 +57,7 @@ services:
 
     worker:
         build:
-            context: ../backend
+            context: ../apps/backend
             dockerfile: Dockerfile
             network: host
             args:
@@ -65,24 +65,24 @@ services:
         working_dir: /app
         env_file:
             - ./.env
-            - ../backend/.env
-            - ../backend/.env.docker
+            - ../apps/backend/.env
+            - ../apps/backend/.env.docker
         environment:
             REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
             TZ: Asia/Manila
         restart: unless-stopped
         command: >-
             bash -lc ". /opt/venv/bin/activate &&
-            exec rq worker --url \"$$REDIS_URL\" email default"
+            exec rq worker --url \"$$REDIS_URL\" --with-scheduler email default"
         volumes:
-            - ../backend:/app
+            - ../apps/backend:/app
         depends_on:
             redis:
                 condition: service_healthy
 
     backend:
         build:
-            context: ../backend
+            context: ../apps/backend
             dockerfile: Dockerfile
             network: host
             args:
@@ -90,8 +90,8 @@ services:
         working_dir: /app
         env_file:
             - ./.env
-            - ../backend/.env
-            - ../backend/.env.docker
+            - ../apps/backend/.env
+            - ../apps/backend/.env.docker
         environment:
             REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
             TZ: Asia/Manila
@@ -101,7 +101,7 @@ services:
             bash -lc ". /opt/venv/bin/activate &&
             exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
         volumes:
-            - ../backend:/app
+            - ../apps/backend:/app
         ports:
             - "8000:8000"
         depends_on:
@@ -115,14 +115,14 @@ services:
         working_dir: /app
         user: "${UID:-1000}:${GID:-1000}"
         env_file:
-            - ../frontend/.env
-            - ../frontend/.env.docker
+            - ../apps/frontend/.env
+            - ../apps/frontend/.env.docker
         command: >-
             sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 5173"
         environment:
             CHOKIDAR_USEPOLLING: "true"
         volumes:
-            - ../frontend:/app
+            - ../apps/frontend:/app
         ports:
             - "5173:5173"
         depends_on:

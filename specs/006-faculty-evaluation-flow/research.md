@@ -11,6 +11,7 @@
 ## Decision: Template Assignment & Evaluation Constraints
 
 - **Decision**: Allow a template to participate in up to 3 concurrent evaluation periods. Templates remain `assigned` (read-only) until every referencing period reaches `ended`. Evaluator task generation is limited to 1 pending task per evaluator per faculty/faculty-subject pair per period. Retain submissions + integrity flags indefinitely (policy-level retention), but expose soft delete after 5 academic years.
+- **Supersede note**: The assigned-template edit/archive follow-up in `docs/planning/plans/plan-evaluation-template-assigned-edit-and-selective-cascade.md` refines this blanket read-only rule for future implementation. Keep this research note as historical context and use the follow-up plan for the newer assigned-template behavior.
 - **Rationale**: Three concurrent assignments cover overlapping midterm/finals or differentiated student/department-head schedules without creating indefinite locks. Limiting tasks prevents duplicates, and multi-year retention is necessary for longitudinal analytics while still aligning with data-minimization guidelines.
 - **Alternatives considered**:
   - **Unlimited overlap**: complicates admin oversight and increases risk of editing active forms accidentally.

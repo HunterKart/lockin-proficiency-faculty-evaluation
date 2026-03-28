@@ -3,12 +3,12 @@
 **Feature**: `specs/008-registration-management/`  
 **Date**: 2026-02-20  
 **Validation sources**:
-- `docs/feature-specs-temp/plans/registration-management-module-feature-brief.md`
-- `docs/feature-specs-temp/plans/registration-management-module-analysis.md`
-- `backend/app/models/registration_code.py`
-- `backend/app/models/audit_log.py`
-- `backend/app/services/auth/manual_signup.py`
-- `frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
+- `docs/planning/plans/registration-management-module-feature-brief.md`
+- `docs/planning/plans/registration-management-module-analysis.md`
+- `apps/backend/app/models/registration_code.py`
+- `apps/backend/app/models/audit_log.py`
+- `apps/backend/app/services/auth/manual_signup.py`
+- `apps/frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`
 
 ## Summary
 

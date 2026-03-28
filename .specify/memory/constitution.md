@@ -1,7 +1,8 @@
 <!--
 Sync Impact Report:
-- Version change: 1.1.3 → 1.2.0 (minor: expanded test governance and frontend test-tier workflow)
-- Modified principles: Rigorous Testing and Quality Assurance; Development Workflow
+- Version change: 1.4.2 → 1.4.3 (patch: clarified shared data-table and matrix interaction governance)
+- Modified principles: Consistent and High-Quality User Experience
+- Added principles: N/A
 - Added sections: N/A
 - Removed sections: N/A
 - Templates requiring updates:
@@ -17,15 +18,15 @@ Sync Impact Report:
 
 ### I. Simplicity and Maintainability
 
-Every feature and implementation must prioritize simplicity and maintainability. We favor lean, clear, and direct solutions over complex or over-engineered alternatives. Adherence to existing patterns, as found in `backend/app/*` and `frontend/src/*`, is mandatory to ensure consistency.
+Every feature and implementation must prioritize simplicity and maintainability. We favor lean, clear, and direct solutions over complex or over-engineered alternatives. Adherence to existing patterns, as found in `apps/backend/app/*` and `apps/frontend/src/*`, is mandatory to ensure consistency.
 
 ### II. Consistent and High-Quality User Experience
 
-The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. Motion and transitions must be intentional, lightweight, and respectful of `prefers-reduced-motion`, avoiding patterns that trigger layout thrash or perceptible jank. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
+The user interface must be clean, intuitive, and consistent. This is enforced through the mandatory use of `shadcn/ui` for components and `Tailwind CSS` for styling. All data visualizations must use `ECharts`. Interactive controls must advertise availability with pointer cursors, while disabled states clearly communicate inoperability. Placeholder copy must use the muted foreground token from `apps/frontend/src/styles/globals.css` so hints stay supportive rather than competing with labels. Motion and transitions must be intentional, lightweight, and respectful of `prefers-reduced-motion`, avoiding patterns that trigger layout thrash or perceptible jank. UI work must also avoid ornamental or generic AI-style treatments that weaken hierarchy, readability, or fidelity to the product's existing visual language. Operational data tables and matrix-style views must follow one shared interaction model defined in `helpful-standards/ui-ux-principles.md` and the frontend guide, including explicit action-based record access as the default rather than row-wide click targets unless an approved exception is documented. User instructions, supplied mockups/reference screens, committed frontend patterns, and repo-defined tokens outrank skill defaults or improvised aesthetics. The goal is to provide a clear, data-first experience for all user roles, following the guidelines in `helpful-standards/ui-ux-principles.md`.
 
 ### III. Rigorous Testing and Quality Assurance
 
-All new code and bug fixes must be accompanied by tests. The project enforces a strict quality gate through `make ci`, which includes formatting, linting, type-checking, and running the test suites for both frontend and backend. Backend testing uses `pytest` with `pytest-asyncio`, and frontend testing uses `Vitest` with `Testing Library`.
+All new code and bug fixes must be accompanied by tests. The project enforces a strict quality gate through `make ci`, which includes formatting, linting, type-checking, and running the test suites for both frontend and backend. Backend testing uses `pytest` with `pytest-asyncio`, and frontend testing uses `Vitest` with `Testing Library`. The GitHub workflow in `.github/workflows/ci.yml` must stay aligned with the same lint, typecheck, and test surface even when CI adds environment-specific checks such as builds or migrations.
 
 Frontend tests must be intentionally classified and written accordingly:
 
@@ -52,6 +53,10 @@ Features must be designed as modular, role-agnostic building blocks to maximize 
 -   Cross-cutting features (e.g., evaluation forms, submissions, analytics): maintain a single canonical flow with role gates and presentation differences layered on top.
 -   Testing: cover shared modules with role-variant scenarios to prevent drift while avoiding copy-pasted tests per role.
 
+### VII. Prompt-Aware and Evidence-Based Planning
+
+Plans and implementation decisions must start from the user's actual instructions, provided artifacts, and verified repository truth. Before building, fixing, adjusting, or polishing anything, human and AI contributors must inspect the relevant code, config, docs, and interfaces; research external behavior when needed; analyze likely causes and solution paths; and cross-verify findings before committing to a plan. Contributors should use the planning workflow appropriate to their active environment, but repository workflow must not depend on any single planning tool or assistant mode.
+
 ## Technology Stack
 
 This project has a defined technology stack that must be adhered to. Additions or changes require justification and approval.
@@ -66,14 +71,15 @@ Development must follow the established workflows to ensure consistency and qual
 
 -   **Commands:** Use `Makefile` targets (`make setup`, `make dev-backend`, `make ci`, etc.) for all common development tasks.
 -   **Frontend Components:** Use the `shadcn/ui` CLI to add new UI components. Do not manually copy or fork components.
--   **API Development:** Backend endpoints are added under `backend/app/api/v1/endpoints/` and mounted in the main router. The frontend interacts with the API via the pre-configured Axios client in `frontend/src/api/client.ts`.
+-   **API Development:** Backend endpoints are added under `apps/backend/app/api/v1/endpoints/` and mounted in the main router. The frontend interacts with the API via the pre-configured Axios client in `apps/frontend/src/api/client.ts`.
 -   **Database Migrations:** All schema changes must be managed through Alembic migrations.
 -   **Environment and Docs:** Configure `VITE_API_BASE_URL` as the backend origin (example: `http://localhost:8000`, not `.../api`). Fetch dependency docs via Context7 and align with pinned versions.
 -   **Linting:** Maintain Ruff’s import grouping (`stdlib → third-party → first-party`) so `ruff check --select I` and `make lint` stay clean.
 -   **Frontend Tests:** Keep Vitest mocks aligned with runtime hooks—`@tanstack/react-router` mocks must expose `useNavigate` and `useRouterState` for login/signup flows.
 -   **Frontend Test Workflow:** Maintain the unit/integration split in Vitest configs and scripts. `make test`/`make ci` are the canonical gates and must run both frontend tiers. Prefer explicit, state-based waits and controlled async gates in tests; do not simulate network slowness with real `setTimeout` sleeps when a deterministic deferred response can express the same behavior.
 -   **Timezone Handling:** Persist and compare datetimes using the project helpers in `app.core.timezone`, which enforce Philippine Standard Time (Asia/Manila, UTC+08:00); never rely on naive `datetime.now()`.
--   **Documentation:** Keep core docs aligned with the repo and CI. See `docs/README.md` for which docs are authoritative and how to label planned vs current behavior.
+-   **Planning Workflow Ownership:** This Constitution defines non-negotiable planning principles, not tool-specific command flow. Contributor workflow details live in `AGENTS.md`, while Speckit artifact generation and command sequencing live under `.specify/templates/` and `.specify/scripts/`.
+-   **Documentation:** Keep core docs aligned with the repo and CI. See `docs/README.md` for which docs are authoritative and how to label planned vs current behavior. Agent-facing workflow docs must also keep frontend UI/UX guardrails and fallback behavior current when tool-specific skills or instructions change.
 
 ## Governance
 
@@ -83,4 +89,4 @@ This Constitution is the authoritative guide for the project. All development, r
 -   **Amendments:** Changes to this constitution require a pull request, discussion, and approval. Approved changes must be reflected in a version bump.
 -   **Versioning:** MAJOR for incompatible governance/principle removals or redefinitions; MINOR for new sections or materially expanded guidance; PATCH for clarifications, wording, and non-semantic refinements.
 
-**Version**: 1.2.0 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-02-26
+**Version**: 1.4.3 | **Ratified**: 2025-10-23 | **Last Amended**: 2026-03-25

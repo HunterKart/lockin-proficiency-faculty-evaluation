@@ -1,12 +1,20 @@
-## **Database Schema**
+## Database Schema Reference
 
-This section provides the complete and definitive SQL Data Definition Language (DDL) for creating the MySQL database schema. The schema is organized into logical groups, ensuring a clear and traceable path from conceptual design to physical implementation. However, although this already specifies all of the tables required for the entirety of the project or system, **this is still expected to undergo several changes** if highly necessary to properly fit the core features (and even sub or miniscule features/functionalities) of the system. Therefore, this should not be treated 100% as the source of truth, but it is a helpful document as most, if not all, of the tables defined here are already complete and finalized, but again there may be changes and we want to account and consider that.
+This document is a historical/planning/reference DDL snapshot for design context. It is **not** the authoritative source for the current schema.
+
+For current implementation truth, use:
+
+- SQLAlchemy models under `apps/backend/app/models/`
+- Alembic migrations under `apps/backend/alembic/versions/`
+- The authority order in `docs/README.md` and `AGENTS.md`
+
+The DDL below is preserved because it still has reference value when reading older design decisions, table intent, and past or potential schema directions across the broader system. It can still help guide future table design and database-related operations, but it may lag the live schema, so treat it as directional unless a migration or model confirms the same shape.
 
 All tables use the `InnoDB` storage engine to support transactions and foreign key constraints. Character sets are defined as `utf8mb4` with `utf8mb4_unicode_ci` collation to provide full Unicode support.
 
 ---
 
-### Auth & Verification Extension (New)
+### Auth & Verification Extension
 
 To support signed, expiring, single-use email verification tokens that are reusable across flows (reset-password, verify-email, future high-risk approvals) with durable auditability, we add a minimal `verification_tokens` table. Sessions remain cookie-transported JWTs with global invalidation via `users.token_version`; no dedicated `sessions` table is introduced.
 
@@ -120,9 +128,6 @@ CREATE TABLE `university_registration_requests` (
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX `idx_requests_status` (`status`),
     INDEX `idx_requests_claim_status` (`claim_status`),
-    INDEX `idx_requests_country_iso2` (`country_iso2`),
-    INDEX `idx_requests_state_id` (`state_id`),
-    INDEX `idx_requests_city_id` (`city_id`),
     CONSTRAINT `fk_requests_claimed_by` FOREIGN KEY (`claimed_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
     CONSTRAINT `fk_requests_decision_by` FOREIGN KEY (`decision_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
     CONSTRAINT `fk_requests_resub_parent` FOREIGN KEY (`resubmission_of_request_id`) REFERENCES `university_registration_requests` (`id`) ON DELETE SET NULL,
@@ -224,6 +229,7 @@ CREATE TABLE `registration_codes` (
 CREATE TABLE `users` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `university_id` INT NOT NULL,
+    `department_id` INT NULL COMMENT 'Home department for faculty/department-head scoping and the direct department link when one applies.',
     `school_id` VARCHAR(100) NOT NULL COMMENT 'The university-issued ID.',
     `first_name` VARCHAR(100) NOT NULL,
     `last_name` VARCHAR(100) NOT NULL,
@@ -245,9 +251,10 @@ CREATE TABLE `users` (
     UNIQUE KEY `uq_users_university_username` (`university_id`, `username`),
     UNIQUE KEY `uq_users_email` (`email`),
     CONSTRAINT `fk_users_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
-    -- Note: fk_users_program_id will be added after Group 2 tables are defined.
+    -- Note: fk_users_department_id and fk_users_program_id will be added after Group 2 tables are defined.
     CONSTRAINT `fk_users_reg_code_id` FOREIGN KEY (`registration_code_id`) REFERENCES `registration_codes` (`id`) ON DELETE SET NULL,
-    INDEX `idx_users_status` (`status`)
+    INDEX `idx_users_status` (`status`),
+    INDEX `idx_users_department_id` (`department_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
@@ -271,6 +278,8 @@ CREATE TABLE `user_roles` (
 ### **Group 2: Academic Structure Tables**
 
 This group of tables defines the core academic hierarchy and relationships within an institution. It includes departments, programs, subjects, and the specific offerings for each term, forming the backbone of the evaluation system.
+
+Planned note: `subjects`, `subject_offerings`, and `enrollments` are described here as the intended repo-backed roster foundation for feature 009. The current Alembic history in this repository does not yet create those tables; treat them as planned until the corresponding migration lands.
 
 ```sql
 -- =================================================================
@@ -374,22 +383,12 @@ CREATE TABLE `modalities` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
--- Table: faculty_department_affiliations
--- Purpose: Manages the term-based relationship between a faculty and departments.
+-- Faculty home-department note
+-- Purpose: The current repo-backed model uses `users.department_id` as the
+--          single home-department source of truth for faculty and department
+--          heads. A separate `faculty_department_affiliations` table is not
+--          part of the current implemented schema.
 -- -----------------------------------------------------------------
-CREATE TABLE `faculty_department_affiliations` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `faculty_id` INT NOT NULL,
-    `department_id` INT NOT NULL,
-    `school_term_id` INT NOT NULL,
-    `is_home_department` BOOLEAN NOT NULL DEFAULT FALSE,
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_affiliations_faculty_id` FOREIGN KEY (`faculty_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_affiliations_department_id` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_affiliations_school_term_id` FOREIGN KEY (`school_term_id`) REFERENCES `school_terms` (`id`) ON DELETE CASCADE,
-    UNIQUE KEY `uk_faculty_department_term` (`faculty_id`, `department_id`, `school_term_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
 -- Table: subject_offerings
@@ -516,6 +515,11 @@ CREATE TABLE `evaluation_questions` (
 -- Table: evaluation_periods
 -- Purpose: Defines a "live" evaluation window, activating forms.
 -- -----------------------------------------------------------------
+-- NOTE: this preserved DDL predates the current Evaluation Assignment implementation.
+-- The live schema now uses `term_id`, `assessment_period`, `state` values
+-- `scheduled|active|ended|archived`, `template_mode`, `notification_enabled`, `version`,
+-- role-scoped `evaluation_period_templates` rows with pinned `template_version_id`, and
+-- activation-time `evaluation_tasks` where department-head rows keep `subject_id = NULL`.
 CREATE TABLE `evaluation_periods` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `university_id` INT NOT NULL,

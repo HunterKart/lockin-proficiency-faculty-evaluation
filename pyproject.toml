@@ -1,8 +1,8 @@
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["backend/app", "backend/tests"]
-extend-exclude = ["backend/alembic", "backend/vendor"]
+src = ["apps/backend/app", "apps/backend/tests"]
+extend-exclude = ["apps/backend/alembic"]
 
 [tool.ruff.lint]
 select = [
@@ -23,4 +23,4 @@ line-ending = "lf"
 addopts = "-ra"
 asyncio_mode = "auto"
 minversion = "8.0"
-testpaths = ["backend/tests"]
+testpaths = ["apps/backend/tests"]

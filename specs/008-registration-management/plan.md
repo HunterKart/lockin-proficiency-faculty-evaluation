@@ -11,7 +11,7 @@ Implement backend behavior + persistence for the existing University Admin “Re
 
 Scope includes: KPI summaries, list/search/filter with correct derived statuses, secure details + audit log view, guided generation (system-generated codes only), active-code edits (limits + expiry), typed-confirmation revocation, terminal-code archiving with a 7-day restore window and automatic enforcement of permanent deletion after the window (opportunistic purge on list/detail/restore; optional background automation), and strict concurrency safeguards for both admin edits and registrant activations.
 
-This plan intentionally reuses the existing manual signup access code foundations (`registration_codes`) and the existing audit log table (`audit_logs`) while aligning behaviors to `docs/feature-specs-temp/plans/registration-management-module-feature-brief.md` and the current mock UI (`frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`).
+This plan intentionally reuses the existing manual signup access code foundations (`registration_codes`) and the existing audit log table (`audit_logs`) while aligning behaviors to `docs/planning/plans/registration-management-module-feature-brief.md` and the current mock UI (`apps/frontend/src/features/university-admin/registration/access-codes/AccessCodesPage.tsx`).
 
 **Authority note**: For feature 008, the behavioral source of truth is `specs/008-registration-management/spec.md` and the API contract `specs/008-registration-management/contracts/access-codes.openapi.yaml`. Other documents are contextual references only and must not override 008 requirements/terminology when conflicts exist.
 
@@ -22,7 +22,7 @@ This plan intentionally reuses the existing manual signup access code foundation
 **Storage**: MySQL 8 (core data), Redis (rate limits + job queue)  
 **Testing**: Backend pytest + pytest-asyncio + httpx.ASGITransport; Frontend Vitest + Testing Library + MSW  
 **Target Platform**: Linux server runtime (Docker Compose dev stack)  
-**Project Type**: Web application (separate `backend/` + `frontend/`)  
+**Project Type**: Web application (separate `apps/backend/` + `apps/frontend/`)
 **Performance Goals (Engineering Targets; not a merge gate)**: For a tenant with up to ~10,000 access codes (typical < ~2,000), paginated list/search responses target p95 ≤ 500ms for `page_size=25` (measured server-side); details/audit responses target p95 ≤ 300ms. Smart search keeps a local input state and debounces server fetch/router updates by ~250–300ms to avoid UI “blink” loops. Validate via `EXPLAIN`/index review and a dev spot-check (see `specs/008-registration-management/quickstart.md`).  
 **Constraints**: Async-only I/O in FastAPI; strict tenant scoping; user-safe error responses with `requestId`; Philippine Standard Time (Asia/Manila, UTC+08:00) via `app.core.timezone`; do not log secrets/PII; preserve `audit_logs.ip_address` non-null writes (`0.0.0.0` sentinel for system/job events).  
 **Scale/Scope**: Tenant-scoped code lists (university admins only) with low-to-moderate volumes; correctness under concurrent admin edits and concurrent signup activations is mandatory.
@@ -64,7 +64,7 @@ specs/008-registration-management/
 ### Source Code (repository root)
 
 ```text
-backend/app/
+apps/backend/app/
 ├── api/v1/endpoints/
 │   ├── public_manual_signup.py            # Update: pass client IP to access-code audit logging
 │   └── university_admin_access_codes.py   # New endpoints for Registration Management (Access Codes)
@@ -78,13 +78,13 @@ backend/app/
     └── registration/
         └── access_codes.py                # New domain service (list/create/update/revoke/archive/restore/audit)
 
-backend/alembic/versions/
+apps/backend/alembic/versions/
 └── 0028_reg_codes_admin_fields.py         # New migration for registration_codes admin fields + indexes
 
-backend/tests/integration/
+apps/backend/tests/integration/
 └── test_university_admin_access_codes.py  # New integration tests for all endpoints + concurrency safeguards
 
-frontend/src/
+apps/frontend/src/
 ├── api/
 │   └── university-admin/
 │       └── access-codes.ts                # New API client wrappers + DTOs
@@ -96,7 +96,7 @@ frontend/src/
     └── access-codes-management.test.tsx
 ```
 
-**Structure Decision**: Use the existing `backend/app/*` and `frontend/src/*` layout and add a thin API layer over a dedicated backend service module, plus a small frontend API client wrapper consumed by the existing Access Codes page.
+**Structure Decision**: Use the existing `apps/backend/app/*` and `apps/frontend/src/*` layout and add a thin API layer over a dedicated backend service module, plus a small frontend API client wrapper consumed by the existing Access Codes page.
 
 ## Proposed Defaults (Config-Driven Where Reasonable)
 

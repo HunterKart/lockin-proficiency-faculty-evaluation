@@ -1,0 +1,681 @@
+openapi: 3.0.3
+info:
+  title: Evaluation Assignment And School Year Management API
+  version: 0.2.0
+paths:
+  /api/v1/evaluations/periods/meta:
+    get:
+      summary: Read assignment scheduling metadata
+      tags: [Evaluation Assignments]
+      responses:
+        "200":
+          description: Assignment metadata for the current tenant admin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentMetaResponse"
+  /api/v1/evaluations/periods:
+    get:
+      summary: List evaluation assignments
+      tags: [Evaluation Assignments]
+      responses:
+        "200":
+          description: Paginated assignment list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentPage"
+    post:
+      summary: Create a one-off scheduled assignment
+      tags: [Evaluation Assignments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignmentCreateRequest"
+      responses:
+        "201":
+          description: Assignment created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentDetail"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/evaluations/periods/validate:
+    post:
+      summary: Validate a one-off assignment before review
+      tags: [Evaluation Assignments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignmentValidateRequest"
+      responses:
+        "204":
+          description: Draft is valid for review
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/evaluations/periods/{periodId}:
+    get:
+      summary: Read one assignment with audit history
+      tags: [Evaluation Assignments]
+      parameters:
+        - $ref: "#/components/parameters/PeriodId"
+      responses:
+        "200":
+          description: Assignment detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentDetail"
+    put:
+      summary: Replace a scheduled pre-start assignment
+      tags: [Evaluation Assignments]
+      parameters:
+        - $ref: "#/components/parameters/PeriodId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignmentReplaceRequest"
+      responses:
+        "200":
+          description: Assignment updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentDetail"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/evaluations/periods/{periodId}/archive:
+    post:
+      summary: Archive a scheduled pre-start assignment
+      tags: [Evaluation Assignments]
+      parameters:
+        - $ref: "#/components/parameters/PeriodId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignmentArchiveRequest"
+      responses:
+        "200":
+          description: Assignment archived
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentDetail"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/evaluations/periods/{periodId}/restore:
+    post:
+      summary: Restore an archived pre-start assignment
+      tags: [Evaluation Assignments]
+      parameters:
+        - $ref: "#/components/parameters/PeriodId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VersionedActionRequest"
+      responses:
+        "200":
+          description: Assignment restored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentDetail"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/evaluations/templates/{templateId}/usage:
+    get:
+      summary: Read assignment usage for one template
+      tags: [Evaluation Templates]
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      responses:
+        "200":
+          description: Template usage across live and historical assignments
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateUsageResponse"
+  /api/v1/academic/school-years:
+    get:
+      summary: List school years for the current university
+      tags: [School Years]
+      responses:
+        "200":
+          description: Paginated school-year manager view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchoolYearPage"
+    post:
+      summary: Create a tenant school year
+      tags: [School Years]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SchoolYearCreateRequest"
+      responses:
+        "201":
+          description: School year created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchoolYearRecord"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/academic/school-years/{schoolYearId}:
+    patch:
+      summary: Activate or inactivate a school year
+      tags: [School Years]
+      parameters:
+        - $ref: "#/components/parameters/SchoolYearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SchoolYearUpdateRequest"
+      responses:
+        "200":
+          description: School year updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchoolYearRecord"
+        "409":
+          description: Stale write, past-year reactivation, or in-use retirement block
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/academic/school-years/{schoolYearId}/terms:
+    get:
+      summary: Read editable term state for a school year
+      tags: [School Years]
+      parameters:
+        - $ref: "#/components/parameters/SchoolYearId"
+      responses:
+        "200":
+          description: Term edit state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchoolYearTermsEditState"
+    patch:
+      summary: Update school-year terms
+      tags: [School Years]
+      parameters:
+        - $ref: "#/components/parameters/SchoolYearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SchoolYearTermsUpdateRequest"
+      responses:
+        "200":
+          description: Term set updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchoolYearTermsRecord"
+        "409":
+          $ref: "#/components/responses/Conflict"
+components:
+  parameters:
+    PeriodId:
+      in: path
+      name: periodId
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    TemplateId:
+      in: path
+      name: templateId
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    SchoolYearId:
+      in: path
+      name: schoolYearId
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    Conflict:
+      description: Business-rule or stale-write conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ValidationError:
+      description: Domain validation failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error, requestId]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+        requestId:
+          type: string
+    AssignmentMetaResponse:
+      type: object
+      required:
+        [server_now, min_window_days, max_window_days, allowed_assessment_periods, min_start_lead_hours, default_start_time, default_end_time, min_end_offset_days, default_notification_enabled]
+      properties:
+        server_now:
+          type: string
+          format: date-time
+        min_window_days:
+          type: integer
+        max_window_days:
+          type: integer
+        allowed_assessment_periods:
+          type: array
+          items:
+            type: string
+            enum: [midterm, final]
+        min_start_lead_hours:
+          type: integer
+        default_start_time:
+          type: string
+        default_end_time:
+          type: string
+        min_end_offset_days:
+          type: integer
+        default_notification_enabled:
+          type: boolean
+    TemplateSummary:
+      type: object
+      required: [template_id, template_name, intended_evaluator, template_version_id, template_version_number]
+      properties:
+        template_id:
+          type: integer
+        template_name:
+          type: string
+        intended_evaluator:
+          type: string
+          enum: [student, department_head, shared]
+        template_version_id:
+          type: integer
+        template_version_number:
+          type: integer
+    TemplateSetup:
+      oneOf:
+        - type: object
+          required: [mode, shared_template]
+          properties:
+            mode:
+              type: string
+              enum: [shared]
+            shared_template:
+              $ref: "#/components/schemas/TemplateSummary"
+        - type: object
+          required: [mode, student_template, department_head_template]
+          properties:
+            mode:
+              type: string
+              enum: [separate]
+            student_template:
+              $ref: "#/components/schemas/TemplateSummary"
+            department_head_template:
+              $ref: "#/components/schemas/TemplateSummary"
+    AssignmentSummary:
+      type: object
+      required:
+        [id, school_year_id, school_year_label, term_id, semester, modality_id, modality_label, assessment_period, state, notification_enabled, version, start_at, end_at, template_setup]
+      properties:
+        id:
+          type: integer
+        school_year_id:
+          type: integer
+        school_year_label:
+          type: string
+        term_id:
+          type: integer
+        semester:
+          type: string
+        modality_id:
+          type: integer
+        modality_label:
+          type: string
+        assessment_period:
+          type: string
+          enum: [midterm, final]
+        state:
+          type: string
+          enum: [scheduled, active, ended, archived]
+        notification_enabled:
+          type: boolean
+        version:
+          type: integer
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        template_setup:
+          $ref: "#/components/schemas/TemplateSetup"
+    AssignmentAuditEvent:
+      type: object
+      required: [id, action, label, happened_at]
+      properties:
+        id:
+          type: integer
+        action:
+          type: string
+          enum:
+            [EVALUATION_ASSIGNMENT_CREATED, EVALUATION_ASSIGNMENT_UPDATED, EVALUATION_ASSIGNMENT_ARCHIVED, EVALUATION_ASSIGNMENT_RESTORED]
+        label:
+          type: string
+        actor_name:
+          type: string
+          nullable: true
+        happened_at:
+          type: string
+          format: date-time
+    AssignmentDetail:
+      allOf:
+        - $ref: "#/components/schemas/AssignmentSummary"
+        - type: object
+          required: [created_at, updated_at, can_edit, can_archive, can_restore, audit_events]
+          properties:
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+            can_edit:
+              type: boolean
+            can_archive:
+              type: boolean
+            can_restore:
+              type: boolean
+            audit_events:
+              type: array
+              items:
+                $ref: "#/components/schemas/AssignmentAuditEvent"
+    AssignmentPage:
+      type: object
+      required: [data, pagination, summary]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssignmentSummary"
+        pagination:
+          type: object
+        summary:
+          type: object
+    AssignmentTemplateSetupWrite:
+      oneOf:
+        - type: object
+          required: [mode, shared_template_id]
+          properties:
+            mode:
+              type: string
+              enum: [shared]
+            shared_template_id:
+              type: integer
+        - type: object
+          required: [mode, student_template_id, department_head_template_id]
+          properties:
+            mode:
+              type: string
+              enum: [separate]
+            student_template_id:
+              type: integer
+            department_head_template_id:
+              type: integer
+    AssignmentValidateRequest:
+      type: object
+      required:
+        [school_year_id, term_id, modality_id, assessment_period, start_at, end_at, template_setup, notification_enabled]
+      properties:
+        school_year_id:
+          type: integer
+        term_id:
+          type: integer
+        modality_id:
+          type: integer
+        assessment_period:
+          type: string
+          enum: [midterm, final]
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        template_setup:
+          $ref: "#/components/schemas/AssignmentTemplateSetupWrite"
+        notification_enabled:
+          type: boolean
+    AssignmentCreateRequest:
+      allOf:
+        - $ref: "#/components/schemas/AssignmentValidateRequest"
+        - type: object
+          required: [confirmation_phrase]
+          properties:
+            confirmation_phrase:
+              type: string
+              enum: [SCHEDULE]
+    AssignmentReplaceRequest:
+      allOf:
+        - $ref: "#/components/schemas/AssignmentValidateRequest"
+        - type: object
+          required: [version]
+          properties:
+            version:
+              type: integer
+    VersionedActionRequest:
+      type: object
+      required: [version]
+      properties:
+        version:
+          type: integer
+    AssignmentArchiveRequest:
+      allOf:
+        - $ref: "#/components/schemas/VersionedActionRequest"
+        - type: object
+          required: [confirmation_phrase]
+          properties:
+            confirmation_phrase:
+              type: string
+              enum: ["Archive Assignment"]
+    TemplateUsagePeriod:
+      type: object
+      required:
+        [period_id, school_year_label, semester, modality_label, assessment_period, state, start_at, end_at, template_mode, affected_roles, pinned_template_version_id, pinned_template_version_number]
+      properties:
+        period_id:
+          type: integer
+        school_year_label:
+          type: string
+        semester:
+          type: string
+        modality_label:
+          type: string
+        assessment_period:
+          type: string
+          enum: [midterm, final]
+        state:
+          type: string
+          enum: [scheduled, active, ended, archived]
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        template_mode:
+          type: string
+          enum: [shared, separate]
+        affected_roles:
+          type: array
+          items:
+            type: string
+            enum: [student, department_head]
+        pinned_template_version_id:
+          type: integer
+        pinned_template_version_number:
+          type: integer
+    TemplateUsageResponse:
+      type: object
+      required: [template_id, active_count, scheduled_count, periods, filter_context]
+      properties:
+        template_id:
+          type: integer
+        active_count:
+          type: integer
+        scheduled_count:
+          type: integer
+        periods:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateUsagePeriod"
+        filter_context:
+          type: object
+    SchoolYearTermRecord:
+      type: object
+      required: [id, semester, label]
+      properties:
+        id:
+          type: integer
+        semester:
+          type: string
+        label:
+          type: string
+    SchoolYearRecord:
+      type: object
+      required: [id, label, yearStart, yearEnd, isActive, version, terms]
+      properties:
+        id:
+          type: integer
+        label:
+          type: string
+        yearStart:
+          type: integer
+        yearEnd:
+          type: integer
+        isActive:
+          type: boolean
+        version:
+          type: integer
+        terms:
+          type: array
+          items:
+            $ref: "#/components/schemas/SchoolYearTermRecord"
+    SchoolYearPage:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/SchoolYearRecord"
+        pagination:
+          type: object
+    SchoolYearCreateRequest:
+      type: object
+      required: [year_start, terms]
+      properties:
+        year_start:
+          type: integer
+        terms:
+          type: array
+          items:
+            type: string
+    SchoolYearUpdateRequest:
+      type: object
+      required: [version, is_active]
+      properties:
+        version:
+          type: integer
+        is_active:
+          type: boolean
+    SchoolYearTermEditOption:
+      type: object
+      required: [semester, label, selected, locked]
+      properties:
+        semester:
+          type: string
+        label:
+          type: string
+        selected:
+          type: boolean
+        locked:
+          type: boolean
+        lockedReason:
+          type: string
+          nullable: true
+    SchoolYearTermsEditState:
+      type: object
+      required: [label, version, termOptions]
+      properties:
+        label:
+          type: string
+        version:
+          type: integer
+        termOptions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SchoolYearTermEditOption"
+    SchoolYearTermsUpdateRequest:
+      type: object
+      required: [version, terms]
+      properties:
+        version:
+          type: integer
+        terms:
+          type: array
+          items:
+            type: string
+    SchoolYearTermsRecord:
+      type: object
+      required: [version, terms]
+      properties:
+        version:
+          type: integer
+        terms:
+          type: array
+          items:
+            $ref: "#/components/schemas/SchoolYearTermRecord"

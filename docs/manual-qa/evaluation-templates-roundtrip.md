@@ -113,9 +113,9 @@ This document outlines manual QA scenarios for verifying template import/export 
 
 ## Scenario 5 — Legacy/External XLSX and CSV (UCLM Samples)
 
-1. Use the sample files under `temp/`:
-   - `temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.xlsx`.
-   - `temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.csv`.
+1. Use the sample files under the backend regression-fixture directory:
+   - `apps/backend/tests/fixtures/evaluations/templates/uclm/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.xlsx`.
+   - `apps/backend/tests/fixtures/evaluations/templates/uclm/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.csv`.
 2. Import each file via Template Wizard.
 3. Expected:
    - Criteria and questions are parsed successfully; template is usable after review.
@@ -124,7 +124,7 @@ This document outlines manual QA scenarios for verifying template import/export 
 
 ## Scenario 6 — Legacy/External PDF (UCLM Sample)
 
-1. Import `temp/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.pdf`.
+1. Import `apps/backend/tests/fixtures/evaluations/templates/uclm/University-of-Cebu-Lapu-Lapu-and-Mandaue-Standard-Evaluation-TPL-61EE87.pdf`.
 2. Expected:
    - Criteria and questions are parsed; open-ended questions are present.
    - A non-blocking best-effort warning indicates missing `export_format_version`.
@@ -195,10 +195,10 @@ This document outlines manual QA scenarios for verifying template import/export 
 
 ## QA Run Log — 2025-12-08 (Cluster 1 Final Verification)
 
-- Command: `PYTHONPATH=backend python scripts/manual_qa/run_docx_pdf_checks.py`
+- Command: `PYTHONPATH=apps/backend python scripts/manual_qa/run_docx_pdf_checks.py`
 - Log: `docs/manual-qa/logs/cluster-1-docx-pdf-import-run-2025-12-08.json`
 - Results summary:
-  - Canonical DOCX/PDF (`temp/manual-qa/canonical-template-v2.*`) re-imported without structural warnings; only medium “heading inferred” notices surfaced, confirming clean round-trips.
-  - Legacy UCLM DOCX/PDF (from `temp/`) parsed with the expected best-effort warnings (missing `export_format_version`, PDF format note) but no structural errors, matching Scenario 6 expectations.
+  - Canonical DOCX/PDF (`docs/manual-qa/assets/evaluation-templates/canonical-template-v2.*`) re-imported without structural warnings; only medium “heading inferred” notices surfaced, confirming clean round-trips.
+  - Legacy UCLM DOCX/PDF (from `apps/backend/tests/fixtures/evaluations/templates/uclm/`) parsed with the expected best-effort warnings (missing `export_format_version`, PDF format note) but no structural errors, matching Scenario 6 expectations.
   - Generated style-light DOCX (normal paragraphs + bullets) produced only medium inference warnings plus auto weight normalization, confirming Scenario 10 coverage.
   - Generated ambiguous-heading DOCX intentionally triggered the “General” fallback structural warnings; both the modal helper and Review helper are expected to surface for this file.

@@ -30,12 +30,12 @@
 #
 # 5. Multi-Agent Support
 #    - Handles agent-specific file paths and naming conventions
-#    - Supports: Claude, Gemini, Copilot, Cursor, Qwen, opencode, Codex, Windsurf, Kilo Code, Auggie CLI, Roo Code, CodeBuddy CLI, Qoder CLI, Amp, SHAI, Amazon Q Developer CLI, or Antigravity
+#    - Supports: Claude, Gemini, Copilot, Cursor, Qwen, opencode, Codex, Windsurf, Kilo Code, Auggie CLI, Roo Code, CodeBuddy CLI, Qoder CLI, Amp, SHAI, Tabnine CLI, Kiro CLI, Mistral Vibe, Antigravity or Generic
 #    - Can update single agents or all existing agent files
 #    - Creates default Claude file if no agent files exist
 #
 # Usage: ./update-agent-context.sh [agent_type]
-# Agent types: claude|gemini|copilot|cursor-agent|qwen|opencode|codex|windsurf|kilocode|auggie|shai|q|agy|bob|qoder
+# Agent types: claude|gemini|copilot|cursor-agent|qwen|opencode|codex|windsurf|kilocode|auggie|roo|codebuddy|amp|shai|tabnine|kiro-cli|agy|bob|vibe|qodercli|generic
 # Leave empty to update all existing agent files
 
 set -e
@@ -73,9 +73,11 @@ CODEBUDDY_FILE="$REPO_ROOT/CODEBUDDY.md"
 QODER_FILE="$REPO_ROOT/QODER.md"
 AMP_FILE="$REPO_ROOT/AGENTS.md"
 SHAI_FILE="$REPO_ROOT/SHAI.md"
-Q_FILE="$REPO_ROOT/AGENTS.md"
+TABNINE_FILE="$REPO_ROOT/TABNINE.md"
+KIRO_FILE="$REPO_ROOT/AGENTS.md"
 AGY_FILE="$REPO_ROOT/.agent/rules/specify-rules.md"
 BOB_FILE="$REPO_ROOT/AGENTS.md"
+VIBE_FILE="$REPO_ROOT/.vibe/agents/specify-agents.md"
 
 # Template file
 TEMPLATE_FILE="$REPO_ROOT/.specify/templates/agent-file-template.md"
@@ -85,6 +87,7 @@ NEW_LANG=""
 NEW_FRAMEWORK=""
 NEW_DB=""
 NEW_PROJECT_TYPE=""
+NEW_STRUCTURE_DECISION=""
 
 #==============================================================================
 # Utility Functions
@@ -166,6 +169,16 @@ extract_plan_field() {
         grep -v "^N/A$" || echo ""
 }
 
+extract_structure_decision() {
+    local plan_file="$1"
+
+    grep "^\*\*Structure Decision\*\*: " "$plan_file" 2>/dev/null | \
+        head -1 | \
+        sed "s|^\*\*Structure Decision\*\*: ||" | \
+        sed 's/^[ \t]*//;s/[ \t]*$//' | \
+        grep -v '^\[Document the selected structure' || echo ""
+}
+
 parse_plan_data() {
     local plan_file="$1"
     
@@ -185,6 +198,7 @@ parse_plan_data() {
     NEW_FRAMEWORK=$(extract_plan_field "Primary Dependencies" "$plan_file")
     NEW_DB=$(extract_plan_field "Storage" "$plan_file")
     NEW_PROJECT_TYPE=$(extract_plan_field "Project Type" "$plan_file")
+    NEW_STRUCTURE_DECISION=$(extract_structure_decision "$plan_file")
     
     # Log what we found
     if [[ -n "$NEW_LANG" ]]; then
@@ -203,6 +217,10 @@ parse_plan_data() {
     
     if [[ -n "$NEW_PROJECT_TYPE" ]]; then
         log_info "Found project type: $NEW_PROJECT_TYPE"
+    fi
+
+    if [[ -n "$NEW_STRUCTURE_DECISION" ]]; then
+        log_info "Found structure decision: $NEW_STRUCTURE_DECISION"
     fi
 }
 
@@ -236,12 +254,113 @@ format_technology_stack() {
 
 get_project_structure() {
     local project_type="$1"
-    
+
     if [[ "$project_type" == *"web"* ]]; then
-        echo "backend/\\nfrontend/\\ntests/"
+        local plan_file="${2:-$NEW_PLAN}"
+        local repo_root="${3:-$REPO_ROOT}"
+        local layout
+
+        layout=$(resolve_web_project_layout "$plan_file" "$repo_root")
+        if [[ -n "$layout" ]]; then
+            get_web_project_structure "$layout"
+        else
+            get_generic_web_project_structure
+        fi
     else
         echo "src/\\ntests/"
     fi
+}
+
+identify_web_project_layout() {
+    local structure_text="${1,,}"
+    local normalized_text="$structure_text"
+    local matches=0
+    local detected_layout=""
+
+    if [[ "$structure_text" == *"apps/backend"* && "$structure_text" == *"apps/frontend"* ]]; then
+        matches=$((matches + 1))
+        detected_layout="apps"
+    fi
+
+    if [[ "$structure_text" == *"src/backend"* && "$structure_text" == *"src/frontend"* ]]; then
+        matches=$((matches + 1))
+        detected_layout="src"
+    fi
+
+    normalized_text="${normalized_text//apps\/backend/__appsbe__}"
+    normalized_text="${normalized_text//apps\/frontend/__appsfe__}"
+    normalized_text="${normalized_text//src\/backend/__srcbe__}"
+    normalized_text="${normalized_text//src\/frontend/__srcfe__}"
+    if [[ "$normalized_text" == *"backend"* && "$normalized_text" == *"frontend"* ]]; then
+        matches=$((matches + 1))
+        detected_layout="root"
+    fi
+
+    if [[ "$matches" -eq 1 ]]; then
+        echo "$detected_layout"
+    else
+        echo ""
+    fi
+}
+
+detect_web_project_layout_from_repo() {
+    local repo_root="$1"
+
+    if [[ -d "$repo_root/apps/backend" ]] && [[ -d "$repo_root/apps/frontend" ]]; then
+        echo "apps"
+    elif [[ -d "$repo_root/backend" ]] && [[ -d "$repo_root/frontend" ]]; then
+        echo "root"
+    elif [[ -d "$repo_root/src/backend" ]] && [[ -d "$repo_root/src/frontend" ]]; then
+        echo "src"
+    else
+        echo ""
+    fi
+}
+
+resolve_web_project_layout() {
+    local plan_file="$1"
+    local repo_root="$2"
+    local structure_decision=""
+    local layout=""
+
+    if [[ -n "$NEW_STRUCTURE_DECISION" ]]; then
+        structure_decision="$NEW_STRUCTURE_DECISION"
+    elif [[ -f "$plan_file" ]]; then
+        structure_decision=$(extract_structure_decision "$plan_file")
+    fi
+
+    if [[ -n "$structure_decision" ]]; then
+        layout=$(identify_web_project_layout "$structure_decision")
+        if [[ -n "$layout" ]]; then
+            echo "$layout"
+            return
+        fi
+    fi
+
+    detect_web_project_layout_from_repo "$repo_root"
+}
+
+get_web_project_structure() {
+    local layout="$1"
+
+    case "$layout" in
+        apps)
+            echo "apps/backend/\\napps/frontend/\\ntests/"
+            ;;
+        root)
+            echo "backend/\\nfrontend/\\ntests/"
+            ;;
+        src)
+            echo "src/backend/\\nsrc/frontend/\\ntests/"
+            ;;
+        *)
+            get_generic_web_project_structure
+            ;;
+    esac
+}
+
+get_generic_web_project_structure() {
+    echo "# Supported web layouts (choose one)\\napps/backend/\\napps/frontend/\\n\\nbackend/\\nfrontend/\\n\\nsrc/backend/\\nsrc/frontend/\\n\\ntests/"
 }
 
 get_commands_for_language() {
@@ -351,10 +470,19 @@ create_new_agent_file() {
     # Convert \n sequences to actual newlines
     newline=$(printf '\n')
     sed -i.bak2 "s/\\\\n/${newline}/g" "$temp_file"
-    
+
     # Clean up backup files
     rm -f "$temp_file.bak" "$temp_file.bak2"
-    
+
+    # Prepend Cursor frontmatter for .mdc files so rules are auto-included
+    if [[ "$target_file" == *.mdc ]]; then
+        local frontmatter_file
+        frontmatter_file=$(mktemp) || return 1
+        printf '%s\n' "---" "description: Project Development Guidelines" "globs: [\"**/*\"]" "alwaysApply: true" "---" "" > "$frontmatter_file"
+        cat "$temp_file" >> "$frontmatter_file"
+        mv "$frontmatter_file" "$temp_file"
+    fi
+
     return 0
 }
 
@@ -492,13 +620,24 @@ update_existing_agent_file() {
         changes_entries_added=true
     fi
     
+    # Ensure Cursor .mdc files have YAML frontmatter for auto-inclusion
+    if [[ "$target_file" == *.mdc ]]; then
+        if ! head -1 "$temp_file" | grep -q '^---'; then
+            local frontmatter_file
+            frontmatter_file=$(mktemp) || { rm -f "$temp_file"; return 1; }
+            printf '%s\n' "---" "description: Project Development Guidelines" "globs: [\"**/*\"]" "alwaysApply: true" "---" "" > "$frontmatter_file"
+            cat "$temp_file" >> "$frontmatter_file"
+            mv "$frontmatter_file" "$temp_file"
+        fi
+    fi
+
     # Move temp file to target atomically
     if ! mv "$temp_file" "$target_file"; then
         log_error "Failed to update target file"
         rm -f "$temp_file"
         return 1
     fi
-    
+
     return 0
 }
 #==============================================================================
@@ -619,7 +758,7 @@ update_specific_agent() {
         codebuddy)
             update_agent_file "$CODEBUDDY_FILE" "CodeBuddy CLI"
             ;;
-        qoder)
+        qodercli)
             update_agent_file "$QODER_FILE" "Qoder CLI"
             ;;
         amp)
@@ -628,8 +767,11 @@ update_specific_agent() {
         shai)
             update_agent_file "$SHAI_FILE" "SHAI"
             ;;
-        q)
-            update_agent_file "$Q_FILE" "Amazon Q Developer CLI"
+        tabnine)
+            update_agent_file "$TABNINE_FILE" "Tabnine CLI"
+            ;;
+        kiro-cli)
+            update_agent_file "$KIRO_FILE" "Kiro CLI"
             ;;
         agy)
             update_agent_file "$AGY_FILE" "Antigravity"
@@ -637,9 +779,15 @@ update_specific_agent() {
         bob)
             update_agent_file "$BOB_FILE" "IBM Bob"
             ;;
+        vibe)
+            update_agent_file "$VIBE_FILE" "Mistral Vibe"
+            ;;
+        generic)
+            log_info "Generic agent: no predefined context file. Use the agent-specific update script for your agent."
+            ;;
         *)
             log_error "Unknown agent type '$agent_type'"
-            log_error "Expected: claude|gemini|copilot|cursor-agent|qwen|opencode|codex|windsurf|kilocode|auggie|roo|amp|shai|q|agy|bob|qoder"
+            log_error "Expected: claude|gemini|copilot|cursor-agent|qwen|opencode|codex|windsurf|kilocode|auggie|roo|codebuddy|amp|shai|tabnine|kiro-cli|agy|bob|vibe|qodercli|generic"
             exit 1
             ;;
     esac
@@ -709,13 +857,18 @@ update_all_existing_agents() {
         found_agent=true
     fi
 
+    if [[ -f "$TABNINE_FILE" ]]; then
+        update_agent_file "$TABNINE_FILE" "Tabnine CLI"
+        found_agent=true
+    fi
+
     if [[ -f "$QODER_FILE" ]]; then
         update_agent_file "$QODER_FILE" "Qoder CLI"
         found_agent=true
     fi
 
-    if [[ -f "$Q_FILE" ]]; then
-        update_agent_file "$Q_FILE" "Amazon Q Developer CLI"
+    if [[ -f "$KIRO_FILE" ]]; then
+        update_agent_file "$KIRO_FILE" "Kiro CLI"
         found_agent=true
     fi
 
@@ -723,9 +876,13 @@ update_all_existing_agents() {
         update_agent_file "$AGY_FILE" "Antigravity"
         found_agent=true
     fi
-    
     if [[ -f "$BOB_FILE" ]]; then
         update_agent_file "$BOB_FILE" "IBM Bob"
+        found_agent=true
+    fi
+
+    if [[ -f "$VIBE_FILE" ]]; then
+        update_agent_file "$VIBE_FILE" "Mistral Vibe"
         found_agent=true
     fi
     
@@ -752,8 +909,7 @@ print_summary() {
     fi
     
     echo
-
-    log_info "Usage: $0 [claude|gemini|copilot|cursor-agent|qwen|opencode|codex|windsurf|kilocode|auggie|codebuddy|shai|q|agy|bob|qoder]"
+    log_info "Usage: $0 [claude|gemini|copilot|cursor-agent|qwen|opencode|codex|windsurf|kilocode|auggie|roo|codebuddy|amp|shai|tabnine|kiro-cli|agy|bob|vibe|qodercli|generic]"
 }
 
 #==============================================================================
@@ -805,4 +961,3 @@ main() {
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     main "$@"
 fi
-

@@ -3,13 +3,13 @@
 **Feature Branch**: `008-registration-management`  
 **Created**: 2026-02-20  
 **Status**: Draft  
-**Input**: Feature brief: `docs/feature-specs-temp/plans/registration-management-module-feature-brief.md` (frontend module exists; backend behavior + persistence needed)
+**Input**: Feature brief: `docs/planning/plans/registration-management-module-feature-brief.md` (frontend module exists; backend behavior + persistence needed)
 
 ## Authority & Supersession
 
 This specification (`spec.md`) and its API contract (`contracts/access-codes.openapi.yaml`) are the source of truth for feature 008.
 
-Other documents (including `docs/feature-specs-temp/plans/*` and `specs/007-manual-university-signup/*`) are contextual references only and MUST NOT override the requirements and terminology in this spec when conflicts exist.
+Other documents (including `docs/planning/plans/*` and `specs/007-manual-university-signup/*`) are contextual references only and MUST NOT override the requirements and terminology in this spec when conflicts exist.
 
 ## User Scenarios & Testing *(mandatory)*
 
