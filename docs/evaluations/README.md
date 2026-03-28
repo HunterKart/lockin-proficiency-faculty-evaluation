@@ -51,10 +51,12 @@ Removed endpoints:
 ## Assignment Lifecycle
 
 - Lifecycle states remain `scheduled`, `active`, `ended`, and `archived`.
+- Backend and API contracts still use `ended`, while the admin Assignment UI labels that state as `Closed`.
 - Ordinary edit is allowed only while the assignment is `scheduled` and still more than 30 minutes away from `start_at`.
 - Archive is allowed only while the assignment is `scheduled`, still pre-lock, and confirmed with `Archive Assignment`.
 - Restore is allowed only for pre-start archived assignments with no downstream evaluation activity.
 - Scheduler-backed jobs still advance assignments from `scheduled -> active -> ended`.
+- While the Assignment workspace is open, the list, KPI summary, and open detail view auto-refresh on a short polling interval so worker-driven lifecycle changes appear without a manual browser refresh.
 - Activation still materializes evaluator tasks using the same backend-owned eligibility rules used for notifications.
 
 ## Template Rules

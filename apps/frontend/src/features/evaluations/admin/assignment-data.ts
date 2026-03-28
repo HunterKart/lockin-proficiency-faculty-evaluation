@@ -45,6 +45,15 @@ export type AssignmentTemplateDisplayRow = {
   audienceLabel: 'Student' | 'Department Head' | 'Shared'
 }
 
+const ASSIGNMENT_QUERY_REFRESH_INTERVAL_MS = 15_000
+const ASSIGNMENT_QUERY_STALE_TIME_MS = ASSIGNMENT_QUERY_REFRESH_INTERVAL_MS / 2
+const ASSIGNMENT_STATE_LABELS: Record<PeriodState, string> = {
+  scheduled: 'Scheduled',
+  active: 'Active',
+  ended: 'Closed',
+  archived: 'Archived',
+}
+
 type ListParams = {
   state?: PeriodState | 'all'
   role?: EvaluatorRole | 'all'
@@ -61,6 +70,10 @@ type ListParams = {
 const PERIODS_QUERY_KEY = ['evaluation-periods'] as const
 const PERIOD_META_QUERY_KEY = ['evaluation-periods-meta'] as const
 const PERIOD_DETAIL_QUERY_KEY = ['evaluation-period'] as const
+
+export function getAssignmentStateLabel(state: PeriodState): string {
+  return ASSIGNMENT_STATE_LABELS[state]
+}
 
 export function buildAssignmentTermLabel(
   period: Pick<PeriodSummary, 'school_year_label' | 'semester'>,
@@ -143,6 +156,8 @@ export function useEvaluationAssignments(params?: ListParams) {
         page_size: pageSize,
       }),
     placeholderData: keepPreviousData,
+    refetchInterval: ASSIGNMENT_QUERY_REFRESH_INTERVAL_MS,
+    staleTime: ASSIGNMENT_QUERY_STALE_TIME_MS,
   })
 
   const periodMetaQuery = useQuery<EvaluationPeriodMeta>({
@@ -180,12 +195,18 @@ export function useTemplateUsage(templateId: number | null) {
   })
 }
 
-export function useEvaluationAssignmentDetail(periodId: number | null) {
+export function useEvaluationAssignmentDetail(
+  periodId: number | null,
+  options?: { enabled?: boolean },
+) {
   const queryClient = useQueryClient()
+  const detailQueryEnabled = (options?.enabled ?? true) && periodId != null
   const detailQuery = useQuery({
     queryKey: [...PERIOD_DETAIL_QUERY_KEY, periodId],
     queryFn: () => getEvaluationPeriodDetail(periodId as number),
-    enabled: periodId != null,
+    enabled: detailQueryEnabled,
+    refetchInterval: detailQueryEnabled ? ASSIGNMENT_QUERY_REFRESH_INTERVAL_MS : false,
+    staleTime: ASSIGNMENT_QUERY_STALE_TIME_MS,
   })
 
   const invalidateAssignmentQueries = () => {

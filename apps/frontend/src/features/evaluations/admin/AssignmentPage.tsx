@@ -78,6 +78,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import {
   type AssignmentTemplateDisplayRow,
   buildAssignmentTermLabel,
+  getAssignmentStateLabel,
   getAssignmentTemplateRows,
   type AssignmentAssessmentPeriod,
   type AssignmentTemplateSetupInput,
@@ -627,8 +628,7 @@ function formatAssessmentLabel(value: AssignmentAssessmentPeriod): string {
 }
 
 function formatPeriodStateLabel(state: PeriodSummary['state']): string {
-  if (state === 'ended') return 'Closed'
-  return state.charAt(0).toUpperCase() + state.slice(1)
+  return getAssignmentStateLabel(state)
 }
 
 function periodStatePillClass(state: PeriodSummary['state']) {
@@ -2373,7 +2373,7 @@ function getAssignmentDetailStatusMessage(
     return 'This assignment is view-only because it has already started.'
   }
   if (period.state === 'ended') {
-    return 'This assignment is view-only because it has already ended.'
+    return 'This assignment is view-only because it is already closed.'
   }
   if (period.state === 'archived' && period.can_restore) {
     return 'This assignment is archived. Restore it to scheduled before making changes.'
@@ -3271,7 +3271,9 @@ export default function AssignmentPage() {
     isReplacing,
     isArchiving,
     isRestoring,
-  } = useEvaluationAssignmentDetail(selectedPeriodId)
+  } = useEvaluationAssignmentDetail(selectedPeriodId, {
+    enabled: assignmentDetailOpen,
+  })
 
   const periodsPagination = periodsQuery.data?.pagination
   const periodTotalItems = periodsPagination?.total_items ?? 0
