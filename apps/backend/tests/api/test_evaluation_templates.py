@@ -778,7 +778,7 @@ async def test_assigned_template_list_and_detail_expose_action_state(
 
 
 @pytest.mark.asyncio
-async def test_assigned_template_stays_editable_while_active_assignments_exist(
+async def test_assigned_template_blocks_edit_when_active_assignments_exist(
     api_client: AsyncClient,
     admin_context: AdminContext,
     db_session: AsyncSession,
@@ -804,16 +804,34 @@ async def test_assigned_template_stays_editable_while_active_assignments_exist(
     detail = await api_client.get(f'/api/v1/evaluations/templates/{created_body["id"]}')
     assert detail.status_code == status.HTTP_200_OK
     detail_body = detail.json()
-    assert detail_body['can_edit'] is True
-    assert detail_body['edit_lock_message'] is None
+    assert detail_body['can_edit'] is False
+    assert (
+        detail_body['edit_lock_message'] == 'Edit unavailable while a linked assignment is active.'
+    )
     assert detail_body['can_archive'] is False
     assert (
         detail_body['archive_lock_message'] == 'Archive unavailable while this template is in use.'
     )
 
+    update_payload = build_template_payload(
+        name='Shared Active Editability Updated',
+        intended_evaluator='shared',
+    )
+    update_payload['version'] = created_body['version']
+
+    update_response = await api_client.put(
+        f'/api/v1/evaluations/templates/{created_body["id"]}',
+        json=update_payload,
+    )
+    assert update_response.status_code == status.HTTP_409_CONFLICT
+    assert update_response.json()['error']['code'] == 'TEMPLATE_LOCKED'
+    assert update_response.json()['error']['message'] == (
+        'Edit unavailable while a linked assignment is active.'
+    )
+
 
 @pytest.mark.asyncio
-async def test_update_assigned_template_rejects_draft_save_and_audience_change(
+async def test_update_scheduled_assigned_template_rejects_locked_changes(
     api_client: AsyncClient,
     admin_context: AdminContext,
     db_session: AsyncSession,
@@ -866,6 +884,23 @@ async def test_update_assigned_template_rejects_draft_save_and_audience_change(
     assert audience_response.json()['error']['code'] == 'TEMPLATE_LOCKED'
     assert audience_response.json()['error']['message'] == (
         "Audience can't be changed after this template is assigned."
+    )
+
+    likert_payload = build_template_payload(
+        name='Shared Edit Guardrails Likert',
+        intended_evaluator='shared',
+    )
+    likert_payload['version'] = created_body['version']
+    likert_payload['likert_scale'] = '7_point'
+
+    likert_response = await api_client.put(
+        f'/api/v1/evaluations/templates/{created_body["id"]}',
+        json=likert_payload,
+    )
+    assert likert_response.status_code == status.HTTP_409_CONFLICT
+    assert likert_response.json()['error']['code'] == 'TEMPLATE_LOCKED'
+    assert likert_response.json()['error']['message'] == (
+        "Likert scale can't be changed after this template is assigned."
     )
 
 

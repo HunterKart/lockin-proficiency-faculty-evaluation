@@ -84,7 +84,8 @@ Independent test:
 - **FR-030**: Assignment-template bindings MUST remain pinned to the version selected when the assignment was saved.
 - **FR-031**: Editing an assigned template MUST create a newer version for future use only and MUST NOT automatically repoint existing assignments.
 - **FR-032**: While assigned, template archive MUST remain blocked while any `scheduled` or `active` assignment still references the template.
-- **FR-033**: While assigned, `intended_evaluator` MUST remain locked and `save_draft` MUST remain unavailable.
+- **FR-033**: While assigned, `intended_evaluator` and `likert_scale` MUST remain locked and `save_draft` MUST remain unavailable.
+- **FR-034**: While assigned, template edit MUST be blocked whenever any linked assignment is `active`; if all live linked assignments are only `scheduled`, template edit MAY remain available for the remaining allowed fields.
 
 ## Key Entities
 

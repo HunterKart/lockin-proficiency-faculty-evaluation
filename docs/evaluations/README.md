@@ -66,7 +66,9 @@ Removed endpoints:
 - Existing assignments do not repoint automatically.
 - To move a scheduled assignment onto a newer template version, the admin edits that assignment directly and saves it again.
 - While assigned:
+  - template edit is blocked while any linked assignment is `active`
   - `intended_evaluator` stays locked
+  - `likert_scale` stays locked while any linked assignment is `scheduled` or `active`
   - `Save as draft` remains unavailable
   - archive remains blocked while any `scheduled` or `active` assignment still references the template
 - The old selective-cascade flow has been removed.

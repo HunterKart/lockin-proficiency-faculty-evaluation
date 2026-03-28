@@ -1086,9 +1086,9 @@ function getTemplateActionState(detail: TemplateDetailStub) {
   }
   if (linkedPeriods.some((period) => period.state === 'active')) {
     return {
-      can_edit: true,
+      can_edit: false,
       can_archive: false,
-      edit_lock_message: null,
+      edit_lock_message: 'Edit unavailable while a linked assignment is active.',
       archive_lock_message: 'Archive unavailable while this template is in use.',
     }
   }
@@ -1675,6 +1675,17 @@ export function getEvaluationHandlers(): HttpHandler[] {
             error: {
               code: 'TEMPLATE_LOCKED',
               message: "Audience can't be changed after this template is assigned.",
+            },
+          },
+          { status: 409 },
+        )
+      }
+      if (existing.status === 'assigned' && payload.likert_scale !== existing.likert_scale) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'TEMPLATE_LOCKED',
+              message: "Likert scale can't be changed after this template is assigned.",
             },
           },
           { status: 409 },

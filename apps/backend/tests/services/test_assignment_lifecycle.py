@@ -232,9 +232,9 @@ def test_derive_template_action_state_follows_live_assignment_rules() -> None:
     assert locked_state.can_archive is False
     assert locked_state.edit_lock_message is None
 
-    assert active_state.can_edit is True
+    assert active_state.can_edit is False
     assert active_state.can_archive is False
-    assert active_state.edit_lock_message is None
+    assert active_state.edit_lock_message == 'Edit unavailable while a linked assignment is active.'
 
 
 def test_transition_period_state_accepts_valid_archive_and_restore() -> None:

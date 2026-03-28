@@ -223,6 +223,14 @@ def derive_template_action_state(
             archive_lock_message=None,
         )
 
+    if any(period.state is PeriodState.ACTIVE for period in live_periods):
+        return TemplateActionState(
+            can_edit=False,
+            can_archive=False,
+            edit_lock_message='Edit unavailable while a linked assignment is active.',
+            archive_lock_message='Archive unavailable while this template is in use.',
+        )
+
     return TemplateActionState(
         can_edit=True,
         can_archive=False,

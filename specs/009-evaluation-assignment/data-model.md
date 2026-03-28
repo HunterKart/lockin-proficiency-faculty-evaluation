@@ -126,3 +126,6 @@ Lifecycle automation remains backed by scheduler-driven jobs plus persisted eval
 - Activation materializes evaluator tasks exactly once per eligible target combination.
 - Restore is blocked once persisted evaluator tasks or evaluation submissions exist.
 - Template live-use archive protection is recalculated from `scheduled` and `active` assignment references.
+- Template edit lock state is recalculated from live assignment references:
+  - any `active` reference blocks template edit entirely
+  - `scheduled`-only references keep template edit partially available, but `likert_scale` remains locked

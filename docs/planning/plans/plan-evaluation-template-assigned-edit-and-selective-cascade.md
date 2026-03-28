@@ -7,11 +7,13 @@ This file previously planned selective cascade for assigned-template edits. That
 ## Current Rule
 
 - Assigned templates remain editable when the backend says `can_edit = true`.
+- Assigned templates become non-editable as soon as any linked assignment is `active`.
 - Editing an assigned template creates a newer template version for future use only.
 - Existing assignments remain pinned to their current template version.
 - The template wizard no longer opens a linked-assignment cascade review dialog.
 - Template archive remains blocked while any `scheduled` or `active` assignment still references the template.
 - `intended_evaluator` remains locked while assigned.
+- `likert_scale` remains locked while assigned.
 - `save_draft` remains unavailable while assigned.
 
 ## Operational Consequence

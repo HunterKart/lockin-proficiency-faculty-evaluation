@@ -1045,6 +1045,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [startingPointOpen, setStartingPointOpen] = useState(false)
 
     const isAssignedTemplate = mode === 'edit' && initialTemplate?.status === 'assigned'
+    const assignedLikertLockMessage =
+      "Likert scale can't be changed after this template is assigned."
     const nameInputRef = useRef<HTMLInputElement | null>(null)
     const nameCheckRequestIdRef = useRef(0)
     const lastNameCheckedRef = useRef('')
@@ -2702,6 +2704,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           label="Likert scale"
                           value={likertScale}
                           onValueChange={(value) => setLikertScale(value as typeof likertScale)}
+                          disabled={isAssignedTemplate}
                           options={[
                             { value: '4_point', label: '4-point' },
                             { value: '5_point', label: '5-point' },
@@ -2709,6 +2712,11 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           ]}
                           placeholder="Select a scale"
                         />
+                        {isAssignedTemplate ? (
+                          <p className="mt-2 text-sm leading-5 text-muted-foreground">
+                            {assignedLikertLockMessage}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                   </>

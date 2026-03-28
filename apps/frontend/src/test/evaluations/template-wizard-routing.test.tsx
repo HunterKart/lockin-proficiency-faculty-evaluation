@@ -377,7 +377,7 @@ describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
     })
   })
 
-  it('blocks direct edit routes when the loaded template is assigned', async () => {
+  it('blocks direct edit routes when the loaded template has an active linked assignment', async () => {
     mockUniversityAdminSession()
     server.use(
       http.get(`${API_BASE_URL}/api/v1/evaluations/templates/1`, () =>
@@ -394,7 +394,7 @@ describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
             updated_at: new Date().toISOString(),
             activation_ready: true,
             activation_blockers: [],
-            assigned_counts: { active: 0, scheduled: 1 },
+            assigned_counts: { active: 1, scheduled: 0 },
             can_edit: false,
             can_archive: false,
             edit_lock_message: 'Edit unavailable while a linked assignment is active.',

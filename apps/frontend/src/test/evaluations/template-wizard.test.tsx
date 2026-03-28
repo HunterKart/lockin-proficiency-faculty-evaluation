@@ -1861,7 +1861,7 @@ describe('TemplateWizard preview rendering', () => {
 })
 
 describe('TemplateWizard assigned-template flow', () => {
-  it('keeps save-as-draft unavailable and locks the intended evaluator for editable assigned templates', async () => {
+  it('keeps save-as-draft unavailable and locks the intended evaluator and likert scale for editable assigned templates', async () => {
     const { user } = renderWizard({
       mode: 'edit',
       initialTemplate: editableAssignedTemplateDetail,
@@ -1871,8 +1871,12 @@ describe('TemplateWizard assigned-template flow', () => {
       screen.queryByRole('button', { name: /save as draft and exit/i }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: /intended evaluator/i })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: /likert scale/i })).toBeDisabled()
     expect(
       screen.getByText(/audience can't be changed after this template is assigned\./i),
+    ).toBeVisible()
+    expect(
+      screen.getByText(/likert scale can't be changed after this template is assigned\./i),
     ).toBeVisible()
 
     await user.clear(screen.getByLabelText(/template name/i))

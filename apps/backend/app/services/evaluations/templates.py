@@ -633,6 +633,10 @@ class TemplatesService(BaseEvaluationService):
             raise TemplateLockedError('Save as draft unavailable while this template is assigned.')
         if has_live_assignments and payload.intended_evaluator != template.intended_evaluator:
             raise TemplateLockedError("Audience can't be changed after this template is assigned.")
+        if has_live_assignments and payload.likert_scale != template.likert_scale:
+            raise TemplateLockedError(
+                "Likert scale can't be changed after this template is assigned."
+            )
 
         allow_partial = payload.intent == 'save_draft' and not has_live_assignments
         normalized_name = payload.name.strip()
