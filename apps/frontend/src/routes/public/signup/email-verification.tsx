@@ -329,8 +329,7 @@ export default function EmailVerificationRoute(): JSX.Element {
           emailChangeRemaining: remaining,
         }
       })
-      const successMessage =
-        'We queued a new verification code to your updated email. Please allow a short delay for delivery.'
+      const successMessage = "We're sending a new verification code to your updated email now."
       setChangeError(null)
       setChangeSuccess(successMessage)
       setChangeEmail('')

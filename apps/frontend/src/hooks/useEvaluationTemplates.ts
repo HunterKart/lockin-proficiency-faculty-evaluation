@@ -1,4 +1,10 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 
 import {
   archiveTemplate,
@@ -36,6 +42,7 @@ export const templateListQueryOptions = (params: TemplateListParams) =>
   queryOptions({
     queryKey: [...TEMPLATE_QUERY_KEY, params] as const,
     queryFn: () => listTemplates(params),
+    placeholderData: keepPreviousData,
   })
 
 export const templateDetailQueryOptions = (templateId: number) =>
