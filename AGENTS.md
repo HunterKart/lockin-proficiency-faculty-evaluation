@@ -177,6 +177,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 ## Tooling and infra notes
 
 - `make fmt` uses Ruff format for the backend and Prettier for the frontend in write mode. `make fmt-check` performs the corresponding checks without modifying files.
+- `make bootstrap-frontend` is intentionally lockfile-driven and should only run `npm ci` after removing `apps/frontend/node_modules`; do not add a follow-up `npm install` that can silently re-resolve transitive dependencies.
 - The main CI pipeline is `.github/workflows/ci.yml` and runs the same lint, typecheck, and test surface as `make ci`, with extra CI-only checks such as tracked-layout validation, secret scanning, the frontend build, Alembic migrations against a temporary MySQL instance, and backend byte-compilation.
 - Keep `pip==25.0.1` and `pip-tools==7.5.1` together for local setup and CI until they are intentionally upgraded together. Changing only one side breaks `pip-sync`.
 
