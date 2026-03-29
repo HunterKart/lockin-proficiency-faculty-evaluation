@@ -151,7 +151,7 @@ const DEFAULT_PALETTE: DashboardPalette = {
   primary: '#365fb6',
   grid: '#e7edf5',
   positive: '#1f9d63',
-  neutral: '#b68c15',
+  neutral: '#2563eb',
   negative: '#d2574a',
 }
 
@@ -213,10 +213,6 @@ function useDashboardPalette(): DashboardPalette {
   return palette
 }
 
-function getLabelForValue(options: SelectFieldOption[], value: string): string {
-  return options.find((option) => option.value === value)?.label ?? value
-}
-
 function formatNumber(value: number): string {
   return new Intl.NumberFormat('en-US').format(value)
 }
@@ -245,7 +241,7 @@ function resolveWordColor(
 function getWordToneClassName(sentiment: WordCloudEntry['sentiment']): string {
   if (sentiment === 'positive') return 'text-emerald-500 dark:text-emerald-300'
   if (sentiment === 'negative') return 'text-rose-500 dark:text-rose-300'
-  return 'text-amber-500 dark:text-amber-300'
+  return 'text-sky-500 dark:text-sky-300'
 }
 
 function isJsdomRuntime(): boolean {
@@ -614,7 +610,7 @@ function InsightCard({ title, items, icon: Icon, tone }: InsightCardProps): JSX.
 type StatCardProps = {
   title: string
   value: string
-  context: string
+  context?: string
   icon: LucideIcon
   accentClassName: string
   badgeClassName: string
@@ -652,7 +648,7 @@ function StatCard({
         <p className={cn('text-4xl font-semibold tracking-tight text-foreground', valueClassName)}>
           {value}
         </p>
-        <p className="text-sm text-muted-foreground">{context}</p>
+        {context ? <p className="text-sm text-muted-foreground">{context}</p> : null}
       </div>
     </article>
   )
@@ -661,12 +657,17 @@ function StatCard({
 function LegendDot({
   colorClassName,
   label,
+  testId,
 }: {
   colorClassName: string
   label: string
+  testId?: string
 }): JSX.Element {
   return (
-    <span className="inline-flex items-center gap-2 text-xs font-medium tracking-[0.08em] text-muted-foreground uppercase">
+    <span
+      data-testid={testId}
+      className="inline-flex items-center gap-2 text-xs font-medium tracking-[0.08em] text-muted-foreground uppercase"
+    >
       <span aria-hidden="true" className={cn('size-2.5 rounded-full', colorClassName)} />
       {label}
     </span>
@@ -754,7 +755,7 @@ function SentimentBreakdownFallback(): JSX.Element {
                 ? 'text-emerald-600 dark:text-emerald-300'
                 : item.tone === 'negative'
                   ? 'text-rose-600 dark:text-rose-300'
-                  : 'text-amber-600 dark:text-amber-300',
+                  : 'text-sky-600 dark:text-sky-300',
             )}
           >
             {formatNumber(item.value)}
@@ -774,18 +775,14 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
   const [wordCloudReady, setWordCloudReady] = useState(false)
   const [, startChartTransition] = useTransition()
   const canRenderCharts = supportsChartRuntime()
-
   const isCurrentPeriod = periodMode === 'current_period'
   const activeSelection = isCurrentPeriod ? CURRENT_PERIOD_SELECTION : selectedPeriod
-  const activeAcademicYear = getLabelForValue(ACADEMIC_YEAR_OPTIONS, activeSelection.academicYear)
-  const activeSemester = getLabelForValue(SEMESTER_OPTIONS, activeSelection.semester)
-  const activePeriod = getLabelForValue(PERIOD_OPTIONS, activeSelection.period)
 
   const performanceLegend = <LegendDot colorClassName="bg-primary" label="Evaluation Score" />
   const sentimentLegend = (
     <div className="flex flex-wrap items-center gap-4">
       <LegendDot colorClassName="bg-emerald-500" label="Positive" />
-      <LegendDot colorClassName="bg-amber-500" label="Neutral" />
+      <LegendDot colorClassName="bg-sky-500" label="Neutral" />
       <LegendDot colorClassName="bg-rose-500" label="Negative" />
     </div>
   )
@@ -833,44 +830,39 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
         className="space-y-4"
       />
 
-      <section className="rounded-3xl border border-primary/15 bg-card p-4 shadow-sm sm:p-5">
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-          <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-              Period Mode
-            </p>
-            <div
-              role="radiogroup"
-              aria-label="Period Mode"
-              className="inline-flex w-full flex-wrap items-center gap-1 rounded-full border border-primary/15 bg-muted/40 p-1 sm:w-auto"
-            >
-              {[
-                { value: 'current_period', label: 'Current Period' },
-                { value: 'select_period', label: 'Select Period' },
-              ].map((option) => {
-                const isActive = periodMode === option.value
+      <section className="rounded-3xl border border-primary/15 bg-card p-4 shadow-sm">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div
+            role="radiogroup"
+            aria-label="Period Mode"
+            className="inline-flex w-full flex-wrap items-center gap-1 rounded-full border border-primary/15 bg-muted/40 p-1 sm:w-auto"
+          >
+            {[
+              { value: 'current_period', label: 'Current Period' },
+              { value: 'select_period', label: 'Select Period' },
+            ].map((option) => {
+              const isActive = periodMode === option.value
 
-                return (
-                  <Button
-                    key={option.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={isActive}
-                    variant="ghost"
-                    size="md"
-                    onClick={() => setPeriodMode(option.value as PeriodMode)}
-                    className={cn(
-                      'min-w-[10.5rem] rounded-full px-5 text-sm font-semibold shadow-none',
-                      isActive
-                        ? 'bg-primary text-primary-foreground hover:bg-primary/95'
-                        : 'text-muted-foreground hover:bg-background hover:text-foreground',
-                    )}
-                  >
-                    {option.label}
-                  </Button>
-                )
-              })}
-            </div>
+              return (
+                <Button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={isActive}
+                  variant="ghost"
+                  size="md"
+                  onClick={() => setPeriodMode(option.value as PeriodMode)}
+                  className={cn(
+                    'min-w-[10.5rem] rounded-full px-5 text-sm font-semibold shadow-none',
+                    isActive
+                      ? 'bg-primary text-primary-foreground hover:bg-primary/95'
+                      : 'text-muted-foreground hover:bg-background hover:text-foreground',
+                  )}
+                >
+                  {option.label}
+                </Button>
+              )
+            })}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 xl:w-auto xl:grid-cols-3">
@@ -921,7 +913,6 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
         <StatCard
           title="Overall Evaluation Score"
           value="70.5"
-          context={`${activeAcademicYear} · ${activeSemester} · ${activePeriod}`}
           icon={Info}
           accentClassName="border-t-4 border-t-primary"
           badgeClassName="border-primary/15 bg-primary/10 text-primary dark:border-primary/20 dark:bg-primary/15 dark:text-primary"
@@ -930,7 +921,6 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
         <StatCard
           title="Change from Previous Term"
           value="+2.4%"
-          context="Improved from the previous evaluation cycle"
           icon={ArrowUpRight}
           accentClassName="border-t-4 border-t-emerald-500"
           badgeClassName="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/12 dark:text-emerald-200"
@@ -939,7 +929,6 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
         <StatCard
           title="Feedback Tone"
           value="Mixed, leaning positive"
-          context="Positive themes still outweigh pacing and feedback concerns"
           icon={MessageSquareText}
           accentClassName="border-t-4 border-t-amber-500"
           badgeClassName="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/25 dark:bg-amber-500/12 dark:text-amber-200"
@@ -948,7 +937,6 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
         <StatCard
           title="Response Count"
           value={formatNumber(1248)}
-          context="Student submissions included in this dashboard view"
           icon={Users}
           accentClassName="border-t-4 border-t-sky-500"
           badgeClassName="border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/25 dark:bg-sky-500/12 dark:text-sky-200"
@@ -1034,68 +1022,80 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
         </Tabs>
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.75fr)]">
-        <div className="space-y-4">
-          <div>
-            <h3 className="text-2xl font-semibold tracking-tight text-foreground">
-              Strength &amp; Concerns
-            </h3>
-            <p className="text-sm text-muted-foreground">Critical performance highlights</p>
+      <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-sm sm:p-6">
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,0.82fr)_minmax(0,1.45fr)]">
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-2xl font-semibold tracking-tight text-foreground">
+                Strength &amp; Concerns
+              </h3>
+              <p className="text-sm text-muted-foreground">Critical performance highlights</p>
+            </div>
+            <InsightCard title="Strengths" items={STRENGTHS} icon={CheckCircle2} tone="positive" />
+            <InsightCard title="Concerns" items={CONCERNS} icon={AlertTriangle} tone="negative" />
           </div>
-          <InsightCard title="Strengths" items={STRENGTHS} icon={CheckCircle2} tone="positive" />
-          <InsightCard title="Concerns" items={CONCERNS} icon={AlertTriangle} tone="negative" />
-        </div>
 
-        <section className="rounded-[1.75rem] border border-border bg-card p-5 shadow-sm sm:p-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div className="space-y-3">
-              <div>
-                <h3 className="text-2xl font-semibold tracking-tight text-foreground">
-                  Feedback Cloud
-                </h3>
+          <div
+            data-testid="insights-divider"
+            className="border-t border-border pt-6 xl:border-t-0 xl:border-l xl:pl-6 xl:pt-0"
+          >
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-4">
+                  <h3 className="text-2xl font-semibold tracking-tight text-foreground">
+                    Feedback Cloud
+                  </h3>
+                  <div
+                    data-testid="feedback-cloud-legend"
+                    className="flex flex-wrap items-center gap-4"
+                  >
+                    <LegendDot colorClassName="bg-emerald-500" label="Positive" />
+                    <LegendDot
+                      colorClassName="bg-sky-500"
+                      label="Neutral"
+                      testId="feedback-neutral-legend"
+                    />
+                    <LegendDot colorClassName="bg-rose-500" label="Negative" />
+                  </div>
+                </div>
                 <p className="text-sm text-muted-foreground">Thematic keyword cluster analysis</p>
               </div>
-              <div className="flex flex-wrap items-center gap-4">
-                <LegendDot colorClassName="bg-emerald-500" label="Positive" />
-                <LegendDot colorClassName="bg-amber-500" label="Neutral" />
-                <LegendDot colorClassName="bg-rose-500" label="Negative" />
+
+              <Select
+                value={analysisScope}
+                onValueChange={(value) => setAnalysisScope(value as AnalysisScope)}
+              >
+                <SelectTrigger
+                  aria-label="Analysis Scope"
+                  size="sm"
+                  className="w-full min-w-[11rem] bg-background shadow-sm lg:w-auto"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" align="end">
+                  {ANALYSIS_SCOPE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="mt-6 rounded-[1.25rem] border border-border/80 bg-background/60 p-3 sm:p-4">
+              <div className="h-[300px] sm:h-[340px] lg:h-[380px]">
+                {wordCloudReady ? (
+                  <ReactECharts
+                    option={buildWordCloudOption(palette, analysisScope)}
+                    style={{ height: '100%', width: '100%' }}
+                  />
+                ) : (
+                  <WordCloudFallback analysisScope={analysisScope} />
+                )}
               </div>
             </div>
-
-            <Select
-              value={analysisScope}
-              onValueChange={(value) => setAnalysisScope(value as AnalysisScope)}
-            >
-              <SelectTrigger
-                aria-label="Analysis Scope"
-                size="sm"
-                className="w-full min-w-[11rem] bg-background shadow-sm lg:w-auto"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper" align="end">
-                {ANALYSIS_SCOPE_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
-
-          <div className="mt-6 rounded-[1.25rem] border border-border/80 bg-background/60 p-3 sm:p-4">
-            <div className="h-[300px] sm:h-[340px] lg:h-[380px]">
-              {wordCloudReady ? (
-                <ReactECharts
-                  option={buildWordCloudOption(palette, analysisScope)}
-                  style={{ height: '100%', width: '100%' }}
-                />
-              ) : (
-                <WordCloudFallback analysisScope={analysisScope} />
-              )}
-            </div>
-          </div>
-        </section>
+        </div>
       </section>
     </div>
   )
