@@ -182,8 +182,8 @@ Expose status endpoints that return `secondsRemaining` so the frontend can rende
 - These rules intentionally match the existing “university registration” username behavior:
   - Frontend uses a pattern equivalent to: “lowercase letters, numbers, dots, hyphens; 3–50; no dot/hyphen at the ends”.
   - Backend normalizes to lowercase and rejects usernames starting/ending with dot/hyphen.
-  - Frontend already has reusable helpers for this in `frontend/src/lib/strings/acronym.ts` (`generateUsernameSuggestion`, `sanitizeUsernameInput`).
-  - Frontend’s existing validation regex is defined in `frontend/src/routes/public/signup/register-university.tsx` as `usernamePattern`.
+  - Frontend already has reusable helpers for this in `apps/frontend/src/lib/strings/acronym.ts` (`generateUsernameSuggestion`, `sanitizeUsernameInput`).
+  - Frontend’s existing validation regex is defined in `apps/frontend/src/routes/public/signup/register-university.tsx` as `usernamePattern`.
 
 ## Decision 9: Error responses and information disclosure
 
@@ -283,6 +283,6 @@ Expose status endpoints that return `secondsRemaining` so the frontend can rende
 ## Dependency notes (Context7)
 
 This feature is designed to work with existing repository dependencies (FastAPI, SQLAlchemy, fastapi-users, fastapi-mail, slowapi, Redis).
-If implementation requires deeper integration details (e.g., fastapi-users lifecycle hooks or fastapi-mail message sending patterns), use Context7 to pull the current docs for those libraries and align them with the pinned versions in `backend/requirements-dev.txt`.
+If implementation requires deeper integration details (e.g., fastapi-users lifecycle hooks or fastapi-mail message sending patterns), use Context7 to pull the current docs for those libraries and align them with the pinned versions in `apps/backend/requirements-dev.txt`.
 
-Note: Context7 returned strong documentation coverage for `fastapi-users`. It did not surface a dedicated `fastapi-mail` library entry in the current index, so the implementation should follow the existing in-repo patterns in `backend/app/services/auth/email.py`.
+Note: Context7 returned strong documentation coverage for `fastapi-users`. It did not surface a dedicated `fastapi-mail` library entry in the current index, so the implementation should follow the existing in-repo patterns in `apps/backend/app/services/auth/email.py`.

@@ -8,10 +8,10 @@ This reference explains how we handle uploaded media (profile images today, futu
 
 ### Development
 
-- Default behaviour keeps uploads on local disk under `backend/app/static/uploads/profile_images/`.
+- Default behaviour keeps uploads on local disk under `apps/backend/app/static/uploads/profile_images/`.
 - Filenames include a hash (`<user-id>-<sha1>.<ext>`) so the frontend gets automatic cache busting without manual query strings.
 - Serving happens directly from FastAPI’s static mount (`/static/...`), which is fine for local testing.
-- Clean‑up: if you reset the database, delete the directory to avoid orphaned files (`rm -rf backend/app/static/uploads/profile_images/*`).
+- Clean‑up: if you reset the database, delete the directory to avoid orphaned files (`rm -rf apps/backend/app/static/uploads/profile_images/*`).
 
 ### Production (Hostinger VPS)
 
@@ -55,7 +55,7 @@ Bulk CSV/Excel imports or other temporary files should not remain on disk once p
 ### Recommended pattern
 
 1. **Upload handling**: accept files via API and immediately store them in a temporary location:
-   - Local dev: `backend/app/static/tmp/imports/<request-id>/...`
+   - Local dev: `apps/backend/app/static/tmp/imports/<request-id>/...`
    - Production: use the same object store but a `tmp/` prefix or presigned upload that expires quickly.
 2. **Processing**:
    - Kick off an async/background task (Celery/RQ) that reads the file, validates, and persists data.

@@ -7,7 +7,7 @@ Concise steps to implement and verify the authenticated shell foundation aligned
 ## Prerequisites
 
 - `make setup`
-- Prepare env files as per README (frontend/backend/infra). Ensure `VITE_API_BASE_URL` points to backend.
+- Prepare env files as per README (`apps/frontend`, `apps/backend`, and `infra`). Ensure `VITE_API_BASE_URL` points to the backend.
 
 ---
 
@@ -39,7 +39,7 @@ Concise steps to implement and verify the authenticated shell foundation aligned
 1. Migrations (Alembic)
    - Add `users.profile_image_path` (nullable VARCHAR(255)).
    - Create `user_preferences` table with `user_id` PK/FC, `theme_mode`, `panel_collapsed`, `admin_group_state`, timestamps.
-2. Endpoints under `backend/app/api/v1/endpoints/` and mount in `router.py`
+2. Endpoints under `apps/backend/app/api/v1/endpoints/` and mount in `router.py`
    - `PATCH /api/v1/users/me` — edit `first_name`, `last_name`, `middle_name?`, and `username` (UI “Display name” maps to first/last).
    - `GET /api/v1/users/me/preferences` — read preferences.
    - `PUT /api/v1/users/me/preferences` — upsert preferences.

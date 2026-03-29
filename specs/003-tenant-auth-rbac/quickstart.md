@@ -6,7 +6,7 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 
 -   Python 3.12.10, Node 24.12.0+
 -   MySQL 8, Redis 7
--   Env files copied as per README (`backend/.env`, `frontend/.env`, `infra/.env` for Docker)
+-   Env files copied as per README (`apps/backend/.env`, `apps/frontend/.env`, `infra/.env` for Docker)
 
 ## 1) Install and run
 
@@ -58,7 +58,7 @@ Created: 2025-10-23 | Branch: 003-tenant-auth-rbac
 
 ## 3) Configure mail
 
--   In `backend/.env`, set SMTP values for fastapi-mail: `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_TLS`
+-   In `apps/backend/.env`, set SMTP values for fastapi-mail: `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_TLS`
 -   For local testing, a sandbox provider (e.g., Mailtrap) or a dev SMTP relay is recommended.
 
 ## 4) Test flows (manual)

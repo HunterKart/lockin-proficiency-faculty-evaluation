@@ -28,7 +28,7 @@ Deliver a minimal, trustworthy public experience: a landing page with a hero (he
 - Rigorous Testing: Add unit/integration tests; ensure `make ci` passes. PASS
 - Security/Config: Validate inputs, rate limit public endpoint, include `requestId` in error responses, avoid logging PII, use `.env` for configuration. PASS
 - Async Backend: Implement async route handlers and DB access. PASS
-- Workflow: Place endpoints under `backend/app/api/v1/endpoints/`, use Axios client on frontend, run Alembic migrations for schema changes. PASS
+- Workflow: Place endpoints under `apps/backend/app/api/v1/endpoints/`, use Axios client on frontend, run Alembic migrations for schema changes. PASS
 
 ## Project Structure
 
@@ -47,7 +47,7 @@ specs/001-add-public-landing/
 ### Source Code (repository root)
 
 ```text
-backend/
+apps/backend/
 ├── app/
 │   ├── api/
 │   │   └── v1/
@@ -64,7 +64,7 @@ backend/
     └── api/
         └── test_public_contact.py           # endpoint contract + validation + rate limit
 
-frontend/
+apps/frontend/
 ├── src/
 │   ├── components/
 │   │   ├── layout/
@@ -87,7 +87,7 @@ frontend/
         └── contact-form.test.tsx            # validation + submit success
 ```
 
-**Structure Decision**: Web application structure using existing `backend/app/*` and `frontend/src/*` conventions. New code limited to public pages, shared layout, a single backend endpoint, and tests.
+**Structure Decision**: Web application structure using existing `apps/backend/app/*` and `apps/frontend/src/*` conventions. New code limited to public pages, shared layout, a single backend endpoint, and tests.
 
 ## Complexity Tracking
 

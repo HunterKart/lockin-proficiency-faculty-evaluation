@@ -2,7 +2,7 @@
 
 This document consolidates decisions that resolve open questions from the plan and aligns the feature with the repository’s standards and existing code.
 
-Sources considered: README.md, AGENTS.md, .specify/memory/constitution.md, helpful-standards/*, frontend/package.json, backend/requirements-dev.txt, existing frontend routes and backend auth endpoints.
+Sources considered: README.md, AGENTS.md, .specify/memory/constitution.md, helpful-standards/*, apps/frontend/package.json, apps/backend/requirements-dev.txt, existing frontend routes and backend auth endpoints.
 
 ---
 
@@ -19,7 +19,7 @@ Sources considered: README.md, AGENTS.md, .specify/memory/constitution.md, helpf
   - Alternatives considered: Keep header/footer and override per-page → rejected (visual drift, violates spec).
 
 - **[Role menu configuration]**
-  - Decision: Add a centralized `role → ordered menu items → view` map in `frontend/src/routes/role-menu.ts` and render the side panel from this config. Manage Profile header routes to `?view=profile`.
+  - Decision: Add a centralized `role → ordered menu items → view` map in `apps/frontend/src/routes/role-menu.ts` and render the side panel from this config. Manage Profile header routes to `?view=profile`.
   - Rationale: Prevents drift, enables unit tests, satisfies FR-005/020/021.
   - Alternatives considered: Hardcode per-screen menus → rejected (duplication, drift risk).
 
@@ -29,7 +29,7 @@ Sources considered: README.md, AGENTS.md, .specify/memory/constitution.md, helpf
   - Alternatives considered: Columns on `users` → rejected (tight coupling, future expansion harder). Client-only localStorage → rejected (fails account-level persistence requirement).
 
 - **[Profile image storage]**
-  - Decision: For this phase, store uploaded images on local disk (e.g., `backend/app/static/uploads/profile_images/`) and save the path in `users.profile_image_path` (new column). Expose endpoints: `POST /api/v1/users/me/profile-image` (multipart, validate PNG/JPEG, ≤5 MB), `DELETE /api/v1/users/me/profile-image`.
+  - Decision: For this phase, store uploaded images on local disk (e.g., `apps/backend/app/static/uploads/profile_images/`) and save the path in `users.profile_image_path` (new column). Expose endpoints: `POST /api/v1/users/me/profile-image` (multipart, validate PNG/JPEG, ≤5 MB), `DELETE /api/v1/users/me/profile-image`.
   - Rationale: Simple to operate locally/Dev Compose; fulfills constraints (FR-013/014). Column on `users` is sufficient for a single avatar.
   - Alternatives considered: Object storage (S3/GCS) now → deferred to a later milestone; separate `user_profile_images` table → unnecessary complexity for single current avatar.
 
@@ -73,7 +73,7 @@ Sources considered: README.md, AGENTS.md, .specify/memory/constitution.md, helpf
   - Default avatar strategy: use shadcn/ui `Avatar` fallback with user initials; when `profile_image_path` is present, render the normalized URL from the backend.
 
 - **[Backend implementation notes]**
-  - Decision: New endpoints under `backend/app/api/v1/endpoints/` and mounted in `router.py`; async handlers; parameterized SQLAlchemy; `requestId` in errors; SlowAPI limits on public endpoints. Add Alembic migrations for `user_preferences` and `users.profile_image_path`.
+  - Decision: New endpoints under `apps/backend/app/api/v1/endpoints/` and mounted in `router.py`; async handlers; parameterized SQLAlchemy; `requestId` in errors; SlowAPI limits on public endpoints. Add Alembic migrations for `user_preferences` and `users.profile_image_path`.
   - Rationale: Constitution IV–VI; helpful-standards.
   - Alternatives considered: Ad-hoc DB writes or sync handlers → rejected.
 

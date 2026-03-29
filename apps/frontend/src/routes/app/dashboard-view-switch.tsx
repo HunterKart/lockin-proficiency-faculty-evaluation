@@ -1,0 +1,137 @@
+import { Suspense, lazy, type JSX } from 'react'
+import { useRouterState } from '@tanstack/react-router'
+
+import type { RoleName } from '@/api/auth'
+import {
+  canAccessEvaluationView,
+  hasEvaluationView,
+  renderEvaluationView,
+} from '@/features/evaluations'
+
+const ManageProfile = lazy(() => import('@/features/profile/ManageProfile'))
+const ContactView = lazy(() => import('@/features/shell/ContactView'))
+const RequestsWorkbench = lazy(
+  () => import('@/features/super-admin/registration/requests-workbench'),
+)
+const RegistrationManagementView = lazy(
+  () => import('@/features/university-admin/registration/access-codes/RegistrationManagementView'),
+)
+const UniversitySetupView = lazy(() => import('@/features/university-setup/UniversitySetupView'))
+
+type DashboardViewSwitchProps = {
+  role: RoleName
+}
+
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
+  return search as Record<string, unknown>
+}
+
+function renderDashboardViewFallback(label: string): JSX.Element {
+  return <div className="px-4 py-10 text-sm text-muted-foreground">Loading {label}…</div>
+}
+
+export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps): JSX.Element {
+  const location = useRouterState({ select: (s) => s.location })
+  const search = searchToObject(location.search) as { view?: unknown }
+  const view = (
+    typeof search.view === 'string' && search.view.length > 0 ? search.view : 'home'
+  ).toString()
+
+  if (view === 'home') {
+    return (
+      <div className="space-y-2">
+        <h2 className="text-xl font-semibold text-foreground">Overview</h2>
+        <p className="mt-2 text-sm text-muted-foreground">Welcome to your dashboard.</p>
+      </div>
+    )
+  }
+
+  if (view === 'profile') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('profile')}>
+        <ManageProfile />
+      </Suspense>
+    )
+  }
+
+  if (view === 'university_registration_requests') {
+    if (role !== 'super_admin') {
+      return (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
+          You do not have access to the Super Admin registration workbench.
+        </div>
+      )
+    }
+    return (
+      <Suspense fallback={renderDashboardViewFallback('registration workbench')}>
+        <RequestsWorkbench />
+      </Suspense>
+    )
+  }
+
+  if (view === 'contact') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('contact view')}>
+        <ContactView />
+      </Suspense>
+    )
+  }
+
+  if (view === 'registration_management' || view === 'access_codes') {
+    if (role !== 'university_admin') {
+      return (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
+          You do not have access to Access Code Management.
+        </div>
+      )
+    }
+    return (
+      <Suspense fallback={renderDashboardViewFallback('registration management')}>
+        <RegistrationManagementView />
+      </Suspense>
+    )
+  }
+
+  if (view === 'university_setup' || view.startsWith('university_setup_')) {
+    if (role !== 'university_admin') {
+      return (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
+          You do not have access to University Setup.
+        </div>
+      )
+    }
+
+    return (
+      <Suspense fallback={renderDashboardViewFallback('university setup')}>
+        <UniversitySetupView />
+      </Suspense>
+    )
+  }
+
+  if (hasEvaluationView(view)) {
+    if (!canAccessEvaluationView(view, role)) {
+      return (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
+          You do not have access to Evaluation Assignments.
+        </div>
+      )
+    }
+    return renderEvaluationView(view)
+  }
+
+  return (
+    <div className="text-sm text-muted-foreground">
+      <p>
+        View <span className="font-medium">{view}</span> placeholder.
+      </p>
+    </div>
+  )
+}
