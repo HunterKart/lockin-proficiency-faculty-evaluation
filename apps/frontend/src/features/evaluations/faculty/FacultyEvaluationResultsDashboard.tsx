@@ -15,6 +15,26 @@ import type { EChartsOption } from 'echarts'
 import ReactECharts from 'echarts-for-react'
 
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import {
+  dashboardAcademicYearFilterContainerClassName,
+  dashboardControlBarContainerClassName,
+  dashboardControlBarContentClassName,
+  dashboardControlBarLeftGroupClassName,
+  dashboardControlBarRightGroupClassName,
+  dashboardEnabledTriggerClassName,
+  dashboardFilterLabelClassName,
+  dashboardPeriodFilterContainerClassName,
+  dashboardSegmentedControlButtonClassName,
+  dashboardSegmentedControlClassName,
+  dashboardSemesterFilterContainerClassName,
+  getDashboardTimeFilterTriggerClassName,
+} from '@/features/evaluations/shared/dashboard-control-bar'
+import {
+  FEEDBACK_CLOUD_FILTER_OPTIONS,
+  filterFeedbackCloudEntries,
+  getFeedbackCloudAriaDescription,
+  type FeedbackCloudFilter,
+} from '@/features/evaluations/shared/feedback-cloud-filter'
 import { Button } from '@/components/ui/button'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
 import {
@@ -29,7 +49,6 @@ import { cn } from '@/lib/utils'
 
 type PeriodMode = 'current_period' | 'select_period'
 type ChartView = 'performance_trends' | 'sentiment_breakdown'
-type AnalysisScope = 'overall' | 'strengths' | 'concerns'
 type PeriodSelection = {
   academicYear: string
   semester: string
@@ -121,12 +140,6 @@ const WORD_CLOUD_ENTRIES: WordCloudEntry[] = [
   { text: 'Late feedback', value: 36, sentiment: 'negative' },
 ]
 
-const ANALYSIS_SCOPE_OPTIONS = [
-  { value: 'overall', label: 'Overall Analysis' },
-  { value: 'strengths', label: 'Strength Focus' },
-  { value: 'concerns', label: 'Concern Focus' },
-] as const satisfies Array<{ value: AnalysisScope; label: string }>
-
 const WORD_CLOUD_LAYOUTS: Record<WordCloudEntry['text'], string> = {
   Engaging: 'left-[37%] top-[38%]',
   Inspiring: 'left-[73%] top-[40%]',
@@ -217,16 +230,8 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat('en-US').format(value)
 }
 
-function getWordCloudEntries(scope: AnalysisScope): WordCloudEntry[] {
-  if (scope === 'strengths') {
-    return WORD_CLOUD_ENTRIES.filter((entry) => entry.sentiment !== 'negative')
-  }
-
-  if (scope === 'concerns') {
-    return WORD_CLOUD_ENTRIES.filter((entry) => entry.sentiment !== 'positive')
-  }
-
-  return WORD_CLOUD_ENTRIES
+function getWordCloudEntries(filter: FeedbackCloudFilter): WordCloudEntry[] {
+  return filterFeedbackCloudEntries(WORD_CLOUD_ENTRIES, filter)
 }
 
 function resolveWordColor(
@@ -484,7 +489,7 @@ function buildSentimentChartOption(palette: DashboardPalette): EChartsOption {
 
 function buildWordCloudOption(
   palette: DashboardPalette,
-  analysisScope: AnalysisScope,
+  feedbackCloudFilter: FeedbackCloudFilter,
 ): EChartsOption {
   return {
     backgroundColor: 'transparent',
@@ -492,7 +497,7 @@ function buildWordCloudOption(
     animationDurationUpdate: 220,
     aria: {
       enabled: true,
-      description: `Word cloud showing ${analysisScope.replace('-', ' ')} feedback themes.`,
+      description: getFeedbackCloudAriaDescription(feedbackCloudFilter, 'feedback themes'),
     },
     tooltip: {
       trigger: 'item',
@@ -534,7 +539,7 @@ function buildWordCloudOption(
             shadowColor: `${palette.primary}55`,
           },
         },
-        data: getWordCloudEntries(analysisScope).map((entry) => ({
+        data: getWordCloudEntries(feedbackCloudFilter).map((entry) => ({
           name: entry.text,
           value: entry.value,
           textStyle: {
@@ -674,12 +679,16 @@ function LegendDot({
   )
 }
 
-function WordCloudFallback({ analysisScope }: { analysisScope: AnalysisScope }): JSX.Element {
-  const entries = getWordCloudEntries(analysisScope)
+function WordCloudFallback({
+  feedbackCloudFilter,
+}: {
+  feedbackCloudFilter: FeedbackCloudFilter
+}): JSX.Element {
+  const entries = getWordCloudEntries(feedbackCloudFilter)
 
   return (
     <div
-      aria-label={`Word cloud showing ${analysisScope.replace('-', ' ')} feedback themes.`}
+      aria-label={getFeedbackCloudAriaDescription(feedbackCloudFilter, 'feedback themes')}
       className="relative h-full w-full overflow-hidden rounded-[1rem]"
     >
       {entries.map((entry) => (
@@ -770,7 +779,8 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
   const palette = useDashboardPalette()
   const [periodMode, setPeriodMode] = useState<PeriodMode>('current_period')
   const [chartView, setChartView] = useState<ChartView>('performance_trends')
-  const [analysisScope, setAnalysisScope] = useState<AnalysisScope>('overall')
+  const [feedbackCloudFilter, setFeedbackCloudFilter] =
+    useState<FeedbackCloudFilter>('overall')
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodSelection>(CURRENT_PERIOD_SELECTION)
   const [wordCloudReady, setWordCloudReady] = useState(false)
   const [, startChartTransition] = useTransition()
@@ -787,11 +797,7 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
     </div>
   )
 
-  const sharedSelectTriggerClassName = cn(
-    'bg-background/95 hover:border-primary/30 focus-visible:ring-primary/30',
-    isCurrentPeriod &&
-      'disabled:cursor-not-allowed disabled:opacity-100 disabled:border-border/80 disabled:bg-muted/50 disabled:text-foreground/80 disabled:[&_svg]:text-muted-foreground/70',
-  )
+  const timeFilterTriggerClassName = getDashboardTimeFilterTriggerClassName(isCurrentPeriod)
 
   useEffect(() => {
     if (!supportsWordCloudRuntime()) {
@@ -830,42 +836,44 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
         className="space-y-4"
       />
 
-      <section className="rounded-3xl border border-primary/15 bg-card p-4 shadow-sm">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          <div
-            role="radiogroup"
-            aria-label="Period Mode"
-            className="inline-flex w-full flex-wrap items-center gap-1 rounded-full border border-primary/15 bg-muted/40 p-1 sm:w-auto"
-          >
-            {[
-              { value: 'current_period', label: 'Current Period' },
-              { value: 'select_period', label: 'Select Period' },
-            ].map((option) => {
-              const isActive = periodMode === option.value
+      <section className={dashboardControlBarContainerClassName}>
+        <div className={dashboardControlBarContentClassName}>
+          <div className={dashboardControlBarLeftGroupClassName}>
+            <div
+              role="radiogroup"
+              aria-label="Period Mode"
+              className={dashboardSegmentedControlClassName}
+            >
+              {[
+                { value: 'current_period', label: 'Current Period' },
+                { value: 'select_period', label: 'Select Period' },
+              ].map((option) => {
+                const isActive = periodMode === option.value
 
-              return (
-                <Button
-                  key={option.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={isActive}
-                  variant="ghost"
-                  size="md"
-                  onClick={() => setPeriodMode(option.value as PeriodMode)}
-                  className={cn(
-                    'min-w-[10.5rem] rounded-full px-5 text-sm font-semibold shadow-none',
-                    isActive
-                      ? 'bg-primary text-primary-foreground hover:bg-primary/95'
-                      : 'text-muted-foreground hover:bg-background hover:text-foreground',
-                  )}
-                >
-                  {option.label}
-                </Button>
-              )
-            })}
+                return (
+                  <Button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={isActive}
+                    variant="ghost"
+                    size="md"
+                    onClick={() => setPeriodMode(option.value as PeriodMode)}
+                    className={cn(
+                      dashboardSegmentedControlButtonClassName,
+                      isActive
+                        ? 'bg-primary text-primary-foreground hover:bg-primary/95'
+                        : 'text-muted-foreground hover:bg-background/85 hover:text-foreground',
+                    )}
+                  >
+                    {option.label}
+                  </Button>
+                )
+              })}
+            </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 xl:w-auto xl:grid-cols-3">
+          <div className={dashboardControlBarRightGroupClassName}>
             <SelectField
               id="faculty-dashboard-academic-year"
               label="Academic Year"
@@ -876,8 +884,9 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
               options={ACADEMIC_YEAR_OPTIONS}
               placeholder="Select Academic Year"
               disabled={isCurrentPeriod}
-              containerClassName="min-w-0 xl:min-w-[12rem]"
-              triggerClassName={sharedSelectTriggerClassName}
+              containerClassName={dashboardAcademicYearFilterContainerClassName}
+              labelClassName={dashboardFilterLabelClassName}
+              triggerClassName={timeFilterTriggerClassName}
             />
             <SelectField
               id="faculty-dashboard-semester"
@@ -889,8 +898,9 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
               options={SEMESTER_OPTIONS}
               placeholder="Select Semester"
               disabled={isCurrentPeriod}
-              containerClassName="min-w-0 xl:min-w-[11rem]"
-              triggerClassName={sharedSelectTriggerClassName}
+              containerClassName={dashboardSemesterFilterContainerClassName}
+              labelClassName={dashboardFilterLabelClassName}
+              triggerClassName={timeFilterTriggerClassName}
             />
             <SelectField
               id="faculty-dashboard-period"
@@ -902,8 +912,9 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
               options={PERIOD_OPTIONS}
               placeholder="Select Period"
               disabled={isCurrentPeriod}
-              containerClassName="min-w-0 xl:min-w-[10rem]"
-              triggerClassName={sharedSelectTriggerClassName}
+              containerClassName={dashboardPeriodFilterContainerClassName}
+              labelClassName={dashboardFilterLabelClassName}
+              triggerClassName={timeFilterTriggerClassName}
             />
           </div>
         </div>
@@ -1062,18 +1073,20 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
               </div>
 
               <Select
-                value={analysisScope}
-                onValueChange={(value) => setAnalysisScope(value as AnalysisScope)}
+                value={feedbackCloudFilter}
+                onValueChange={(value) => setFeedbackCloudFilter(value as FeedbackCloudFilter)}
               >
                 <SelectTrigger
-                  aria-label="Analysis Scope"
-                  size="sm"
-                  className="w-full min-w-[11rem] bg-background shadow-sm lg:w-auto"
+                  aria-label="Feedback Cloud Filter"
+                  className={cn(
+                    'w-full min-w-[10rem] shadow-sm lg:w-auto',
+                    dashboardEnabledTriggerClassName,
+                  )}
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent position="popper" align="end">
-                  {ANALYSIS_SCOPE_OPTIONS.map((option) => (
+                  {FEEDBACK_CLOUD_FILTER_OPTIONS.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
                       {option.label}
                     </SelectItem>
@@ -1086,11 +1099,11 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
               <div className="h-[300px] sm:h-[340px] lg:h-[380px]">
                 {wordCloudReady ? (
                   <ReactECharts
-                    option={buildWordCloudOption(palette, analysisScope)}
+                    option={buildWordCloudOption(palette, feedbackCloudFilter)}
                     style={{ height: '100%', width: '100%' }}
                   />
                 ) : (
-                  <WordCloudFallback analysisScope={analysisScope} />
+                  <WordCloudFallback feedbackCloudFilter={feedbackCloudFilter} />
                 )}
               </div>
             </div>

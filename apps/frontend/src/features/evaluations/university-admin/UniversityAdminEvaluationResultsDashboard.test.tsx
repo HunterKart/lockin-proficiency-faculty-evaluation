@@ -1,0 +1,102 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('echarts-wordcloud', () => ({}))
+
+vi.mock('echarts-for-react', () => ({
+  default: ({
+    option,
+  }: {
+    option: {
+      aria?: { description?: string }
+    }
+  }) => <div aria-label={option.aria?.description ?? 'chart'} data-testid="echarts-surface" />,
+}))
+
+import UniversityAdminEvaluationResultsDashboard from '@/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard'
+
+describe('UniversityAdminEvaluationResultsDashboard', () => {
+  it('defaults to university scope with the time filters visible but locked', () => {
+    render(<UniversityAdminEvaluationResultsDashboard />)
+
+    expect(
+      screen.getByRole('heading', { name: 'Evaluation Results', level: 2 }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'University' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(screen.getByRole('radio', { name: 'Current Period' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(screen.getByText('Overall University Rating')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'University Performance Trends', level: 3 }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Select Department' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
+  })
+
+  it('shows the department filter and department KPI title when department scope is chosen', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminEvaluationResultsDashboard />)
+
+    await user.click(screen.getByRole('radio', { name: 'Department' }))
+
+    expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(screen.getByRole('combobox', { name: 'Select Department' })).not.toBeDisabled()
+    expect(screen.getByText('Overall Department Rating')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Department Performance Trends', level: 3 }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
+  })
+
+  it('expands the department filter set when Select Period is chosen', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminEvaluationResultsDashboard />)
+
+    await user.click(screen.getByRole('radio', { name: 'Department' }))
+    await user.click(screen.getByRole('radio', { name: 'Select Period' }))
+
+    expect(screen.getByRole('radio', { name: 'Select Period' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(screen.getByRole('combobox', { name: 'Select Department' })).not.toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Semester' })).not.toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Period' })).not.toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Academic Year' })).not.toBeDisabled()
+  })
+
+  it('switches the analytics heading for university sentiment and keeps neutral blue', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminEvaluationResultsDashboard />)
+
+    await user.click(screen.getByRole('tab', { name: /Sentiment Breakdown/i }))
+
+    expect(
+      screen.getByRole('heading', { name: 'University Sentiment Distribution', level: 3 }),
+    ).toBeInTheDocument()
+    expect(screen.queryAllByTestId('echarts-surface')).toHaveLength(0)
+    expect(screen.getByLabelText(/sentiment breakdown fallback/i)).toBeInTheDocument()
+    expect(screen.getByTestId('university-admin-insights-divider')).toBeInTheDocument()
+
+    const neutralLegend = screen.getByTestId('university-admin-neutral-legend')
+    const swatch = neutralLegend.querySelector('[aria-hidden="true"]')
+
+    expect(swatch).toHaveClass('bg-sky-500')
+  })
+})

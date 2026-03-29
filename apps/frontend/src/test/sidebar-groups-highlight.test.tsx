@@ -60,8 +60,8 @@ describe('Sidebar collapsible groups highlight behavior', () => {
 
     setupRouter('/university-admin/dashboard?view=home')
 
-    // Wait for dashboard home card (new UI shows Overview card)
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    // Wait for the university admin evaluation results dashboard home screen
+    await screen.findByRole('heading', { name: /Evaluation Results/i }, { timeout: 5000 })
 
     const user = userEvent.setup()
 

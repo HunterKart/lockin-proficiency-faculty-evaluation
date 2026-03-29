@@ -10,8 +10,14 @@ import {
 
 const ManageProfile = lazy(() => import('@/features/profile/ManageProfile'))
 const ContactView = lazy(() => import('@/features/shell/ContactView'))
+const DepartmentHeadEvaluationResultsDashboard = lazy(
+  () => import('@/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard'),
+)
 const FacultyEvaluationResultsDashboard = lazy(
   () => import('@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'),
+)
+const UniversityAdminEvaluationResultsDashboard = lazy(
+  () => import('@/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard'),
 )
 const RequestsWorkbench = lazy(
   () => import('@/features/super-admin/registration/requests-workbench'),
@@ -48,6 +54,22 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   ).toString()
 
   if (view === 'home') {
+    if (role === 'university_admin') {
+      return (
+        <Suspense fallback={renderDashboardViewFallback('evaluation results')}>
+          <UniversityAdminEvaluationResultsDashboard />
+        </Suspense>
+      )
+    }
+
+    if (role === 'department_head') {
+      return (
+        <Suspense fallback={renderDashboardViewFallback('evaluation results')}>
+          <DepartmentHeadEvaluationResultsDashboard />
+        </Suspense>
+      )
+    }
+
     if (role === 'faculty') {
       return (
         <Suspense fallback={renderDashboardViewFallback('evaluation results')}>
