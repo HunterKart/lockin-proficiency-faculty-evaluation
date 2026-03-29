@@ -13,8 +13,14 @@ const ContactView = lazy(() => import('@/features/shell/ContactView'))
 const DepartmentHeadEvaluationResultsDashboard = lazy(
   () => import('@/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard'),
 )
+const DepartmentHeadAISuggestionsPage = lazy(
+  () => import('@/features/evaluations/department-head/DepartmentHeadAISuggestionsPage'),
+)
 const FacultyEvaluationResultsDashboard = lazy(
   () => import('@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'),
+)
+const FacultyAISuggestionsPage = lazy(
+  () => import('@/features/evaluations/faculty/FacultyAISuggestionsPage'),
 )
 const UniversityAdminEvaluationResultsDashboard = lazy(
   () => import('@/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard'),
@@ -128,6 +134,22 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
     return (
       <Suspense fallback={renderDashboardViewFallback('registration management')}>
         <RegistrationManagementView />
+      </Suspense>
+    )
+  }
+
+  if (view === 'ai_suggestions' && role === 'faculty') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('AI suggestions')}>
+        <FacultyAISuggestionsPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'ai_suggestions' && role === 'department_head') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('AI suggestions')}>
+        <DepartmentHeadAISuggestionsPage />
       </Suspense>
     )
   }
