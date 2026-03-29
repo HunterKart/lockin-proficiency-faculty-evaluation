@@ -2,7 +2,7 @@
 
 This document resolves open technical questions so design and implementation stay aligned with the repository’s patterns.
 
-Sources referenced: AGENTS.md, .specify/memory/constitution.md, README.md, docs/database-schema.md, frontend/package.json, backend/requirements-dev.txt, existing Alembic schema definitions.
+Sources referenced: AGENTS.md, .specify/memory/constitution.md, README.md, docs/database-schema.md, apps/frontend/package.json, apps/backend/requirements-dev.txt, existing Alembic schema definitions.
 
 ---
 
@@ -24,7 +24,7 @@ Sources referenced: AGENTS.md, .specify/memory/constitution.md, README.md, docs/
   - Alternatives considered: (a) Track status purely by email lookup — rejected (cannot disambiguate multiple concurrent applications, leaks PII). (b) Force registrant to create an account — rejected (adds friction contradicting spec’s “frictionless submission”).
 
 - **[Attachment handling & validation]**
-  - Decision: Reuse the `documents` table for registration uploads, storing files under `backend/app/static/uploads/registration_documents/{request_id}/` with generated safe filenames. Server-side validation enforces: max 5 files, MIME type in {PDF, PNG, JPEG}, ≤10 MB per file, total ≤25 MB. Files are streamed to disk and metadata recorded in `documents` with `file_size` (bytes). Failed uploads roll back transactionally so partial sets aren’t persisted.
+  - Decision: Reuse the `documents` table for registration uploads, storing files under `apps/backend/app/static/uploads/registration_documents/{request_id}/` with generated safe filenames. Server-side validation enforces: max 5 files, MIME type in {PDF, PNG, JPEG}, ≤10 MB per file, total ≤25 MB. Files are streamed to disk and metadata recorded in `documents` with `file_size` (bytes). Failed uploads roll back transactionally so partial sets aren’t persisted.
   - Rationale: Aligns with existing storage pattern (Constitution I), keeps attachments accessible to Super Admins only, and satisfies FR-001/FR-002/FR-020 without introducing external object storage dependencies.
   - Alternatives considered: (a) Store binaries in MySQL BLOBs — rejected (storage bloat, slower I/O). (b) Integrate cloud object storage now — deferred to future scale iteration.
 

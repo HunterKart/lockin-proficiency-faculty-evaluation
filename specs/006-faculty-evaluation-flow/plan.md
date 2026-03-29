@@ -22,7 +22,7 @@ Deliver the evaluation lifecycle described in the spec by extending the FastAPI 
 **Storage**: MySQL 8 for relational data (templates, criteria, assignments, submissions, flags); Redis for rate limits and RQ jobs; existing object storage for optional attachments  
 **Testing**: Backend `pytest`, `pytest-asyncio`, `httpx.ASGITransport`, `respx`; Frontend `Vitest`, Testing Library, MSW; contract tests via generated OpenAPI schemas  
 **Target Platform**: Dockerized FastAPI services + Vite-built SPA served via Nginx/Caddy (desktop/mobile browsers)  
-**Project Type**: Web application with dedicated backend (`backend/app`) and frontend (`frontend/src`) projects inside a mono-repo  
+**Project Type**: Web application with dedicated backend (`apps/backend/app`) and frontend (`apps/frontend/src`) projects inside a mono-repo
 **Performance Goals**: Sustain ≥250 evaluation submissions per minute during peak reminders with backend p95 ≤ 1.2 s and end-to-end confirmation ≤ 2 s; admin template/assignment saves should remain ≤ 1 s p95  
 **Constraints**: Limit templates to ≤3 concurrent assignments, keep evaluator tasks one per faculty/faculty-subject per period, retain submissions + flags ≥5 academic years while preserving anonymity; enforce PST timestamps and role-based access on every route  
 **Scale/Scope**: Multi-tenant capable but initial focus on single university; expect thousands of concurrent student submissions per period, dozens of department heads, and 5–10 templates circulating each term
@@ -61,7 +61,7 @@ specs/006-faculty-evaluation-flow/
 -->
 
 ```text
-backend/
+apps/backend/
 ├── app/
 │   ├── api/
 │   │   └── v1/endpoints/               # FastAPI routers (templates, assignments, submissions, history, nudges)
@@ -74,7 +74,7 @@ backend/
 │   ├── workers/                        # RQ tasks for notifications / integrity checks
 │   └── tests/                          # pytest suites (api/, services/, factories/)
 
-frontend/
+apps/frontend/
 ├── src/
 │   ├── api/                            # Axios client + evaluation-specific SDK
 │   ├── components/                     # shared shadcn/ui primitives (tables, dialogs, forms)
@@ -85,7 +85,7 @@ frontend/
 └── tests/                              # optional workspace for higher-level Vitest specs
 ```
 
-**Structure Decision**: Reuse the current backend/app and frontend/src organization, focusing backend additions in `app/services`, `app/models`, and `api/v1/endpoints`, and grouping frontend work under `src/features/evaluations` with shared hooks/components to keep student, department head, and admin experiences consistent without duplicating code.
+**Structure Decision**: Reuse the current apps/backend/app and apps/frontend/src organization, focusing backend additions in `app/services`, `app/models`, and `api/v1/endpoints`, and grouping frontend work under `src/features/evaluations` with shared hooks/components to keep student, department head, and admin experiences consistent without duplicating code.
 
 ## Requirement Coverage
 
@@ -107,11 +107,11 @@ Non-functional Success Criteria (SC-001–SC-009) are exercised via story-specif
 
 ## Terminology & Documentation Mapping
 
-- “Evaluation Form page” (spec) → `frontend/src/features/evaluations/admin/TemplatesPage.tsx`.
-- “Evaluation Assignment page” (spec) → `frontend/src/features/evaluations/admin/AssignmentPage.tsx`.
-- “Student Dashboard pending evaluations” (spec) → `frontend/src/features/evaluations/student/StudentDashboardEvaluations.tsx`.
-- “Evaluate Faculty page” (spec, Department Heads) → `frontend/src/features/evaluations/department-head/DepartmentHeadEvaluatePage.tsx`.
-- “Evaluation History” views (spec) → shared components and pages in `frontend/src/features/evaluations/shared/*History*.tsx`.
+- “Evaluation Form page” (spec) → `apps/frontend/src/features/evaluations/admin/TemplatesPage.tsx`.
+- “Evaluation Assignment page” (spec) → `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx`.
+- “Student Dashboard pending evaluations” (spec) → `apps/frontend/src/features/evaluations/student/StudentDashboardEvaluations.tsx`.
+- “Evaluate Faculty page” (spec, Department Heads) → `apps/frontend/src/features/evaluations/department-head/DepartmentHeadEvaluatePage.tsx`.
+- “Evaluation History” views (spec) → shared components and pages in `apps/frontend/src/features/evaluations/shared/*History*.tsx`.
 - Developer-facing evaluation documentation for this feature will live in `docs/evaluations/README.md`.
 - Evaluation performance testing notes for this feature will live in `docs/evaluations/performance-testing.md`.
 - Evaluation UX validation checklists will live in `docs/evaluations/ux-validation.md`.
@@ -161,7 +161,7 @@ Preview behavior for the admin template wizard is intentionally client-side only
 
 ### Quickstart & Agent Context
 
-- Summarize setup + development steps in `/specs/006-faculty-evaluation-flow/quickstart.md` (Makefile commands, env vars, how to run backend/frontend slices relevant to evaluations).
+- Summarize setup + development steps in `/specs/006-faculty-evaluation-flow/quickstart.md` (Makefile commands, env vars, how to run apps/backend/frontend slices relevant to evaluations).
 - Run `.specify/scripts/bash/update-agent-context.sh codex` to append any new stack considerations (e.g., evaluation-specific hooks or services) to the Codex agent context file without overwriting manual notes.
 
 ### Post-Design Constitution Check

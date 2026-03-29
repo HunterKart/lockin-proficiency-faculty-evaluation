@@ -22,12 +22,12 @@ Action checklist to implement the Super Admin workspace and public university re
    - Add `activated_at` to `universities`.
    - Backfill seeds for `public_lookup_hash` (UUID→SHA-256) and set `resubmission_sequence=1`.
 
-2. **Domain services** (`backend/app/services/`)
+2. **Domain services** (`apps/backend/app/services/`)
    - Registration intake service: validate payload, enforce attachment rules (≤5, ≤10 MB, total ≤25 MB), persist documents, issue `public_lookup_hash`, queue notification + audit log.
    - Claim service: row-lock on claim, enforce ownership, record heartbeats, release expired claims (shared helper used by sweep job and request endpoints).
    - Decision service: approve (create university + first admin, generate activation token/email, log + notify) and reject (store reason, email registrant, log + notify).
 
-3. **Endpoints** (`backend/app/api/v1/endpoints/`)
+3. **Endpoints** (`apps/backend/app/api/v1/endpoints/`)
    - `public_university_registration.py`: `POST /public/university-registration`, `GET /public/university-registration/status`, `POST /public/university-registration/status/resend-activation`, activation token verify/complete routes.
    - `super_admin_registration_requests.py`: list/filter, detail, claim/unclaim/heartbeat, approve, reject.
    - `super_admin_dashboard.py`: metrics summary, recent logs/requests.
@@ -59,7 +59,7 @@ Action checklist to implement the Super Admin workspace and public university re
 
 1. **UI foundations**
    - Generate needed components with shadcn/ui CLI (modal, drawer, button, table, badge, toast, tooltip, separator, tabs, accordion, popover, sheet, skeleton).
-   - Create layout for Super Admin workspace under `frontend/src/features/super-admin/` (routes wired via TanStack Router). Ensure responsive breakpoints align with spec (table collapse on small screens).
+   - Create layout for Super Admin workspace under `apps/frontend/src/features/super-admin/` (routes wired via TanStack Router). Ensure responsive breakpoints align with spec (table collapse on small screens).
 
 2. **Dashboard**
    - Metrics cards + tables (requests/logs) using polling (15 s) via TanStack Query; preserve filters/state; empty-state messaging.

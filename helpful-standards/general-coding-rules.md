@@ -4,14 +4,16 @@ description: Applies general coding rules across all file types to maintain qual
 
 - Truthfulness & scope
   - Verify information before presenting it; avoid speculation.
+  - Treat user instructions, supplied artifacts, and committed repo evidence as the starting point for the task; do not ignore one source in favor of guesswork from another.
   - Make focused, minimal changes per PR; do not alter unrelated code.
   - Provide edits in a single atomic chunk per file when possible.
 - Problem solving
   - Fix root causes, not symptoms. Enumerate plausible causes first, then implement targeted changes.
+  - Before planning or implementing, inspect the relevant code, config, and docs, research external behavior when needed, and cross-verify the findings.
   - Prefer small, testable steps; add or update tests alongside fixes.
 - Style & readability
   - Favor descriptive names over abbreviations. Keep functions cohesive and modules focused.
-  - Follow existing style: Ruff for Python, ESLint/Prettier for frontend (configs in `pyproject.toml` and `frontend/eslint.config.js`).
+  - Follow existing style: Ruff for Python, ESLint/Prettier for frontend (configs in `pyproject.toml` and `apps/frontend/eslint.config.js`).
   - Avoid purely cosmetic changes (e.g., whitespace-only).
 - Modularity & reuse
   - Design features as role-agnostic building blocks and reuse them across Students, Faculty, Department Heads, Admins, and Super Admins.
@@ -36,9 +38,10 @@ description: Applies general coding rules across all file types to maintain qual
   - Avoid network and external services in unit tests; mock them.
 - Configuration & dependencies
   - Respect toolchain versions (Python 3.12, Node >= 24.12.0). Use `Makefile` tasks for setup and checks.
-  - Pin and sync backend deps via `backend/requirements-*.txt`; manage frontend deps via `npm ci`.
+  - Pin and sync backend deps via `apps/backend/requirements-*.txt`; manage frontend deps via `npm ci`.
 - UX & accessibility
   - Favor clarity and consistency in UI; follow `helpful-standards/ui-ux-principles.md`.
+  - For Codex-generated UI/UX work, repo patterns, committed tokens, and supplied mockups outrank skill defaults. Use `uncodixfy` when it is available, use `frontend-design` when the task genuinely needs UI build/design help, and otherwise treat the written UI/UX standards as the mandatory fallback.
   - Ensure accessible labels, roles, and keyboard navigation.
 
 For stack-specific practices, see `helpful-standards/development-guidelines.md` and `helpful-standards/testing-guidelines.md`.

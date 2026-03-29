@@ -1,0 +1,37 @@
+from fastapi import APIRouter
+
+from app.api.v1.endpoints import (
+    academic,
+    admin_email,
+    admin_tickets,
+    auth,
+    evaluations,
+    geo,
+    health,
+    notifications,
+    public_contact,
+    public_manual_signup,
+    public_university_registration,
+    super_admin_notifications,
+    super_admin_registration_requests,
+    university_admin_access_codes,
+    users,
+)
+
+api_router = APIRouter()
+
+api_router.include_router(health.router)
+api_router.include_router(public_contact.router)
+api_router.include_router(geo.router)
+api_router.include_router(public_university_registration.router)
+api_router.include_router(public_manual_signup.router)
+api_router.include_router(auth.router)
+api_router.include_router(admin_email.router)
+api_router.include_router(academic.router)
+api_router.include_router(evaluations.router)
+api_router.include_router(notifications.router)
+api_router.include_router(users.router)
+api_router.include_router(admin_tickets.router)
+api_router.include_router(super_admin_registration_requests.router)
+api_router.include_router(super_admin_notifications.router)
+api_router.include_router(university_admin_access_codes.router)

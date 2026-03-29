@@ -29,7 +29,7 @@ After installing these tools, your day‑to‑day workflow will look like:
 
 1. Open a terminal (WSL2, macOS Terminal, or similar).
 2. Go to the project folder.
-3. Run `make setup` once (or when dependencies change).
+3. Run `make bootstrap` once after cloning (or `make setup` later when dependencies change).
 4. Run:
    - `make dev-backend` for the FastAPI dev server, and
    - `make dev-frontend` for the Vite dev server, **or**
@@ -111,11 +111,13 @@ This setup runs your development environment inside an Ubuntu Linux distribution
 In the Ubuntu terminal:
 
 1. **Update package lists**
+
    ```bash
    sudo apt update
    ```
 
 2. **Install Git, make, and build tools**
+
    ```bash
    sudo apt install -y git make build-essential curl
    ```
@@ -133,6 +135,7 @@ In the Ubuntu terminal:
 We’ll use `pyenv` to install and manage Python versions.
 
 1. **Install dependencies for building Python**
+
    ```bash
    sudo apt install -y \
      build-essential \
@@ -170,15 +173,18 @@ We’ll use `pyenv` to install and manage Python versions.
      ```
 
 5. **Install Python 3.12.10 via pyenv**
+
    ```bash
    pyenv install 3.12.10
    pyenv global 3.12.10
    ```
 
 6. **Verify Python**
+
    ```bash
    python --version
    ```
+
    - It should print `Python 3.12.10`.
 
 ### 3.5 Install `nvm` and Node.js 24.12.0 in Ubuntu
@@ -199,51 +205,60 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
      ```
 
 3. **Install Node 24.12.0**
+
    ```bash
    nvm install 24.12.0
    nvm use 24.12.0
    ```
 
 4. **Verify Node and npm**
+
    ```bash
    node -v
    npm -v
    ```
+
    - `node -v` should show `v24.12.0`.
 
 ### 3.6 Clone and Set Up the Project in Ubuntu
 
 1. **Navigate to your code folder**
+
    ```bash
    cd ~/code
    ```
 
 2. **Clone the repository**
+
    ```bash
    git clone <your-repo-url>
    cd lockin-proficiency-faculty-evaluation
    ```
 
 3. **Run the initial setup**
+
    ```bash
-   make setup
+   make bootstrap
    ```
+
    - This will:
-     - Create a Python virtualenv in `backend/.venv`.
+     - Create missing `.env` / `.env.docker` files for backend, frontend, and infra.
+     - Fail early if this repo already contains an unexpected `.venv` outside `apps/backend/.venv`.
+     - Create a Python virtualenv in `apps/backend/.venv`.
      - Install backend dependencies.
-     - Install frontend dependencies with `npm ci`.
+     - Install frontend dependencies with `npm ci` + `npm install`.
 
 4. **Start the Docker dev stack (databases + backend + optional frontend)**
+
    ```bash
-   make up
+   make dc-start
    ```
 
-5. **Run DB migrations inside Docker (one‑time per DB)**
-   ```bash
-   make migrate-dc
-   ```
+   - This runs `make build`, `make up`, and `make migrate-dc` in sequence.
 
 You are now ready to develop. See **Section 6 (Post‑Setup Workflow)** for everyday commands.
+
+If you open the repo root in a VS Code-family editor on Linux/WSL after bootstrap, the tracked workspace settings point Python tooling at `apps/backend` and new integrated terminals should open through the repo's backend-activated bash profile. If your editor cached a different interpreter before these settings existed, run **Python: Clear Workspace Interpreter Setting**, then **Python: Select Interpreter**, and choose `apps/backend/.venv` once so Python editor features re-align with the backend environment.
 
 ---
 
@@ -254,7 +269,7 @@ This path is primarily for:
 - **Frontend development**, and
 - Running the **backend in Docker containers**.
 
-Running the backend Python toolchain **directly** on Windows (outside of Docker) is **not** recommended for this project due to Linux‑only packages in `backend/requirements-dev.txt`.
+Running the backend Python toolchain **directly** on Windows (outside of Docker) is **not** recommended for this project due to Linux‑only packages in `apps/backend/requirements-dev.txt`.
 
 ### 4.1 Install Git for Windows
 
@@ -265,9 +280,11 @@ Running the backend Python toolchain **directly** on Windows (outside of Docker)
    - When asked about PATH, choose **“Git from the command line and also from 3rd‑party software”**.
 
 4. After installation, open **PowerShell** or **Windows Terminal** and run:
+
    ```powershell
    git --version
    ```
+
    - You should see a version number (e.g., `git version 2.x.y`).
 
 ### 4.2 Install Docker Desktop (Windows)
@@ -276,10 +293,12 @@ Running the backend Python toolchain **directly** on Windows (outside of Docker)
 2. Run the installer and accept the defaults.
 3. After installation, start Docker Desktop.
 4. Verify in PowerShell:
+
    ```powershell
    docker version
    docker compose version
    ```
+
    - Both commands should print version information.
 
 ### 4.3 Install Node.js 24.12.0 via nvm‑windows
@@ -289,16 +308,19 @@ Running the backend Python toolchain **directly** on Windows (outside of Docker)
 3. Run the installer and accept the defaults (it will install to a directory like `C:\Program Files\nvm`).
 
 4. Open a **new** PowerShell window and run:
+
    ```powershell
    nvm install 24.12.0
    nvm use 24.12.0
    ```
 
 5. Verify:
+
    ```powershell
    node -v
    npm -v
    ```
+
    - `node -v` should show `v24.12.0`.
 
 ### 4.4 (Optional) Install Python 3.12.10 on Windows
@@ -311,9 +333,11 @@ If you want Python locally (for small scripts, etc.):
 2. Download the Windows installer.
 3. Run it and **check** the box “Add Python to PATH”.
 4. After installation, open PowerShell and run:
+
    ```powershell
    python --version
    ```
+
    - It should show `Python 3.12.10` or similar.
 
 > Note: The backend’s dev requirements include Linux‑only CUDA packages (`nvidia-*`), which may not install on native Windows. For full backend work, prefer **WSL2** or **Docker‑only backend**.
@@ -333,11 +357,14 @@ If you want Python locally (for small scripts, etc.):
 From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
 
 1. **Start the dev stack**
+
    ```powershell
    docker compose -f infra/docker-compose.dev.yml up --build
    ```
+
    - This will:
      - Build and start MySQL, Redis, worker, backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
+     - Start the checked-in RQ worker with scheduler support (`rq worker --with-scheduler email default`), which is required for Evaluation Assignment lifecycle automation.
 
 2. **Apply DB migrations inside Docker**
    - After the containers are up, in another PowerShell window:
@@ -356,16 +383,19 @@ From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
 You can run the frontend **either** inside Docker (already covered) **or** on your Windows host using Node.
 
 1. Open a new PowerShell and go to the frontend folder:
+
    ```powershell
    cd C:\dev\lockin-proficiency-faculty-evaluation\frontend
    ```
 
 2. Install dependencies:
+
    ```powershell
    npm ci
    ```
 
 3. Start the dev server:
+
    ```powershell
    npm run dev
    ```
@@ -417,11 +447,13 @@ This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re co
 ### 5.4 Install `pyenv` and Python 3.12.10
 
 1. Install pyenv:
+
    ```bash
    brew install pyenv
    ```
 
 2. Add pyenv to your shell configuration (for zsh, the default shell on modern macOS):
+
    ```bash
    echo 'export PYENV_ROOT="$HOME/.pyenv"' >> ~/.zshrc
    echo 'export PATH="$PYENV_ROOT/bin:$PATH"' >> ~/.zshrc
@@ -429,20 +461,24 @@ This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re co
    ```
 
 3. Restart Terminal or run:
+
    ```bash
    exec "$SHELL"
    ```
 
 4. Install Python 3.12.10:
+
    ```bash
    pyenv install 3.12.10
    pyenv global 3.12.10
    ```
 
 5. Verify:
+
    ```bash
    python --version
    ```
+
    - It should show `Python 3.12.10`.
 
 ### 5.5 Install `nvm` and Node.js 24.12.0
@@ -450,25 +486,30 @@ This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re co
 You can install `nvm` via Homebrew or via the official script. Here we’ll use Homebrew.
 
 1. Install nvm:
+
    ```bash
    brew install nvm
    ```
 
 2. Create an `nvm` directory and add it to your shell configuration:
+
    ```bash
    mkdir -p ~/.nvm
    echo 'export NVM_DIR="$HOME/.nvm"' >> ~/.zshrc
    echo '[ -s "/opt/homebrew/opt/nvm/nvm.sh" ] && . "/opt/homebrew/opt/nvm/nvm.sh"' >> ~/.zshrc
    echo '[ -s "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm" ] && . "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm"' >> ~/.zshrc
    ```
+
    - Note: On Intel Macs, the Homebrew path may be `/usr/local/opt/nvm` instead of `/opt/homebrew/opt/nvm`. Adjust accordingly if needed.
 
 3. Restart Terminal or run:
+
    ```bash
    exec "$SHELL"
    ```
 
 4. Install Node 24.12.0:
+
    ```bash
    nvm install 24.12.0
    nvm use 24.12.0
@@ -483,31 +524,32 @@ You can install `nvm` via Homebrew or via the official script. Here we’ll use 
 ### 5.6 Clone and Set Up the Project on macOS
 
 1. Choose a directory for your code (for example, `~/code`):
+
    ```bash
    mkdir -p ~/code
    cd ~/code
    ```
 
 2. Clone the repository:
+
    ```bash
    git clone <your-repo-url>
    cd lockin-proficiency-faculty-evaluation
    ```
 
 3. Run the initial setup:
+
    ```bash
-   make setup
+   make bootstrap
    ```
 
 4. Start the Docker dev stack (optional but recommended for DB + Redis):
+
    ```bash
-   make up
+   make dc-start
    ```
 
-5. Apply DB migrations inside Docker:
-   ```bash
-   make migrate-dc
-   ```
+   - This runs `make build`, `make up`, and `make migrate-dc` in sequence.
 
 For local dev without Docker, see the next section.
 
@@ -517,28 +559,35 @@ For local dev without Docker, see the next section.
 
 The application reads configuration (database URLs, API base URLs, Redis settings, etc.) from **environment variables** loaded via `.env` files. For local development, the repository includes example files you can copy and customize.
 
+For a first-time clone, the quickest way to create the local env files is:
+
+```bash
+cd lockin-proficiency-faculty-evaluation
+make env-bootstrap
+```
+
+This creates missing `apps/backend`, `apps/frontend`, and `infra` `.env` files (including `.env.docker` variants) and also backfills any missing keys from the current `.env.example` files without overwriting existing values.
+
 > Important: Never commit `.env` files containing real passwords, API keys, or tokens to a public repository.
+> Important: `make env-bootstrap` only creates or patches files; it should not print secret values. If a command or script ever echoes a real secret, treat that as a security issue.
 
 ### 6.1 Backend `.env` files
 
 Relevant files:
 
-- `backend/.env.example`
-- `backend/.env`
-- `backend/.env.docker`
+- `apps/backend/.env.example`
+- `apps/backend/.env`
+- `apps/backend/.env.docker`
 
 Steps:
 
-1. From the project root, ensure a base backend `.env` exists:
+1. From the project root, ensure backend env files exist (or use `make env-bootstrap` above):
    ```bash
    cd lockin-proficiency-faculty-evaluation
-   [ -f backend/.env ] || cp backend/.env.example backend/.env
+   [ -f apps/backend/.env ] || cp apps/backend/.env.example apps/backend/.env
+   [ -f apps/backend/.env.docker ] || cp apps/backend/.env.example apps/backend/.env.docker
    ```
-2. For the Docker dev stack, ensure a Docker‑specific backend `.env` exists:
-   ```bash
-   [ -f backend/.env.docker ] || cp backend/.env.example backend/.env.docker
-   ```
-3. Open `backend/.env` in your editor and review values such as:
+2. Open `apps/backend/.env` in your editor and review values such as:
    - `DATABASE_URL`
    - `ALEMBIC_DATABASE_URL`
    - `REDIS_*`
@@ -551,22 +600,19 @@ Steps:
 
 Relevant files:
 
-- `frontend/.env.example`
-- `frontend/.env`
-- `frontend/.env.docker`
+- `apps/frontend/.env.example`
+- `apps/frontend/.env`
+- `apps/frontend/.env.docker`
 
 Steps:
 
-1. Ensure a base frontend `.env` exists:
+1. Ensure frontend env files exist (or use `make env-bootstrap` above):
    ```bash
    cd lockin-proficiency-faculty-evaluation
-   [ -f frontend/.env ] || cp frontend/.env.example frontend/.env
+   [ -f apps/frontend/.env ] || cp apps/frontend/.env.example apps/frontend/.env
+   [ -f apps/frontend/.env.docker ] || cp apps/frontend/.env.example apps/frontend/.env.docker
    ```
-2. For the Docker dev stack, ensure a Docker‑specific frontend `.env` exists:
-   ```bash
-   [ -f frontend/.env.docker ] || cp frontend/.env.example frontend/.env.docker
-   ```
-3. Open `frontend/.env` and confirm:
+2. Open `apps/frontend/.env` and confirm:
    - `VITE_API_BASE_URL` points to your backend (for example, `http://localhost:8000` for local dev).
    - Any other variables (such as `VITE_APP_NAME`, `VITE_TURNSTILE_SITE_KEY`) are set appropriately for your environment.
 
@@ -576,21 +622,40 @@ Relevant files:
 
 - `infra/.env.example`
 - `infra/.env`
-- `infra/.env.staging.template`
-- `infra/.env.production.template`
+- `infra/dokploy-env-strat/project.env.example`
+- `infra/dokploy-env-strat/environment.staging.env.example`
+- `infra/dokploy-env-strat/environment.production.env.example`
+- `infra/dokploy-env-strat/service-vars.env.example`
 
 Steps:
 
-1. For local Docker development, ensure `infra/.env` exists:
+1. For local Docker development, ensure `infra/.env` exists (or use `make env-bootstrap` above):
    ```bash
    cd lockin-proficiency-faculty-evaluation
    [ -f infra/.env ] || cp infra/.env.example infra/.env
    ```
-2. The staging/production templates (`infra/.env.staging.template` and `infra/.env.production.template`) are starting points for non‑local environments. When preparing those environments:
-   - Copy the appropriate template to a real `.env` file.
-   - Fill in actual secrets (passwords, tokens, keys) outside of version control.
+2. For Dokploy deployments, use:
+   - `infra/dokploy-env-strat/project.env.example` for Dokploy Project variables.
+   - `infra/dokploy-env-strat/environment.production.env.example` or `infra/dokploy-env-strat/environment.staging.env.example` for the matching Environment variables.
+   - `infra/dokploy-env-strat/service-vars.env.example` for the Dokploy service/app variable mappings that reference `${{project.KEY}}` and `${{environment.KEY}}`.
+   - Fill in actual secrets only inside Dokploy or another private secret store.
 
 Again, treat any `.env` files with real secrets as **private** and never commit them to a shared/public repository.
+
+### 6.4 Workspace layout switching
+
+This repository now treats `apps/backend` + `apps/frontend` as the standard layout. Older branches that still use `backend` + `frontend` are legacy.
+
+- Prefer `git worktree` when you need to keep working on both layout families.
+- If you switch one working tree between the two layouts, run:
+  ```bash
+  make workspace-doctor
+  ```
+- If the doctor reports stale ignored files from the other layout and you want to remove them safely, run:
+  ```bash
+  make workspace-doctor-clean
+  ```
+- This cleanup removes only stale ignored layout-specific files such as `.env`, `.env.docker`, `.venv`, `node_modules`, and `dist`. It must not print or expose their contents.
 
 ---
 
@@ -644,36 +709,79 @@ To stop:
 
 ```bash
   make down
-  ```
+```
 
 ### 7.4 Run Checks (Lint, Tests, Formatting)
 
 From the project root:
 
 - **Backend + frontend formatting check:**
+
   ```bash
   make fmt-check
   ```
 
 - **Lint (Ruff + ESLint):**
+
   ```bash
   make lint
   ```
 
+- **Repo-local environment layout sanity check:**
+
+  ```bash
+  make repo-sanity
+  ```
+
+  - Fails if a `.venv` exists anywhere except `apps/backend/.venv`.
+  - Fails if the tracked VS Code workspace settings drift away from the backend terminal profile or backend Python project mapping.
+
 - **Frontend type checking:**
+
   ```bash
   make typecheck
   ```
 
 - **Tests (backend + frontend):**
+
   ```bash
   make test
   ```
 
+  - Runs backend pytest plus frontend `test:unit` and `test:integration`.
+
+- **Backend tests only:**
+
+  ```bash
+  make test-backend
+  ```
+
+- **Frontend unit tests only (fast tier):**
+
+  ```bash
+  make test-frontend-unit
+  ```
+
+- **Frontend integration tests only (route/app-shell/MSW tier):**
+
+  ```bash
+  make test-frontend-integration
+  ```
+
+- **Frontend production build from the repo root:**
+
+  ```bash
+  make build-frontend
+  ```
+
 - **Full CI suite locally:**
+
   ```bash
   make ci
   ```
+
+  - Mirrors the main local quality gate and includes both frontend test tiers.
+  - If a long-running shell or agent session is interrupted, resume from the smallest unfinished checkpoint instead of restarting `make ci` from zero.
 
 ---
 
@@ -686,6 +794,14 @@ From the project root:
   - Completed the installation steps for each tool.
 - On Windows:
   - Verify Docker Desktop is running.
+
+### 7.2 “Switching branches left behind apps/backend or backend folders”
+
+- Run `make workspace-doctor` from the repo root.
+- If it reports stale ignored files from the opposite layout, either:
+  - remove them with `make workspace-doctor-clean`, or
+  - move that branch to its own `git worktree`.
+- If the doctor reports a non-ignored path, stop and inspect it manually instead of deleting it blindly.
   - Make sure you opened a **new** PowerShell window after installing Git, Python, or nvm‑windows.
 
 ### 7.2 `make` is not recognized (Windows)
@@ -732,4 +848,4 @@ If you follow the steps for your operating system in order, you should end up wi
 - `make` commands work (in WSL2 Ubuntu or macOS).
 - You can run dev servers and tests reliably.
 
-If you run into a specific error, capture the **exact message and command**, and it will be much easier to diagnose and fix. 
+If you run into a specific error, capture the **exact message and command**, and it will be much easier to diagnose and fix.

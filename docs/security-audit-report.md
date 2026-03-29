@@ -17,7 +17,7 @@ This document details every identified flaw, explains the specific risk, and pro
 ### Finding
 The `.env.docker` files, which are intended for local Docker environments but are committed to the repository, contain valid, high-value production secrets.
 
-*   **Location:** `backend/.env.docker`
+*   **Location:** `apps/backend/.env.docker`
     *   `SECRET_KEY`: `c6cc60351...` (Used for signing session cookies)
     *   `MAIL_PASSWORD`: `uqpdzjnudxolkkjt` (Valid Gmail App Password)
     *   `GEMINI_API_KEY`: `AIzaSyAg...` (Valid Google Cloud API Key)
@@ -37,10 +37,10 @@ You must assume these keys are compromised.
 3.  **Cloudflare:** Rotate the Turnstile Secret Key in the Cloudflare Dashboard.
 
 #### Step 2: Sanitize the Files
-Replace the real values with safe placeholders in `backend/.env.docker` and `frontend/.env.docker`.
+Replace the real values with safe placeholders in `apps/backend/.env.docker` and `apps/frontend/.env.docker`.
 
 ```bash
-# Example of safe content for backend/.env.docker
+# Example of safe content for apps/backend/.env.docker
 SECRET_KEY=change-me-locally
 MAIL_PASSWORD=
 GEMINI_API_KEY=
@@ -57,7 +57,7 @@ If this repo was public or shared, the secrets are in the Git history. You shoul
 ### Finding
 The database seed script contains hardcoded, plaintext passwords for all initial user roles.
 
-*   **Location:** `backend/app/db/seeds/uclm.py`
+*   **Location:** `apps/backend/app/db/seeds/uclm.py`
 *   **Example:** `password='Sup3rAdmin!'`
 
 ### Risk
@@ -65,7 +65,7 @@ If this seed file is run in production (a common practice to initialize apps), k
 
 ### Remediation Steps
 
-Modify `backend/app/db/seeds/uclm.py` to use environment variables or randomized values.
+Modify `apps/backend/app/db/seeds/uclm.py` to use environment variables or randomized values.
 
 **Recommended Change:**
 
@@ -87,7 +87,7 @@ This ensures that even if you forget to set a password, a secure one is generate
 ### Finding
 The backend Docker image runs the application as the `root` user.
 
-*   **Location:** `backend/Dockerfile`
+*   **Location:** `apps/backend/Dockerfile`
 *   **Code:** The file lacks a `USER` instruction, defaulting to root.
 
 ### Risk
@@ -95,7 +95,7 @@ The backend Docker image runs the application as the `root` user.
 
 ### Remediation Steps
 
-Update `backend/Dockerfile` to create a non-privileged user.
+Update `apps/backend/Dockerfile` to create a non-privileged user.
 
 **Add this before the `COPY . .` steps:**
 
@@ -122,7 +122,7 @@ CMD ["gunicorn", ...]
 ### Finding
 The `.env.example` and `config.py` files suggest or default to weak values like `SECRET_KEY=change-me`.
 
-*   **Location:** `backend/app/core/config.py`
+*   **Location:** `apps/backend/app/core/config.py`
 
 ### Risk
 Developers or automated deployment scripts might use these defaults in production, leaving the app vulnerable to session forgery.
@@ -131,7 +131,7 @@ Developers or automated deployment scripts might use these defaults in productio
 
 Enforce a crash at startup if secrets are weak in production.
 
-**Update `backend/app/core/config.py`:**
+**Update `apps/backend/app/core/config.py`:**
 
 ```python
 # Inside Settings class validator
@@ -149,7 +149,7 @@ def validate_secret_key(cls, v, info):
 ### Finding
 A script uses f-strings to construct SQL queries.
 
-*   **Location:** `backend/scripts/geo_verify.py`
+*   **Location:** `apps/backend/scripts/geo_verify.py`
 *   **Code:** `conn.execute(text(f'SELECT COUNT(*) FROM {table}'))`
 
 ### Risk
@@ -174,7 +174,7 @@ if table not in inspector.get_table_names():
 ### Finding
 The Nginx configuration for the frontend is minimal and lacks security headers.
 
-*   **Location:** `frontend/Dockerfile`
+*   **Location:** `apps/frontend/Dockerfile`
 
 ### Risk
 *   **Clickjacking:** Without `X-Frame-Options` or `Content-Security-Policy`, your site can be embedded in an iframe on a malicious site to trick users into clicking buttons (e.g., "Delete Account").
@@ -182,7 +182,7 @@ The Nginx configuration for the frontend is minimal and lacks security headers.
 
 ### Remediation Steps
 
-Update the `NGINX_CONF` section in `frontend/Dockerfile` to include standard hardening headers:
+Update the `NGINX_CONF` section in `apps/frontend/Dockerfile` to include standard hardening headers:
 
 ```nginx
 server {
@@ -205,7 +205,7 @@ server {
 
 1.  **[IMMEDIATE]** Revoke Google API Key, Gmail App Password, and Cloudflare Secret.
 2.  **[IMMEDIATE]** Wipe secrets from `.env.docker` files.
-3.  **[HIGH]** Rewrite `backend/app/db/seeds/uclm.py` to remove passwords.
-4.  **[HIGH]** Update `backend/Dockerfile` to run as a non-root user.
-5.  **[MEDIUM]** Add security headers to `frontend/Dockerfile`.
+3.  **[HIGH]** Rewrite `apps/backend/app/db/seeds/uclm.py` to remove passwords.
+4.  **[HIGH]** Update `apps/backend/Dockerfile` to run as a non-root user.
+5.  **[MEDIUM]** Add security headers to `apps/frontend/Dockerfile`.
 6.  **[MEDIUM]** Add validation to `config.py` to reject weak keys in production.
