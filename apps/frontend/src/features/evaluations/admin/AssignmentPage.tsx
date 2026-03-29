@@ -1473,6 +1473,7 @@ function ScheduleDateField({
   minDate,
   maxDate,
   defaultMonth,
+  calendarToday,
   rangeStart,
   rangeEnd,
   closeOnSelect = true,
@@ -1490,6 +1491,7 @@ function ScheduleDateField({
   minDate?: Date
   maxDate?: Date
   defaultMonth?: Date
+  calendarToday?: Date
   rangeStart: string
   rangeEnd: string
   closeOnSelect?: boolean
@@ -1538,6 +1540,7 @@ function ScheduleDateField({
                 }
               }}
               disabled={calendarDisabled}
+              today={calendarToday}
               modifiers={{
                 range_start: rangeStartDate,
                 range_end: rangeEndDate,
@@ -3551,6 +3554,9 @@ export default function AssignmentPage() {
   const minStartInputValue = formatDateTimeForPstInput(minimumStartAt)
   const minStartDate = minStartInputValue.slice(0, 10)
   const minStartTime = minStartInputValue.slice(11, 16)
+  const scheduleCalendarToday = parseCalendarDateValue(
+    formatDateTimeForPstInput(roundedServerNow).slice(0, 10),
+  )
   const startInputParts = splitDateTimeInput(formState.startAt)
   const endInputParts = splitDateTimeInput(formState.endAt)
   const displayedStartTime = startInputParts.time || startTimeDraft
@@ -6087,6 +6093,7 @@ export default function AssignmentPage() {
                               minDate={oneOffStartMinDate}
                               maxDate={oneOffStartMaxDate}
                               defaultMonth={oneOffStartCalendarDefaultMonth}
+                              calendarToday={scheduleCalendarToday}
                               rangeStart={startInputParts.date}
                               rangeEnd={endInputParts.date}
                               closeOnSelect={false}
@@ -6128,6 +6135,7 @@ export default function AssignmentPage() {
                               minDate={minEndCalendarDate}
                               maxDate={oneOffEndMaxDate}
                               defaultMonth={oneOffEndCalendarDefaultMonth}
+                              calendarToday={scheduleCalendarToday}
                               rangeStart={startInputParts.date}
                               rangeEnd={endInputParts.date}
                               closeOnSelect={false}
