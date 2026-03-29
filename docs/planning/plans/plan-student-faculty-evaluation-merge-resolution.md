@@ -37,7 +37,7 @@
 - Manually merge:
   - `apps/frontend/package.json`
     - keep `main` test-tier scripts and `react-day-picker`
-    - preserve `next-themes`
+    - align shared theme dependencies with `main`; do not preserve removed `next-themes` usage
   - `apps/frontend/package-lock.json`
     - regenerate from the resolved manifest
   - `apps/frontend/src/routes/router.tsx`
@@ -82,4 +82,3 @@
   - `make fmt`
   - `make ci`
   - `cd apps/frontend && npm run build`
-
