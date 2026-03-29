@@ -1,0 +1,71 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('echarts-wordcloud', () => ({}))
+
+vi.mock('echarts-for-react', () => ({
+  default: ({
+    option,
+  }: {
+    option: {
+      aria?: { description?: string }
+    }
+  }) => <div aria-label={option.aria?.description ?? 'chart'} data-testid="echarts-surface" />,
+}))
+
+import FacultyEvaluationResultsDashboard from '@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'
+
+describe('FacultyEvaluationResultsDashboard', () => {
+  it('renders the summary page with current-period filters visible but locked', () => {
+    render(<FacultyEvaluationResultsDashboard />)
+
+    expect(
+      screen.getByRole('heading', { name: 'Evaluation Results', level: 2 }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Current Period' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
+    expect(screen.getByText('Overall Evaluation Score')).toBeInTheDocument()
+    expect(screen.getByText('Response Count')).toBeInTheDocument()
+  })
+
+  it('enables the period filters when Select Period is chosen', async () => {
+    const user = userEvent.setup()
+
+    render(<FacultyEvaluationResultsDashboard />)
+
+    await user.click(screen.getByRole('radio', { name: 'Select Period' }))
+
+    expect(screen.getByRole('radio', { name: 'Select Period' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(screen.getByRole('combobox', { name: 'Academic Year' })).not.toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Semester' })).not.toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Period' })).not.toBeDisabled()
+  })
+
+  it('switches the analytics heading when the chart tab changes', async () => {
+    const user = userEvent.setup()
+
+    render(<FacultyEvaluationResultsDashboard />)
+
+    expect(
+      screen.getByRole('heading', { name: 'Performance Trends', level: 3 }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: /Sentiment Breakdown/i }))
+
+    expect(
+      screen.getByRole('heading', { name: 'Sentiment Distribution', level: 3 }),
+    ).toBeInTheDocument()
+    expect(screen.queryAllByTestId('echarts-surface')).toHaveLength(0)
+    expect(screen.getByLabelText(/sentiment breakdown fallback/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/word cloud showing overall feedback themes/i)).toBeInTheDocument()
+  })
+})

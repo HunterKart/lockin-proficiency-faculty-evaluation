@@ -172,7 +172,7 @@ describe('Role-sensitive routing', { timeout: 45000 }, () => {
       expect(router.state.location.pathname).toBe('/faculty/dashboard')
       expect(router.state.location.search).toMatchObject({ view: 'home' })
     })
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /Evaluation Results/i }, { timeout: 5000 })
 
     await logoutThroughAccountMenu(user, /Faculty One/i)
     await waitFor(() => {

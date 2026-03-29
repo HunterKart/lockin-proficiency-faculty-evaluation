@@ -10,6 +10,9 @@ import {
 
 const ManageProfile = lazy(() => import('@/features/profile/ManageProfile'))
 const ContactView = lazy(() => import('@/features/shell/ContactView'))
+const FacultyEvaluationResultsDashboard = lazy(
+  () => import('@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'),
+)
 const RequestsWorkbench = lazy(
   () => import('@/features/super-admin/registration/requests-workbench'),
 )
@@ -45,6 +48,14 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   ).toString()
 
   if (view === 'home') {
+    if (role === 'faculty') {
+      return (
+        <Suspense fallback={renderDashboardViewFallback('evaluation results')}>
+          <FacultyEvaluationResultsDashboard />
+        </Suspense>
+      )
+    }
+
     return (
       <div className="space-y-2">
         <h2 className="text-xl font-semibold text-foreground">Overview</h2>
