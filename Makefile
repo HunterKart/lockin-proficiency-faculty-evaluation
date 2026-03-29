@@ -38,10 +38,9 @@ bootstrap-backend: repo-sanity ## Create backend venv and install/sync Python de
 	cd apps/backend && .venv/bin/python -m pip install -r requirements-dev.txt
 	cd apps/backend && .venv/bin/python -m piptools sync requirements-dev.txt
 
-bootstrap-frontend: ## Install frontend dependencies (npm ci + npm install)
+bootstrap-frontend: ## Install frontend dependencies from the committed lockfile
 	rm -rf $(FRONTEND_DIR)/node_modules
 	npm --prefix $(FRONTEND_DIR) ci
-	npm --prefix $(FRONTEND_DIR) install
 
 bootstrap: ## Post-clone setup (env file sync, backend venv/deps, frontend deps)
 	$(MAKE) env-bootstrap
