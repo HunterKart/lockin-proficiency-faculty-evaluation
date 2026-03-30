@@ -59,6 +59,7 @@ import { getLikertScaleOptions } from '@/features/evaluations/components/likert-
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { logger } from '@/lib/logger'
+import { resolveTestUiDelay } from '@/lib/test-environment'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { questionPromptClass } from '@/features/evaluations/components/question-prompt'
@@ -1163,7 +1164,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
           if (nameCheckRequestIdRef.current !== requestId) return
           setNameCheckStatus('error')
         }
-      }, 300)
+      }, resolveTestUiDelay(300))
       return () => window.clearTimeout(timer)
     }, [initialTemplate?.id, name])
 
