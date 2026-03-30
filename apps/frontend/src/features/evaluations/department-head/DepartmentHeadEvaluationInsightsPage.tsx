@@ -133,6 +133,10 @@ const DEFAULT_PAGE_SIZE = 5
 const REPORT_SCORE_COLUMN_CLASS_NAME = 'w-28'
 const REPORT_RATING_COLUMN_CLASS_NAME = 'w-44'
 const DEFAULT_SUBJECT_VALUE = 'overall'
+const DEPARTMENT_HEAD_REPORT_IDENTITY = {
+  name: 'Eduardo Perez',
+  department: 'College of Computer Studies',
+} as const
 
 const RATING_SCALE_LEGEND_ITEMS = [
   { label: 'Excellence', range: '4.20 - 5.00' },
@@ -826,6 +830,10 @@ function getEvaluationSourceLabel(source: EvaluationSource): string {
   return EVALUATION_SOURCE_OPTIONS.find((option) => option.value === source)?.label ?? source
 }
 
+function formatReportTermLine(record: EvaluationRecord): string {
+  return `${record.semester} AY ${record.academicYear} ${record.term}`
+}
+
 function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -835,12 +843,22 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;')
 }
 
-function buildPrintMetadataItem(label: string, value: string): string {
+function buildPrintMetadataPair(label: string, value: string, className = 'report-metadata-summary-pair'): string {
   return `
-    <div class="report-meta-card">
+    <div class="${className}">
       <div class="report-meta-label">${escapeHtml(label)}</div>
       <div class="report-meta-value">${escapeHtml(value)}</div>
     </div>
+  `
+}
+
+function buildPrintIdentityBlock(label: string, value: string, supportingText?: string): string {
+  return `
+    <section class="report-panel report-avoid-break report-identity-shell">
+      <div class="report-identity-label">${escapeHtml(label)}</div>
+      <div class="report-identity-value">${escapeHtml(value)}</div>
+      ${supportingText ? `<div class="report-identity-subtext">${escapeHtml(supportingText)}</div>` : ''}
+    </section>
   `
 }
 
@@ -861,13 +879,23 @@ function buildPrintableReportHtml({
   const effectiveSource = getEffectiveEvaluationSource(scope, source)
   const subjectLabel =
     shouldShowReportSubject(scope, effectiveSource) ? getSelectedSubject(record, subjectValue).label : null
-  const metadataItems = [
-    buildPrintMetadataItem('Respondents', String(dataset.respondentsCount)),
+  const headerTermLine = formatReportTermLine(record)
+  const metadataItemEntries = [
+    { label: 'Respondents', value: String(dataset.respondentsCount) },
     ...(scope === 'department'
-      ? [buildPrintMetadataItem('Evaluation Source', getEvaluationSourceLabel(effectiveSource))]
+      ? [{ label: 'Evaluation Source', value: getEvaluationSourceLabel(effectiveSource) }]
       : []),
-    ...(subjectLabel ? [buildPrintMetadataItem('Subject', subjectLabel)] : []),
-  ].join('')
+    ...(subjectLabel ? [{ label: 'Subject', value: subjectLabel }] : []),
+  ]
+  const metadataSummaryLayoutClass =
+    metadataItemEntries.length === 1
+      ? 'report-metadata-summary-layout report-metadata-summary-layout-single'
+      : 'report-metadata-summary-layout report-metadata-summary-layout-two-up'
+  const metadataItems = metadataItemEntries
+    .map((item, index) =>
+      `${index > 0 ? '<div class="report-metadata-divider"></div>' : ''}${buildPrintMetadataPair(item.label, item.value)}`,
+    )
+    .join('')
 
   const reportSectionsMarkup = dataset.reportSections
     .map((section) => {
@@ -995,9 +1023,7 @@ function buildPrintableReportHtml({
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>${escapeHtml(
-          `${record.semester} ${record.academicYear} Teacher Evaluation Report`,
-        )}</title>
+        <title>${escapeHtml(`${headerTermLine} Evaluation Report`)}</title>
         <style>
           @page {
             size: A4 portrait;
@@ -1066,7 +1092,8 @@ function buildPrintableReportHtml({
           }
 
           .report-document {
-            max-width: 760px;
+            width: 100%;
+            max-width: 100%;
             margin: 0 auto;
           }
 
@@ -1077,9 +1104,13 @@ function buildPrintableReportHtml({
           .report-university {
             margin: 0;
             color: var(--report-primary);
-            font-size: 31px;
-            line-height: 1.15;
+            display: inline-block;
+            max-width: 100%;
+            font-size: 23px;
+            line-height: 1.08;
             font-weight: 700;
+            letter-spacing: -0.03em;
+            white-space: nowrap;
           }
 
           .report-period {
@@ -1090,16 +1121,16 @@ function buildPrintableReportHtml({
           }
 
           .report-divider {
-            width: 86px;
-            height: 4px;
+            width: 90px;
+            height: 2px;
             margin: 14px auto 12px;
             border-radius: 999px;
-            background: var(--report-primary);
+            background: color-mix(in srgb, var(--report-primary) 78%, white);
           }
 
           .report-title {
             margin: 0;
-            font-size: 24px;
+            font-size: 22px;
             line-height: 1.25;
             font-weight: 700;
           }
@@ -1113,24 +1144,73 @@ function buildPrintableReportHtml({
             background: var(--report-surface);
           }
 
+          .report-identity-shell {
+            padding: 18px 20px;
+          }
+
+          .report-identity-label {
+            color: var(--report-primary);
+            font-size: 10px;
+            line-height: 1.3;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+          }
+
+          .report-identity-value {
+            margin-top: 8px;
+            font-size: 22px;
+            line-height: 1.2;
+            font-weight: 700;
+            color: var(--report-text);
+          }
+
+          .report-identity-subtext {
+            margin-top: 6px;
+            font-size: 14px;
+            line-height: 1.4;
+            color: var(--report-muted);
+          }
+
           .report-avoid-break {
             break-inside: avoid-page;
             page-break-inside: avoid;
           }
 
-          .report-meta-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-            gap: 12px;
-            padding: 16px;
+          .report-metadata-shell {
+            margin-top: 18px;
+            border: 1px solid var(--report-border);
+            border-radius: 12px;
+            background: var(--report-surface);
+            overflow: hidden;
+            padding: 6px 16px;
           }
 
-          .report-meta-card {
-            min-height: 74px;
-            border: 1px solid var(--report-border);
-            border-radius: 10px;
-            background: #fafcff;
-            padding: 12px 14px;
+          .report-metadata-summary-layout {
+            display: grid;
+            align-items: stretch;
+            gap: 0;
+          }
+
+          .report-metadata-summary-layout-single {
+            grid-template-columns: minmax(0, 1fr);
+          }
+
+          .report-metadata-summary-layout-two-up {
+            grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+          }
+
+          .report-metadata-summary-pair {
+            min-height: 0;
+            padding: 2px 16px;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+          }
+
+          .report-metadata-divider {
+            width: 1px;
+            background: var(--report-border);
           }
 
           .report-meta-label {
@@ -1143,9 +1223,9 @@ function buildPrintableReportHtml({
           }
 
           .report-meta-value {
-            margin-top: 6px;
-            font-size: 16px;
-            line-height: 1.35;
+            margin-top: 4px;
+            font-size: 15px;
+            line-height: 1.25;
             font-weight: 700;
             color: var(--report-text);
           }
@@ -1292,14 +1372,28 @@ function buildPrintableReportHtml({
       <body>
         <main class="report-document">
           <header class="report-header">
-            <h1 class="report-university">${escapeHtml(record.institutionName)}</h1>
-            <p class="report-period">${escapeHtml(`${record.semester} SY ${record.academicYear}`)}</p>
+            <h1 class="report-university">${escapeHtml(record.institutionName.toUpperCase())}</h1>
+            <p class="report-period">${escapeHtml(headerTermLine)}</p>
             <div class="report-divider"></div>
-            <h2 class="report-title">Teacher Evaluation Report</h2>
+            <h2 class="report-title">Evaluation Report</h2>
           </header>
 
-          <section class="report-panel report-avoid-break">
-            <div class="report-meta-grid">
+          ${
+            scope === 'self'
+              ? buildPrintIdentityBlock(
+                  'Faculty Name',
+                  DEPARTMENT_HEAD_REPORT_IDENTITY.name,
+                  DEPARTMENT_HEAD_REPORT_IDENTITY.department,
+                )
+              : buildPrintIdentityBlock(
+                  'Department Name',
+                  DEPARTMENT_HEAD_REPORT_IDENTITY.department,
+                  'Department-level aggregate view',
+                )
+          }
+
+          <section class="report-metadata-shell report-avoid-break">
+            <div class="${metadataSummaryLayoutClass}">
               ${metadataItems}
             </div>
           </section>
@@ -1775,7 +1869,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
 
     printMarkupInHiddenFrame(
       markup,
-      `${selectedRecord.semester} ${selectedRecord.academicYear} Teacher Evaluation Report`,
+      `${formatReportTermLine(selectedRecord)} Evaluation Report`,
     )
   }
 
@@ -2212,62 +2306,116 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
 
   function renderReportView(): JSX.Element {
     const commentAverage = reportDataset.commentsAverage
+    const reportTermLine = formatReportTermLine(selectedRecord)
+    const identityLabel = scope === 'self' ? 'Faculty Name' : 'Department Name'
+    const identityValue =
+      scope === 'self'
+        ? DEPARTMENT_HEAD_REPORT_IDENTITY.name
+        : DEPARTMENT_HEAD_REPORT_IDENTITY.department
+    const identitySubtext =
+      scope === 'self'
+        ? DEPARTMENT_HEAD_REPORT_IDENTITY.department
+        : 'Department-level aggregate view'
 
     return (
       <div aria-busy={isNavigating} className="mx-auto max-w-[1440px] pb-8">
         <section className="mx-auto max-w-[1220px] rounded-[1.75rem] border border-border bg-card px-4 py-6 shadow-sm sm:px-8 sm:py-8">
-          <header className="space-y-6 text-center">
-            <div className="space-y-2">
-              <h2 className="text-3xl font-semibold tracking-tight text-primary sm:text-[3.15rem]">
-                {selectedRecord.institutionName}
-              </h2>
-              <p className="text-xl font-semibold text-foreground">
-                {selectedRecord.semester} SY {selectedRecord.academicYear}
-              </p>
+          <header className="space-y-8">
+            <div className="flex flex-col gap-5 sm:relative sm:items-center sm:justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Back to Evaluation Summary"
+                onClick={handleBack}
+                className="size-14 self-start rounded-full border-primary/20 text-primary hover:bg-primary/5 sm:absolute sm:left-0 sm:top-1/2 sm:-translate-y-1/2"
+              >
+                <ArrowLeft className="size-7" />
+              </Button>
+
+              <div className="space-y-3 text-center sm:px-16 lg:px-12">
+                <h2 className="text-[2.15rem] font-semibold leading-[1.05] tracking-[-0.04em] text-primary sm:text-[2.35rem] lg:whitespace-nowrap lg:text-[2.55rem]">
+                  {selectedRecord.institutionName.toUpperCase()}
+                </h2>
+                <p className="text-xl font-semibold text-foreground">{reportTermLine}</p>
+                <div className="mx-auto h-1 w-28 rounded-full bg-primary/75" />
+                <h3 className="text-3xl font-semibold tracking-tight text-foreground">
+                  Evaluation Report
+                </h3>
+              </div>
             </div>
-            <div className="mx-auto h-1.5 w-32 rounded-full bg-primary/25">
-              <div className="h-full w-20 rounded-full bg-primary" />
+
+            <div className="border-t border-border pt-6">
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold tracking-[0.14em] text-primary uppercase">
+                  {identityLabel}
+                </p>
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+                  <h3 className="text-[1.95rem] font-semibold tracking-tight text-foreground sm:text-[2.1rem]">
+                    {identityValue}
+                  </h3>
+
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={handleGenerateReport}
+                    className="h-12 shrink-0 self-start rounded-xl px-6 lg:self-center"
+                  >
+                    <Download className="mr-2 size-5" />
+                    Export Report
+                  </Button>
+                </div>
+                <p className="text-base text-muted-foreground">{identitySubtext}</p>
+              </div>
             </div>
-            <h3 className="text-3xl font-semibold tracking-tight text-foreground">
-              Teacher Evaluation Report
-            </h3>
           </header>
 
           <section className="mt-8 rounded-[1.25rem] border border-border bg-card p-5 shadow-sm">
-            <div
-              className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between"
-            >
-              <div className="space-y-1">
-                <p className="text-sm text-muted-foreground">Respondents</p>
-                <p className="text-3xl font-semibold tracking-tight text-foreground">
-                  {reportDataset.respondentsCount}
-                </p>
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="lg:min-w-[12rem]">
+                <div className="flex h-11 items-center rounded-xl border border-border bg-background/70 px-4">
+                  <span className="text-sm text-muted-foreground">Respondents:</span>
+                  <span className="ml-2 text-lg font-semibold tracking-tight text-foreground">
+                    {reportDataset.respondentsCount}
+                  </span>
+                </div>
               </div>
-              <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end lg:w-auto lg:justify-end">
+
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center lg:ml-auto lg:justify-end">
                 {scope === 'department' ? (
-                  <SelectField
-                    id="department-head-evaluation-insights-report-source"
-                    label="Evaluation Source"
-                    value={evaluationSource}
-                    onValueChange={(value) => handleEvaluationSourceChange(value as EvaluationSource)}
-                    options={EVALUATION_SOURCE_OPTIONS}
-                    placeholder="Select Evaluation Source"
-                    containerClassName={REPORT_METADATA_FILTER_WIDTH_CLASS_NAME}
-                    labelClassName="text-muted-foreground"
-                    triggerClassName={cn(dashboardEnabledTriggerClassName, 'rounded-xl')}
-                  />
+                  <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+                    <span className="text-sm font-medium text-muted-foreground whitespace-nowrap">
+                      Evaluation Source
+                    </span>
+                    <SelectField
+                      id="department-head-evaluation-insights-report-source"
+                      label="Evaluation Source"
+                      value={evaluationSource}
+                      onValueChange={(value) => handleEvaluationSourceChange(value as EvaluationSource)}
+                      options={EVALUATION_SOURCE_OPTIONS}
+                      placeholder="Select Evaluation Source"
+                      containerClassName={cn(REPORT_METADATA_FILTER_WIDTH_CLASS_NAME, 'space-y-0')}
+                      labelClassName="sr-only"
+                      triggerClassName={cn(dashboardEnabledTriggerClassName, 'rounded-xl')}
+                    />
+                  </div>
                 ) : shouldShowReportSubject(scope, effectiveEvaluationSource) ? (
-                  <SubjectFilter
-                    record={selectedRecord}
-                    subject={selectedSubject}
-                    onChange={handleSubjectChange}
-                    id="department-head-evaluation-insights-report-subject"
-                    placeholder="Select Subject"
-                    containerClassName={REPORT_METADATA_FILTER_WIDTH_CLASS_NAME}
-                    labelClassName="text-muted-foreground"
-                  />
+                  <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+                    <span className="text-sm font-medium text-muted-foreground whitespace-nowrap">
+                      Subject
+                    </span>
+                    <SubjectFilter
+                      record={selectedRecord}
+                      subject={selectedSubject}
+                      onChange={handleSubjectChange}
+                      id="department-head-evaluation-insights-report-subject"
+                      placeholder="Select Subject"
+                      containerClassName={cn(REPORT_METADATA_FILTER_WIDTH_CLASS_NAME, 'space-y-0')}
+                      labelClassName="sr-only"
+                    />
+                  </div>
                 ) : null}
-                <div className="w-full sm:w-auto">
+                <div className="flex items-end sm:justify-end">
                   <ScopeControl
                     scope={scope}
                     onChange={handleScopeChange}
@@ -2465,26 +2613,6 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
             </div>
           </section>
 
-          <footer className="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <Button
-              type="button"
-              variant="ghost"
-              size="lg"
-              onClick={handleBack}
-              className="justify-start px-0 text-lg text-foreground hover:bg-transparent hover:text-primary"
-            >
-              Back
-            </Button>
-            <Button
-              type="button"
-              size="lg"
-              onClick={handleGenerateReport}
-              className="h-12 rounded-xl px-6"
-            >
-              <Download className="mr-2 size-5" />
-              Generate Report
-            </Button>
-          </footer>
         </section>
 
         <DetailedCommentsModal

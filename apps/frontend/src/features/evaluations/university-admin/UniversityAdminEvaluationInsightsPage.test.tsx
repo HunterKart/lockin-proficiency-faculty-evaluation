@@ -115,7 +115,7 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('keeps Evaluation Source available in the detailed report and never shows Subject', async () => {
+  it('keeps Evaluation Source available in the detailed report, removes the department picker, and never shows Subject', async () => {
     const user = userEvent.setup()
 
     render(<UniversityAdminEvaluationInsightsPage />)
@@ -125,28 +125,27 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
         name: /View details for 1st Semester 2021 - 2022 Final/i,
       }),
     )
+    await user.click(screen.getByRole('radio', { name: 'Department' }))
+    await chooseSelectOption(user, 'Select Department', 'Engineering')
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
 
     expect(
-      screen.getByRole('heading', { name: 'Teacher Evaluation Report', level: 3 }),
+      screen.getByRole('heading', { name: 'Evaluation Report', level: 3 }),
     ).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: /Select Department/i })).not.toBeInTheDocument()
+    expect(screen.getByText('Department Name')).toBeInTheDocument()
+    expect(screen.getByText('Engineering')).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('radio', { name: 'Department' }))
-
-    expect(screen.getByRole('combobox', { name: /Select Department/i })).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Select a department to view results', level: 3 }),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
-
-    await chooseSelectOption(user, 'Select Department', 'Engineering')
 
     await chooseSelectOption(user, 'Evaluation Source', 'Dept. Head')
 
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /Select Department/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
     expect(
       screen.getByText(/Open-ended student comments are not included in the Dept. Head source/i),
@@ -154,6 +153,7 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
 
     await user.click(screen.getByRole('radio', { name: 'University' }))
 
+    expect(screen.getByText('Report Scope')).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: /Select Department/i })).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
@@ -212,8 +212,12 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
         name: /View details for 1st Semester 2021 - 2022 Final/i,
       }),
     )
+    await user.click(screen.getByRole('radio', { name: 'Department' }))
+    await chooseSelectOption(user, 'Select Department', 'College of Business and Accountancy')
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
-    await user.click(screen.getByRole('button', { name: /Generate Report/i }))
+    expect(screen.queryByRole('combobox', { name: /Select Department/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'University' }))
+    await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
     const universityFrame = document.querySelector(
       '#university-admin-evaluation-insights-print-frame',
@@ -222,23 +226,26 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
 
     expect(openSpy).not.toHaveBeenCalled()
     expect(universityFrame).not.toBeNull()
-    expect(universityHtml).toContain('Teacher Evaluation Report')
+    expect(universityHtml).toContain('Evaluation Report')
     expect(universityHtml).toContain('>Evaluation Source<')
     expect(universityHtml).not.toContain('>Subject<')
-    expect(universityHtml).not.toContain('>Department<')
+    expect(universityHtml).not.toContain('report-meta-card')
+    expect(universityHtml).toContain('>Report Scope<')
+    expect(universityHtml).toContain('University-wide Evaluation Results')
 
     await user.click(screen.getByRole('radio', { name: 'Department' }))
-    await chooseSelectOption(user, 'Select Department', 'College of Business and Accountancy')
-    await user.click(screen.getByRole('button', { name: /Generate Report/i }))
+    expect(screen.queryByRole('combobox', { name: /Select Department/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
     const departmentFrame = document.querySelector(
       '#university-admin-evaluation-insights-print-frame',
     ) as HTMLIFrameElement | null
     const departmentHtml = departmentFrame?.srcdoc ?? ''
 
-    expect(departmentHtml).toContain('>Department<')
+    expect(departmentHtml).toContain('>Department Name<')
     expect(departmentHtml).toContain('College of Business and Accountancy')
     expect(departmentHtml).toContain('Combined (Student and Dept. Head)')
+    expect(departmentHtml).not.toContain('report-meta-card')
     expect(departmentHtml).not.toContain('>Subject<')
 
     openSpy.mockRestore()

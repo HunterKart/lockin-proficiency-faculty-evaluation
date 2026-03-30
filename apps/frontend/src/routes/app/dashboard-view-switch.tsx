@@ -19,6 +19,9 @@ const DepartmentHeadAISuggestionsPage = lazy(
 const DepartmentHeadEvaluationInsightsPage = lazy(
   () => import('@/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage'),
 )
+const DepartmentHeadFacultyDirectoryPage = lazy(
+  () => import('@/features/evaluations/department-head/DepartmentHeadFacultyDirectoryPage'),
+)
 const FacultyEvaluationResultsDashboard = lazy(
   () => import('@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'),
 )
@@ -169,7 +172,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   if (view === 'faculty_directory' && role === 'department_head') {
     return (
       <Suspense fallback={renderDashboardViewFallback('faculty directory')}>
-        <FacultyDirectoryPage role="department_head" />
+        <DepartmentHeadFacultyDirectoryPage />
       </Suspense>
     )
   }
@@ -201,7 +204,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   if (view === 'faculty_directory' && role === 'university_admin') {
     return (
       <Suspense fallback={renderDashboardViewFallback('faculty directory')}>
-        <FacultyDirectoryPage role="university_admin" />
+        <FacultyDirectoryPage />
       </Suspense>
     )
   }

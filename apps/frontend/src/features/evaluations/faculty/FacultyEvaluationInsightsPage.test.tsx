@@ -66,7 +66,7 @@ describe('FacultyEvaluationInsightsPage', () => {
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
 
     expect(
-      screen.getByRole('heading', { name: 'Teacher Evaluation Report', level: 3 }),
+      screen.getByRole('heading', { name: 'Evaluation Report', level: 3 }),
     ).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
@@ -143,7 +143,7 @@ describe('FacultyEvaluationInsightsPage', () => {
       }),
     )
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
-    await user.click(screen.getByRole('button', { name: /Generate Report/i }))
+    await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
     const combinedFrame = document.querySelector(
       '#faculty-evaluation-insights-print-frame',
@@ -152,14 +152,14 @@ describe('FacultyEvaluationInsightsPage', () => {
 
     expect(openSpy).not.toHaveBeenCalled()
     expect(combinedFrame).not.toBeNull()
-    expect(combinedHtml).toContain('Teacher Evaluation Report')
+    expect(combinedHtml).toContain('Evaluation Report')
     expect(combinedHtml).toContain('Combined (Student and Dept. Head)')
     expect(combinedHtml).toContain('>Subject<')
     expect(combinedHtml).not.toContain('Course Code')
     expect(combinedHtml).not.toContain('View Detailed Comments')
 
     await chooseSelectOption(user, 'Evaluation Source', 'Dept. Head')
-    await user.click(screen.getByRole('button', { name: /Generate Report/i }))
+    await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
     const deptHeadFrame = document.querySelector(
       '#faculty-evaluation-insights-print-frame',

@@ -27,7 +27,7 @@ export const UNIVERSITY_DEPARTMENT_DEFINITIONS: EvaluationDepartmentDefinition[]
   {
     value: 'CCJ',
     code: 'CCJ',
-    label: 'College of Criminal Justice / Criminology',
+    label: 'College of Criminal Justice',
     departmentHead: 'Mr. Paulino V. Pioquinto',
     shortLabel: 'Criminal Justice',
     delta: -0.12,
