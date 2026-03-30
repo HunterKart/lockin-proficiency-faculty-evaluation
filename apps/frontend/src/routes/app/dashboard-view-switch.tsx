@@ -16,14 +16,26 @@ const DepartmentHeadEvaluationResultsDashboard = lazy(
 const DepartmentHeadAISuggestionsPage = lazy(
   () => import('@/features/evaluations/department-head/DepartmentHeadAISuggestionsPage'),
 )
+const DepartmentHeadEvaluationInsightsPage = lazy(
+  () => import('@/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage'),
+)
 const FacultyEvaluationResultsDashboard = lazy(
   () => import('@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'),
+)
+const FacultyEvaluationInsightsPage = lazy(
+  () => import('@/features/evaluations/faculty/FacultyEvaluationInsightsPage'),
 )
 const FacultyAISuggestionsPage = lazy(
   () => import('@/features/evaluations/faculty/FacultyAISuggestionsPage'),
 )
 const UniversityAdminEvaluationResultsDashboard = lazy(
   () => import('@/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard'),
+)
+const UniversityAdminEvaluationInsightsPage = lazy(
+  () => import('@/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage'),
+)
+const FacultyDirectoryPage = lazy(
+  () => import('@/features/evaluations/shared/FacultyDirectoryPage'),
 )
 const RequestsWorkbench = lazy(
   () => import('@/features/super-admin/registration/requests-workbench'),
@@ -146,10 +158,50 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
     )
   }
 
+  if (view === 'evaluation_insights' && role === 'faculty') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('evaluation insights')}>
+        <FacultyEvaluationInsightsPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'faculty_directory' && role === 'department_head') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('faculty directory')}>
+        <FacultyDirectoryPage role="department_head" />
+      </Suspense>
+    )
+  }
+
   if (view === 'ai_suggestions' && role === 'department_head') {
     return (
       <Suspense fallback={renderDashboardViewFallback('AI suggestions')}>
         <DepartmentHeadAISuggestionsPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'evaluation_insights' && role === 'department_head') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('evaluation insights')}>
+        <DepartmentHeadEvaluationInsightsPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'evaluation_insights' && role === 'university_admin') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('evaluation insights')}>
+        <UniversityAdminEvaluationInsightsPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'faculty_directory' && role === 'university_admin') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('faculty directory')}>
+        <FacultyDirectoryPage role="university_admin" />
       </Suspense>
     )
   }

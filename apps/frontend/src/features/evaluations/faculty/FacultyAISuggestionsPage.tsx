@@ -24,7 +24,7 @@ import {
 } from '@/features/evaluations/shared/dashboard-control-bar'
 import { cn } from '@/lib/utils'
 
-type TimeMode = 'all_time' | 'specific_period'
+type TimeMode = 'current_period' | 'specific_period'
 
 type FilterSelection = {
   timeMode: TimeMode
@@ -80,7 +80,7 @@ const SUBJECT_OPTIONS: SelectFieldOption[] = [
 ]
 
 const DEFAULT_FILTERS: FilterSelection = {
-  timeMode: 'all_time',
+  timeMode: 'current_period',
   academicYear: 'all-academic-year',
   semester: 'all-semester',
   period: 'all-period',
@@ -146,8 +146,8 @@ function getOptionLabel(options: SelectFieldOption[], value: string): string {
 }
 
 function buildAnalysisBasis(selection: FilterSelection): string {
-  if (selection.timeMode === 'all_time') {
-    return 'Using your full evaluation history across all available academic periods.'
+  if (selection.timeMode === 'current_period') {
+    return 'Using your current evaluation period as the basis for this AI analysis.'
   }
 
   const parts = [
@@ -161,16 +161,16 @@ function buildAnalysisBasis(selection: FilterSelection): string {
 }
 
 function buildGeneratedInsight(selection: FilterSelection): GeneratedInsight {
-  if (selection.timeMode === 'all_time') {
+  if (selection.timeMode === 'current_period') {
     return {
       confidenceScore: 94,
       responseCount: 142,
       summary:
-        'Overall, your evaluation data shows strong teaching effectiveness, professionalism, and subject clarity. The most consistent opportunity is to translate that expertise into more interactive class moments so students stay engaged through the full session.',
+        'Your current-period evaluation data shows strong teaching effectiveness, professionalism, and subject clarity. The most consistent opportunity is to translate that expertise into more interactive class moments so students stay engaged through the full session.',
       keyTakeaway:
         'Focus on interactive learning techniques to bridge the gap between high subject knowledge and sustained student participation.',
       confidenceExplanation:
-        'Based on 142 student responses, this analysis is highly reliable and reflects consistent evaluation patterns.',
+        'Based on 142 student responses from the current evaluation period, this analysis is highly reliable and reflects consistent feedback patterns.',
     }
   }
 
@@ -407,7 +407,7 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
               className={dashboardSegmentedControlClassName}
             >
               {[
-                { value: 'all_time', label: 'All Time' },
+                { value: 'current_period', label: 'Current Period' },
                 { value: 'specific_period', label: 'Specific Period' },
               ].map((option) => {
                 const isActive = filters.timeMode === option.value

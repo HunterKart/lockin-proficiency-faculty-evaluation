@@ -9,7 +9,7 @@ describe('FacultyAISuggestionsPage', () => {
     render(<FacultyAISuggestionsPage />)
 
     expect(screen.getByRole('heading', { name: 'AI Suggestions', level: 2 })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'All Time' })).toHaveAttribute(
+    expect(screen.getByRole('radio', { name: 'Current Period' })).toHaveAttribute(
       'aria-checked',
       'true',
     )

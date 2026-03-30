@@ -16,6 +16,21 @@ vi.mock('echarts-for-react', () => ({
 
 import UniversityAdminEvaluationResultsDashboard from '@/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard'
 
+function escapeForRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+async function chooseDepartmentOption(
+  user: ReturnType<typeof userEvent.setup>,
+  option: string,
+): Promise<void> {
+  await user.click(screen.getByRole('combobox', { name: /Select Department/i }))
+  const searchInput = screen.getByPlaceholderText('Search department or head...')
+  await user.clear(searchInput)
+  await user.type(searchInput, option)
+  await user.click(screen.getByRole('option', { name: new RegExp(escapeForRegExp(option), 'i') }))
+}
+
 describe('UniversityAdminEvaluationResultsDashboard', () => {
   it('defaults to university scope with the time filters visible but locked', () => {
     render(<UniversityAdminEvaluationResultsDashboard />)
@@ -62,12 +77,40 @@ describe('UniversityAdminEvaluationResultsDashboard', () => {
     expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
   })
 
+  it('uses the shared searchable department picker with full department and head names', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminEvaluationResultsDashboard />)
+
+    await user.click(screen.getByRole('radio', { name: 'Department' }))
+    await user.click(screen.getByRole('combobox', { name: /Select Department/i }))
+
+    expect(
+      screen.getByRole('option', {
+        name: /College of Computer Studies — Dr\. Janette Tanquis/i,
+      }),
+    ).toBeInTheDocument()
+
+    await user.clear(screen.getByPlaceholderText('Search department or head...'))
+    await user.type(screen.getByPlaceholderText('Search department or head...'), 'Tanquis')
+    await user.click(
+      screen.getByRole('option', {
+        name: /College of Computer Studies — Dr\. Janette Tanquis/i,
+      }),
+    )
+
+    expect(screen.getByRole('combobox', { name: /Select Department/i })).toHaveTextContent(
+      'College of Computer Studies',
+    )
+  })
+
   it('expands the department filter set when Select Period is chosen', async () => {
     const user = userEvent.setup()
 
     render(<UniversityAdminEvaluationResultsDashboard />)
 
     await user.click(screen.getByRole('radio', { name: 'Department' }))
+    await chooseDepartmentOption(user, 'College of Nursing')
     await user.click(screen.getByRole('radio', { name: 'Select Period' }))
 
     expect(screen.getByRole('radio', { name: 'Select Period' })).toHaveAttribute(

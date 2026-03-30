@@ -72,6 +72,7 @@ function iconForView(view: string) {
   if (view === 'home') return Home
   if (view === 'evaluation_history') return History
   if (view === 'evaluation_insights') return BarChart3
+  if (view === 'faculty_directory') return Users
   if (view === 'performance_trends') return TrendingUp
   if (view === 'ai_suggestions') return Bot
   if (view === 'reports_center') return ScrollText

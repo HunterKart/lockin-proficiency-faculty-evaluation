@@ -30,6 +30,8 @@ import {
   dashboardSemesterFilterContainerClassName,
   getDashboardTimeFilterTriggerClassName,
 } from '@/features/evaluations/shared/dashboard-control-bar'
+import { UNIVERSITY_DEPARTMENT_DEFINITIONS } from '@/features/evaluations/shared/department-directory'
+import { DepartmentFilterDropdown } from '@/features/evaluations/shared/DepartmentFilterDropdown'
 import {
   FEEDBACK_CLOUD_FILTER_OPTIONS,
   filterFeedbackCloudEntries,
@@ -49,7 +51,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
 type DashboardScope = 'university' | 'department'
-type DepartmentKey = 'engineering' | 'nursing' | 'education'
+type DepartmentKey = (typeof UNIVERSITY_DEPARTMENT_DEFINITIONS)[number]['value']
 type PeriodMode = 'current_period' | 'select_period'
 type ChartView = 'performance_trends' | 'sentiment_breakdown'
 type PeriodSelection = {
@@ -97,12 +99,6 @@ type DashboardData = {
   sentiments: SentimentItem[]
   words: WordCloudEntry[]
 }
-
-const DEPARTMENT_OPTIONS: SelectFieldOption[] = [
-  { value: 'engineering', label: 'College of Engineering' },
-  { value: 'nursing', label: 'College of Nursing' },
-  { value: 'education', label: 'College of Education' },
-]
 
 const ACADEMIC_YEAR_OPTIONS: SelectFieldOption[] = [
   { value: 'ay-2025-2026', label: 'AY 2025-2026' },
@@ -187,8 +183,8 @@ const UNIVERSITY_SCOPE_DATA: DashboardData = {
   ],
 }
 
-const DEPARTMENT_SCOPE_DATA: Record<DepartmentKey, DashboardData> = {
-  engineering: {
+const BASE_DEPARTMENT_SCOPE_DATA = {
+  ENG: {
     overallScoreTitle: 'Overall Department Rating',
     overallScoreValue: '89.4',
     changeValue: '+3.2%',
@@ -226,7 +222,7 @@ const DEPARTMENT_SCOPE_DATA: Record<DepartmentKey, DashboardData> = {
       { text: 'Feedback delay', value: 24, sentiment: 'negative', positionClassName: 'left-[80%] top-[18%]' },
     ],
   },
-  nursing: {
+  NURSING: {
     overallScoreTitle: 'Overall Department Rating',
     overallScoreValue: '92.1',
     changeValue: '+4.6%',
@@ -264,7 +260,7 @@ const DEPARTMENT_SCOPE_DATA: Record<DepartmentKey, DashboardData> = {
       { text: 'Delays', value: 22, sentiment: 'negative', positionClassName: 'left-[80%] top-[18%]' },
     ],
   },
-  education: {
+  CTE: {
     overallScoreTitle: 'Overall Department Rating',
     overallScoreValue: '87.8',
     changeValue: '+2.4%',
@@ -302,7 +298,64 @@ const DEPARTMENT_SCOPE_DATA: Record<DepartmentKey, DashboardData> = {
       { text: 'Coursework', value: 22, sentiment: 'negative', positionClassName: 'left-[80%] top-[18%]' },
     ],
   },
+} satisfies Record<'ENG' | 'NURSING' | 'CTE', DashboardData>
+
+function clampDashboardScore(value: number): number {
+  return Math.min(99.9, Math.max(60, value))
 }
+
+function formatDashboardScore(value: number): string {
+  return clampDashboardScore(value).toFixed(1)
+}
+
+function parsePercentageValue(value: string): number {
+  return Number.parseFloat(value.replace('%', ''))
+}
+
+function formatPercentageValue(value: number): string {
+  const normalized = value >= 0 ? `+${value.toFixed(1)}` : value.toFixed(1)
+  return `${normalized}%`
+}
+
+function createDepartmentDashboardData(template: DashboardData, delta: number): DashboardData {
+  return {
+    ...template,
+    overallScoreValue: formatDashboardScore(Number.parseFloat(template.overallScoreValue) + delta * 10),
+    changeValue: formatPercentageValue(parsePercentageValue(template.changeValue) + delta * 5),
+    responseCount: Math.max(720, Math.round(template.responseCount + delta * 2400)),
+    trends: template.trends.map((trend) => ({
+      ...trend,
+      score: clampDashboardScore(trend.score + delta * 10),
+    })),
+    sentiments: template.sentiments.map((sentiment, index) => ({
+      ...sentiment,
+      value: Math.max(80, Math.round(sentiment.value + delta * (index === 0 ? 420 : index === 1 ? 150 : 70))),
+    })),
+    words: template.words.map((word, index) => ({
+      ...word,
+      value: Math.max(12, Math.round(word.value + delta * (index < 4 ? 10 : 6))),
+    })),
+  }
+}
+
+const DEPARTMENT_SCOPE_DATA: Record<DepartmentKey, DashboardData> =
+  UNIVERSITY_DEPARTMENT_DEFINITIONS.reduce<Record<DepartmentKey, DashboardData>>((accumulator, department, index) => {
+    const template =
+      department.code === 'ENG'
+        ? BASE_DEPARTMENT_SCOPE_DATA.ENG
+        : department.code === 'NURSING'
+          ? BASE_DEPARTMENT_SCOPE_DATA.NURSING
+          : department.code === 'CTE'
+            ? BASE_DEPARTMENT_SCOPE_DATA.CTE
+            : index % 3 === 0
+              ? BASE_DEPARTMENT_SCOPE_DATA.ENG
+              : index % 3 === 1
+                ? BASE_DEPARTMENT_SCOPE_DATA.NURSING
+                : BASE_DEPARTMENT_SCOPE_DATA.CTE
+
+    accumulator[department.value] = createDepartmentDashboardData(template, department.delta)
+    return accumulator
+  }, {} as Record<DepartmentKey, DashboardData>)
 
 function readCssColor(variableName: string, fallback: string): string {
   if (typeof window === 'undefined') {
@@ -897,7 +950,7 @@ function SentimentBreakdownFallback({ sentiments }: { sentiments: SentimentItem[
 }
 
 function getDepartmentLabel(department: DepartmentKey): string {
-  const match = DEPARTMENT_OPTIONS.find((option) => option.value === department)
+  const match = UNIVERSITY_DEPARTMENT_DEFINITIONS.find((option) => option.value === department)
   return match?.label ?? 'Selected department'
 }
 
@@ -930,7 +983,7 @@ function getAnalyticsDescription(
 export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element {
   const palette = useDashboardPalette()
   const [scope, setScope] = useState<DashboardScope>('university')
-  const [selectedDepartment, setSelectedDepartment] = useState<DepartmentKey>('engineering')
+  const [selectedDepartment, setSelectedDepartment] = useState<DepartmentKey>('ENG')
   const [periodMode, setPeriodMode] = useState<PeriodMode>('current_period')
   const [chartView, setChartView] = useState<ChartView>('performance_trends')
   const [feedbackCloudFilter, setFeedbackCloudFilter] =
@@ -1071,13 +1124,18 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
 
           <div className={dashboardControlBarRightGroupClassName}>
             {showDepartmentFilter ? (
-              <SelectField
+              <DepartmentFilterDropdown
                 id="university-admin-dashboard-department"
                 label="Select Department"
                 value={selectedDepartment}
-                onValueChange={(value) => setSelectedDepartment(value as DepartmentKey)}
-                options={DEPARTMENT_OPTIONS}
+                onValueChange={(value) => {
+                  if (value) {
+                    setSelectedDepartment(value as DepartmentKey)
+                  }
+                }}
+                options={UNIVERSITY_DEPARTMENT_DEFINITIONS}
                 placeholder="Select Department"
+                allowClear={false}
                 containerClassName={dashboardDepartmentFilterContainerClassName}
                 labelClassName={dashboardFilterLabelClassName}
                 triggerClassName={dashboardEnabledTriggerClassName}

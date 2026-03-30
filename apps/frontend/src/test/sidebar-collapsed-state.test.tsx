@@ -59,7 +59,7 @@ describe('Sidebar collapsed indicator and group state persistence', () => {
     const user = userEvent.setup()
 
     // Expand the admin results group and ensure sub-items appear
-    const groupTriggerPre = await screen.findByRole('button', { name: 'Evaluation Results' })
+    const groupTriggerPre = await screen.findByRole('button', { name: 'Evaluation Analytics' })
     await user.click(groupTriggerPre)
     await screen.findByRole('link', { name: 'Reports Center' })
 

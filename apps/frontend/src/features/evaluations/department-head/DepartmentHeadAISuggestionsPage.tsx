@@ -25,7 +25,7 @@ import {
 import { cn } from '@/lib/utils'
 
 type ScopeMode = 'self' | 'department'
-type TimeMode = 'all_time' | 'specific_period'
+type TimeMode = 'current_period' | 'specific_period'
 
 type FilterSelection = {
   scope: ScopeMode
@@ -89,7 +89,7 @@ const SUBJECT_OPTIONS: SelectFieldOption[] = [
 
 const DEFAULT_FILTERS: FilterSelection = {
   scope: 'department',
-  timeMode: 'all_time',
+  timeMode: 'current_period',
   academicYear: 'all-academic-year',
   semester: 'all-semester',
   period: 'all-period',
@@ -209,10 +209,10 @@ function getOptionLabel(options: SelectFieldOption[], value: string): string {
 }
 
 function buildAnalysisBasis(selection: FilterSelection): string {
-  if (selection.timeMode === 'all_time') {
+  if (selection.timeMode === 'current_period') {
     return selection.scope === 'department'
-      ? 'Using aggregate department evaluation history across all available academic periods.'
-      : 'Using your personal evaluation history across all available academic periods.'
+      ? 'Using the current department evaluation period as the basis for this AI analysis.'
+      : 'Using your current evaluation period as the basis for this AI analysis.'
   }
 
   const parts = [
@@ -231,7 +231,7 @@ function buildAnalysisBasis(selection: FilterSelection): string {
 
 function buildGeneratedInsight(selection: FilterSelection): GeneratedInsight {
   if (selection.scope === 'department') {
-    if (selection.timeMode === 'all_time') {
+    if (selection.timeMode === 'current_period') {
       return {
         summaryHeading: 'AI Evaluation Summary',
         strengthsHeading: 'Strengths',
@@ -239,11 +239,11 @@ function buildGeneratedInsight(selection: FilterSelection): GeneratedInsight {
         confidenceScore: 95,
         responseCount: 684,
         summary:
-          'Department-wide evaluation data shows strong instructional clarity, subject expertise, and classroom organization across most courses. The clearest collective opportunity is to improve how consistently faculty create interactive learning moments and return actionable feedback to students.',
+          'Current-period department evaluation data shows strong instructional clarity, subject expertise, and classroom organization across most courses. The clearest collective opportunity is to improve how consistently faculty create interactive learning moments and return actionable feedback to students.',
         keyTakeaway:
           'Prioritize department-wide support for interactive teaching and faster feedback practices to improve the student experience across courses.',
         confidenceExplanation:
-          'Based on 684 department-level evaluation responses, this analysis is highly reliable and reflects repeated feedback patterns across the department.',
+          'Based on 684 department-level responses from the current evaluation period, this analysis is highly reliable and reflects repeated feedback patterns across the department.',
         strengths: DEPARTMENT_STRENGTHS,
         growthAreas: DEPARTMENT_GROWTH_AREAS,
         actionableSuggestions: DEPARTMENT_ACTIONABLE_SUGGESTIONS,
@@ -268,7 +268,7 @@ function buildGeneratedInsight(selection: FilterSelection): GeneratedInsight {
     }
   }
 
-  if (selection.timeMode === 'all_time') {
+  if (selection.timeMode === 'current_period') {
     return {
       summaryHeading: 'Your AI Evaluation Summary',
       strengthsHeading: 'Your Strengths',
@@ -276,11 +276,11 @@ function buildGeneratedInsight(selection: FilterSelection): GeneratedInsight {
       confidenceScore: 92,
       responseCount: 126,
       summary:
-        'Your personal evaluation data shows strong teaching effectiveness, professionalism, and subject clarity. The clearest improvement opportunity is to translate that strength into more visible student engagement throughout the full lecture period.',
+        'Your current-period evaluation data shows strong teaching effectiveness, professionalism, and subject clarity. The clearest improvement opportunity is to translate that strength into more visible student engagement throughout the full lecture period.',
       keyTakeaway:
         'Focus on classroom interaction techniques that help students process complex topics before the final stretch of each lesson.',
       confidenceExplanation:
-        'Based on 126 personal evaluation responses, this analysis is highly reliable and reflects consistent feedback patterns.',
+        'Based on 126 personal evaluation responses from the current evaluation period, this analysis is highly reliable and reflects consistent feedback patterns.',
       strengths: SELF_STRENGTHS,
       growthAreas: SELF_GROWTH_AREAS,
       actionableSuggestions: SELF_ACTIONABLE_SUGGESTIONS,
@@ -571,7 +571,7 @@ export default function DepartmentHeadAISuggestionsPage(): JSX.Element {
               className={dashboardSegmentedControlClassName}
             >
               {[
-                { value: 'all_time', label: 'All Time' },
+                { value: 'current_period', label: 'Current Period' },
                 { value: 'specific_period', label: 'Specific Period' },
               ].map((option) => {
                 const isActive = filters.timeMode === option.value

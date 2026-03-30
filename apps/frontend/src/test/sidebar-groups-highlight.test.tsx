@@ -65,8 +65,8 @@ describe('Sidebar collapsible groups highlight behavior', () => {
 
     const user = userEvent.setup()
 
-    // Open the "Evaluation Results" group
-    const groupTrigger = screen.getByRole('button', { name: 'Evaluation Results' })
+    // Open the "Evaluation Analytics" group
+    const groupTrigger = screen.getByRole('button', { name: 'Evaluation Analytics' })
     await user.click(groupTrigger)
 
     // Click a child item under the group, e.g., Reports Center

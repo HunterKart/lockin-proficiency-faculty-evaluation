@@ -12,6 +12,7 @@ type EvaluationViewId =
   | 'evaluate_faculty'
   | 'evaluation_history'
   | 'evaluation_insights'
+  | 'faculty_directory'
   | 'performance_trends'
   | 'ai_suggestions'
   | 'reports_center'
@@ -57,6 +58,12 @@ const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
     title: 'Evaluation Insights',
     description:
       'Explore aggregated scores by department or faculty once anonymity thresholds are satisfied.',
+  },
+  faculty_directory: {
+    title: 'Faculty Directory',
+    description:
+      'Locate faculty members by department or term context and open their evaluation results.',
+    allowedRoles: ['department_head', 'university_admin'],
   },
   performance_trends: {
     title: 'Performance Trends',

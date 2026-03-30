@@ -13,7 +13,10 @@ describe('DepartmentHeadAISuggestionsPage', () => {
       'aria-checked',
       'true',
     )
-    expect(screen.getByRole('radio', { name: 'All Time' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('radio', { name: 'Current Period' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
     expect(
       screen.getByRole('button', { name: 'Generate' }),
     ).toBeInTheDocument()
