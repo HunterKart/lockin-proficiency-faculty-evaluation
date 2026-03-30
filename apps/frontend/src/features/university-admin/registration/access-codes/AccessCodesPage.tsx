@@ -1820,7 +1820,10 @@ export default function AccessCodesPage({
                           Keep this code valid without an end date.
                         </p>
                       </div>
-                      <Switch checked={generateNoExpiry} onCheckedChange={handleGenerateNoExpiryChange} />
+                      <Switch
+                        checked={generateNoExpiry}
+                        onCheckedChange={handleGenerateNoExpiryChange}
+                      />
                     </div>
                   </div>
                 </div>
@@ -1910,7 +1913,9 @@ export default function AccessCodesPage({
                 <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
                   <p className="text-xs font-medium text-muted-foreground">Valid Until</p>
                   <p className="mt-1 text-lg font-semibold text-foreground">
-                    {generateNoExpiry ? 'No expiry' : formatIsoForDisplay(toIsoFromYmd(generateExpiryDate))}
+                    {generateNoExpiry
+                      ? 'No expiry'
+                      : formatIsoForDisplay(toIsoFromYmd(generateExpiryDate))}
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
