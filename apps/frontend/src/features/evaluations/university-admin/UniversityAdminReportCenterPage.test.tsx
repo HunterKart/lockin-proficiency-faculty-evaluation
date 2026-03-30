@@ -147,4 +147,62 @@ describe('UniversityAdminReportCenterPage', () => {
       'summary-report-university-2025-2026.pdf',
     )
   })
+
+  it('uses faculty report-center controls with fixed self scope and conditional subject visibility', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminReportCenterPage role="faculty" />)
+
+    await user.click(screen.getByRole('button', { name: /Summary Report/i }))
+
+    expect(screen.queryByRole('radio', { name: 'University' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Department' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Self' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /Academic Year/i })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Combined' })).not.toBeInTheDocument()
+
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await user.click(screen.getByRole('radio', { name: 'Students' }))
+
+    expect(screen.getByRole('combobox', { name: /Subject/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'Department Head' }))
+    expect(screen.queryByRole('combobox', { name: /Subject/i })).not.toBeInTheDocument()
+  })
+
+  it('uses department-head report-center controls with fixed self source and subject visibility', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminReportCenterPage role="department_head" />)
+
+    await user.click(screen.getByRole('button', { name: /Summary Report/i }))
+
+    expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
+    expect(screen.getByRole('radio', { name: 'Self' })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByRole('combobox', { name: /Department/i })).not.toBeInTheDocument()
+
+    const reviewButton = screen.getByRole('button', { name: 'Review' })
+
+    await user.click(screen.getByRole('radio', { name: 'Department' }))
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await user.click(screen.getByRole('radio', { name: 'Students' }))
+    expect(screen.queryByRole('combobox', { name: /Subject/i })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'Self' }))
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+
+    expect(screen.queryByText('Evaluation Source Selection')).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Combined' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Students' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Department Head' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /Subject/i })).toBeInTheDocument()
+    expect(reviewButton).not.toBeDisabled()
+
+    await user.click(reviewButton)
+    expect(screen.getByText('Evaluation Source')).toBeInTheDocument()
+    expect(screen.getByText('Students')).toBeInTheDocument()
+  })
 })

@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react'
 import {
+  BookOpen,
   Building2,
   CalendarRange,
   ChevronRight,
@@ -21,12 +22,14 @@ import {
 } from '@/features/evaluations/shared/DepartmentFilterDropdown'
 import { UNIVERSITY_DEPARTMENT_DEFINITIONS } from '@/features/evaluations/shared/department-directory'
 import { cn } from '@/lib/utils'
+import type { RoleName } from '@/api/auth'
 
 type ReportType = 'summary' | 'data_export'
-type ReportScope = 'university' | 'department'
+type ReportScope = 'university' | 'department' | 'self'
 type EvaluationSource = 'students' | 'department_head' | 'combined'
 type OutputFormat = 'csv' | 'xlsx'
 type ReportStep = 1 | 2 | 3
+type ReportCenterRole = Extract<RoleName, 'university_admin' | 'department_head' | 'faculty'>
 
 type SegmentedOption<T extends string> = {
   value: T
@@ -64,15 +67,20 @@ const REPORT_TYPE_OPTIONS: ReportCardOption[] = [
   },
 ]
 
-const SCOPE_OPTIONS: Array<SegmentedOption<ReportScope>> = [
+const UNIVERSITY_ADMIN_SCOPE_OPTIONS: Array<SegmentedOption<'university' | 'department'>> = [
   { value: 'university', label: 'University' },
   { value: 'department', label: 'Department' },
 ]
 
+const DEPARTMENT_HEAD_SCOPE_OPTIONS: Array<SegmentedOption<'department' | 'self'>> = [
+  { value: 'department', label: 'Department' },
+  { value: 'self', label: 'Self' },
+]
+
 const EVALUATION_SOURCE_OPTIONS: Array<SegmentedOption<EvaluationSource>> = [
+  { value: 'combined', label: 'Combined' },
   { value: 'students', label: 'Students' },
   { value: 'department_head', label: 'Department Head' },
-  { value: 'combined', label: 'Combined' },
 ]
 
 const OUTPUT_FORMAT_OPTIONS: Array<SegmentedOption<OutputFormat>> = [
@@ -99,6 +107,13 @@ const PERIOD_OPTIONS: SelectFieldOption[] = [
   { value: 'final', label: 'Final' },
 ]
 
+const SUBJECT_OPTIONS: SelectFieldOption[] = [
+  { value: 'CC-PRACT40', label: 'CC-PRACT40' },
+  { value: 'IT-CPSTONE40', label: 'IT-CPSTONE40' },
+  { value: 'CC-TECHNO32', label: 'CC-TECHNO32' },
+  { value: 'IT-INTPROG32', label: 'IT-INTPROG32' },
+]
+
 const DEPARTMENT_OPTIONS: DepartmentFilterOption[] = UNIVERSITY_DEPARTMENT_DEFINITIONS.map(
   (department) => ({
     value: department.value,
@@ -107,6 +122,11 @@ const DEPARTMENT_OPTIONS: DepartmentFilterOption[] = UNIVERSITY_DEPARTMENT_DEFIN
     code: department.code,
   }),
 )
+
+const DEFAULT_ASSIGNED_DEPARTMENT =
+  UNIVERSITY_DEPARTMENT_DEFINITIONS.find((department) => department.value === 'CCS') ??
+  UNIVERSITY_DEPARTMENT_DEFINITIONS[0] ??
+  null
 
 function getOptionLabel(
   options: SelectFieldOption[] | Array<SegmentedOption<string>>,
@@ -118,6 +138,43 @@ function getOptionLabel(
 
   const option = options.find((item) => item.value === value)
   return option?.label ?? null
+}
+
+function getDefaultScopeForRole(role: ReportCenterRole): ReportScope | null {
+  if (role === 'faculty') {
+    return 'self'
+  }
+  return null
+}
+
+function getScopeLabel(scope: ReportScope): string {
+  if (scope === 'university') return 'University'
+  if (scope === 'department') return 'Department'
+  return 'Self'
+}
+
+function shouldShowSubjectField({
+  role,
+  scope,
+  evaluationSource,
+}: {
+  role: ReportCenterRole
+  scope: ReportScope | null
+  evaluationSource: EvaluationSource | null
+}): boolean {
+  if (evaluationSource === null || evaluationSource === 'department_head') {
+    return false
+  }
+
+  if (role === 'faculty') {
+    return true
+  }
+
+  if (role === 'department_head') {
+    return scope === 'self'
+  }
+
+  return false
 }
 
 function slugify(value: string): string {
@@ -199,6 +256,7 @@ function buildExportRows({
   semester,
   period,
   evaluationSource,
+  subject,
 }: {
   scope: ReportScope
   department: string | null
@@ -206,19 +264,67 @@ function buildExportRows({
   semester: string
   period: string
   evaluationSource: EvaluationSource
+  subject: string
 }): ExportRow[] {
   const selectedDepartment = getSelectedDepartment(department)
-  const departments =
-    scope === 'department' && selectedDepartment
-      ? [selectedDepartment]
-      : UNIVERSITY_DEPARTMENT_DEFINITIONS
-
   const academicYearLabel = getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear
   const semesterLabel = getOptionLabel(SEMESTER_OPTIONS, semester) ?? 'All'
   const periodLabel = getOptionLabel(PERIOD_OPTIONS, period) ?? 'All'
   const evaluationSourceLabel =
     getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource
-  const scopeLabel = scope === 'university' ? 'University' : 'Department'
+  const subjectLabel = getOptionLabel(SUBJECT_OPTIONS, subject)
+  const scopeLabel = getScopeLabel(scope)
+
+  if (scope === 'self') {
+    const fallbackDepartment = selectedDepartment ?? DEFAULT_ASSIGNED_DEPARTMENT
+    if (!fallbackDepartment) {
+      return []
+    }
+
+    const score = clampScore(
+      4.12 +
+        fallbackDepartment.delta * 0.42 +
+        getAcademicYearBoost(academicYear) +
+        getSemesterBoost(semester) +
+        getPeriodBoost(period) +
+        getEvaluationSourceBoost(evaluationSource),
+    )
+
+    const respondents = Math.max(
+      48,
+      Math.round(
+        96 +
+          getAcademicYearBoost(academicYear) * 42 +
+          getSemesterBoost(semester) * 34 +
+          getPeriodBoost(period) * 22 +
+          fallbackDepartment.delta * 35,
+      ),
+    )
+
+    const row: ExportRow = {
+      department_code: fallbackDepartment.code,
+      department_name: fallbackDepartment.label,
+      scope: scopeLabel,
+      academic_year: academicYearLabel,
+      semester: semesterLabel,
+      period: periodLabel,
+      evaluation_source: evaluationSourceLabel,
+      respondents,
+      overall_score: roundTo(score),
+      rating: getRatingLabel(score),
+    }
+
+    if (subjectLabel) {
+      row.subject = subjectLabel
+    }
+
+    return [row]
+  }
+
+  const departments =
+    scope === 'department' && selectedDepartment
+      ? [selectedDepartment]
+      : UNIVERSITY_DEPARTMENT_DEFINITIONS
 
   return departments.map((departmentDefinition, index) => {
     const score = clampScore(
@@ -253,7 +359,7 @@ function buildExportRows({
       respondents,
       overall_score: roundTo(score),
       rating: getRatingLabel(score),
-    }
+    } as ExportRow
   })
 }
 
@@ -538,6 +644,7 @@ function buildReviewRows({
   period,
   evaluationSource,
   outputFormat,
+  subject,
 }: {
   reportType: ReportType
   scope: ReportScope
@@ -547,6 +654,7 @@ function buildReviewRows({
   period: string
   evaluationSource: EvaluationSource
   outputFormat: OutputFormat | null
+  subject: string
 }): Array<{ label: string; value: string }> {
   const selectedDepartment = getSelectedDepartment(department)
   const rows: Array<{ label: string; value: string }> = [
@@ -563,7 +671,7 @@ function buildReviewRows({
     },
     {
       label: 'Scope',
-      value: scope === 'university' ? 'University' : 'Department',
+      value: getScopeLabel(scope),
     },
     {
       label: 'Academic Year',
@@ -575,7 +683,7 @@ function buildReviewRows({
     },
   ]
 
-  if (selectedDepartment) {
+  if (scope === 'department' && selectedDepartment) {
     rows.splice(3, 0, { label: 'Department', value: selectedDepartment.label })
   }
 
@@ -590,6 +698,13 @@ function buildReviewRows({
     rows.push({
       label: 'Period',
       value: getOptionLabel(PERIOD_OPTIONS, period) ?? period,
+    })
+  }
+
+  if (subject) {
+    rows.push({
+      label: 'Subject',
+      value: getOptionLabel(SUBJECT_OPTIONS, subject) ?? subject,
     })
   }
 
@@ -916,82 +1031,111 @@ function ReviewRow({ label, value }: { label: string; value: string }): JSX.Elem
   )
 }
 
-export default function UniversityAdminReportCenterPage(): JSX.Element {
+export default function UniversityAdminReportCenterPage({
+  role = 'university_admin',
+}: {
+  role?: ReportCenterRole
+}): JSX.Element {
+  const defaultScope = getDefaultScopeForRole(role)
+  const showScopeSection = role !== 'faculty'
+  const scopeOptions: Array<SegmentedOption<ReportScope>> =
+    role === 'department_head'
+      ? DEPARTMENT_HEAD_SCOPE_OPTIONS
+      : UNIVERSITY_ADMIN_SCOPE_OPTIONS
+  const roleDepartmentValue = role === 'university_admin' ? null : DEFAULT_ASSIGNED_DEPARTMENT?.value ?? null
+
   const [currentStep, setCurrentStep] = useState<ReportStep>(1)
   const [reportType, setReportType] = useState<ReportType | null>(null)
-  const [scope, setScope] = useState<ReportScope | null>(null)
+  const [scope, setScope] = useState<ReportScope | null>(defaultScope)
   const [department, setDepartment] = useState<string | null>(null)
   const [academicYear, setAcademicYear] = useState('')
   const [semester, setSemester] = useState('')
   const [period, setPeriod] = useState('')
   const [evaluationSource, setEvaluationSource] = useState<EvaluationSource | null>(null)
+  const [subject, setSubject] = useState('')
   const [outputFormat, setOutputFormat] = useState<OutputFormat | null>(null)
 
   const selectedReportType = reportType
     ? (REPORT_TYPE_OPTIONS.find((option) => option.value === reportType) ?? null)
     : null
-  const selectedDepartment = getSelectedDepartment(department)
-  const isScopeComplete = scope === 'university' || (scope === 'department' && department !== null)
+  const effectiveDepartmentValue = role === 'university_admin' ? department : roleDepartmentValue
+  const selectedDepartment = getSelectedDepartment(effectiveDepartmentValue)
+  const isDepartmentHeadSelfScope = role === 'department_head' && scope === 'self'
+  const effectiveEvaluationSource: EvaluationSource | null = isDepartmentHeadSelfScope
+    ? 'students'
+    : evaluationSource
+  const isScopeComplete =
+    scope === 'university' ||
+    scope === 'self' ||
+    (scope === 'department' && (role !== 'university_admin' || department !== null))
   const showTimeframeSection = isScopeComplete
-  const showDataSourceSection = showTimeframeSection && academicYear.length > 0
+  const isTimeframeConfigured = showTimeframeSection && academicYear.length > 0
+  const showDataSourceSection = isTimeframeConfigured && !isDepartmentHeadSelfScope
+  const showSubjectSection =
+    isTimeframeConfigured &&
+    shouldShowSubjectField({ role, scope, evaluationSource: effectiveEvaluationSource })
   const showOutputFormatSection =
-    reportType === 'data_export' && showDataSourceSection && evaluationSource !== null
+    reportType === 'data_export' && isTimeframeConfigured && effectiveEvaluationSource !== null
 
   const isConfigurationComplete =
     reportType !== null &&
     scope !== null &&
     academicYear.length > 0 &&
-    evaluationSource !== null &&
-    (scope !== 'department' || department !== null) &&
+    effectiveEvaluationSource !== null &&
+    (scope !== 'department' || role !== 'university_admin' || department !== null) &&
     (reportType !== 'data_export' || outputFormat !== null)
 
   const reviewRows =
-    reportType && scope && evaluationSource
+    reportType && scope && effectiveEvaluationSource
       ? buildReviewRows({
           reportType,
           scope,
-          department,
+          department: effectiveDepartmentValue,
           academicYear,
           semester,
           period,
-          evaluationSource,
+          evaluationSource: effectiveEvaluationSource,
           outputFormat,
+          subject,
         })
       : []
 
   function resetWizard(): void {
     setCurrentStep(1)
     setReportType(null)
-    setScope(null)
+    setScope(defaultScope)
     setDepartment(null)
     setAcademicYear('')
     setSemester('')
     setPeriod('')
     setEvaluationSource(null)
+    setSubject('')
     setOutputFormat(null)
   }
 
   function handleReportTypeSelect(nextReportType: ReportType): void {
     setReportType(nextReportType)
-    setScope(null)
+    setScope(defaultScope)
     setDepartment(null)
     setAcademicYear('')
     setSemester('')
     setPeriod('')
     setEvaluationSource(null)
+    setSubject('')
     setOutputFormat(null)
     setCurrentStep(2)
   }
 
   function handleScopeChange(nextScope: ReportScope): void {
     setScope(nextScope)
-    if (nextScope === 'university') {
+    if (role === 'university_admin' && nextScope === 'university') {
       setDepartment(null)
     }
     setAcademicYear('')
     setSemester('')
     setPeriod('')
     setEvaluationSource(null)
+    setSubject('')
     setOutputFormat(null)
   }
 
@@ -1000,12 +1144,20 @@ export default function UniversityAdminReportCenterPage(): JSX.Element {
     setSemester('')
     setPeriod('')
     setEvaluationSource(null)
+    setSubject('')
     setOutputFormat(null)
   }
 
   function handleSemesterChange(value: string): void {
     setSemester(value)
     setPeriod('')
+  }
+
+  function handleEvaluationSourceChange(value: EvaluationSource): void {
+    setEvaluationSource(value)
+    if (!shouldShowSubjectField({ role, scope, evaluationSource: value })) {
+      setSubject('')
+    }
   }
 
   function handleReview(): void {
@@ -1017,31 +1169,45 @@ export default function UniversityAdminReportCenterPage(): JSX.Element {
   }
 
   function handleGenerate(): void {
-    if (!reportType || !scope || !evaluationSource || !academicYear) {
+    if (!reportType || !scope || !effectiveEvaluationSource || !academicYear) {
       return
     }
+
+    const scopeLabel = getScopeLabel(scope)
+    const summaryDepartmentLine =
+      scope === 'department'
+        ? selectedDepartment
+          ? `Department: ${selectedDepartment.label}`
+          : 'Department: All departments'
+        : null
+    const subjectLabel = subject ? getOptionLabel(SUBJECT_OPTIONS, subject) ?? subject : null
 
     if (reportType === 'summary') {
       const filename = buildDownloadFileName({
         reportType,
         scope,
-        department,
+        department: scope === 'department' ? effectiveDepartmentValue : null,
         academicYear,
         outputFormat: 'pdf',
       })
       const summaryLines = [
         UNIVERSITY_NAME,
         'Evaluation Report',
-        `Scope: ${scope === 'university' ? 'University' : 'Department'}`,
-        selectedDepartment
-          ? `Department: ${selectedDepartment.label}`
-          : 'Department: All departments',
+        `Scope: ${scopeLabel}`,
         `Academic Year: ${getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear}`,
         `Semester: ${getOptionLabel(SEMESTER_OPTIONS, semester) ?? 'All'}`,
         `Period: ${getOptionLabel(PERIOD_OPTIONS, period) ?? 'All'}`,
-        `Evaluation Source: ${getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource}`,
-        'No evaluator identity or traceable response attribution is included in this export.',
+        `Evaluation Source: ${getOptionLabel(EVALUATION_SOURCE_OPTIONS, effectiveEvaluationSource) ?? effectiveEvaluationSource}`,
       ]
+      if (summaryDepartmentLine) {
+        summaryLines.splice(3, 0, summaryDepartmentLine)
+      }
+      if (subjectLabel) {
+        summaryLines.push(`Subject: ${subjectLabel}`)
+      }
+      summaryLines.push(
+        'No evaluator identity or traceable response attribution is included in this export.',
+      )
 
       triggerBlobDownload(buildSummaryPdfBlob(summaryLines), filename)
       return
@@ -1054,17 +1220,18 @@ export default function UniversityAdminReportCenterPage(): JSX.Element {
     const filename = buildDownloadFileName({
       reportType,
       scope,
-      department,
+      department: scope === 'department' ? effectiveDepartmentValue : null,
       academicYear,
       outputFormat,
     })
     const rows = buildExportRows({
       scope,
-      department,
+      department: effectiveDepartmentValue,
       academicYear,
       semester,
       period,
-      evaluationSource,
+      evaluationSource: effectiveEvaluationSource,
+      subject,
     })
 
     const blob = outputFormat === 'csv' ? buildCsvBlob(rows) : createXlsxBlob(rows)
@@ -1114,49 +1281,51 @@ export default function UniversityAdminReportCenterPage(): JSX.Element {
             }
             children={
               <div className="space-y-6">
-                <section className="space-y-5">
-                  <SectionHeading
-                    icon={Building2}
-                    title="Scope Selection"
-                    description="Select reporting scope."
-                  />
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
-                    <SegmentedChoiceGroup
-                      label="Scope Selection"
-                      helperText="No scope is selected by default."
-                      value={scope}
-                      options={SCOPE_OPTIONS}
-                      onChange={handleScopeChange}
-                      required
-                      className="w-full lg:w-auto lg:max-w-[26rem]"
+                {showScopeSection ? (
+                  <section className="space-y-5">
+                    <SectionHeading
+                      icon={Building2}
+                      title="Scope Selection"
+                      description="Select reporting scope."
                     />
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
+                      <SegmentedChoiceGroup
+                        label="Scope Selection"
+                        helperText="No scope is selected by default."
+                        value={scope}
+                        options={scopeOptions}
+                        onChange={handleScopeChange}
+                        required
+                        className="w-full lg:w-auto lg:max-w-[26rem]"
+                      />
 
-                    {scope === 'department' ? (
-                      <RevealBlock>
-                        <div className="w-full lg:w-[23rem] xl:w-[26rem] space-y-2">
-                          <DepartmentFilterDropdown
-                            id="report-center-department"
-                            label="Department"
-                            value={department}
-                            options={DEPARTMENT_OPTIONS}
-                            onValueChange={setDepartment}
-                            placeholder="Select Department"
-                            searchPlaceholder="Search department..."
-                            allowClear
-                            showDepartmentHead={false}
-                            labelClassName="text-sm font-semibold text-foreground"
-                            triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
-                          />
-                        </div>
-                      </RevealBlock>
-                    ) : null}
-                  </div>
-                </section>
+                      {role === 'university_admin' && scope === 'department' ? (
+                        <RevealBlock>
+                          <div className="w-full lg:w-[23rem] xl:w-[26rem] space-y-2">
+                            <DepartmentFilterDropdown
+                              id="report-center-department"
+                              label="Department"
+                              value={department}
+                              options={DEPARTMENT_OPTIONS}
+                              onValueChange={setDepartment}
+                              placeholder="Select Department"
+                              searchPlaceholder="Search department..."
+                              allowClear
+                              showDepartmentHead={false}
+                              labelClassName="text-sm font-semibold text-foreground"
+                              triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
+                            />
+                          </div>
+                        </RevealBlock>
+                      ) : null}
+                    </div>
+                  </section>
+                ) : null}
 
                 {showTimeframeSection ? (
                   <RevealBlock>
                     <div className="space-y-6">
-                      <Separator />
+                      {showScopeSection ? <Separator /> : null}
                       <section className="space-y-5">
                         <SectionHeading
                           icon={CalendarRange}
@@ -1197,7 +1366,10 @@ export default function UniversityAdminReportCenterPage(): JSX.Element {
                             options={PERIOD_OPTIONS}
                             onValueChange={setPeriod}
                             placeholder="All or Select Period"
-                            disabled={academicYear.length === 0 || semester.length === 0}
+                            disabled={
+                              academicYear.length === 0 ||
+                              (role === 'university_admin' && semester.length === 0)
+                            }
                             containerClassName="space-y-2"
                             labelClassName="text-sm font-semibold text-foreground"
                             triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
@@ -1223,10 +1395,34 @@ export default function UniversityAdminReportCenterPage(): JSX.Element {
                           helperText="Filters affect exported data only."
                           value={evaluationSource}
                           options={EVALUATION_SOURCE_OPTIONS}
-                          onChange={setEvaluationSource}
+                          onChange={handleEvaluationSourceChange}
                           required
                           className="w-full lg:max-w-[50rem]"
                         />
+                      </section>
+                    </div>
+                  </RevealBlock>
+                ) : null}
+
+                {showSubjectSection ? (
+                  <RevealBlock>
+                    <div className="space-y-6">
+                      <Separator />
+                      <section className="space-y-5">
+                        <SectionHeading icon={BookOpen} title="Subject" description="Optional filter." />
+                        <div className="w-full lg:max-w-[24rem]">
+                          <SelectField
+                            id="report-center-subject"
+                            label="Subject"
+                            value={subject}
+                            options={SUBJECT_OPTIONS}
+                            onValueChange={setSubject}
+                            placeholder="All or Select Subject"
+                            containerClassName="space-y-2"
+                            labelClassName="text-sm font-semibold text-foreground"
+                            triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
+                          />
+                        </div>
                       </section>
                     </div>
                   </RevealBlock>
@@ -1281,7 +1477,7 @@ export default function UniversityAdminReportCenterPage(): JSX.Element {
           />
         ) : null}
 
-        {currentStep === 3 && selectedReportType && reportType && scope && evaluationSource ? (
+        {currentStep === 3 && selectedReportType && reportType && scope && effectiveEvaluationSource ? (
           <WizardStepCard
             step={3}
             title="Review and Generate"

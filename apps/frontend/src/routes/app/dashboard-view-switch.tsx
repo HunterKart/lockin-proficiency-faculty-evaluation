@@ -227,7 +227,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   ) {
     return (
       <Suspense fallback={renderDashboardViewFallback('reports center')}>
-        <UniversityAdminReportCenterPage />
+        <UniversityAdminReportCenterPage role={role} />
       </Suspense>
     )
   }
